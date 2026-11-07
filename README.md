@@ -47,7 +47,7 @@ ctest --test-dir build
 The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/bin`.
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
-(glm, abseil, and SDL2 if it isn't installed).
+(glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
 
 | CMake option | Default | |
 |---|---|---|
@@ -83,18 +83,32 @@ build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.pn
 build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
 ```
 
-Viewer controls:
+The window has a control panel (Dear ImGui; F1 hides it):
+- **Scene:** pick the model, tile or area; arrows step through them.
+- **Performance:**
+  - render and frame time, with a graph of recent render times;
+  - triangles drawn;
+  - for areas, how many tiles were drawn at each detail level and how many were
+    culled.
+- **Rendering:** lighting, textures, wireframe, sky and the light direction.
+- **Camera:** yaw, pitch, distance, reset view, screenshot.
+- **Terrain:**
+  - culling, level tint and the full-detail distance, which apply immediately;
+  - number of detail levels, skirts, tile size and height step, which rebuild
+    the terrain when you release the control.
+
+The mouse and keys still work outside the panel:
 - **Mouse:** drag to orbit, wheel to zoom, right-drag to pan across an area.
 - **Switching:** Tab/arrow keys move between meshes.
 - **Keys:** W wireframe, L lighting, T textures, B sky, C culling, V tint tiles by detail
   level, `[`/`]` terrain detail distance, R reset view, S screenshot, Esc/Q quit.
 
-`fu_viewer --help` lists all options. For areas, the window title and the headless output
-show how many tiles were drawn at each level and how many were culled.
+`fu_viewer --help` lists all options. Headless runs print the same statistics.
 
 **Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
-seen from afar takes about 140 ms per frame. Coarser levels make it faster:
-`--lod-distance` below 1, or `--terrain-lods 4`.
+seen from afar takes about 140 ms per frame, and about 80 ms with 4 detail levels
+(`--terrain-lods 4`, or the panel). Lowering the full-detail distance
+(`--lod-distance` below 1) also helps.
 
 ## Tools
 

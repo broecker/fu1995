@@ -10,15 +10,17 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "OrbitCamera.h"
-#include "SceneRenderer.h"
+#include "Viewer.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
@@ -26,30 +28,12 @@
 
 #ifdef FUVIEW_HAS_SDL
 #include <SDL.h>
+
+#include "ViewerPanel.h"
 #endif
 
 namespace fu93::fuview {
 namespace {
-
-struct Args {
-  std::vector<std::string> files;
-  std::string data;                // game folder or CD image
-  std::vector<std::string> models; // ids, names, "aircraft" or "all"
-  std::string scenery = "0";
-  std::vector<std::string> tiles; // tile numbers or "all"
-  std::vector<std::string> areas; // whole scenery areas
-  TerrainOptions terrain;
-  std::optional<glm::vec3> lookAt; // y may be NaN: ground height there
-  bool headless = false;
-  bool demoPlane = false, demoTerrain = false;
-  std::string out = "fu_viewer.png";
-  std::string exportDir;
-  int width = 640, height = 400, scale = 2;
-  int turntable = 0;
-  int maxFrames = 0;
-  float yaw = 35, pitch = 18, zoom = 1;
-  RenderOptions render;
-};
 
 void usage() {
   std::printf(
@@ -103,13 +87,13 @@ void usage() {
       ".obj\n"
       "  --frames N         quit the window after N frames (testing)\n"
       "\n"
-      "window controls: drag = orbit, wheel = zoom, arrows = orbit, Tab/Right "
-      "= next mesh,\n"
-      "  Left = previous mesh, W = wireframe, L = lighting, T = textures, B = "
-      "sky, R = reset view,\n"
-      "  right-drag = pan (areas), C = culling, [ ] = terrain detail "
-      "distance,\n"
-      "  V = tint tiles by detail level,\n"
+      "window: a control panel (F1 hides it) shows performance and terrain\n"
+      "  detail statistics and has the render, camera and terrain settings.\n"
+      "  drag = orbit, wheel = zoom, right-drag = pan (areas), arrows = "
+      "orbit,\n"
+      "  Tab/Right = next item, Left = previous item, W = wireframe,\n"
+      "  L = lighting, T = textures, B = sky, C = culling, V = tint tiles by\n"
+      "  detail level, [ ] = terrain detail distance, R = reset view,\n"
       "  S = screenshot, Esc/Q = quit\n");
 }
 
@@ -200,84 +184,6 @@ bool parse(int argc, char **argv, Args &a) {
   return true;
 }
 
-// One thing to look at: a mesh, or a whole terrain area.
-struct SceneItem {
-  Mesh mesh;
-  std::shared_ptr<const TerrainArea> area;
-
-  const std::string &name() const { return area ? area->name : mesh.name; }
-  Bounds bounds() const { return area ? area->bounds() : mesh.bounds(); }
-};
-
-struct Viewer {
-  std::vector<SceneItem> items;
-  size_t current = 0;
-  SceneRenderer renderer;
-  OrbitCamera camera;
-  Args args;
-
-  Viewer(const Args &a) : renderer(a.width, a.height), args(a) {}
-
-  const SceneItem &item() const { return items[current]; }
-
-  void select(size_t index) {
-    current = index % items.size();
-    if (item().area)
-      renderer.setTerrain(item().area);
-    else
-      renderer.setMesh(item().mesh);
-    resetView();
-  }
-
-  void resetView() {
-    camera = OrbitCamera{};
-    camera.yaw = args.yaw;
-    camera.pitch = args.pitch;
-    camera.frame(item().bounds(), static_cast<float>(args.width) /
-                                      static_cast<float>(args.height));
-    if (args.lookAt) {
-      camera.target = *args.lookAt;
-      if (std::isnan(camera.target.y))
-        camera.target.y =
-            groundAt(camera.target).value_or(item().bounds().center().y);
-    } else if (item().area) {
-      camera.target.y = groundAt(camera.target).value_or(camera.target.y);
-    }
-    camera.zoom(1.f / args.zoom);
-  }
-
-  std::optional<float> groundAt(const glm::vec3 &p) const {
-    return item().area ? item().area->heightAt(p.x, p.z) : std::nullopt;
-  }
-
-  // Moves the orbit point across the ground, keeping it on the terrain for
-  // areas.
-  void pan(float right, float forward) {
-    const float y = glm::radians(camera.yaw);
-    const glm::vec3 r(std::cos(y), 0, -std::sin(y)),
-        f(-std::sin(y), 0, -std::cos(y));
-    camera.target += (r * right + f * forward) * camera.distance;
-    if (auto h = groundAt(camera.target)) camera.target.y = *h;
-  }
-
-  void render() { renderer.render(camera, args.render); }
-
-  std::string statusLine() const {
-    char buf[200];
-    const FrameStats &st = renderer.stats();
-    if (item().area) {
-      std::snprintf(
-          buf, sizeof buf,
-          "%zu triangles, %d tiles (L0 %d, L1 %d, L2 %d, L3 %d), %d culled",
-          st.triangles, st.tilesDrawn, st.tilesPerLod[0], st.tilesPerLod[1],
-          st.tilesPerLod[2], st.tilesPerLod[3], st.tilesCulled);
-    } else {
-      std::snprintf(buf, sizeof buf, "%zu triangles", st.triangles);
-    }
-    return buf;
-  }
-};
-
 // Models, terrain tiles and areas from the game data, as selected by --model /
 // --tile / --area.
 void loadGameData(const Args &a, std::vector<SceneItem> &out) {
@@ -301,30 +207,46 @@ void loadGameData(const Args &a, std::vector<SceneItem> &out) {
                                  "\" (fu_res models DATA lists them)");
       }
     }
-    for (uint16_t id : ids) out.push_back({lib.load(id), nullptr});
+    for (uint16_t id : ids) out.push_back(SceneItem::of(lib.load(id)));
   }
   if (!a.tiles.empty()) {
-    Scenery scenery(files.openRes(sceneryFileName(a.scenery)));
+    auto scenery =
+        std::make_shared<Scenery>(files.openRes(sceneryFileName(a.scenery)));
+    std::vector<int> tiles;
     for (const auto &t : a.tiles) {
-      if (t == "all") {
-        for (int k = 0; k < scenery.tileCount(); ++k)
-          out.push_back({scenery.tileMesh(k, a.terrain), nullptr});
-      } else {
-        out.push_back({scenery.tileMesh(std::stoi(t), a.terrain), nullptr});
-      }
+      if (t == "all")
+        for (int k = 0; k < scenery->tileCount(); ++k) tiles.push_back(k);
+      else
+        tiles.push_back(std::stoi(t));
+    }
+    for (int t : tiles) {
+      std::function<SceneItem(const TerrainOptions &)> build =
+          [scenery, t](const TerrainOptions &o) {
+            return SceneItem{scenery->tileMesh(t, o), nullptr, {}, o};
+          };
+      SceneItem item = build(a.terrain);
+      item.rebuild = build;
+      out.push_back(std::move(item));
     }
   }
   for (const auto &name : a.areas) {
-    Scenery scenery(files.openRes(sceneryFileName(name)));
-    const auto t0 = std::chrono::steady_clock::now();
-    auto area = std::make_shared<TerrainArea>(scenery.area(a.terrain));
-    const double ms = std::chrono::duration<double, std::milli>(
-                          std::chrono::steady_clock::now() - t0)
-                          .count();
-    std::printf("%s: %d x %d tiles, %zu levels each, built in %.0f ms\n",
-                area->name.c_str(), area->columns, area->rows, area->lodCount(),
-                ms);
-    out.push_back({{}, std::move(area)});
+    auto scenery =
+        std::make_shared<Scenery>(files.openRes(sceneryFileName(name)));
+    std::function<SceneItem(const TerrainOptions &)> build =
+        [scenery](const TerrainOptions &o) {
+          const auto t0 = std::chrono::steady_clock::now();
+          auto area = std::make_shared<TerrainArea>(scenery->area(o));
+          const double ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t0)
+                                .count();
+          std::printf("%s: %d x %d tiles, %zu levels each, built in %.0f ms\n",
+                      area->name.c_str(), area->columns, area->rows,
+                      area->lodCount(), ms);
+          return SceneItem{{}, std::move(area), {}, o};
+        };
+    SceneItem item = build(a.terrain);
+    item.rebuild = build;
+    out.push_back(std::move(item));
   }
 }
 
@@ -382,17 +304,27 @@ int runWindow(Viewer &v) {
     SDL_Quit();
     return 1;
   }
-  SDL_RenderSetLogicalSize(sdl, v.args.width, v.args.height);
   SDL_Texture *texture = SDL_CreateTexture(sdl, SDL_PIXELFORMAT_RGBA32,
                                            SDL_TEXTUREACCESS_STREAMING,
                                            v.args.width, v.args.height);
 
+  ViewerPanel panel(window, sdl);
+
   bool running = true, dragging = false, panning = false;
-  int frame = 0, shot = 0;
-  double renderMs = 0;
+  int frame = 0;
+  double renderMs = 0, frameMs = 0;
+  auto lastFrame = std::chrono::steady_clock::now();
+  size_t titleItem = SIZE_MAX;
   while (running) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+      panel.processEvent(e);
+      const bool mouseEvent = e.type == SDL_MOUSEBUTTONDOWN ||
+                              e.type == SDL_MOUSEMOTION ||
+                              e.type == SDL_MOUSEWHEEL;
+      if ((mouseEvent && panel.wantsMouse() && !dragging && !panning) ||
+          (e.type == SDL_KEYDOWN && panel.wantsKeyboard()))
+        continue;
       switch (e.type) {
       case SDL_QUIT:
         running = false;
@@ -470,13 +402,12 @@ int runWindow(Viewer &v) {
         case SDLK_r:
           v.resetView();
           break;
-        case SDLK_s: {
-          char name[64];
-          std::snprintf(name, sizeof name, "fu_viewer_shot_%03d.png", shot++);
-          writePng(v.renderer.image(), name);
-          std::printf("wrote %s\n", name);
+        case SDLK_s:
+          v.screenshot();
           break;
-        }
+        case SDLK_F1:
+          panel.visible = !panel.visible;
+          break;
         default:
           break;
         }
@@ -493,17 +424,32 @@ int runWindow(Viewer &v) {
                                           .count();
     const Image img = v.renderer.image();
     SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
+
+    // The frame keeps its aspect ratio in the window (black bars if needed);
+    // the panel is drawn on top at window resolution.
+    int windowW = 0, windowH = 0;
+    SDL_GetRendererOutputSize(sdl, &windowW, &windowH);
+    const float fit = std::min(static_cast<float>(windowW) / img.width,
+                               static_cast<float>(windowH) / img.height);
+    const int w = static_cast<int>(img.width * fit),
+              h = static_cast<int>(img.height * fit);
+    const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
+    panel.build(v, renderMs, frameMs);
+    SDL_SetRenderDrawColor(sdl, 0, 0, 0, 255);
     SDL_RenderClear(sdl);
-    SDL_RenderCopy(sdl, texture, nullptr, nullptr);
+    SDL_RenderCopy(sdl, texture, nullptr, &dst);
+    panel.present();
     SDL_RenderPresent(sdl);
 
-    if (frame % 15 == 0) {
-      char title[400];
-      std::snprintf(title, sizeof title,
-                    "fu_viewer - %s [%zu/%zu] - %s - %.1f ms/frame",
-                    v.item().name().c_str(), v.current + 1, v.items.size(),
-                    v.statusLine().c_str(), renderMs);
-      SDL_SetWindowTitle(window, title);
+    const auto now = std::chrono::steady_clock::now();
+    frameMs =
+        0.9 * frameMs +
+        0.1 *
+            std::chrono::duration<double, std::milli>(now - lastFrame).count();
+    lastFrame = now;
+    if (titleItem != v.current) {
+      titleItem = v.current;
+      SDL_SetWindowTitle(window, ("fu_viewer - " + v.item().name()).c_str());
     }
     if (v.args.maxFrames && ++frame >= v.args.maxFrames)
       running = false;
@@ -540,7 +486,7 @@ int main(int argc, char **argv) {
   Viewer viewer(args);
   try {
     for (const auto &f : args.files)
-      viewer.items.push_back({readMesh(f), nullptr});
+      viewer.items.push_back(SceneItem::of(readMesh(f)));
     if (!args.data.empty()) loadGameData(args, viewer.items);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
@@ -549,9 +495,9 @@ int main(int argc, char **argv) {
   const bool demoDefault = args.files.empty() && args.data.empty() &&
                            !args.demoPlane && !args.demoTerrain;
   if (args.demoPlane || demoDefault)
-    viewer.items.push_back({makeDemoAircraft(), nullptr});
+    viewer.items.push_back(SceneItem::of(makeDemoAircraft()));
   if (args.demoTerrain || demoDefault)
-    viewer.items.push_back({makeDemoTerrain(), nullptr});
+    viewer.items.push_back(SceneItem::of(makeDemoTerrain()));
 
   if (!args.exportDir.empty()) {
     std::filesystem::create_directories(args.exportDir);

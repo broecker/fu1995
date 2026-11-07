@@ -23,6 +23,27 @@ if(FUVIEW_WITH_SDL)
     endif()
 endif()
 
+# Dear ImGui for the viewer's control panel (same release as gfx1993's examples).
+# It has no CMake package, so its core and the SDL2 + SDL_Renderer backends are
+# built here as a static library.
+if(FUVIEW_WITH_SDL)
+    FetchContent_Declare(imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG        v1.92.9b
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(imgui)
+    add_library(fuview_imgui STATIC
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl2.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer2.cpp)
+    target_include_directories(fuview_imgui SYSTEM PUBLIC
+        ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+    target_link_libraries(fuview_imgui PUBLIC SDL2::SDL2)
+endif()
+
 # A viewer doesn't need gfx1993's Tracy profiling zones (an always-on Tracy client also
 # buffers every event in memory until a profiler connects).
 set(GFX1993_ENABLE_TRACY OFF CACHE BOOL "" FORCE)
