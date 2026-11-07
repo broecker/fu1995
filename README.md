@@ -22,6 +22,10 @@ Status:
     - Each tile's level is chosen by its distance from the camera.
     - Tiles outside the view are culled with gfx1993's frustum test.
     - Skirts hide cracks between neighbours drawn at different levels.
+    - Optionally, as in the game, the area continues mirrored beyond its edges.
+      A window of cells around the orbit point follows the camera, each cell
+      drawing one of the area's tiles, reflected as needed; haze hides the
+      window's edge.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
 - **Scale:** a tile is about 870 m across. I measured this from the airfields' runways
@@ -84,6 +88,9 @@ build/bin/fu_viewer --data FlightU.iso --area denali --look-at airfield --zoom 1
 build/bin/fu_viewer --data FlightU.iso --scenery dinan --tile 28 --tile 29
 build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 870 --height-scale 4 --lod 1
 
+# Endless terrain, mirrored beyond the edges as in the game (8 cells each way).
+build/bin/fu_viewer --data FlightU.iso --area dinan --look-at airfield --mirror 8
+
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
 build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
@@ -104,6 +111,9 @@ The window has a control panel (Dear ImGui; F1 hides it):
 - **Camera:** yaw, pitch, distance, reset view, screenshot.
 - **Terrain:**
   - culling, level tint and the full-detail distance, which apply immediately;
+  - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
+    a tint for the mirrored copies and haze; the Performance section then
+    shows the window's centre cell and how often it was refilled;
   - number of detail levels, skirts, tile size and height step, which rebuild
     the terrain when you release the control.
 
@@ -111,14 +121,16 @@ The mouse and keys still work outside the panel:
 - **Mouse:** drag to orbit, wheel to zoom, right-drag to pan across an area.
 - **Switching:** Tab/arrow keys move between meshes.
 - **Keys:** W wireframe, L lighting, T textures, B sky, C culling, V tint tiles by detail
-  level, `[`/`]` terrain detail distance, R reset view, S screenshot, Esc/Q quit.
+  level, M mirrored terrain, `[`/`]` terrain detail distance, R reset view, S screenshot,
+  Esc/Q quit.
 
 `fu_viewer --help` lists all options. Headless runs print the same statistics.
 
 **Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
 seen from afar takes about 140 ms per frame, and about 80 ms with 4 detail levels
 (`--terrain-lods 4`, or the panel). Lowering the full-detail distance
-(`--lod-distance` below 1) also helps.
+(`--lod-distance` below 1) also helps. Mirrored terrain draws more tiles: about
+200-300 ms per frame near the ground with the default window of 13 x 13 cells.
 
 ## Tools
 

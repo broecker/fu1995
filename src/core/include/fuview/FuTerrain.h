@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fuview/LgImage.h"
@@ -66,6 +67,22 @@ struct TerrainArea {
   // Ground height at (x, z) from the full-detail tiles; nullopt outside the
   // area.
   std::optional<float> heightAt(float x, float z) const;
+
+  // Beyond its edges the game continues an area mirrored, so the ground
+  // seems endless: the neighbouring copies are reflected, and the edge rows
+  // of heights line up with themselves. Cells are numbered on that endless
+  // grid; 0 <= column < columns and 0 <= row < rows is the area itself.
+  struct MirrorCell {
+    int tile = -1;                     // the area's tile drawn in the cell
+    bool flipX = false, flipZ = false; // reflected east-west / north-south
+    Vec3 center;                       // of the cell, at y = 0
+  };
+  MirrorCell mirrorCell(int column, int row) const;
+  Vec3 cellCenter(int column, int row) const;
+  // The cell containing (x, z), as {column, row}.
+  std::pair<int, int> cellAt(float x, float z) const;
+  // Ground height at (x, z) anywhere on the mirrored grid.
+  std::optional<float> heightAtMirrored(float x, float z) const;
 };
 
 // Detail level for a tile seen from `eye`: 0 while the eye is within `distance`

@@ -62,7 +62,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
             "drag: orbit   wheel: zoom   right-drag: pan (areas)\n"
             "Tab / arrows: next / previous item, orbit\n"
             "W wireframe  L lighting  T textures  B sky\n"
-            "C culling  V level tint  [ ] detail distance\n"
+            "C culling  V level tint  M mirror  [ ] detail distance\n"
             "R reset view  S screenshot  F1 panel  Esc/Q quit");
       }
     }
@@ -174,8 +174,16 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
 
   // Tiles per detail level: what the LOD selection and culling did.
   const TerrainArea &area = *v.item().area;
-  ImGui::Text("%d of %zu tiles drawn, %d culled", st.tilesDrawn,
-              area.tiles.size(), st.tilesCulled);
+  if (v.args.render.mirror) {
+    const int side = 2 * v.args.render.mirrorRadius + 1;
+    ImGui::Text("%d of %d cells drawn, %d culled", st.tilesDrawn,
+                st.windowCells, st.tilesCulled);
+    ImGui::Text("window %dx%d around cell %d, %d; filled %d times", side, side,
+                st.windowColumn, st.windowRow, st.windowFills);
+  } else {
+    ImGui::Text("%d of %zu tiles drawn, %d culled", st.tilesDrawn,
+                area.tiles.size(), st.tilesCulled);
+  }
   if (ImGui::BeginTable("lods", 4,
                         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                             ImGuiTableFlags_SizingFixedFit)) {
@@ -271,6 +279,21 @@ void ViewerPanel::terrain(Viewer &v) {
     ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                        "full detail within %.2f tiles",
                        ImGuiSliderFlags_Logarithmic);
+    ImGui::Checkbox("mirror beyond edges", &r.mirror);
+    ImGui::SetItemTooltip("As the game does: the area continues reflected,\n"
+                          "drawn in a window of cells that follows the\n"
+                          "orbit point (right-drag to pan). M toggles.");
+    if (r.mirror) {
+      ImGui::SameLine();
+      ImGui::Checkbox("tint copies", &r.showMirrors);
+      ImGui::SameLine();
+      ImGui::Checkbox("haze", &r.haze);
+      ImGui::SetItemTooltip("Fades the ground into the horizon before the\n"
+                            "window ends, so its edge does not show.");
+      ImGui::SetNextItemWidth(288);
+      ImGui::SliderInt("##mirrorRadius", &r.mirrorRadius, 1, 16,
+                       "window: %d cells each side");
+    }
 
     // These change the meshes: rebuilt when the control is released.
     ImGui::SetNextItemWidth(140);

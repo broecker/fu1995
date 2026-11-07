@@ -338,6 +338,53 @@ std::optional<float> TerrainArea::heightAt(float x, float z) const {
   return top + (bottom - top) * tv;
 }
 
+namespace {
+// Index into 0..n-1 of cell i on a line of copies alternately reflected:
+// ... 1 0 | 0 1 ... n-1 | n-1 ... 1 0 | 0 1 ...
+int mirrorIndex(int i, int n, bool &flipped) {
+  const int m = ((i % (2 * n)) + 2 * n) % (2 * n);
+  flipped = m >= n;
+  return flipped ? 2 * n - 1 - m : m;
+}
+
+// The same for a coordinate u along an extent of length w starting at 0.
+float mirrorCoordinate(float u, float w) {
+  float m = std::fmod(u, 2.f * w);
+  if (m < 0) m += 2.f * w;
+  if (m > w) m = 2.f * w - m;
+  return std::min(m, std::nextafter(w, 0.f)); // the far edge's last cell
+}
+} // namespace
+
+Vec3 TerrainArea::cellCenter(int column, int row) const {
+  return {(column - (columns - 1) * 0.5f) * tileSize, 0.f,
+          (row - (rows - 1) * 0.5f) * tileSize};
+}
+
+std::pair<int, int> TerrainArea::cellAt(float x, float z) const {
+  if (tileSize <= 0) return {0, 0};
+  return {
+      static_cast<int>(std::floor((x + columns * tileSize * 0.5f) / tileSize)),
+      static_cast<int>(std::floor((z + rows * tileSize * 0.5f) / tileSize))};
+}
+
+TerrainArea::MirrorCell TerrainArea::mirrorCell(int column, int row) const {
+  MirrorCell c;
+  c.center = cellCenter(column, row);
+  if (columns <= 0 || rows <= 0) return c;
+  const int col = mirrorIndex(column, columns, c.flipX);
+  const int r = mirrorIndex(row, rows, c.flipZ);
+  c.tile = r * columns + col;
+  return c;
+}
+
+std::optional<float> TerrainArea::heightAtMirrored(float x, float z) const {
+  if (columns <= 0 || rows <= 0 || tileSize <= 0) return std::nullopt;
+  const float w = columns * tileSize, d = rows * tileSize;
+  return heightAt(mirrorCoordinate(x + w * 0.5f, w) - w * 0.5f,
+                  mirrorCoordinate(z + d * 0.5f, d) - d * 0.5f);
+}
+
 int selectLod(const Bounds &b, const Vec3 &eye, float distance, int lodCount) {
   if (lodCount <= 1 || distance <= 0) return 0;
   auto gap = [](float lo, float hi, float v) {
