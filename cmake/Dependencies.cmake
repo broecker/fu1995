@@ -1,13 +1,14 @@
 # Third-party dependencies.
 #
 # gfx1993 is used strictly as a library: it is fetched at a pinned commit and only its
-# `gfx1993` target is built (its examples and tests are excluded from the build).
+# `gfx1993` target is configured and built (not its examples and tests, so their
+# dependencies aren't downloaded either).
 # To build against a local checkout instead, configure with
 #   -DFETCHCONTENT_SOURCE_DIR_GFX1993=/path/to/gfx1993
 
 include(FetchContent)
 
-# SDL2 is resolved first so that gfx1993's own example setup reuses the same copy.
+# SDL2 for the viewer window.
 if(FUVIEW_WITH_SDL)
     find_package(SDL2 CONFIG QUIET)
     if(NOT SDL2_FOUND)
@@ -25,9 +26,17 @@ endif()
 # A viewer doesn't need gfx1993's Tracy profiling zones (an always-on Tracy client also
 # buffers every event in memory until a profiler connects).
 set(GFX1993_ENABLE_TRACY OFF CACHE BOOL "" FORCE)
+# Only the library: gfx1993's examples and tests would download Dear ImGui and GUnit (with
+# submodules, ~0.5 GB) at configure time. These are also gfx1993's defaults when it isn't
+# the top-level project; set here so they can't be switched on by accident.
+set(GFX1993_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
-# Needs gfx1993 at or after 3610070: earlier revisions don't declare their glm/OpenMP
-# dependencies, can't build with Tracy off, and drop back faces even with culling off.
+# Needs gfx1993 at or after 5086b82:
+# - 3610070 declares the glm/OpenMP dependencies, builds with Tracy off, and keeps back
+#   faces when culling is off;
+# - 5086b82 skips the examples and tests as a subproject, and shades small triangles on
+#   the calling thread (about 9x faster on terrain).
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -36,7 +45,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "3610070fb0df9894f74adf8abdd3398e5e1c6dad")
+set(_fuview_gfx1993_tag "5086b821b0c2f08b349bb587cd81161ca10a436a")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()
@@ -58,11 +67,10 @@ else()
     endif()
 endif()
 
-# gfx1993 registers CTest tests for executables that are excluded from our build; tell
-# ctest to skip them so `ctest` in this build tree only runs fuview's tests.
-get_directory_property(_gfx1993_tests DIRECTORY ${gfx1993_SOURCE_DIR}/tests TESTS)
-if(_gfx1993_tests)
-    list(JOIN _gfx1993_tests " " _gfx1993_tests_str)
-    file(WRITE ${CMAKE_BINARY_DIR}/CTestCustom.cmake
-        "set(CTEST_CUSTOM_TESTS_IGNORE \${CTEST_CUSTOM_TESTS_IGNORE} ${_gfx1993_tests_str})\n")
-endif()
+# Build trees configured with an older pin still hold gfx1993's test registrations, and
+# CMake doesn't regenerate those files once gfx1993 stops adding its tests directory, so
+# ctest would list 11 gfx1993 tests that were never built. Remove the leftovers, and the
+# CTestCustom.cmake that used to hide them.
+file(REMOVE ${CMAKE_BINARY_DIR}/CTestCustom.cmake
+            ${gfx1993_BINARY_DIR}/tests/CTestTestfile.cmake
+            ${gfx1993_BINARY_DIR}/examples/CTestTestfile.cmake)
