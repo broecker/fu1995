@@ -287,6 +287,9 @@ void ViewerPanel::recordings(Viewer &v) {
       ImGui::PushID(static_cast<int>(i));
       if (ImGui::Selectable(label, r.name == current)) {
         try {
+          // Recorded tracks leave the defined boundary. Let's mirror the
+          // terrain.
+          v.args.render.mirror = true;
           v.startReplay(r.name);
           status_.clear();
         } catch (const std::exception &e) {
