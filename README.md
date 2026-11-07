@@ -248,6 +248,15 @@ fly and gives suggestions. No idea yet how to even approach this.
 
 - Create a custom terrains. I rally want Reid-Hillview and Samedan (CH) in it.
 
+## AI Declaration
+
+I used Claude 5.5 extensively to write decode the original data and write the
+viewer. My gfx1993 library was mostly written by hand over the last couple of
+years but even here Claude helped my recently to write unit tests and improve
+render performance.
+
+No AI art is included in this project.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
