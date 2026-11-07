@@ -1,5 +1,6 @@
 #include "GameCatalog.h"
 
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -70,6 +71,46 @@ SceneItem GameCatalog::area(const std::string &file,
   item.rebuild = build;
   item.key = areaKey(file);
   return item;
+}
+
+const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
+  if (recordingList_) return *recordingList_;
+  recordingList_.emplace();
+  std::vector<std::string> paths = files_.list("RECORD");
+  for (const std::string &path : files_.list("GENPILE")) // hoop ghosts
+    if (path.size() > 4 && (path.compare(path.size() - 4, 4, ".REC") == 0 ||
+                            path.compare(path.size() - 4, 4, ".rec") == 0))
+      paths.push_back(path);
+  for (const std::string &path : paths) {
+    const auto slash = path.find_last_of("/\\");
+    const std::string name =
+        slash == std::string::npos ? path : path.substr(slash + 1);
+    try {
+      auto r = std::make_shared<const Recording>(
+          Recording::parse(files_.read(path), name));
+      recordingList_->push_back(
+          {name, r->area, r->aircraft, r->endTime() - r->startTime()});
+      recordings_[name] = std::move(r);
+    } catch (const FormatError &) {
+      // SUPER.DMO: another format
+    }
+  }
+  return *recordingList_;
+}
+
+std::shared_ptr<const Recording>
+GameCatalog::recording(const std::string &name) const {
+  recordings();
+  std::string upper = name;
+  for (auto &c : upper)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  for (const auto &[key, r] : recordings_) {
+    std::string k = key;
+    for (auto &c : k)
+      c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (k == upper) return r;
+  }
+  return nullptr;
 }
 
 SceneItem GameCatalog::tile(const std::string &file, int t,

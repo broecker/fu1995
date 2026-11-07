@@ -47,6 +47,10 @@ SceneRenderer::SceneRenderer(int width, int height)
   unlit_ = std::make_shared<gfx1993::InputColorShader>();
   edgeColor_ = std::make_shared<gfx1993::SingleColorShader>(
       glm::vec4(0.05f, 0.05f, 0.08f, 1.f));
+  trackDone_s_ = std::make_shared<gfx1993::SingleColorShader>(
+      glm::vec4(1.f, 0.85f, 0.1f, 1.f)); // flown: amber
+  trackTodo_s_ = std::make_shared<gfx1993::SingleColorShader>(
+      glm::vec4(0.95f, 0.95f, 1.f, 1.f)); // to come: white
 }
 
 std::shared_ptr<gfx1993::Texture>
@@ -66,14 +70,10 @@ SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
 }
 
 void SceneRenderer::clear() {
-  vertices_.clear();
-  groups_.clear();
-  edges_.clear();
-  lineVertices_.clear();
-  lines_.clear();
+  mesh_ = {};
+  hasMesh_ = false;
   textures_
       .clear(); // keyed by address: only valid for the current mesh's images
-  meshTriangles_ = 0;
   terrain_.reset();
   tiles_.clear();
   inPlace_.clear();
@@ -168,10 +168,10 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
   }
 }
 
-void SceneRenderer::setMesh(const Mesh &mesh) {
-  clear();
-  vertices_.reserve(mesh.triangles.size() * 3);
-  meshTriangles_ = mesh.triangles.size();
+void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
+  out = {};
+  out.vertices.reserve(mesh.triangles.size() * 3);
+  out.triangles = mesh.triangles.size();
   const bool perVertexColor = mesh.vertexColors.size() == mesh.positions.size();
   std::set<std::pair<uint32_t, uint32_t>> seen;
   auto rgba = [](Rgba c) {
@@ -179,12 +179,12 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   };
 
   // Group 0: untextured; then one group per textured material.
-  groups_.resize(1);
+  out.groups.resize(1);
   std::vector<int> groupOfMaterial(mesh.materials.size(), 0);
   for (size_t m = 0; m < mesh.materials.size(); ++m) {
     if (auto tex = toTexture(mesh.materials[m].texture)) {
-      groupOfMaterial[m] = static_cast<int>(groups_.size());
-      groups_.push_back({tex, {}});
+      groupOfMaterial[m] = static_cast<int>(out.groups.size());
+      out.groups.push_back({tex, {}});
     }
   }
 
@@ -194,22 +194,24 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
     const bool validMaterial =
         t.material >= 0 &&
         static_cast<size_t>(t.material) < mesh.materials.size();
-    DrawGroup &group = groups_[validMaterial ? groupOfMaterial[t.material] : 0];
+    DrawGroup &group =
+        out.groups[validMaterial ? groupOfMaterial[t.material] : 0];
     for (int k = 0; k < 3; ++k) {
       const uint32_t src = t.v[k];
       const Vec3 &p = mesh.positions.at(src);
       const Rgba c = perVertexColor ? mesh.vertexColors[src] : t.color;
       gfx1993::Vertex v(glm::vec4(p.x, p.y, p.z, 1.f), glm::vec3(0.f), rgba(c),
                         glm::vec2(t.uv[k][0], t.uv[k][1]));
-      group.indices.push_back(static_cast<unsigned int>(vertices_.size()));
-      vertices_.push_back(v);
+      group.indices.push_back(static_cast<unsigned int>(out.vertices.size()));
+      out.vertices.push_back(v);
     }
-    const unsigned int base = static_cast<unsigned int>(vertices_.size() - 3);
+    const unsigned int base =
+        static_cast<unsigned int>(out.vertices.size() - 3);
     for (int k = 0; k < 3; ++k) {
       const uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
       if (seen.insert({std::min(a, b), std::max(a, b)}).second) {
-        edges_.push_back(base + k);
-        edges_.push_back(base + (k + 1) % 3);
+        out.edges.push_back(base + k);
+        out.edges.push_back(base + (k + 1) % 3);
       }
     }
   }
@@ -217,10 +219,42 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   for (const auto &l : mesh.lines) {
     for (uint32_t src : l.v) {
       const Vec3 &p = mesh.positions.at(src);
-      lines_.push_back(static_cast<unsigned int>(lineVertices_.size()));
-      lineVertices_.emplace_back(glm::vec4(p.x, p.y, p.z, 1.f), rgba(l.color));
+      out.lines.push_back(static_cast<unsigned int>(out.lineVertices.size()));
+      out.lineVertices.emplace_back(glm::vec4(p.x, p.y, p.z, 1.f),
+                                    rgba(l.color));
     }
   }
+}
+
+void SceneRenderer::setMesh(const Mesh &mesh) {
+  clear();
+  buildMesh(mesh, mesh_);
+  hasMesh_ = true;
+}
+
+void SceneRenderer::setActor(const Mesh &mesh) {
+  buildMesh(mesh, actor_);
+  hasActor_ = true;
+}
+
+void SceneRenderer::setActorTransform(const glm::mat4 &model, bool visible) {
+  actorModel_ = model;
+  actorVisible_ = visible;
+}
+
+void SceneRenderer::setTrack(std::vector<glm::vec3> points) {
+  trackVertices_.clear();
+  for (const auto &p : points)
+    trackVertices_.emplace_back(glm::vec4(p, 1.f), glm::vec4(1.f));
+  trackDone_ = 0;
+}
+
+void SceneRenderer::clearOverlay() {
+  actor_ = {};
+  hasActor_ = actorVisible_ = false;
+  trackVertices_.clear();
+  trackDone_ = 0;
+  dropLine_.reset();
 }
 
 void SceneRenderer::render(const OrbitCamera &camera,
@@ -246,9 +280,10 @@ void SceneRenderer::render(const OrbitCamera &camera,
   stats_ = {};
   if (terrain_) {
     drawTerrain(camera, view, projection, options);
+    drawOverlay(options);
   } else {
-    stats_.triangles = meshTriangles_;
-    drawMesh(options);
+    stats_.triangles = mesh_.triangles;
+    if (hasMesh_) drawMesh(mesh_, options);
   }
 }
 
@@ -320,27 +355,67 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   surface_->hazeEnd = 0.f;
 }
 
-void SceneRenderer::drawMesh(const RenderOptions &options) {
+void SceneRenderer::drawMesh(const MeshBuffers &m,
+                             const RenderOptions &options) {
   if (!options.wireframe || options.lighting) {
     config_.fragmentShader = surface_;
-    for (const auto &g : groups_) {
+    for (const auto &g : m.groups) {
       if (g.indices.empty()) continue;
       surface_->texture = options.textures ? g.texture : nullptr;
-      rasterizer_.drawTriangles(config_, vertices_, g.indices);
+      rasterizer_.drawTriangles(config_, m.vertices, g.indices);
     }
     surface_->texture = nullptr;
   }
-  if (!lines_.empty()) {
+  if (!m.lines.empty()) {
     config_.fragmentShader = unlit_;
-    rasterizer_.drawLines(config_, lineVertices_, lines_);
+    rasterizer_.drawLines(config_, m.lineVertices, m.lines);
   }
-  if (options.wireframe && !edges_.empty()) {
+  if (options.wireframe && !m.edges.empty()) {
     config_.fragmentShader =
         options.lighting
             ? std::static_pointer_cast<gfx1993::FragmentShader>(edgeColor_)
             : std::static_pointer_cast<gfx1993::FragmentShader>(unlit_);
-    rasterizer_.drawLines(config_, vertices_, edges_);
+    rasterizer_.drawLines(config_, m.vertices, m.edges);
   }
+}
+
+// The replayed aircraft and its track, over whatever else is drawn.
+void SceneRenderer::drawOverlay(const RenderOptions &options) {
+  if (trackVertices_.size() >= 2) {
+    const size_t n = trackVertices_.size();
+    const size_t done = std::min(trackDone_, n - 1);
+    trackDoneIdx_.clear();
+    trackTodoIdx_.clear();
+    for (size_t i = 0; i + 1 < n; ++i) {
+      auto &list = i < done ? trackDoneIdx_ : trackTodoIdx_;
+      list.push_back(static_cast<unsigned int>(i));
+      list.push_back(static_cast<unsigned int>(i + 1));
+    }
+    transform_->modelMatrix = glm::mat4(1.f);
+    if (!trackDoneIdx_.empty()) {
+      config_.fragmentShader = trackDone_s_;
+      rasterizer_.drawLines(config_, trackVertices_, trackDoneIdx_);
+    }
+    if (!trackTodoIdx_.empty()) {
+      config_.fragmentShader = trackTodo_s_;
+      rasterizer_.drawLines(config_, trackVertices_, trackTodoIdx_);
+    }
+  }
+  if (dropLine_) {
+    const gfx1993::VertexList v{
+        gfx1993::Vertex(glm::vec4(dropLine_->first, 1.f), glm::vec4(1.f)),
+        gfx1993::Vertex(glm::vec4(dropLine_->second, 1.f), glm::vec4(1.f))};
+    const gfx1993::IndexList idx{0, 1};
+    transform_->modelMatrix = glm::mat4(1.f);
+    config_.fragmentShader = trackTodo_s_;
+    rasterizer_.drawLines(config_, v, idx);
+  }
+  if (hasActor_ && actorVisible_) {
+    transform_->modelMatrix = actorModel_;
+    drawMesh(actor_, options);
+    stats_.triangles += actor_.triangles;
+  }
+  transform_->modelMatrix = glm::mat4(1.f);
 }
 
 // Sky gradient by elevation of the view ray through each row: one colour per

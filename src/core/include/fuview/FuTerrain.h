@@ -17,8 +17,9 @@
 // meet at the edges, so fuview builds its own coarser levels by subsampling the
 // 65x65 heights; those meet exactly between tiles at the same level.
 //
-// Not yet known: the units of tile size and height. TerrainOptions makes both
-// adjustable; the defaults are guesses.
+// Scale, from the game itself (docs/FORMATS.md): a texel is 3 m, so a tile is
+// 768 m, and a height step is s texels, where s is the header's fifth value
+// (1.0 ... 2.0 per area). TerrainOptions can override both.
 
 #include <cstdint>
 #include <optional>
@@ -33,10 +34,12 @@
 namespace fu93::fuview {
 
 struct TerrainOptions {
-  // Metres per tile edge: 256 texels at about 3.4 m, measured from the
-  // airfields' runways against their real lengths (docs/FORMATS.md).
-  float tileSize = 870.f;
-  float heightScale = 4.f; // metres per height unit (guess)
+  // Metres per tile edge: 256 texels of 3 m, as in FLIGHT.EXE.
+  static constexpr float kGameTileSize = 768.f;
+  float tileSize = kGameTileSize;
+  // Metres per height step; 0 = the game's: the area's height unit (s
+  // texels) at this tile size.
+  float heightScale = 0.f;
   int lod = 0; // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
   int lodCount =
       3; // areas: detail levels per tile, each halving the resolution
@@ -55,8 +58,11 @@ struct TerrainTile {
 // on the middle of the grid.
 struct TerrainArea {
   std::string name;
+  int index = -1; // 0..5 for CATnnLG, else -1
   int columns = 0, rows = 0;
   float tileSize = 0;
+  float heightUnit = 1;  // the header's s: texels per height step
+  float heightStep = 0;  // metres per height step in this mesh
   int airfieldTile = -1; // the tile with the runway, if known
   std::vector<TerrainTile> tiles;
 
@@ -126,9 +132,17 @@ public:
   std::string displayName() const;
   // The tile with the runway, or -1 if not known for this file.
   int airfieldTile() const;
+  // 0..5 for CATnnLG, else -1 (SM files cover only the airfield).
+  int index() const;
   int columns() const { return columns_; }
   int rows() const { return rows_; }
   int tileCount() const { return tiles_; }
+  // The header's fifth value (16.16): height steps are this many texels
+  // tall. 1.0 (Sky Bryce, Dinan) to 2.0 (Denali).
+  float heightUnit() const { return heightUnit_; }
+  // Metres per height step for these options (TerrainOptions::heightScale,
+  // or heightUnit texels at the options' tile size).
+  float heightStep(const TerrainOptions &o) const;
   const Palette &palette() const { return palette_; }
 
   // As stored in the file.
@@ -150,6 +164,7 @@ private:
   ResFile res_;
   Palette palette_{};
   int columns_ = 0, rows_ = 0, tiles_ = 0;
+  float heightUnit_ = 1.f;
 };
 
 } // namespace fu93::fuview

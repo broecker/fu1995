@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "fuview/FuModel.h"
+#include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 #include "fuview/LgImage.h"
@@ -529,6 +530,129 @@ void testArea() {
         last.v[0] == second.triangles.back().v[0] + second.positions.size());
 }
 
+// A recording: 18-byte header, then blocks of 50 80-byte slots with samples
+// from the front, status records from the back and two counters at +4000.
+struct RecSample {
+  double t, x, y, z;
+  double heading; // degrees, 0 = north, 90 = east
+  double vx, vy, vz;
+};
+
+void recBlock(Writer &w, const std::vector<RecSample> &samples,
+              int statusSlots) {
+  const size_t start = w.pos();
+  for (const auto &s : samples) {
+    w.fix(s.t);
+    w.vec(s.x, s.y, s.z);
+    const double h = s.heading * 3.14159265358979 / 180.0;
+    // Rows: right, forward, up; stored about 1.6% short, as in the game.
+    const double k = 0.984;
+    w.vec(std::cos(h) * k, -std::sin(h) * k, 0);
+    w.vec(std::sin(h) * k, std::cos(h) * k, 0);
+    w.vec(0, 0, k);
+    w.vec(s.vx, s.vy, s.vz);
+    w.fix(0.25);
+    w.fix(-0.5);
+    w.fix(0);
+    w.fix(2400);
+  }
+  // Stale slots (left over from an earlier flight), then the status records.
+  while (w.pos() < start + (50 - statusSlots) * 80) w.u32(0xdeadbeef);
+  for (int i = 0; i < statusSlots; ++i) {
+    w.fix(samples.front().t + i);
+    for (int v = 1; v < 20; ++v) w.u32(static_cast<uint32_t>(v));
+  }
+  w.u32(static_cast<uint32_t>(50 - statusSlots));
+  w.u32(static_cast<uint32_t>(samples.size() - 1));
+}
+
+void testRecording() {
+  Writer w;
+  const uint8_t header[18] = {1, 2,  0, 0, 0, 3,  0, 0, 0,
+                              0, 36, 0, 0, 0, 54, 0, 0, 0};
+  for (uint8_t b : header) w.u8(b);
+  recBlock(w,
+           {{0.0, 100, -200, 50, 90, 40, 0, 0},
+            {0.5, 120, -200, 50, 90, 40, 0, 0},
+            {1.0, 140, -200, 52, 0, 0, 40, 0}},
+           2);
+  recBlock(w, {{1.5, 140, -180, 54, 0, 0, 40, 0}}, 1);
+  const Recording r = Recording::parse(w.b, "DEMO.99");
+  CHECK(r.area == 2 && r.aircraft == 3 && r.width == 36 && r.depth == 54);
+  CHECK(r.samples.size() == 4 && r.status.size() == 3);
+  CHECK(near(r.startTime(), 0.f) && near(r.endTime(), 1.5f));
+  const RecordingSample &s0 = r.samples[0];
+  CHECK(near(s0.position, {100, -200, 50}) && near(s0.velocity, {40, 0, 0}));
+  CHECK(near(s0.axes[1], {1, 0, 0}));  // heading east: forward = +x
+  CHECK(near(s0.axes[0], {0, -1, 0})); // right wing south
+  CHECK(near(s0.axes[2], {0, 0, 1}));
+  CHECK(near(s0.controls[0], 0.25f) && near(s0.controls[1], -0.5f) &&
+        near(s0.rpm, 2400.f));
+  CHECK(near(r.status[1].time, 1.f) && r.status[0].raw[5] == 5);
+
+  // Between samples: on the straight segment exactly halfway; the turn
+  // between 1.0 and 1.5 s slerps the heading.
+  CHECK(near(r.at(0.25f).position, {110, -200, 50}));
+  const RecordingSample mid = r.at(0.75f);
+  const float yaw = std::atan2(mid.axes[1].x, mid.axes[1].y) * 57.29578f;
+  CHECK(std::abs(yaw - 45.f) < 0.1f);
+  CHECK(near(r.at(-5.f).position, s0.position));
+  CHECK(near(r.at(99.f).position, r.samples.back().position));
+
+  // Game metres to the area mesh: 768 m tiles, x east from the north-west
+  // corner, y north (negative inside the area), z up.
+  TerrainArea a;
+  a.columns = 6;
+  a.rows = 9;
+  a.tileSize = 768.f;
+  a.heightUnit = 1.25f;
+  a.heightStep = 1.25f * 3.f;
+  CHECK(r.matches(a));
+  CHECK(near(gameToArea(a, {0, 0, 0}), {-2304, 0, -3456}));
+  CHECK(near(gameToArea(a, {768, -768, 30}), {-1536, 30, -2688}));
+  // Twice the tile size and a doubled height step: everything doubles.
+  a.tileSize = 1536.f;
+  a.heightStep = 7.5f;
+  CHECK(near(gameToArea(a, {768, -768, 30}), {-3072, 60, -5376}));
+  std::swap(a.columns, a.rows);
+  CHECK(!r.matches(a));
+  CHECK(near(r.origin(a), {0, 0, 0}));
+  // Recorded on the SM file's 3 x 3 tiles around the airfield (tile 26 of a
+  // 6 x 9 grid: column 2, row 4): its origin is one tile up and left of that.
+  Recording sm = r;
+  sm.width = sm.depth = 18;
+  a.columns = 6;
+  a.rows = 9;
+  a.airfieldTile = 26;
+  CHECK(sm.onAirfieldTiles() && near(sm.origin(a), {768, -2304, 0}));
+  CHECK(near(gameDirection({1, 2, 3}), {1, 3, -2}));
+
+  // Not recordings.
+  Bytes bad = w.b;
+  bad[0] = 2;
+  CHECK(throwsFormatError([&] { Recording::parse(bad, "SUPER.DMO"); }));
+  CHECK(throwsFormatError([] { Recording::parse(Bytes(100, 0), "short"); }));
+  Bytes counts = w.b;
+  counts[18 + 4004] = 60; // last sample slot past the block
+  CHECK(throwsFormatError([&] { Recording::parse(counts, "bad"); }));
+  // Wrapping: a 100 x 100 m area repeats every 200 m.
+  Recording wrapped;
+  for (float x : {150.f, 190.f, 30.f, 70.f, 190.f}) {
+    RecordingSample s;
+    s.position = {x, -10.f, 0.f};
+    wrapped.samples.push_back(s);
+  }
+  wrapped.samples[3].position.y = -195.f; // and north past y = 0
+  wrapped.samples[4].position.y = -10.f;
+  CHECK(wrapped.unwrap(100.f, 100.f) == 4);
+  CHECK(near(wrapped.samples[2].position.x, 230.f) &&
+        near(wrapped.samples[3].position, {270.f, 5.f, 0.f}) &&
+        near(wrapped.samples[4].position, {190.f, -10.f, 0.f}));
+
+  CHECK(std::string(aircraftName(4)) == "Grob G103 Twin II" &&
+        aircraftModel(4) == 0x1a94);
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -555,8 +679,10 @@ void testGameData() {
   for (int k = 0; k < 5; ++k)
     CHECK(lib.load(static_cast<uint16_t>(ModelLibrary::kFirstModel + k))
               .triangles.size() == size_t(expected[k]));
+  const float heightUnits[6] = {2.f, 1.75f, 1.25f, 1.5f, 1.f, 1.f};
   for (int s = 0; s < 6; ++s) {
     Scenery sc(files.openRes(sceneryFileName(std::to_string(s))));
+    CHECK(sc.index() == s && near(sc.heightUnit(), heightUnits[s]));
     CHECK(sc.tileCount() == sc.columns() * sc.rows());
     CHECK(sc.airfieldTile() == sceneryLocation(s).airfieldTile);
     CHECK(sc.area().airfieldTile == sc.airfieldTile());
@@ -583,8 +709,51 @@ void testGameData() {
     }
     CHECK(mismatches == 0);
   }
-  std::printf("game data: %zu models, %zu triangles, 6 sceneries\n",
-              lib.models().size(), triangles);
+
+  // Recordings: everything in RECORD but SUPER.DMO decodes, and each tow
+  // plane starts parked on its area's runway: on the ground of the mesh.
+  int recordings = 0;
+  for (const std::string &path : files.list("RECORD")) {
+    const bool super = path.find("SUPER.DMO") != std::string::npos ||
+                       path.find("super.dmo") != std::string::npos;
+    try {
+      const Recording r = Recording::parse(files.read(path), path);
+      CHECK(!super && r.area < 6 && r.aircraft < 5);
+      ++recordings;
+    } catch (const FormatError &) {
+      CHECK(super);
+    }
+  }
+  CHECK(recordings == 55); // 37 demos, 11 saved flights, 7 tow paths
+  int hoops = 0;
+  for (const std::string &path : files.list("GENPILE"))
+    if (path.size() > 4 && (path.substr(path.size() - 4) == ".REC" ||
+                            path.substr(path.size() - 4) == ".rec")) {
+      const Recording r = Recording::parse(files.read(path), path);
+      CHECK(r.onAirfieldTiles());
+      ++hoops;
+    }
+  CHECK(hoops == 48);
+  for (int s = 0; s < 6; ++s) {
+    const std::string name = "TOWPLANE." + std::to_string(s);
+    const Recording r = Recording::parse(files.read(*files.find(name)), name);
+    CHECK(r.area == s);
+    TerrainOptions o;
+    o.lodCount = 1;
+    o.skirts = false;
+    const TerrainArea a =
+        Scenery(files.openRes(sceneryFileName(std::to_string(s)))).area(o);
+    CHECK(r.matches(a));
+    const Vec3 p = gameToArea(a, r.samples.front().position);
+    const auto ground = a.heightAt(p.x, p.z);
+    CHECK(ground && std::abs(p.y - *ground) < 2.f);
+    if (ground)
+      std::printf("  %s: %.1f m above the mesh at the start\n", name.c_str(),
+                  p.y - *ground);
+  }
+  std::printf("game data: %zu models, %zu triangles, 6 sceneries, %d "
+              "recordings\n",
+              lib.models().size(), triangles, recordings);
 }
 
 } // namespace
@@ -596,6 +765,7 @@ int main() {
   testModel();
   testScenery();
   testArea();
+  testRecording();
   testGameData();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

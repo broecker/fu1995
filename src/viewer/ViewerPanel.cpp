@@ -53,6 +53,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
     if (ImGui::Begin("fu_viewer  (F1 hides this panel)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize)) {
       scene(v);
+      recordings(v);
       performance(v, renderMs, frameMs);
       rendering(v);
       camera(v);
@@ -63,7 +64,8 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
             "Tab / arrows: next / previous item, orbit\n"
             "W wireframe  L lighting  T textures  B sky\n"
             "C culling  V level tint  M mirror  [ ] detail distance\n"
-            "R reset view  S screenshot  F1 panel  Esc/Q quit");
+            "Space pause replay  R reset view  S screenshot\n"
+            "F1 panel  Esc/Q quit");
       }
     }
     ImGui::End();
@@ -263,6 +265,106 @@ void ViewerPanel::camera(Viewer &v) {
   }
 }
 
+// Flight recordings (RECORD/*): pick one to replay it over its area.
+void ViewerPanel::recordings(Viewer &v) {
+  if (!v.catalog) return;
+  const auto &list = v.catalog->recordings();
+  if (list.empty()) return;
+  if (!ImGui::CollapsingHeader("Flight recordings",
+                               ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+
+  const std::string current = v.replay ? v.replay->name : "";
+  ImGui::SetNextItemWidth(300);
+  if (ImGui::BeginCombo("##recordings",
+                        v.replay ? current.c_str() : "(choose a recording)")) {
+    for (size_t i = 0; i < list.size(); ++i) {
+      const auto &r = list[i];
+      char label[128];
+      std::snprintf(label, sizeof label, "%-10s %-11s %-18s %4.0f s",
+                    r.name.c_str(), sceneryLocation(std::min(r.area, 5)).name,
+                    aircraftName(r.aircraft), r.duration);
+      ImGui::PushID(static_cast<int>(i));
+      if (ImGui::Selectable(label, r.name == current)) {
+        try {
+          v.startReplay(r.name);
+          status_.clear();
+        } catch (const std::exception &e) {
+          status_ = e.what();
+        }
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  if (!status_.empty()) ImGui::TextWrapped("%s", status_.c_str());
+  if (!v.replay) return;
+  Replay &r = *v.replay;
+  ImGui::SameLine();
+  if (ImGui::Button("stop")) {
+    v.stopReplay();
+    return;
+  }
+
+  if (!v.item().area || v.item().area->index != r.track.area) {
+    ImGui::TextDisabled("its area is not shown");
+    ImGui::SameLine();
+    if (ImGui::Button("show it")) v.startReplay(r.name, r.time);
+    return;
+  }
+
+  if (ImGui::Button(r.playing ? "pause" : "play")) r.playing = !r.playing;
+  ImGui::SameLine();
+  if (ImGui::Button("|<")) r.time = r.track.startTime();
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(200);
+  ImGui::SliderFloat("##time", &r.time, r.track.startTime(), r.track.endTime(),
+                     "%.1f s");
+  ImGui::SetNextItemWidth(140);
+  ImGui::SliderFloat("##speed", &r.speed, 0.1f, 8.f, "speed %.2fx",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::SameLine();
+  ImGui::Checkbox("follow", &r.follow);
+  ImGui::SameLine();
+  ImGui::Checkbox("chase", &r.chase);
+  ImGui::SetItemTooltip("Camera behind the aircraft, along its heading.");
+  ImGui::Checkbox("track", &r.showTrack);
+  ImGui::SetItemTooltip("Amber: flown; white: still to come; the vertical\n"
+                        "line drops to the ground under the aircraft.");
+  ImGui::SameLine();
+  ImGui::Checkbox("aircraft", &r.showAircraft);
+
+  const RecordingSample &s = r.now;
+  const float speed =
+      std::sqrt(s.velocity.x * s.velocity.x + s.velocity.y * s.velocity.y +
+                s.velocity.z * s.velocity.z);
+  ImGui::Text("%s", aircraftName(r.track.aircraft));
+  if (r.clearance)
+    ImGui::Text("%.0f m above ground, %.0f km/h (%.0f kn), %.0f rpm",
+                *r.clearance, speed * 3.6f, speed * 1.94384f, s.rpm);
+  else
+    ImGui::Text("altitude %.0f m, %.0f km/h (%.0f kn), %.0f rpm", s.position.z,
+                speed * 3.6f, speed * 1.94384f, s.rpm);
+  ImGui::TextDisabled("controls %+.2f %+.2f %+.2f (elevator, aileron, "
+                      "rudder?)",
+                      s.controls[0], s.controls[1], s.controls[2]);
+  if (r.track.onAirfieldTiles())
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "recorded on the 3x3 tiles around the airfield (the\n"
+                       "SM file); beyond them its world differs from this");
+  else if (!r.matchesArea)
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "recorded on a %gx%g-tile layout of this area:\n"
+                       "it does not meet today's ground",
+                       r.track.width / 6.0, r.track.depth / 6.0);
+  if (r.leavesArea && !v.args.render.mirror) {
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "flies beyond the area's edges");
+    ImGui::SameLine();
+    if (ImGui::Button("mirror terrain")) v.args.render.mirror = true;
+  }
+}
+
 void ViewerPanel::terrain(Viewer &v) {
   if (!ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen))
     return;
@@ -312,11 +414,34 @@ void ViewerPanel::terrain(Viewer &v) {
                    "tile %.0f m");
   rebuild |= ImGui::IsItemDeactivatedAfterEdit();
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(140);
-  ImGui::DragFloat("##heightScale", &t.heightScale, 0.05f, 0.f, 64.f,
-                   "height step %.2f m");
-  rebuild |= ImGui::IsItemDeactivatedAfterEdit();
-  ImGui::TextDisabled("tile size measured from runways; height step a guess");
+  // Height step: the game's (the area's height unit at this tile size), or
+  // set by hand.
+  bool gameHeight = t.heightScale == 0.f;
+  const float step = v.item().area ? v.item().area->heightStep : 0.f;
+  if (gameHeight) {
+    if (step > 0)
+      ImGui::Text("height step %.2f m", step);
+    else
+      ImGui::TextUnformatted("height step: game's");
+  } else {
+    ImGui::SetNextItemWidth(140);
+    ImGui::DragFloat("##heightScale", &t.heightScale, 0.05f, 0.01f, 64.f,
+                     "height step %.2f m");
+    rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+  }
+  if (ImGui::Checkbox("game's height step", &gameHeight)) {
+    t.heightScale = gameHeight ? 0.f : (step > 0 ? step : 4.f);
+    rebuild = true;
+  }
+  ImGui::SetItemTooltip("A height step is s texels (3 m each in the game),\n"
+                        "s from the area's header: 1.0 to 2.0.");
+  ImGui::SameLine();
+  if (ImGui::Button("game scale")) {
+    t.tileSize = TerrainOptions::kGameTileSize;
+    t.heightScale = 0.f;
+    rebuild = true;
+  }
+  ImGui::SetItemTooltip("768 m tiles (3 m per texel), as in FLIGHT.EXE.");
   if (rebuild) v.rebuildTerrain();
 }
 

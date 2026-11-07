@@ -78,6 +78,10 @@ Scenery::Scenery(ResFile res) : res_(std::move(res)) {
   const Bytes h = res_.load(*hdr);
   columns_ = readI32(h, 0);
   rows_ = readI32(h, 4);
+  if (h.size() >= 20) {
+    const float s = readI32(h, 16) / 65536.f;
+    if (s > 0.f && s < 64.f) heightUnit_ = s;
+  }
   if (columns_ <= 0 || rows_ <= 0 || columns_ * rows_ > 4096)
     throw FormatError(res_.name() + ": bad tile grid");
   // Count the tiles actually present (expected: columns * rows).
@@ -214,7 +218,7 @@ Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
   for (int j = 0; j < n; ++j)
     for (int i = 0; i < n; ++i)
       mesh.addVertex({offset.x + (i - (n - 1) * 0.5f) * step,
-                      offset.y + height(h, i * s, j * s) * o.heightScale,
+                      offset.y + height(h, i * s, j * s) * heightStep(o),
                       offset.z + (j - (n - 1) * 0.5f) * step});
   auto uv = [&](int i, int j) {
     return Uv{static_cast<float>(i) / (n - 1), static_cast<float>(j) / (n - 1)};
@@ -282,7 +286,10 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
   a.airfieldTile = airfieldTile();
   a.columns = columns_;
   a.rows = rows_;
+  a.index = index();
   a.tileSize = o.tileSize;
+  a.heightUnit = heightUnit_;
+  a.heightStep = heightStep(o);
   const int lods = std::clamp(o.lodCount, 1, kMaxAreaLods);
   for (int t = 0; t < tiles_; ++t) {
     TerrainTile tile;
@@ -295,7 +302,7 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
     // Deep enough to cover the largest crack, plus a little so it never shows
     // as a slit.
     const float skirt = o.skirts && lods > 1
-                            ? edgeDeviation(h, lods) * std::abs(o.heightScale) +
+                            ? edgeDeviation(h, lods) * std::abs(a.heightStep) +
                                   o.tileSize / 256.f
                             : 0.f;
     for (int lod = 0; lod < lods; ++lod) {
@@ -305,6 +312,22 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
     a.tiles.push_back(std::move(tile));
   }
   return a;
+}
+
+float Scenery::heightStep(const TerrainOptions &o) const {
+  return o.heightScale != 0.f ? o.heightScale
+                              : heightUnit_ * o.tileSize / 256.f;
+}
+
+int Scenery::index() const {
+  // Only the LG files: an SM file is a 3x3 excerpt with other coordinates.
+  const std::string stem = squashed(shortName());
+  for (int i = 0; i < kSceneryCount; ++i) {
+    char lg[16];
+    std::snprintf(lg, sizeof lg, "CAT%02dLG", i);
+    if (stem == squashed(lg)) return i;
+  }
+  return -1;
 }
 
 Bounds TerrainArea::bounds() const {

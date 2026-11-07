@@ -26,12 +26,15 @@ Status:
       A window of cells around the orbit point follows the camera, each cell
       drawing one of the area's tiles, reflected as needed; haze hides the
       window's edge.
+  - **Flight recordings:** the demo flights, tow-plane paths, saved flights and hoop
+    ghosts (`RECORD/*`, `GENPILE/HOOP*.REC`) decode: time, position, orientation,
+    velocity, controls and RPM. The viewer replays them with the aircraft flying over
+    its area.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
-- **Scale:** a tile is about 870 m across. I measured this from the airfields' runways
-  against their real lengths; see `docs/FORMATS.md`.
-- **Open:** the height unit. It is adjustable, and the default of 4 m per step is a
-  guess.
+- **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
+  height step of 3·s m with s from each area's header (3–6 m). Found in FLIGHT.EXE and
+  confirmed by the recordings; see `docs/FORMATS.md`.
 
 The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). You need your own copy of the
 game. With no game data, the viewer shows placeholder demo content (clearly labelled, not
@@ -86,10 +89,15 @@ build/bin/fu_viewer --data FlightU.iso --area denali --look-at airfield --zoom 1
 
 # Single terrain tiles (tile numbers or 'all').
 build/bin/fu_viewer --data FlightU.iso --scenery dinan --tile 28 --tile 29
-build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 870 --height-scale 4 --lod 1
+build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 768 --height-scale 4 --lod 1
 
 # Endless terrain, mirrored beyond the edges as in the game (8 cells each way).
 build/bin/fu_viewer --data FlightU.iso --area dinan --look-at airfield --mirror 8
+
+# Flight recordings: list them, replay one over its area (Space pauses).
+build/bin/fu_res recordings FlightU.iso
+build/bin/fu_viewer --data FlightU.iso --replay TOWPLANE.2
+build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chase --mirror
 
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
@@ -102,6 +110,11 @@ The window has a control panel (Dear ImGui; F1 hides it):
     on the CD, or the six areas. Picking one loads it on first use.
   - *loaded* lists what is in memory; arrows step through it. An item picked
     again is reused rather than rebuilt.
+- **Flight recordings:** pick one to replay it over its area (the area opens if
+  needed). Play/pause, time, speed, follow (orbit around the aircraft), chase (from
+  behind), the track (amber: flown, white: to come, with a line down to the ground)
+  and the aircraft. Shows height above ground, speed, RPM and the control inputs, and
+  warns when a recording was made on an older terrain layout or leaves the area.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
@@ -115,14 +128,15 @@ The window has a control panel (Dear ImGui; F1 hides it):
     a tint for the mirrored copies and haze; the Performance section then
     shows the window's centre cell and how often it was refilled;
   - number of detail levels, skirts, tile size and height step, which rebuild
-    the terrain when you release the control.
+    the terrain when you release the control; *game scale* goes back to the game's
+    768 m tiles and height step.
 
 The mouse and keys still work outside the panel:
 - **Mouse:** drag to orbit, wheel to zoom, right-drag to pan across an area.
 - **Switching:** Tab/arrow keys move between meshes.
 - **Keys:** W wireframe, L lighting, T textures, B sky, C culling, V tint tiles by detail
-  level, M mirrored terrain, `[`/`]` terrain detail distance, R reset view, S screenshot,
-  Esc/Q quit.
+  level, M mirrored terrain, `[`/`]` terrain detail distance, Space pause the replay,
+  R reset view, S screenshot, Esc/Q quit.
 
 `fu_viewer --help` lists all options. Headless runs print the same statistics.
 
@@ -140,6 +154,10 @@ build/bin/fu_res models FlightU.iso
 build/bin/fu_res export-models FlightU.iso out/            # the five aircraft
 build/bin/fu_res export-models FlightU.iso out/ all
 build/bin/fu_res export-models FlightU.iso out/ pitts 0x1aa9
+
+# Flight recordings: list them (area, aircraft, length, extent), dump one as CSV.
+build/bin/fu_res recordings FlightU.iso
+build/bin/fu_res export-track FlightU.iso DEMO.03 demo03.csv
 
 # Terrain tiles of one scenery file (all tiles unless listed).
 build/bin/fu_res export-tiles FlightU.iso denali out/ 15 38

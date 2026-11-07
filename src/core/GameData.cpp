@@ -63,6 +63,18 @@ Bytes GameFiles::read(const std::string &path) const {
   return readFile(path);
 }
 
+std::vector<std::string> GameFiles::list(const std::string &folder) const {
+  const std::string want = upper(folder);
+  std::vector<std::string> out;
+  for (const auto &[name, path] : byName_) {
+    const auto slash = path.find_last_of("/\\");
+    if (slash == std::string::npos) continue;
+    const std::string dir = path.substr(0, slash);
+    if (upper(baseName(dir)) == want) out.push_back(path);
+  }
+  return out; // byName_ is ordered by name
+}
+
 ResFile GameFiles::openRes(const std::string &name) const {
   const auto path = find(name);
   if (!path) throw std::runtime_error(name + " not found in " + source_);
