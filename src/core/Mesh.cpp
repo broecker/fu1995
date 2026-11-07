@@ -15,6 +15,37 @@ float Bounds::radius() const {
     return 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+void Bounds::extend(const Vec3 &p) {
+    min = {std::min(min.x, p.x), std::min(min.y, p.y), std::min(min.z, p.z)};
+    max = {std::max(max.x, p.x), std::max(max.y, p.y), std::max(max.z, p.z)};
+}
+
+void Bounds::extend(const Bounds &b) {
+    if (!b.valid()) return;
+    extend(b.min);
+    extend(b.max);
+}
+
+void appendMesh(Mesh &dst, const Mesh &src) {
+    const uint32_t base = static_cast<uint32_t>(dst.positions.size());
+    const int32_t materialBase = static_cast<int32_t>(dst.materials.size());
+    const bool colors = dst.vertexColors.size() == dst.positions.size() && src.vertexColors.size() == src.positions.size() &&
+                        (base == 0 || !dst.vertexColors.empty());
+    if (!colors) dst.vertexColors.clear();
+    dst.positions.insert(dst.positions.end(), src.positions.begin(), src.positions.end());
+    if (colors) dst.vertexColors.insert(dst.vertexColors.end(), src.vertexColors.begin(), src.vertexColors.end());
+    dst.materials.insert(dst.materials.end(), src.materials.begin(), src.materials.end());
+    for (Triangle t : src.triangles) {
+        for (auto &v : t.v) v += base;
+        if (t.material >= 0) t.material += materialBase;
+        dst.triangles.push_back(t);
+    }
+    for (Line l : src.lines) {
+        for (auto &v : l.v) v += base;
+        dst.lines.push_back(l);
+    }
+}
+
 bool Mesh::textured() const {
     for (const auto &m : materials)
         if (m.texture) return true;
@@ -37,10 +68,7 @@ void Mesh::addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color) {
 
 Bounds Mesh::bounds() const {
     Bounds b;
-    for (const auto &p : positions) {
-        b.min = {std::min(b.min.x, p.x), std::min(b.min.y, p.y), std::min(b.min.z, p.z)};
-        b.max = {std::max(b.max.x, p.x), std::max(b.max.y, p.y), std::max(b.max.z, p.z)};
-    }
+    for (const auto &p : positions) b.extend(p);
     return b;
 }
 

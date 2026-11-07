@@ -6,12 +6,14 @@
 
 #include <Depthbuffer.h>
 #include <Framebuffer.h>
+#include <Frustum.h>
 #include <Viewport.h>
 
 namespace fu93::fuview {
 
 gfx1993::Fragment SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
-    const glm::vec4 base = texture ? texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP) : in.color;
+    const glm::vec4 base = (texture ? texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP) : in.color) *
+                           glm::vec4(tint, 1.f);
     if (!lighting) return gfx1993::Fragment{glm::vec4(glm::vec3(base), 1.f)};
     const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
     const float light = ambient + (1.f - ambient) * diffuse;
@@ -42,15 +44,61 @@ std::shared_ptr<gfx1993::Texture> SceneRenderer::toTexture(const std::shared_ptr
     return slot;
 }
 
-void SceneRenderer::setMesh(const Mesh &mesh) {
+void SceneRenderer::clear() {
     vertices_.clear();
     groups_.clear();
     edges_.clear();
     lineVertices_.clear();
     lines_.clear();
     textures_.clear(); // keyed by address: only valid for the current mesh's images
+    meshTriangles_ = 0;
+    terrain_.reset();
+    tiles_.clear();
+    stats_ = {};
+}
+
+void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
+    clear();
+    terrain_ = std::move(area);
+    if (!terrain_) return;
+    for (const auto &tile : terrain_->tiles) {
+        TerrainTileBuffers buffers;
+        buffers.bounds = tile.bounds;
+        buffers.box.min = {tile.bounds.min.x, tile.bounds.min.y, tile.bounds.min.z};
+        buffers.box.max = {tile.bounds.max.x, tile.bounds.max.y, tile.bounds.max.z};
+        for (const Mesh &mesh : tile.lods) {
+            // Terrain uvs are per vertex, so the grid's vertices can be shared (a quarter of
+            // the vertices to transform compared with one copy per triangle corner).
+            TileLevel level;
+            const Material *material = mesh.materials.empty() ? nullptr : &mesh.materials.front();
+            const Rgba c = material ? material->color : Rgba{};
+            level.vertices.reserve(mesh.positions.size());
+            for (const Vec3 &p : mesh.positions)
+                level.vertices.emplace_back(glm::vec4(p.x, p.y, p.z, 1.f), glm::vec3(0.f),
+                                            glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f), glm::vec2(0.f));
+            std::set<std::pair<uint32_t, uint32_t>> seen;
+            for (const auto &t : mesh.triangles) {
+                for (int k = 0; k < 3; ++k) {
+                    level.vertices[t.v[k]].texcoord = {t.uv[k][0], t.uv[k][1]};
+                    level.triangles.push_back(t.v[k]);
+                    const uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
+                    if (seen.insert({std::min(a, b), std::max(a, b)}).second) {
+                        level.edges.push_back(a);
+                        level.edges.push_back(b);
+                    }
+                }
+            }
+            if (material) level.image = material->texture;
+            buffers.levels.push_back(std::move(level));
+        }
+        tiles_.push_back(std::move(buffers));
+    }
+}
+
+void SceneRenderer::setMesh(const Mesh &mesh) {
+    clear();
     vertices_.reserve(mesh.triangles.size() * 3);
-    triangleCount_ = mesh.triangles.size();
+    meshTriangles_ = mesh.triangles.size();
     const bool perVertexColor = mesh.vertexColors.size() == mesh.positions.size();
     std::set<std::pair<uint32_t, uint32_t>> seen;
     auto rgba = [](Rgba c) { return glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f); };
@@ -111,10 +159,57 @@ void SceneRenderer::render(const OrbitCamera &camera, const RenderOptions &optio
     config_.vertexShader = transform_;
     config_.depthWrite = true;
     config_.depthTest = true;
+    surface_->lightDirection = options.lightDirection;
+    surface_->lighting = options.lighting;
 
+    stats_ = {};
+    if (terrain_) {
+        drawTerrain(camera, view, projection, options);
+    } else {
+        stats_.triangles = meshTriangles_;
+        drawMesh(options);
+    }
+}
+
+void SceneRenderer::drawTerrain(const OrbitCamera &camera, const glm::mat4 &view, const glm::mat4 &projection,
+                                const RenderOptions &options) {
+    const gfx1993::Frustum frustum(projection, view);
+    const glm::vec3 e = camera.eye();
+    const Vec3 eye{e.x, e.y, e.z};
+    const int lodCount = static_cast<int>(terrain_->lodCount());
+    const float distance = options.lodDistance * terrain_->tileSize;
+    for (auto &tile : tiles_) {
+        if (options.culling && frustum.testIntersection(tile.box) == gfx1993::Frustum::OUTSIDE) {
+            ++stats_.tilesCulled;
+            continue;
+        }
+        const int lod = selectLod(tile.bounds, eye, distance, lodCount);
+        TileLevel &level = tile.levels[lod];
+        ++stats_.tilesDrawn;
+        ++stats_.tilesPerLod[lod];
+        stats_.triangles += level.triangles.size() / 3;
+
+        if (!options.wireframe || options.lighting) {
+            static const glm::vec3 kLodTints[Scenery::kMaxAreaLods] = {
+                {1.f, 1.f, 1.f}, {0.55f, 0.7f, 1.3f}, {1.35f, 0.6f, 0.55f}, {1.3f, 1.2f, 0.45f}};
+            if (options.textures && !level.texture) level.texture = toTexture(level.image);
+            surface_->texture = options.textures ? level.texture : nullptr;
+            surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
+            config_.fragmentShader = surface_;
+            rasterizer_.drawTriangles(config_, level.vertices, level.triangles);
+            surface_->texture = nullptr;
+            surface_->tint = glm::vec3(1.f);
+        }
+        if (options.wireframe) {
+            config_.fragmentShader = options.lighting ? std::static_pointer_cast<gfx1993::FragmentShader>(edgeColor_)
+                                                      : std::static_pointer_cast<gfx1993::FragmentShader>(unlit_);
+            rasterizer_.drawLines(config_, level.vertices, level.edges);
+        }
+    }
+}
+
+void SceneRenderer::drawMesh(const RenderOptions &options) {
     if (!options.wireframe || options.lighting) {
-        surface_->lightDirection = options.lightDirection;
-        surface_->lighting = options.lighting;
         config_.fragmentShader = surface_;
         for (const auto &g : groups_) {
             if (g.indices.empty()) continue;

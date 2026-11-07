@@ -15,13 +15,17 @@ Status:
   - **Models:** all 46 models in `MODELRES.RES` (the five aircraft, their variants and
     wireframes, and furniture) decode with textures. The decoder runs the programs for
     Looking Glass's 3D interpreter.
-  - **Terrain:** each tile of the six scenery areas decodes as a heightmap draped with its
-    aerial photo.
+  - **Terrain:** all six scenery areas load whole, with their tiles in place (stored row
+    by row). Each tile is a heightmap draped with its aerial photo.
+  - **Terrain rendering:**
+    - Each tile has 3 detail levels by default, each halving the resolution.
+    - Each tile's level is chosen by its distance from the camera.
+    - Tiles outside the view are culled with gfx1993's frustum test.
+    - Skirts hide cracks between neighbours drawn at different levels.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
-- **Open:**
-  - How the terrain tiles are arranged into an area.
-  - Real-world tile size and height units. Both are adjustable and default to guesses.
+- **Open:** real-world tile size and height units. Both are adjustable and default to
+  guesses.
 
 The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). You need your own copy of the
 game. With no game data, the viewer shows placeholder demo content (clearly labelled, not
@@ -67,17 +71,30 @@ build/bin/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
 build/bin/fu_viewer --data FlightU.iso --scenery 0 --tile 15 --tile 38
 build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 2048 --height-scale 4 --lod 1
 
+# A whole area (0..5), with per-tile detail levels and frustum culling.
+build/bin/fu_viewer --data FlightU.iso --area 0
+build/bin/fu_viewer --data FlightU.iso --area 3 --terrain-lods 4 --lod-distance 0.5
+build/bin/fu_viewer --data FlightU.iso --area 0 --look-at 3000,8000 --zoom 12 --pitch 12 \
+    --headless --out low.png   # low over CAT00's airfield; prints tiles drawn per level
+
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
 build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
 ```
 
-Viewer controls: drag to orbit, mouse wheel to zoom, Tab/arrow keys to switch meshes,
-W wireframe, L lighting, T textures, B sky, R reset view, S screenshot, Esc/Q quit.
-`fu_viewer --help` lists all options.
+Viewer controls:
+- **Mouse:** drag to orbit, wheel to zoom, right-drag to pan across an area.
+- **Switching:** Tab/arrow keys move between meshes.
+- **Keys:** W wireframe, L lighting, T textures, B sky, C culling, V tint tiles by detail
+  level, `[`/`]` terrain detail distance, R reset view, S screenshot, Esc/Q quit.
 
-Terrain tiles have 8192 triangles each at full detail. gfx1993's per-triangle cost
-dominates there, so `--lod 1` (2048 triangles) is noticeably faster.
+`fu_viewer --help` lists all options. For areas, the window title and the headless output
+show how many tiles were drawn at each level and how many were culled.
+
+**Speed:** a full-detail terrain tile has 8192 triangles. On terrain, gfx1993's
+per-triangle cost dominates: it shades every triangle across its thread pool, which costs
+more than it saves for small triangles. Coarser levels (`--lod-distance` below 1,
+`--terrain-lods 4`) help.
 
 ## Tools
 
@@ -90,6 +107,9 @@ build/bin/fu_res export-models FlightU.iso out/ pitts 0x1aa9
 
 # Terrain tiles of one scenery file (all tiles unless listed).
 build/bin/fu_res export-tiles FlightU.iso 0 out/ 15 38
+
+# A whole area as one mesh, at a detail level (0 = full, each step halves it).
+build/bin/fu_res export-area FlightU.iso 2 out/ 1
 
 # List / extract files on the game CD image.
 build/bin/fu_res iso-list FlightU.iso

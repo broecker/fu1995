@@ -61,6 +61,8 @@ struct Bounds {
     bool valid() const { return min.x <= max.x; }
     Vec3 center() const { return {(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2}; }
     float radius() const;
+    void extend(const Vec3 &p);
+    void extend(const Bounds &b);
 };
 
 struct Mesh {
@@ -78,6 +80,9 @@ struct Mesh {
     void addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color);
     Bounds bounds() const;
 };
+
+// Appends src to dst (vertices, triangles, lines and materials, with indices remapped).
+void appendMesh(Mesh &dst, const Mesh &src);
 
 // Clearly-labelled placeholder content so the viewer can be exercised without game data.
 Mesh makeDemoAircraft();
