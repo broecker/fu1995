@@ -1,11 +1,22 @@
-# fu1993
+# Flight Unlimited 1993
 
-Flight Unlimited 1993: asset extraction and a software-rendered viewer for **Flight
-Unlimited** (Looking Glass Technologies, 1995). The code is organised as the `fuview`
-project (library, tools and viewer). Rendering uses
-[gfx1993](https://github.com/broecker/gfx1993) as a library; everything else lives here.
+Flight Unlimited 1993: asset extraction and a software-rendered viewer for **[Flight
+Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)** (Looking Glass Technologies, 1995).
+
+![Playing back demo 26 with a the Pitts over Sedona](docs/playback.png)
+
+> Note: I got the release year wrong. Renaming is on the TODO list but not very high.
+
+The code is organised as the `fuview` project (library, tools and viewer).
+Rendering uses the [gfx1993](https://github.com/broecker/gfx1993) software
+rasterizer as a library; everything else lives here.
+
+> Required: You need the DOS Flight Unlimited CD/iso to look at these assets.
+> Nothing is included.
 
 Status:
+
+- Load and play back demos and tracks found in the ISO file.
 
 - **Working:**
   - Game files are read from a folder or straight from the CD image (ISO 9660).
@@ -208,16 +219,10 @@ clang-format -i $(git ls-files '*.cpp' '*.h')
 ## Notes on the gfx1993 dependency
 
 gfx1993 is consumed unmodified, pinned to commit `5086b82` or later. Earlier revisions need
-workarounds. These were all fixed upstream:
-- #13: undeclared glm/OpenMP dependencies;
-- #14: Tracy not optional;
-- #15: back faces dropped with culling off;
-- #16: examples and tests (and their ~0.5 GB of dependencies) configured even as a
-  subproject, and a thread-pool round trip for every triangle, which made terrain about 9×
-  slower.
+workarounds.
 
 fuview builds gfx1993 with `GFX1993_ENABLE_TRACY`, `GFX1993_BUILD_EXAMPLES` and
-`GFX1993_BUILD_TESTS` off.
+`GFX1993_BUILD_TESTS` **off**.
 
 ## Format knowledge
 
@@ -225,6 +230,23 @@ The resource-file layout and LZW variant were documented from the System Shock s
 release (Night Dive Studios, GPL-3). fuview contains its own implementation; the test
 fixtures in `tests/fixtures` were produced by the original code (see the README there).
 You need your own copy of Flight Unlimited; no game data is included.
+
+## Future Work (TODO)
+
+- The biggest (and least defined) task is to decompile and rebuild the initial
+physics engine. It is legendarily complex and all we have is the compiled code.
+Maybe we can use the existing tracks as verification for this game
+
+- The second biggest item is the virtual flight instructor that monitors how you
+fly and gives suggestions. No idea yet how to even approach this.
+
+- Add sound and controller support.
+
+- Add the FBOs.
+
+- Compile and build releases on Windows
+
+- Create a custom terrains. I rally want Reid-Hillview and Samedan (CH) in it.
 
 ## License
 
