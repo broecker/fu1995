@@ -46,7 +46,8 @@ ctest --test-dir build
 
 The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/bin`.
 
-The first configure downloads gfx1993 (pinned to a commit) and its dependencies.
+The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
+(glm, abseil, and SDL2 if it isn't installed).
 
 | CMake option | Default | |
 |---|---|---|
@@ -91,10 +92,9 @@ Viewer controls:
 `fu_viewer --help` lists all options. For areas, the window title and the headless output
 show how many tiles were drawn at each level and how many were culled.
 
-**Speed:** a full-detail terrain tile has 8192 triangles. On terrain, gfx1993's
-per-triangle cost dominates: it shades every triangle across its thread pool, which costs
-more than it saves for small triangles. Coarser levels (`--lod-distance` below 1,
-`--terrain-lods 4`) help.
+**Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
+seen from afar takes about 140 ms per frame. Coarser levels make it faster:
+`--lod-distance` below 1, or `--terrain-lods 4`.
 
 ## Tools
 
@@ -144,10 +144,17 @@ research     Python prototypes used to work the formats out
 
 ## Notes on the gfx1993 dependency
 
-gfx1993 is consumed unmodified, pinned to commit `3610070` or later. Earlier revisions need
-workarounds (undeclared glm/OpenMP dependencies, Tracy not optional, back faces dropped with
-culling off); those were fixed upstream in broecker/gfx1993#13, #14 and #15. fuview builds
-gfx1993 with `GFX1993_ENABLE_TRACY=OFF`.
+gfx1993 is consumed unmodified, pinned to commit `5086b82` or later. Earlier revisions need
+workarounds. These were all fixed upstream:
+- #13: undeclared glm/OpenMP dependencies;
+- #14: Tracy not optional;
+- #15: back faces dropped with culling off;
+- #16: examples and tests (and their ~0.5 GB of dependencies) configured even as a
+  subproject, and a thread-pool round trip for every triangle, which made terrain about 9×
+  slower.
+
+fuview builds gfx1993 with `GFX1993_ENABLE_TRACY`, `GFX1993_BUILD_EXAMPLES` and
+`GFX1993_BUILD_TESTS` off.
 
 ## Format knowledge
 
