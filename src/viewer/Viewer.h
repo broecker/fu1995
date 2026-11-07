@@ -1,0 +1,170 @@
+#pragma once
+// The viewer's state: command-line arguments, the loaded scene items and the
+// camera, shared by the headless renderer, the window and its control panel.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "OrbitCamera.h"
+#include "SceneRenderer.h"
+#include "fuview/FuTerrain.h"
+#include "fuview/Mesh.h"
+#include "fuview/MeshIO.h"
+
+namespace fu93::fuview {
+
+struct Args {
+  std::vector<std::string> files;
+  std::string data;                // game folder or CD image
+  std::vector<std::string> models; // ids, names, "aircraft" or "all"
+  std::string scenery = "0";
+  std::vector<std::string> tiles; // tile numbers or "all"
+  std::vector<std::string> areas; // whole scenery areas
+  TerrainOptions terrain;
+  std::optional<glm::vec3> lookAt; // y may be NaN: ground height there
+  bool headless = false;
+  bool demoPlane = false, demoTerrain = false;
+  std::string out = "fu_viewer.png";
+  std::string exportDir;
+  int width = 640, height = 400, scale = 2;
+  int turntable = 0;
+  int maxFrames = 0;
+  float yaw = 35, pitch = 18, zoom = 1;
+  RenderOptions render;
+};
+
+// One thing to look at: a mesh, or a whole terrain area.
+struct SceneItem {
+  Mesh mesh;
+  std::shared_ptr<const TerrainArea> area;
+  // Terrain (tiles and areas) can be rebuilt with other TerrainOptions; empty
+  // for models and mesh files.
+  std::function<SceneItem(const TerrainOptions &)> rebuild;
+  TerrainOptions builtWith;
+
+  const std::string &name() const { return area ? area->name : mesh.name; }
+  Bounds bounds() const { return area ? area->bounds() : mesh.bounds(); }
+  bool isTerrain() const { return static_cast<bool>(rebuild); }
+
+  static SceneItem of(Mesh m) {
+    SceneItem item;
+    item.mesh = std::move(m);
+    return item;
+  }
+};
+
+inline bool sameTerrainOptions(const TerrainOptions &a,
+                               const TerrainOptions &b) {
+  return a.tileSize == b.tileSize && a.heightScale == b.heightScale &&
+         a.lod == b.lod && a.lodCount == b.lodCount && a.skirts == b.skirts;
+}
+
+struct Viewer {
+  std::vector<SceneItem> items;
+  size_t current = 0;
+  SceneRenderer renderer;
+  OrbitCamera camera;
+  Args args;
+
+  Viewer(const Args &a) : renderer(a.width, a.height), args(a) {}
+
+  const SceneItem &item() const { return items[current]; }
+
+  void select(size_t index) {
+    current = index % items.size();
+    SceneItem &it = items[current];
+    if (it.isTerrain() && !sameTerrainOptions(it.builtWith, args.terrain))
+      it = rebuilt(it); // terrain options changed meanwhile
+    if (item().area)
+      renderer.setTerrain(item().area);
+    else
+      renderer.setMesh(item().mesh);
+    resetView();
+  }
+
+  void resetView() {
+    camera = OrbitCamera{};
+    camera.yaw = args.yaw;
+    camera.pitch = args.pitch;
+    camera.frame(item().bounds(), static_cast<float>(args.width) /
+                                      static_cast<float>(args.height));
+    if (args.lookAt) {
+      camera.target = *args.lookAt;
+      if (std::isnan(camera.target.y))
+        camera.target.y =
+            groundAt(camera.target).value_or(item().bounds().center().y);
+    } else if (item().area) {
+      camera.target.y = groundAt(camera.target).value_or(camera.target.y);
+    }
+    camera.zoom(1.f / args.zoom);
+  }
+
+  std::optional<float> groundAt(const glm::vec3 &p) const {
+    return item().area ? item().area->heightAt(p.x, p.z) : std::nullopt;
+  }
+
+  // Moves the orbit point across the ground, keeping it on the terrain for
+  // areas.
+  void pan(float right, float forward) {
+    const float y = glm::radians(camera.yaw);
+    const glm::vec3 r(std::cos(y), 0, -std::sin(y)),
+        f(-std::sin(y), 0, -std::cos(y));
+    camera.target += (r * right + f * forward) * camera.distance;
+    if (auto h = groundAt(camera.target)) camera.target.y = *h;
+  }
+
+  // The item rebuilt with args.terrain (keeping its rebuild function).
+  SceneItem rebuilt(const SceneItem &it) const {
+    SceneItem out = it.rebuild(args.terrain);
+    out.rebuild = it.rebuild;
+    return out;
+  }
+
+  // Rebuilds the current terrain item with args.terrain, keeping the view.
+  void rebuildTerrain() {
+    SceneItem &it = items[current];
+    if (!it.isTerrain()) return;
+    it = rebuilt(it);
+    if (it.area)
+      renderer.setTerrain(it.area);
+    else
+      renderer.setMesh(it.mesh);
+    camera.sceneRadius = std::max(it.bounds().radius(), 0.01f);
+    if (auto h = groundAt(camera.target)) camera.target.y = *h;
+  }
+
+  void render() { renderer.render(camera, args.render); }
+
+  // Writes the last rendered frame to fu_viewer_shot_NNN.png; returns the name.
+  std::string screenshot() {
+    char name[64];
+    std::snprintf(name, sizeof name, "fu_viewer_shot_%03d.png", shots++);
+    writePng(renderer.image(), name);
+    std::printf("wrote %s\n", name);
+    return name;
+  }
+  int shots = 0;
+
+  std::string statusLine() const {
+    char buf[200];
+    const FrameStats &st = renderer.stats();
+    if (item().area) {
+      std::snprintf(
+          buf, sizeof buf,
+          "%zu triangles, %d tiles (L0 %d, L1 %d, L2 %d, L3 %d), %d culled",
+          st.triangles, st.tilesDrawn, st.tilesPerLod[0], st.tilesPerLod[1],
+          st.tilesPerLod[2], st.tilesPerLod[3], st.tilesCulled);
+    } else {
+      std::snprintf(buf, sizeof buf, "%zu triangles", st.triangles);
+    }
+    return buf;
+  }
+};
+
+} // namespace fu93::fuview

@@ -1,0 +1,240 @@
+#include "ViewerPanel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include <imgui.h>
+#include <imgui_impl_sdl2.h>
+#include <imgui_impl_sdlrenderer2.h>
+
+#include "Viewer.h"
+
+namespace fu93::fuview {
+
+ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
+    : renderer_(renderer) {
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the binary
+  ImGui::StyleColorsDark();
+  ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
+  ImGui_ImplSDLRenderer2_Init(renderer);
+}
+
+ViewerPanel::~ViewerPanel() {
+  ImGui_ImplSDLRenderer2_Shutdown();
+  ImGui_ImplSDL2_Shutdown();
+  ImGui::DestroyContext();
+}
+
+void ViewerPanel::processEvent(const SDL_Event &e) {
+  ImGui_ImplSDL2_ProcessEvent(&e);
+}
+
+bool ViewerPanel::wantsMouse() const {
+  return visible && ImGui::GetIO().WantCaptureMouse;
+}
+
+bool ViewerPanel::wantsKeyboard() const {
+  return visible && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
+  renderHistory_[frames_++ % kHistory] = static_cast<float>(renderMs);
+
+  ImGui_ImplSDLRenderer2_NewFrame();
+  ImGui_ImplSDL2_NewFrame();
+  ImGui::NewFrame();
+  if (visible) {
+    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowBgAlpha(0.8f);
+    if (ImGui::Begin("fu_viewer  (F1 hides this panel)", nullptr,
+                     ImGuiWindowFlags_AlwaysAutoResize)) {
+      scene(v);
+      performance(v, renderMs, frameMs);
+      rendering(v);
+      camera(v);
+      if (v.item().isTerrain()) terrain(v);
+      if (ImGui::CollapsingHeader("Mouse and keys")) {
+        ImGui::TextUnformatted(
+            "drag: orbit   wheel: zoom   right-drag: pan (areas)\n"
+            "Tab / arrows: next / previous item, orbit\n"
+            "W wireframe  L lighting  T textures  B sky\n"
+            "C culling  V level tint  [ ] detail distance\n"
+            "R reset view  S screenshot  F1 panel  Esc/Q quit");
+      }
+    }
+    ImGui::End();
+  }
+  ImGui::Render();
+}
+
+void ViewerPanel::present() {
+  ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer_);
+}
+
+void ViewerPanel::scene(Viewer &v) {
+  ImGui::SetNextItemWidth(260);
+  char label[96];
+  std::snprintf(label, sizeof label, "%s  [%zu/%zu]", v.item().name().c_str(),
+                v.current + 1, v.items.size());
+  if (ImGui::BeginCombo("##item", label)) {
+    for (size_t i = 0; i < v.items.size(); ++i) {
+      const bool selected = i == v.current;
+      if (ImGui::Selectable(v.items[i].name().c_str(), selected) && !selected)
+        v.select(i);
+      if (selected) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prev", ImGuiDir_Left))
+    v.select(v.current + v.items.size() - 1);
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##next", ImGuiDir_Right)) v.select(v.current + 1);
+}
+
+void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
+  if (!ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  const FrameStats &st = v.renderer.stats();
+  ImGui::Text("render %.1f ms   frame %.1f ms (%.0f fps)", renderMs, frameMs,
+              frameMs > 0 ? 1000.0 / frameMs : 0.0);
+  const size_t n = std::min(frames_, kHistory);
+  float peak = 1.f;
+  for (size_t i = 0; i < n; ++i) peak = std::max(peak, renderHistory_[i]);
+  char overlay[48];
+  std::snprintf(overlay, sizeof overlay, "render ms, peak %.0f", peak);
+  ImGui::PlotLines("##render", renderHistory_.data(), static_cast<int>(n),
+                   static_cast<int>(frames_ % kHistory), overlay, 0.f,
+                   peak * 1.1f, ImVec2(300, 50));
+  ImGui::Text("%zu triangles drawn", st.triangles);
+  if (!v.item().area) return;
+
+  // Tiles per detail level: what the LOD selection and culling did.
+  const TerrainArea &area = *v.item().area;
+  ImGui::Text("%d of %zu tiles drawn, %d culled", st.tilesDrawn,
+              area.tiles.size(), st.tilesCulled);
+  if (ImGui::BeginTable("lods", 4,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                            ImGuiTableFlags_SizingFixedFit)) {
+    ImGui::TableSetupColumn("level");
+    ImGui::TableSetupColumn("grid");
+    ImGui::TableSetupColumn("tiles");
+    ImGui::TableSetupColumn("triangles per tile");
+    ImGui::TableHeadersRow();
+    for (size_t lod = 0; lod < area.lodCount(); ++lod) {
+      const int samples = 64 / (1 << lod) + 1;
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::Text("L%zu", lod);
+      ImGui::TableNextColumn();
+      ImGui::Text("%dx%d", samples, samples);
+      ImGui::TableNextColumn();
+      ImGui::Text("%d", st.tilesPerLod[lod]);
+      ImGui::TableNextColumn();
+      ImGui::Text("%zu", area.tiles.empty()
+                             ? size_t(0)
+                             : area.tiles[0].lods[lod].triangles.size());
+    }
+    ImGui::EndTable();
+  }
+}
+
+void ViewerPanel::rendering(Viewer &v) {
+  if (!ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  RenderOptions &r = v.args.render;
+  ImGui::Checkbox("lighting", &r.lighting);
+  ImGui::SameLine();
+  ImGui::Checkbox("textures", &r.textures);
+  ImGui::SameLine();
+  ImGui::Checkbox("wireframe", &r.wireframe);
+  ImGui::SameLine();
+  ImGui::Checkbox("sky", &r.sky);
+
+  // Light direction as azimuth / elevation in degrees.
+  const glm::vec3 d = glm::normalize(r.lightDirection);
+  float azimuth = glm::degrees(std::atan2(d.x, d.z));
+  float elevation = glm::degrees(std::asin(std::clamp(d.y, -1.f, 1.f)));
+  ImGui::SetNextItemWidth(140);
+  bool changed =
+      ImGui::SliderFloat("##az", &azimuth, -180.f, 180.f, "light azimuth %.0f");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(140);
+  changed |=
+      ImGui::SliderFloat("##el", &elevation, -90.f, 90.f, "elevation %.0f");
+  if (changed) {
+    const float az = glm::radians(azimuth), el = glm::radians(elevation);
+    r.lightDirection = {std::cos(el) * std::sin(az), std::sin(el),
+                        std::cos(el) * std::cos(az)};
+  }
+}
+
+void ViewerPanel::camera(Viewer &v) {
+  if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  OrbitCamera &c = v.camera;
+  ImGui::SetNextItemWidth(140);
+  ImGui::SliderFloat("##yaw", &c.yaw, -180.f, 540.f, "yaw %.0f");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(140);
+  ImGui::SliderFloat("##pitch", &c.pitch, -89.f, 89.f, "pitch %.0f");
+  ImGui::SetNextItemWidth(288);
+  ImGui::SliderFloat("##distance", &c.distance, c.sceneRadius * 0.002f,
+                     c.sceneRadius * 50.f, "distance %.1f m",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::Text("target %.0f, %.0f, %.0f m", c.target.x, c.target.y, c.target.z);
+  if (ImGui::Button("reset view")) v.resetView();
+  ImGui::SameLine();
+  if (ImGui::Button("screenshot")) status_ = "wrote " + v.screenshot();
+  if (!status_.empty()) {
+    ImGui::SameLine();
+    ImGui::TextUnformatted(status_.c_str());
+  }
+}
+
+void ViewerPanel::terrain(Viewer &v) {
+  if (!ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  RenderOptions &r = v.args.render;
+  TerrainOptions &t = v.args.terrain;
+  bool rebuild = false;
+
+  if (v.item().area) {
+    // Per frame: no rebuild needed.
+    ImGui::Checkbox("frustum culling", &r.culling);
+    ImGui::SameLine();
+    ImGui::Checkbox("tint levels", &r.showLods);
+    ImGui::SetNextItemWidth(288);
+    ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
+                       "full detail within %.2f tiles",
+                       ImGuiSliderFlags_Logarithmic);
+
+    // These change the meshes: rebuilt when the control is released.
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderInt("##levels", &t.lodCount, 1, Scenery::kMaxAreaLods,
+                     "%d detail levels");
+    rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SameLine();
+    rebuild |= ImGui::Checkbox("skirts", &t.skirts);
+  } else {
+    ImGui::SetNextItemWidth(288);
+    ImGui::SliderInt("##lod", &t.lod, 0, Scenery::kLods - 1, "level %d");
+    rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+  }
+  ImGui::SetNextItemWidth(140);
+  ImGui::DragFloat("##tileSize", &t.tileSize, 8.f, 64.f, 16384.f,
+                   "tile %.0f m");
+  rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(140);
+  ImGui::DragFloat("##heightScale", &t.heightScale, 0.05f, 0.f, 64.f,
+                   "height step %.2f m");
+  rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+  ImGui::TextDisabled("tile size and height step are guesses");
+  if (rebuild) v.rebuildTerrain();
+}
+
+} // namespace fu93::fuview

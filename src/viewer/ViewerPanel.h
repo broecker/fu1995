@@ -1,0 +1,51 @@
+#pragma once
+// Dear ImGui control panel for the viewer window: scene selection, performance
+// and level-of-detail statistics, and the render, camera and terrain settings.
+
+#include <array>
+#include <cstddef>
+#include <string>
+
+#include <SDL.h>
+
+namespace fu93::fuview {
+
+struct Viewer;
+
+class ViewerPanel {
+public:
+  ViewerPanel(SDL_Window *window, SDL_Renderer *renderer);
+  ~ViewerPanel();
+  ViewerPanel(const ViewerPanel &) = delete;
+  ViewerPanel &operator=(const ViewerPanel &) = delete;
+
+  // Passes an event to ImGui.
+  void processEvent(const SDL_Event &e);
+  // True while the pointer is over the panel or a widget is being dragged /
+  // typed into: the viewer then ignores the mouse / keyboard itself.
+  bool wantsMouse() const;
+  bool wantsKeyboard() const;
+
+  // Builds this frame's UI. renderMs is gfx1993's time for the frame,
+  // frameMs the time between frames (including presenting).
+  void build(Viewer &v, double renderMs, double frameMs);
+  // Draws the UI on top of the frame already copied to the renderer.
+  void present();
+
+  bool visible = true;
+
+private:
+  void scene(Viewer &v);
+  void performance(Viewer &v, double renderMs, double frameMs);
+  void rendering(Viewer &v);
+  void camera(Viewer &v);
+  void terrain(Viewer &v);
+
+  SDL_Renderer *renderer_;
+  static constexpr size_t kHistory = 240;
+  std::array<float, kHistory> renderHistory_{};
+  size_t frames_ = 0;
+  std::string status_;
+};
+
+} // namespace fu93::fuview
