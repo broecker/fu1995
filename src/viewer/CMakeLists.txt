@@ -1,0 +1,14 @@
+add_executable(fu_viewer
+    main.cpp
+    SceneRenderer.cpp
+)
+target_link_libraries(fu_viewer PRIVATE fuview_core gfx1993)
+target_compile_options(fu_viewer PRIVATE -Wall -Wextra)
+
+if(FUVIEW_WITH_SDL)
+    target_compile_definitions(fu_viewer PRIVATE FUVIEW_HAS_SDL)
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(fu_viewer PRIVATE SDL2::SDL2main)
+    endif()
+    target_link_libraries(fu_viewer PRIVATE SDL2::SDL2)
+endif()

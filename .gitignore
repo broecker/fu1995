@@ -66,3 +66,21 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Python
+__pycache__/
+*.pyc
+
+# Rendered images and exported meshes
+*.png
+*.ppm
+*.ply
+*.mtl
+
+# Game data and anything derived from it stays out of the repo
+*.RES
+*.res
+*.iso
+
+# ...except the synthetic test fixtures
+!tests/fixtures/*

@@ -1,0 +1,86 @@
+#pragma once
+// Renderer-independent mesh and image types shared by the decoders, exporters and viewer.
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace fuview {
+
+struct Vec3 {
+    float x = 0, y = 0, z = 0;
+};
+
+struct Rgba {
+    uint8_t r = 255, g = 255, b = 255, a = 255;
+    bool operator==(const Rgba &) const = default;
+};
+
+struct Image {
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba; // width * height * 4, row 0 at the top
+
+    Image() = default;
+    Image(int w, int h) : width(w), height(h), rgba(static_cast<size_t>(w) * h * 4, 0) {}
+    uint8_t *pixel(int x, int y) { return &rgba[(static_cast<size_t>(y) * width + x) * 4]; }
+    const uint8_t *pixel(int x, int y) const { return &rgba[(static_cast<size_t>(y) * width + x) * 4]; }
+};
+
+void writePng(const Image &img, const std::string &path);
+void writePpm(const Image &img, const std::string &path);
+// Writes PNG or PPM depending on the file extension.
+void writeImage(const Image &img, const std::string &path);
+
+using Uv = std::array<float, 2>; // texture coordinates, (0,0) = top-left texel
+
+// A surface: a flat colour, or a texture (whose average colour is stored in `color` so
+// exporters and untextured views still look right).
+struct Material {
+    std::string name;
+    Rgba color{200, 200, 200};
+    std::shared_ptr<Image> texture;
+};
+
+struct Triangle {
+    std::array<uint32_t, 3> v{};
+    Rgba color;
+    int32_t material = -1;        // index into Mesh::materials, or -1 for `color` only
+    std::array<Uv, 3> uv{};       // per corner; used when the material has a texture
+};
+
+struct Line {
+    std::array<uint32_t, 2> v{};
+    Rgba color;
+};
+
+struct Bounds {
+    Vec3 min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f};
+    bool valid() const { return min.x <= max.x; }
+    Vec3 center() const { return {(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2}; }
+    float radius() const;
+};
+
+struct Mesh {
+    std::string name;
+    std::vector<Vec3> positions;
+    std::vector<Rgba> vertexColors;            // optional: empty, or one per position
+    std::vector<Triangle> triangles;
+    std::vector<Line> lines;                   // wireframe-only models use these
+    std::vector<Material> materials;
+
+    bool textured() const;
+    uint32_t addVertex(const Vec3 &p);
+    // Adds a convex polygon (fan-triangulated) with a flat colour.
+    void addPolygon(std::span<const uint32_t> indices, Rgba color);
+    void addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color);
+    Bounds bounds() const;
+};
+
+// Clearly-labelled placeholder content so the viewer can be exercised without game data.
+Mesh makeDemoAircraft();
+Mesh makeDemoTerrain(int cells = 48, float size = 2000.f);
+
+} // namespace fuview
