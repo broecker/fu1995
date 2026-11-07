@@ -7,18 +7,25 @@ project (library, tools and viewer). Rendering uses
 
 Status:
 
-- **Done in C++:**
-  - Game files can be read straight from the CD image (ISO 9660).
-  - The Looking Glass resource container (LG Res File v2, with LZW and compound resources)
-    is implemented and verified against Looking Glass's original code.
-  - LG bitmaps and palettes decode.
-  - Meshes export to PLY and to OBJ/MTL with PNG textures.
-- **Done in Python, being ported:** the aircraft format, the 3D interpreter byte-code
-  (`research/`).
-- **Open:** how the scenery tiles are placed.
+- **Working:**
+  - Game files are read from a folder or straight from the CD image (ISO 9660).
+  - The Looking Glass resource container (LG Res File v2, with LZW and compound resources),
+    verified against Looking Glass's original code.
+  - LG bitmaps and palettes.
+  - **Models:** all 46 models in `MODELRES.RES` (the five aircraft, their variants and
+    wireframes, and furniture) decode with textures. The decoder runs the programs for
+    Looking Glass's 3D interpreter.
+  - **Terrain:** each tile of the six scenery areas decodes as a heightmap draped with its
+    aerial photo.
+  - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
+    to PLY.
+- **Open:**
+  - How the terrain tiles are arranged into an area.
+  - Real-world tile size and height units. Both are adjustable and default to guesses.
 
-The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). With no input files, the
-viewer shows placeholder demo content (clearly labelled, not game data).
+The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). You need your own copy of the
+game. With no game data, the viewer shows placeholder demo content (clearly labelled, not
+game data).
 
 ## Building (Linux)
 
@@ -42,9 +49,46 @@ The first configure downloads gfx1993 (pinned to a commit) and its dependencies.
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
+## Viewing the game
+
+`DATA` below is the game: the CD image (`FlightU.iso`) or a folder with the CD's files. An
+installed copy alone isn't enough, because the models and most scenery stay on the CD.
+
+```sh
+# The five aircraft (Tab / arrow keys switch between them).
+build/src/viewer/fu_viewer --data FlightU.iso
+
+# Particular models, by name or resource id; 'all' for every model.
+build/src/viewer/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
+
+# Terrain tiles: scenery 0..5 (CAT00LG..CAT05LG, or e.g. CAT00SM), tile numbers or 'all'.
+build/src/viewer/fu_viewer --data FlightU.iso --scenery 0 --tile 15 --tile 38
+build/src/viewer/fu_viewer --data FlightU.iso --tile 15 --tile-size 2048 --height-scale 4 --lod 1
+
+# Screenshots without a window.
+build/src/viewer/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
+build/src/viewer/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
+```
+
+Viewer controls: drag to orbit, mouse wheel to zoom, Tab/arrow keys to switch meshes,
+W wireframe, L lighting, T textures, B sky, R reset view, S screenshot, Esc/Q quit.
+`fu_viewer --help` lists all options.
+
+Terrain tiles have 8192 triangles each at full detail. gfx1993's per-triangle cost
+dominates there, so `--lod 1` (2048 triangles) is noticeably faster.
+
 ## Tools
 
 ```sh
+# Models: list them, export as OBJ (+MTL, PNG textures) and PLY.
+build/src/tools/fu_res models FlightU.iso
+build/src/tools/fu_res export-models FlightU.iso out/            # the five aircraft
+build/src/tools/fu_res export-models FlightU.iso out/ all
+build/src/tools/fu_res export-models FlightU.iso out/ pitts 0x1aa9
+
+# Terrain tiles of one scenery file (all tiles unless listed).
+build/src/tools/fu_res export-tiles FlightU.iso 0 out/ 15 38
+
 # List / extract files on the game CD image.
 build/src/tools/fu_res iso-list FlightU.iso
 build/src/tools/fu_res iso-extract FlightU.iso out/
@@ -56,25 +100,21 @@ build/src/tools/fu_res scan /path/to/FLIGHT
 build/src/tools/fu_res list FILE.RES
 build/src/tools/fu_res extract FILE.RES out/
 
-# View meshes (PLY/OBJ); with no files it shows the demo content.
+# View any PLY/OBJ files; with no files or data it shows the demo content.
 build/src/viewer/fu_viewer [mesh.ply ...]
 build/src/viewer/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
-build/src/viewer/fu_viewer --headless --turntable 12 --out spin.png mesh.ply
 ```
-
-Viewer controls: drag to orbit, mouse wheel to zoom, Tab/arrow keys to switch meshes,
-W wireframe, L lighting, B sky, R reset view, S screenshot, Esc/Q quit.
-`fu_viewer --help` lists all options.
 
 ## Layout
 
 ```
-src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, mesh/image types,
-             PLY/OBJ/PNG I/O
+src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,
+             model and terrain decoders, mesh/image types, PLY/OBJ/PNG I/O
              (no renderer dependency)
 src/tools    fu_res command-line tool
 src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
-tests        unit tests; fixtures generated with Looking Glass's original code
+tests        unit tests: container fixtures generated with Looking Glass's original code;
+             synthetic models and scenery; FU_DATA=<game> also decodes the real files
 cmake        dependency setup (gfx1993, SDL2)
 docs         FORMATS.md: what is known about the game's data formats
 research     Python prototypes used to work the formats out

@@ -5,16 +5,28 @@
 //   fu_res extract FILE.RES OUT  write every resource / sub-item to OUT as raw .bin files
 //   fu_res iso-list IMAGE.ISO    list the files on a CD image
 //   fu_res iso-extract IMAGE OUT copy every file from a CD image to OUT
+//
+// DATA below is the game: the CD image or a folder with the CD's files.
+//   fu_res models DATA                         list the 3D models
+//   fu_res export-models DATA OUT [MODEL...]   OBJ (+MTL, PNG textures) and PLY per model;
+//                                              default: the five aircraft
+//   fu_res export-tiles DATA SCENERY OUT [TILE...]  terrain tiles as OBJ (+MTL, PNG) and PLY
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <map>
 #include <string>
+#include <vector>
 
+#include "fuview/FuModel.h"
+#include "fuview/FuTerrain.h"
+#include "fuview/GameData.h"
 #include "fuview/IsoImage.h"
+#include "fuview/MeshIO.h"
 #include "fuview/ResFile.h"
 
 namespace fs = std::filesystem;
@@ -144,6 +156,80 @@ int cmdIsoExtract(const std::string &path, const std::string &outDir) {
     return 0;
 }
 
+std::string safeName(const std::string &s) {
+    std::string out;
+    for (char c : s) out.push_back(std::isalnum(static_cast<unsigned char>(c)) ? c : '_');
+    return out.empty() ? "model" : out;
+}
+
+void exportMesh(const Mesh &mesh, const fs::path &base) {
+    writeObj(mesh, base.string() + ".obj");
+    writePly(mesh, base.string() + ".ply");
+    std::printf("  %-28s %6zu triangles %5zu lines %2zu materials -> %s.{obj,ply}\n", mesh.name.c_str(),
+                mesh.triangles.size(), mesh.lines.size(), mesh.materials.size(), base.string().c_str());
+}
+
+int cmdModels(const std::string &data) {
+    GameFiles files(data);
+    ModelLibrary lib(files.openRes("MODELRES.RES"));
+    std::printf("%zu models (%zu colours in the shared colour table)\n", lib.models().size(), lib.colorTable().size());
+    for (const auto &m : lib.models()) {
+        std::printf("  0x%04x  %-8s %5u polygons %5u points%s\n", m.id, m.name.c_str(), m.polygons, m.points,
+                    m.id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount ? "  (aircraft)" : "");
+    }
+    return 0;
+}
+
+int cmdExportModels(const std::string &data, const std::string &outDir, const std::vector<std::string> &which) {
+    GameFiles files(data);
+    ModelLibrary lib(files.openRes("MODELRES.RES"));
+    std::vector<uint16_t> ids;
+    for (const auto &w : which) {
+        if (w == "all") {
+            for (const auto &m : lib.models()) ids.push_back(m.id);
+        } else if (auto id = lib.lookup(w)) {
+            ids.push_back(*id);
+        } else {
+            throw std::runtime_error("no model \"" + w + "\" (see fu_res models)");
+        }
+    }
+    if (which.empty())
+        for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k) ids.push_back(ModelLibrary::kFirstModel + k);
+    fs::create_directories(outDir);
+    int failed = 0;
+    for (uint16_t id : ids) {
+        try {
+            const Mesh mesh = lib.load(id);
+            char prefix[8];
+            std::snprintf(prefix, sizeof prefix, "%04x_", id);
+            exportMesh(mesh, fs::path(outDir) / (prefix + safeName(mesh.name)));
+        } catch (const std::exception &ex) {
+            std::fprintf(stderr, "  0x%04x: %s\n", id, ex.what());
+            ++failed;
+        }
+    }
+    return failed ? 1 : 0;
+}
+
+int cmdExportTiles(const std::string &data, const std::string &scenery, const std::string &outDir,
+                   const std::vector<std::string> &which) {
+    GameFiles files(data);
+    Scenery sc(files.openRes(sceneryFileName(scenery)));
+    std::printf("%s: %d tiles (grid %dx%d)\n", sc.name().c_str(), sc.tileCount(), sc.columns(), sc.rows());
+    std::vector<int> tiles;
+    for (const auto &w : which) tiles.push_back(std::stoi(w));
+    if (tiles.empty())
+        for (int t = 0; t < sc.tileCount(); ++t) tiles.push_back(t);
+    fs::create_directories(outDir);
+    const std::string stem = safeName(fs::path(sceneryFileName(scenery)).stem().string());
+    for (int t : tiles) {
+        char name[32];
+        std::snprintf(name, sizeof name, "_tile%02d", t);
+        exportMesh(sc.tileMesh(t), fs::path(outDir) / (stem + name));
+    }
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage:\n"
@@ -151,7 +237,14 @@ void usage() {
                  "  fu_res list FILE.RES...      list resources\n"
                  "  fu_res extract FILE.RES OUT  extract all resources as .bin files\n"
                  "  fu_res iso-list IMAGE.ISO    list the files on a CD image\n"
-                 "  fu_res iso-extract IMAGE OUT copy all files from a CD image to OUT\n");
+                 "  fu_res iso-extract IMAGE OUT copy all files from a CD image to OUT\n"
+                 "\n"
+                 "DATA = the CD image or a folder with the CD's files:\n"
+                 "  fu_res models DATA                        list the 3D models\n"
+                 "  fu_res export-models DATA OUT [MODEL...]  OBJ+MTL+PNG and PLY; MODEL = id, name or all\n"
+                 "                                            (default: the five aircraft)\n"
+                 "  fu_res export-tiles DATA SCENERY OUT [TILE...]\n"
+                 "                                            terrain tiles; SCENERY = 0..5 or CATnnLG\n");
 }
 
 } // namespace
@@ -169,6 +262,11 @@ int main(int argc, char **argv) {
         if (argc == 3 && std::strcmp(argv[1], "scan") == 0) return cmdScan(argv[2]);
         if (argc == 3 && std::strcmp(argv[1], "iso-list") == 0) return cmdIsoList(argv[2]);
         if (argc == 4 && std::strcmp(argv[1], "iso-extract") == 0) return cmdIsoExtract(argv[2], argv[3]);
+        if (argc == 3 && std::strcmp(argv[1], "models") == 0) return cmdModels(argv[2]);
+        if (argc >= 4 && std::strcmp(argv[1], "export-models") == 0)
+            return cmdExportModels(argv[2], argv[3], std::vector<std::string>(argv + 4, argv + argc));
+        if (argc >= 5 && std::strcmp(argv[1], "export-tiles") == 0)
+            return cmdExportTiles(argv[2], argv[3], argv[4], std::vector<std::string>(argv + 5, argv + argc));
     } catch (const std::exception &ex) {
         std::fprintf(stderr, "error: %s\n", ex.what());
         return 1;
