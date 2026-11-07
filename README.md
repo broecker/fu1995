@@ -40,6 +40,8 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
+The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/bin`.
+
 The first configure downloads gfx1993 (pinned to a commit) and its dependencies.
 
 | CMake option | Default | |
@@ -56,18 +58,18 @@ installed copy alone isn't enough, because the models and most scenery stay on t
 
 ```sh
 # The five aircraft (Tab / arrow keys switch between them).
-build/src/viewer/fu_viewer --data FlightU.iso
+build/bin/fu_viewer --data FlightU.iso
 
 # Particular models, by name or resource id; 'all' for every model.
-build/src/viewer/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
+build/bin/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
 
 # Terrain tiles: scenery 0..5 (CAT00LG..CAT05LG, or e.g. CAT00SM), tile numbers or 'all'.
-build/src/viewer/fu_viewer --data FlightU.iso --scenery 0 --tile 15 --tile 38
-build/src/viewer/fu_viewer --data FlightU.iso --tile 15 --tile-size 2048 --height-scale 4 --lod 1
+build/bin/fu_viewer --data FlightU.iso --scenery 0 --tile 15 --tile 38
+build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 2048 --height-scale 4 --lod 1
 
 # Screenshots without a window.
-build/src/viewer/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
-build/src/viewer/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
+build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
+build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
 ```
 
 Viewer controls: drag to orbit, mouse wheel to zoom, Tab/arrow keys to switch meshes,
@@ -81,28 +83,28 @@ dominates there, so `--lod 1` (2048 triangles) is noticeably faster.
 
 ```sh
 # Models: list them, export as OBJ (+MTL, PNG textures) and PLY.
-build/src/tools/fu_res models FlightU.iso
-build/src/tools/fu_res export-models FlightU.iso out/            # the five aircraft
-build/src/tools/fu_res export-models FlightU.iso out/ all
-build/src/tools/fu_res export-models FlightU.iso out/ pitts 0x1aa9
+build/bin/fu_res models FlightU.iso
+build/bin/fu_res export-models FlightU.iso out/            # the five aircraft
+build/bin/fu_res export-models FlightU.iso out/ all
+build/bin/fu_res export-models FlightU.iso out/ pitts 0x1aa9
 
 # Terrain tiles of one scenery file (all tiles unless listed).
-build/src/tools/fu_res export-tiles FlightU.iso 0 out/ 15 38
+build/bin/fu_res export-tiles FlightU.iso 0 out/ 15 38
 
 # List / extract files on the game CD image.
-build/src/tools/fu_res iso-list FlightU.iso
-build/src/tools/fu_res iso-extract FlightU.iso out/
+build/bin/fu_res iso-list FlightU.iso
+build/bin/fu_res iso-extract FlightU.iso out/
 
 # Survey a game directory: file kinds, and a summary of every LG resource file.
-build/src/tools/fu_res scan /path/to/FLIGHT
+build/bin/fu_res scan /path/to/FLIGHT
 
 # List / extract the resources of one file.
-build/src/tools/fu_res list FILE.RES
-build/src/tools/fu_res extract FILE.RES out/
+build/bin/fu_res list FILE.RES
+build/bin/fu_res extract FILE.RES out/
 
 # View any PLY/OBJ files; with no files or data it shows the demo content.
-build/src/viewer/fu_viewer [mesh.ply ...]
-build/src/viewer/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
+build/bin/fu_viewer [mesh.ply ...]
+build/bin/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
 ```
 
 ## Layout

@@ -13,6 +13,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Programs go to <build>/bin and libraries to <build>/lib, instead of next to their
+# CMakeLists.txt in the build tree. Set before the dependencies are added, so their
+# libraries land in lib/ too. Only when fuview is the top-level project, so a parent project
+# keeps control of its own layout.
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+endif()
+
 option(FUVIEW_WITH_SDL "Build the interactive SDL2 viewer window (headless rendering is always available)" ON)
 option(FUVIEW_BUILD_TESTS "Build fuview's unit tests" ON)
 
