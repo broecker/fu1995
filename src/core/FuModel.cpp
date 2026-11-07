@@ -190,7 +190,10 @@ private:
                 break;
             }
             case 20: walk(branch(o, readI16(b_, o + 2)), x, depth + 1, color); break; // sfcal
-            case 21: case 22: case 44: define(o, readU16(b_, o + 2), x.apply(vec(o + 4))); break;
+            case 21: case 22: define(o, readU16(b_, o + 2), x.apply(vec(o + 4))); break;
+            // 44 stores a special point outside the vertex pool: the smoke emitter (under the
+            // nose of the powered aircraft, at both wing tips of the glider). Writing it into the
+            // pool would move the vertex with the same index, which polygons after it still use.
             case 36: setUv(o, readU16(b_, o + 2), readI32(b_, o + 4), readI32(b_, o + 8)); break;
             case 37:
                 for (size_t k = 0, count = readU16(b_, o + 2); k < count; ++k) {

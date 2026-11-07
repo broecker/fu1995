@@ -147,7 +147,8 @@ Bytes buildModel(size_t *jnormAt = nullptr) {
     w.u16(38); w.u16(0); w.u16(3); w.u16(0); w.u16(2); w.u16(3);  // textured 0,2,3
     w.u16(40); w.u16(0);                                           // sub-object at x = 10
     w.vec(10, 0, 0); w.vec(1, 0, 0); w.vec(0, 1, 0); w.vec(0, 0, 1);
-    w.u16(44); w.u16(5); w.vec(0, 0, 0);                           // point 5 = origin
+    w.u16(21); w.u16(5); w.vec(0, 0, 0);                           // point 5 = origin
+    w.u16(44); w.u16(5); w.vec(7, 7, 7);                           // special point: not a vertex
     w.u16(12); w.u16(6); w.u16(5); w.fix(2);                       // point 6 = point 5 + 2 z
     w.u16(2); w.u16(5); w.u16(6);                                  // line 5-6
     w.u16(0);
@@ -187,7 +188,7 @@ void testModel() {
         CHECK(near(m.positions[t1.v[0]], {0, 0, 0}));
         CHECK(near(m.positions[t1.v[1]], {0, 0, 1}));  // FU (1, 0, 0)
         CHECK(near(m.positions[t1.v[2]], {1, 0, 1}));  // FU (1, 1, 0)
-        // The sub-object's points are moved by its origin.
+        // The sub-object's points are moved by its origin; op 44 leaves point 5 alone.
         CHECK(near(m.positions[m.lines[0].v[0]], {0, 0, 10}));
         CHECK(near(m.positions[m.lines[0].v[1]], {0, 2, 10}));
     }
