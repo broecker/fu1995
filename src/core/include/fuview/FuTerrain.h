@@ -2,10 +2,12 @@
 // Flight Unlimited scenery (CDROM/CATS/CATnnLG.RES): per-tile heightmaps and
 // aerial-photo textures. Each tile has 19 consecutive resource ids starting at
 // 0x0908 + 19 * tile:
-//   +0        app6: one 32-bit value (256 marks the airfield's row of tiles in
-//   most areas) +1 .. +7  heightmap LODs 65x65 ... 2x2: compound (bitmap
-//   header, 8-bit heights) +8 .. +16 texture mips 256x256 ... 1x1: raw 8-bit
-//   indices into the palette at 0x0800
+//   +0        app6: one 32-bit value (256 marks the airfield's row of tiles
+//             in most areas)
+//   +1 .. +7  heightmap LODs 65x65 ... 2x2: compound (bitmap header, 8-bit
+//             heights)
+//   +8 .. +16 texture mips 256x256 ... 1x1: raw 8-bit indices into the
+//             palette at 0x0800
 //
 // Tiles are stored row by row: tile t is at column t % columns, row t / columns
 // of the grid given in the header (0x0808). Neighbouring tiles share their edge
@@ -30,7 +32,9 @@
 namespace fu93::fuview {
 
 struct TerrainOptions {
-  float tileSize = 2048.f; // metres per tile edge (guess)
+  // Metres per tile edge: 256 texels at about 3.4 m, measured from the
+  // airfields' runways against their real lengths (docs/FORMATS.md).
+  float tileSize = 870.f;
   float heightScale = 4.f; // metres per height unit (guess)
   int lod = 0; // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
   int lodCount =
@@ -52,6 +56,7 @@ struct TerrainArea {
   std::string name;
   int columns = 0, rows = 0;
   float tileSize = 0;
+  int airfieldTile = -1; // the tile with the runway, if known
   std::vector<TerrainTile> tiles;
 
   Bounds bounds() const;
@@ -69,7 +74,22 @@ struct TerrainArea {
 int selectLod(const Bounds &tile, const Vec3 &eye, float distance,
               int lodCount);
 
-// "3" -> "CAT03LG.RES", "cat03sm" -> "CAT03SM.RES", "CAT03LG.RES" unchanged.
+// The six scenery areas, in file order (CAT00 ... CAT05), as named on the
+// game's "Greetings from..." screens and postcards.
+struct SceneryLocation {
+  const char *name;    // "Sedona"
+  const char *region;  // "Arizona"
+  const char *airport; // the real airfield the area is built around
+  int airfieldTile;    // its tile in the LG file (tile 4 of the SM file)
+};
+inline constexpr int kSceneryCount = 6;
+const SceneryLocation &sceneryLocation(int index); // throws out_of_range
+// "Sedona, Arizona" for CAT02LG.RES / CAT02SM.RES; empty if unknown.
+std::string sceneryDisplayName(const std::string &fileName);
+
+// "3" -> "CAT03LG.RES", "cat03sm" -> "CAT03SM.RES", "CAT03LG.RES" unchanged,
+// and a location name (case-insensitive, spaces optional): "sedona",
+// "skybryce" -> that area's LG file.
 std::string sceneryFileName(const std::string &arg);
 
 class Scenery {
@@ -85,6 +105,10 @@ public:
 
   const std::string &name() const { return res_.name(); }
   std::string shortName() const; // "CAT00LG"
+  // "Denali, Alaska (CAT00LG)", or just the short name if unknown.
+  std::string displayName() const;
+  // The tile with the runway, or -1 if not known for this file.
+  int airfieldTile() const;
   int columns() const { return columns_; }
   int rows() const { return rows_; }
   int tileCount() const { return tiles_; }

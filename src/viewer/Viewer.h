@@ -28,6 +28,7 @@ struct Args {
   std::vector<std::string> areas; // whole scenery areas
   TerrainOptions terrain;
   std::optional<glm::vec3> lookAt; // y may be NaN: ground height there
+  bool lookAtAirfield = false;     // --look-at airfield
   bool headless = false;
   bool demoPlane = false, demoTerrain = false;
   std::string out = "fu_viewer.png";
@@ -94,7 +95,11 @@ struct Viewer {
     camera.pitch = args.pitch;
     camera.frame(item().bounds(), static_cast<float>(args.width) /
                                       static_cast<float>(args.height));
-    if (args.lookAt) {
+    if (args.lookAtAirfield && item().area && item().area->airfieldTile >= 0) {
+      const Vec3 c =
+          item().area->tiles[item().area->airfieldTile].bounds.center();
+      camera.target = {c.x, groundAt({c.x, 0, c.z}).value_or(c.y), c.z};
+    } else if (args.lookAt) {
       camera.target = *args.lookAt;
       if (std::isnan(camera.target.y))
         camera.target.y =

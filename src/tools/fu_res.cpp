@@ -1,21 +1,23 @@
-// fu_res: inspect and extract Looking Glass resource files (and survey a game
-// directory).
+// fu_res: inspect and extract Looking Glass resource files, and export Flight
+// Unlimited's models and terrain.
 //
-//   fu_res scan DIR              survey every file: size, kind, LG resource
-//   summary fu_res list FILE.RES...      list resources (id, flags, type,
-//   sizes, sub-item counts) fu_res extract FILE.RES OUT  write every resource /
-//   sub-item to OUT as raw .bin files fu_res iso-list IMAGE.ISO    list the
-//   files on a CD image fu_res iso-extract IMAGE OUT copy every file from a CD
-//   image to OUT
+//   fu_res scan DIR                 survey every file: size, kind, resources
+//   fu_res list FILE.RES...         list resources (id, flags, type, sizes)
+//   fu_res extract FILE.RES OUT     write every resource / sub-item as .bin
+//   fu_res iso-list IMAGE.ISO       list the files on a CD image
+//   fu_res iso-extract IMAGE OUT    copy every file from a CD image to OUT
 //
 // DATA below is the game: the CD image or a folder with the CD's files.
-//   fu_res models DATA                         list the 3D models
-//   fu_res export-models DATA OUT [MODEL...]   OBJ (+MTL, PNG textures) and PLY
-//   per model;
-//                                              default: the five aircraft
-//   fu_res export-tiles DATA SCENERY OUT [TILE...]  terrain tiles as OBJ (+MTL,
-//   PNG) and PLY fu_res export-area DATA SCENERY OUT [LOD]  a whole area as one
-//   OBJ (+MTL, PNG per tile) and PLY
+//   fu_res models DATA              list the 3D models
+//   fu_res export-models DATA OUT [MODEL...]
+//                                   OBJ (+MTL, PNG textures) and PLY per
+//                                   model; default: the five aircraft
+//   fu_res areas DATA               list the six scenery areas
+//   fu_res export-tiles DATA AREA OUT [TILE...]
+//                                   terrain tiles as OBJ (+MTL, PNG) and PLY
+//   fu_res export-area DATA AREA OUT [LOD]
+//                                   a whole area as one OBJ (+MTL, PNG per
+//                                   tile) and PLY
 
 #include <algorithm>
 #include <cctype>
@@ -263,6 +265,25 @@ int cmdExportTiles(const std::string &data, const std::string &scenery,
   return 0;
 }
 
+int cmdAreas(const std::string &data) {
+  GameFiles files(data);
+  std::printf("area  file     location               grid    airfield\n");
+  for (int i = 0; i < kSceneryCount; ++i) {
+    const SceneryLocation &l = sceneryLocation(i);
+    const std::string file = sceneryFileName(std::to_string(i));
+    const std::string where = std::string(l.name) + ", " + l.region;
+    if (!files.find(file)) {
+      std::printf("%-5d %-8.7s %-22s (missing)\n", i, file.c_str(),
+                  where.c_str());
+      continue;
+    }
+    Scenery sc(files.openRes(file));
+    std::printf("%-5d %-8s %-22s %dx%-5d %s\n", i, sc.shortName().c_str(),
+                where.c_str(), sc.columns(), sc.rows(), l.airport);
+  }
+  return 0;
+}
+
 int cmdExportArea(const std::string &data, const std::string &scenery,
                   const std::string &outDir, int lod) {
   GameFiles files(data);
@@ -278,7 +299,7 @@ int cmdExportArea(const std::string &data, const std::string &scenery,
               area.rows);
   fs::create_directories(outDir);
   exportMesh(mesh,
-             fs::path(outDir) / (safeName(area.name) +
+             fs::path(outDir) / (safeName(sc.shortName()) +
                                  (lod ? "_lod" + std::to_string(lod) : "")));
   return 0;
 }
@@ -294,18 +315,17 @@ void usage() {
       "  fu_res iso-extract IMAGE OUT copy all files from a CD image to OUT\n"
       "\n"
       "DATA = the CD image or a folder with the CD's files:\n"
-      "  fu_res models DATA                        list the 3D models\n"
-      "  fu_res export-models DATA OUT [MODEL...]  OBJ+MTL+PNG and PLY; MODEL "
-      "= id, name or all\n"
-      "                                            (default: the five "
-      "aircraft)\n"
-      "  fu_res export-tiles DATA SCENERY OUT [TILE...]\n"
-      "                                            terrain tiles; SCENERY = "
-      "0..5 or CATnnLG\n"
-      "  fu_res export-area DATA SCENERY OUT [LOD] a whole area as one mesh; "
-      "LOD 0..3 halves the\n"
-      "                                            resolution each step "
-      "(default 0)\n");
+      "  fu_res models DATA              list the 3D models\n"
+      "  fu_res export-models DATA OUT [MODEL...]\n"
+      "                                  OBJ+MTL+PNG and PLY; MODEL = id,\n"
+      "                                  name or all (default: the aircraft)\n"
+      "  fu_res areas DATA               list the six scenery areas\n"
+      "  fu_res export-tiles DATA AREA OUT [TILE...]\n"
+      "                                  terrain tiles\n"
+      "  fu_res export-area DATA AREA OUT [LOD]\n"
+      "                                  a whole area as one mesh; LOD 0..3\n"
+      "                                  halves the resolution each step\n"
+      "AREA = 0..5, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
 } // namespace
@@ -331,6 +351,8 @@ int main(int argc, char **argv) {
     if (argc >= 4 && std::strcmp(argv[1], "export-models") == 0)
       return cmdExportModels(argv[2], argv[3],
                              std::vector<std::string>(argv + 4, argv + argc));
+    if (argc == 3 && std::strcmp(argv[1], "areas") == 0)
+      return cmdAreas(argv[2]);
     if ((argc == 5 || argc == 6) && std::strcmp(argv[1], "export-area") == 0)
       return cmdExportArea(argv[2], argv[3], argv[4],
                            argc == 6 ? std::clamp(std::atoi(argv[5]), 0, 3)

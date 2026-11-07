@@ -5,10 +5,55 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 
 namespace fu93::fuview {
 
+namespace {
+
+constexpr SceneryLocation kLocations[kSceneryCount] = {
+    {"Denali", "Alaska", "McKinley National Park Airport", 68},
+    {"Sugarloaf", "Maine", "Sugarloaf Regional Airport", 27},
+    {"Sedona", "Arizona", "Sedona Airport", 26},
+    {"Springfield", "Vermont", "Hartness State Airport", 19},
+    {"Sky Bryce", "Virginia", "Sky Bryce Airport", 22},
+    {"Dinan", "France", "Dinan-Trelivan Airfield", 28},
+};
+
+// Lower case without spaces or dashes: "Sky Bryce" -> "skybryce".
+std::string squashed(const std::string &s) {
+  std::string out;
+  for (unsigned char c : s)
+    if (std::isalnum(c)) out.push_back(static_cast<char>(std::tolower(c)));
+  return out;
+}
+
+} // namespace
+
+const SceneryLocation &sceneryLocation(int index) {
+  if (index < 0 || index >= kSceneryCount)
+    throw std::out_of_range("no scenery area " + std::to_string(index));
+  return kLocations[index];
+}
+
+std::string sceneryDisplayName(const std::string &fileName) {
+  std::string base = fileName;
+  if (const auto slash = base.find_last_of("/\\"); slash != std::string::npos)
+    base = base.substr(slash + 1);
+  if (base.size() < 5 || squashed(base.substr(0, 3)) != "cat" ||
+      !std::isdigit(static_cast<unsigned char>(base[3])) ||
+      !std::isdigit(static_cast<unsigned char>(base[4])))
+    return {};
+  const int index = (base[3] - '0') * 10 + (base[4] - '0');
+  if (index >= kSceneryCount) return {};
+  const SceneryLocation &l = kLocations[index];
+  return std::string(l.name) + ", " + l.region;
+}
+
 std::string sceneryFileName(const std::string &arg) {
+  for (int i = 0; i < kSceneryCount; ++i)
+    if (!arg.empty() && squashed(arg) == squashed(kLocations[i].name))
+      return sceneryFileName(std::to_string(i));
   if (!arg.empty() &&
       std::all_of(arg.begin(), arg.end(),
                   [](unsigned char c) { return std::isdigit(c); }) &&
@@ -71,6 +116,25 @@ IndexedImage Scenery::texture(int tile, int mip) const {
   if (px.size() != static_cast<size_t>(side) * side)
     throw FormatError("tile " + std::to_string(tile) + ": bad texture size");
   return {side, side, px};
+}
+
+std::string Scenery::displayName() const {
+  const std::string location = sceneryDisplayName(name());
+  return location.empty() ? shortName() : location + " (" + shortName() + ")";
+}
+
+int Scenery::airfieldTile() const {
+  const std::string stem = shortName();
+  for (int i = 0; i < kSceneryCount; ++i) {
+    char lg[16], sm[16];
+    std::snprintf(lg, sizeof lg, "CAT%02dLG", i);
+    std::snprintf(sm, sizeof sm, "CAT%02dSM", i);
+    if (squashed(stem) == squashed(lg))
+      return kLocations[i].airfieldTile < tiles_ ? kLocations[i].airfieldTile
+                                                 : -1;
+    if (squashed(stem) == squashed(sm)) return tiles_ == 9 ? 4 : -1;
+  }
+  return -1;
 }
 
 std::string Scenery::shortName() const {
@@ -214,7 +278,8 @@ Mesh Scenery::tileMesh(int tile, const TerrainOptions &o) const {
 
 TerrainArea Scenery::area(const TerrainOptions &o) const {
   TerrainArea a;
-  a.name = shortName();
+  a.name = displayName();
+  a.airfieldTile = airfieldTile();
   a.columns = columns_;
   a.rows = rows_;
   a.tileSize = o.tileSize;

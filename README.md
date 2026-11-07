@@ -24,8 +24,10 @@ Status:
     - Skirts hide cracks between neighbours drawn at different levels.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
-- **Open:** real-world tile size and height units. Both are adjustable and default to
-  guesses.
+- **Scale:** a tile is about 870 m across. I measured this from the airfields' runways
+  against their real lengths; see `docs/FORMATS.md`.
+- **Open:** the height unit. It is adjustable, and the default of 4 m per step is a
+  guess.
 
 The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). You need your own copy of the
 game. With no game data, the viewer shows placeholder demo content (clearly labelled, not
@@ -68,15 +70,19 @@ build/bin/fu_viewer --data FlightU.iso
 # Particular models, by name or resource id; 'all' for every model.
 build/bin/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
 
-# Terrain tiles: scenery 0..5 (CAT00LG..CAT05LG, or e.g. CAT00SM), tile numbers or 'all'.
-build/bin/fu_viewer --data FlightU.iso --scenery 0 --tile 15 --tile 38
-build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 2048 --height-scale 4 --lod 1
+# The six areas: denali, sugarloaf, sedona, springfield, skybryce, dinan
+# (or 0..5, CAT00LG..CAT05LG, CATnnSM).
+build/bin/fu_res areas FlightU.iso
 
-# A whole area (0..5), with per-tile detail levels and frustum culling.
-build/bin/fu_viewer --data FlightU.iso --area 0
-build/bin/fu_viewer --data FlightU.iso --area 3 --terrain-lods 4 --lod-distance 0.5
-build/bin/fu_viewer --data FlightU.iso --area 0 --look-at 3000,8000 --zoom 12 --pitch 12 \
-    --headless --out low.png   # low over CAT00's airfield; prints tiles drawn per level
+# A whole area, with per-tile detail levels and frustum culling.
+build/bin/fu_viewer --data FlightU.iso --area sedona
+build/bin/fu_viewer --data FlightU.iso --area springfield --terrain-lods 4 --lod-distance 0.5
+build/bin/fu_viewer --data FlightU.iso --area denali --look-at airfield --zoom 10 \
+    --pitch 20 --headless --out low.png   # prints tiles drawn per level
+
+# Single terrain tiles (tile numbers or 'all').
+build/bin/fu_viewer --data FlightU.iso --scenery dinan --tile 28 --tile 29
+build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 870 --height-scale 4 --lod 1
 
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
@@ -120,10 +126,10 @@ build/bin/fu_res export-models FlightU.iso out/ all
 build/bin/fu_res export-models FlightU.iso out/ pitts 0x1aa9
 
 # Terrain tiles of one scenery file (all tiles unless listed).
-build/bin/fu_res export-tiles FlightU.iso 0 out/ 15 38
+build/bin/fu_res export-tiles FlightU.iso denali out/ 15 38
 
 # A whole area as one mesh, at a detail level (0 = full, each step halves it).
-build/bin/fu_res export-area FlightU.iso 2 out/ 1
+build/bin/fu_res export-area FlightU.iso sedona out/ 1
 
 # List / extract files on the game CD image.
 build/bin/fu_res iso-list FlightU.iso

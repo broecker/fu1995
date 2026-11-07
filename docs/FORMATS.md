@@ -152,19 +152,30 @@ There are six scenery areas, one per `LG` file. The game names its files `catxxy
 `xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is an exact copy of the 3×3 tiles
 around the area's airfield, which is the centre tile.
 
-| file | grid (columns × rows) | tiles | airfield tile (centre of the SM copy) | header value 5 |
-|---|---|---|---|---|
-| CAT00LG | 7 × 11 | 77 | 68 | 2.0 |
-| CAT01LG | 6 × 8 | 48 | 27 | 1.75 |
-| CAT02LG | 6 × 9 | 54 | 26 | 1.25 |
-| CAT03LG | 8 × 6 | 48 | 19 | 1.5 |
-| CAT04LG | 5 × 9 | 45 | 22 | 1.0 |
-| CAT05LG | 8 × 7 | 56 | 28 | 1.0 |
-| CATnnSM | 3 × 3 | 9 | 4 | as its LG file |
+| file | location | airfield | grid (columns × rows) | tiles | airfield tile (centre of the SM copy) | header value 5 |
+|---|---|---|---|---|---|---|
+| CAT00LG | Denali, Alaska | McKinley National Park Airport | 7 × 11 | 77 | 68 | 2.0 |
+| CAT01LG | Sugarloaf, Maine | Sugarloaf Regional Airport | 6 × 8 | 48 | 27 | 1.75 |
+| CAT02LG | Sedona, Arizona | Sedona Airport | 6 × 9 | 54 | 26 | 1.25 |
+| CAT03LG | Springfield, Vermont | Hartness State Airport | 8 × 6 | 48 | 19 | 1.5 |
+| CAT04LG | Sky Bryce, Virginia | Sky Bryce Airport | 5 × 9 | 45 | 22 | 1.0 |
+| CAT05LG | Dinan, France | Dinan-Trélivan Airfield | 8 × 7 | 56 | 28 | 1.0 |
+| CATnnSM | as its LG file | | 3 × 3 | 9 | 4 | as its LG file |
 
-The game offers six locations, including Sedona, Arizona and Springfield, Vermont, but the
-files don't name them. Judging by the photos, CAT02 is probably Sedona (a runway on a
-mesa top) and CAT03 possibly Springfield (autumn forest, crossing runways).
+**Location names — known.** The files themselves don't name the areas, but the screens do:
+- `ENGPILE/SCRNRES.RES` holds six "Greetings from…" screens, ids `0x5dd`…`0x5e2`. In order
+  they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan.
+- Postcards (`0x1d6a`…`0x1d6e`) name the same places and describe their airfields. For
+  example, Sedona's airport "sits astride a mesa", and Denali's is the "McKinley camp
+  ranger station and airfield".
+- Each area's airfield photo matches the real airport:
+  - Sedona's runway sits on the mesa top.
+  - Springfield has its two crossing runways.
+  - Sky Bryce's strip is in a forested river valley.
+  - Dinan is surrounded by Breton farmland.
+  - Denali has a gravel strip by a braided river.
+- The photos are rotated so that each area's (main) runway runs left to right. Texture
+  "up" is therefore not north.
 
 The table below describes CAT00LG; the other files differ only in their counts.
 
@@ -202,9 +213,30 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - A tile becomes a grid of 64×64 quads with its 256² photo. An area places the tiles
     with x east and z south, assuming row 0 is north.
   - Coarser levels halve both the grid and the texture.
+- **Horizontal scale — measured:** about 3.4 m per texel, so a tile (256 texels) is about
+  870 m across. Each runway was measured in its area's texture and compared with the
+  airport's published length:
+
+  | area | runway | real length | texels | m per texel |
+  |---|---|---|---|---|
+  | Denali | 16/34, gravel | 914 m (3,000 ft) | ~271 | 3.37 |
+  | Sugarloaf | 17/35 | 853 m (2,800 ft) | ~247 | 3.45 |
+  | Sedona | 3/21 | 1,564 m (5,132 ft) | ~378 | 4.14 |
+  | Springfield | 11/29 | 914 m (3,000 ft) | ~273 | 3.35 |
+  | Springfield | 5/23 | 1,677 m (5,501 ft) | ~492 | 3.41 |
+  | Sky Bryce | 5/23 | 683 m (2,240 ft) | ~232 | 2.94 |
+  | Dinan | 07/25 | 835 m | ~236 | 3.54 |
+
+  - The median is 3.41 m per texel.
+  - Both Springfield runways agree with each other.
+  - Sedona and Sky Bryce are the outliers. The painted runways are only approximate, and
+    the lengths above are today's, which may differ from 1995.
+  - fuview's default tile size is 870 m.
 - **Open:**
-  - Units: the tile edge length and the height step. fuview defaults to 2048 m and 4 m,
-    which are guesses; the header's fifth value may be related.
+  - Height step: fuview defaults to 4 m per step, which is a guess.
+    - Sedona's mesa top stands 53 steps above the town below it, against roughly
+      130–170 m in reality, which suggests about 2.5–3 m per step there.
+    - The header's fifth value (1.0–2.0 per area) may scale heights per area.
   - What the 16×16, 64×64 and 256×256 grids, app1, app2 and app7 hold.
 
 ## Other files
