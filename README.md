@@ -51,6 +51,8 @@ The format notes are in [`docs/FORMATS.md`](docs/FORMATS.md). You need your own 
 game. With no game data, the viewer shows placeholder demo content (clearly labelled, not
 game data).
 
+![Decathlon Pulling a Loop](docs/decathlon_loop.png)
+
 ## Building (Linux)
 
 Requirements: CMake 3.24+, a C++20 compiler (GCC 11+ or Clang 14+), git. For the
