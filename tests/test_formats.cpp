@@ -233,7 +233,9 @@ void testModel() {
     }
 }
 
-Bytes scenery(int columns, int rows) {
+// Heights are i + 2j + tile, or with `continuous` a ramp over the whole area so that
+// neighbouring tiles share their edges as in the game.
+Bytes scenery(int columns, int rows, bool continuous = false) {
     ResBuilder rb;
     Bytes pal(768, 0);
     pal[3 * 7] = 10; pal[3 * 7 + 1] = 20; pal[3 * 7 + 2] = 30;
@@ -248,7 +250,12 @@ Bytes scenery(int columns, int rows) {
         for (int lod = 0, side = 65; lod < Scenery::kLods; ++lod, side = side == 3 ? 2 : (side + 1) / 2) {
             Bytes px(static_cast<size_t>(side) * side);
             for (int j = 0; j < side; ++j)
-                for (int i = 0; i < side; ++i) px[static_cast<size_t>(j) * side + i] = static_cast<uint8_t>(i + 2 * j + t);
+                for (int i = 0; i < side; ++i) {
+                    const int step = 64 / (side - 1);
+                    const int gi = (t % columns) * 64 + i * step, gj = (t / columns) * 64 + j * step;
+                    px[static_cast<size_t>(j) * side + i] =
+                        static_cast<uint8_t>(continuous ? (gi + gj) / 2 : i + 2 * j + t);
+                }
             rb.addCompound(static_cast<uint16_t>(base + 1 + lod), 52, {bitmapHeader(side, side, side), px});
         }
         for (int mip = 0; mip < Scenery::kMips; ++mip) {
@@ -292,6 +299,72 @@ void testScenery() {
     CHECK(throwsFormatError([&] { Scenery(ResFile::fromBytes(empty.build())); }));
 }
 
+void testArea() {
+    Scenery sc(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
+    TerrainOptions o;
+    o.tileSize = 640.f;
+    o.heightScale = 1.f;
+    o.lodCount = 3;
+    const TerrainArea a = sc.area(o);
+    CHECK(a.name == "CATAREA" && a.columns == 2 && a.rows == 2 && a.tiles.size() == 4 && a.lodCount() == 3);
+    if (a.tiles.size() != 4 || a.lodCount() != 3) return;
+
+    // Row by row: tile 3 is column 1, row 1, centred at (+320, +320); full detail plus skirts.
+    const TerrainTile &t3 = a.tiles[3];
+    CHECK(t3.column == 1 && t3.row == 1);
+    for (int lod = 0; lod < 3; ++lod) {
+        const size_t n = 64 / (1u << lod) + 1;
+        CHECK(t3.lods[lod].positions.size() == n * n + 4 * n);
+        CHECK(t3.lods[lod].triangles.size() == 2 * (n - 1) * (n - 1) + 8 * (n - 1));
+    }
+    CHECK(near(t3.lods[0].positions[0], {0.f, (64 + 64) / 2.f, 0.f}));
+    CHECK(near(t3.lods[0].positions[64 * 65 + 64], {640.f, (128 + 128) / 2.f, 640.f}));
+    const Bounds b = a.bounds();
+    CHECK(near(b.min.x, -640.f) && near(b.max.x, 640.f) && near(b.min.z, -640.f) && near(b.max.z, 640.f));
+    CHECK(b.min.y < 0.f); // skirts hang below the lowest point (height 0)
+
+    // Neighbours meet exactly at every level (coarser levels subsample the full heights).
+    for (int lod = 0; lod < 3; ++lod) {
+        const int n = 64 / (1 << lod) + 1;
+        bool same = true;
+        for (int j = 0; j < n; ++j) {
+            const Vec3 &l = a.tiles[0].lods[lod].positions[static_cast<size_t>(j) * n + (n - 1)];
+            const Vec3 &r = a.tiles[1].lods[lod].positions[static_cast<size_t>(j) * n];
+            same = same && near(l, r);
+        }
+        CHECK(same);
+    }
+
+    // Ground height: exact at samples, interpolated between them, nothing outside.
+    CHECK(a.heightAt(0.f, 0.f) && near(*a.heightAt(0.f, 0.f), 64.f));
+    CHECK(a.heightAt(-625.f, -640.f) && near(*a.heightAt(-625.f, -640.f), 0.5f)); // halfway between 0 and 1
+    CHECK(!a.heightAt(700.f, 0.f) && !a.heightAt(0.f, -641.f));
+
+    // Without skirts the tiles are bare grids.
+    o.skirts = false;
+    CHECK(sc.area(o).tiles[0].lods[0].triangles.size() == 2 * 64 * 64);
+
+    // Level selection: full detail inside the distance, one level coarser per doubling.
+    Bounds box;
+    box.extend(Vec3{0, 0, 0});
+    box.extend(Vec3{10, 10, 10});
+    CHECK(selectLod(box, {5, 5, 5}, 10.f, 3) == 0);
+    CHECK(selectLod(box, {10 + 9.f, 5, 5}, 10.f, 3) == 0);
+    CHECK(selectLod(box, {10 + 15.f, 5, 5}, 10.f, 3) == 1);
+    CHECK(selectLod(box, {10 + 25.f, 5, 5}, 10.f, 3) == 2);
+    CHECK(selectLod(box, {10 + 500.f, 5, 5}, 10.f, 3) == 2); // clamped to the coarsest
+    CHECK(selectLod(box, {10 + 500.f, 5, 5}, 10.f, 1) == 0);
+
+    // appendMesh remaps vertices and materials.
+    Mesh merged;
+    appendMesh(merged, a.tiles[0].lods[2]);
+    appendMesh(merged, a.tiles[1].lods[2]);
+    const Mesh &second = a.tiles[1].lods[2];
+    CHECK(merged.positions.size() == 2 * second.positions.size() && merged.materials.size() == 2);
+    const Triangle &last = merged.triangles.back();
+    CHECK(last.material == 1 && last.v[0] == second.triangles.back().v[0] + second.positions.size());
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
     const char *data = std::getenv("FU_DATA");
@@ -320,6 +393,18 @@ void testGameData() {
         Scenery sc(files.openRes(sceneryFileName(std::to_string(s))));
         CHECK(sc.tileCount() == sc.columns() * sc.rows());
         CHECK(sc.tileMesh(0).triangles.size() == 8192);
+        // Row-by-row layout: every tile's heights continue exactly into its right and lower
+        // neighbours.
+        int mismatches = 0;
+        std::vector<IndexedImage> h;
+        for (int t = 0; t < sc.tileCount(); ++t) h.push_back(sc.heightmap(t));
+        for (int t = 0; t < sc.tileCount(); ++t) {
+            for (int k = 0; k < 65; ++k) {
+                if ((t + 1) % sc.columns() != 0 && h[t].pixels[k * 65 + 64] != h[t + 1].pixels[k * 65]) ++mismatches;
+                if (t + sc.columns() < sc.tileCount() && h[t].pixels[64 * 65 + k] != h[t + sc.columns()].pixels[k]) ++mismatches;
+            }
+        }
+        CHECK(mismatches == 0);
     }
     std::printf("game data: %zu models, %zu triangles, 6 sceneries\n", lib.models().size(), triangles);
 }
@@ -332,6 +417,7 @@ int main() {
     testBitmap();
     testModel();
     testScenery();
+    testArea();
     testGameData();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

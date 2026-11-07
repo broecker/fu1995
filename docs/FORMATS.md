@@ -146,20 +146,25 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
   no difference whether a branch's colour carries over to the code after it. fuview keeps
   the colour per path.
 
-## Scenery: `CDROM/CATS/CATxxLG.RES`, `CATxxSM.RES` — partly known
+## Scenery: `CDROM/CATS/CATxxLG.RES`, `CATxxSM.RES` — mostly known
 
-There are six scenery areas. Each `LG` file holds the detailed tiles; each `SM` file holds
-a 3×3 grid of tiles in the same format.
+There are six scenery areas, one per `LG` file. The game names its files `catxxyy.res`:
+`xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is an exact copy of the 3×3 tiles
+around the area's airfield, which is the centre tile.
 
-| file | grid (app3) | tiles |
-|---|---|---|
-| CAT00LG | 7 × 11 | 77 |
-| CAT01LG | 6 × 8 | 48 |
-| CAT02LG | 6 × 9 | 54 |
-| CAT03LG | 8 × 6 | 48 |
-| CAT04LG | 5 × 9 | 45 |
-| CAT05LG | 8 × 7 | 56 |
-| CATnnSM | 3 × 3 | 9 |
+| file | grid (columns × rows) | tiles | airfield tile (centre of the SM copy) | header value 5 |
+|---|---|---|---|---|
+| CAT00LG | 7 × 11 | 77 | 68 | 2.0 |
+| CAT01LG | 6 × 8 | 48 | 27 | 1.75 |
+| CAT02LG | 6 × 9 | 54 | 26 | 1.25 |
+| CAT03LG | 8 × 6 | 48 | 19 | 1.5 |
+| CAT04LG | 5 × 9 | 45 | 22 | 1.0 |
+| CAT05LG | 8 × 7 | 56 | 28 | 1.0 |
+| CATnnSM | 3 × 3 | 9 | 4 | as its LG file |
+
+The game offers six locations, including Sedona, Arizona and Springfield, Vermont, but the
+files don't name them. Judging by the photos, CAT02 is probably Sedona (a runway on a
+mesa top) and CAT03 possibly Springfield (autumn forest, crossing runways).
 
 The table below describes CAT00LG; the other files differ only in their counts.
 
@@ -168,29 +173,39 @@ The table below describes CAT00LG; the other files differ only in their counts.
 | app0 `0x0800` | palette |
 | app1 | a 65792-byte table (256×257 — a shading table?) |
 | app2 | four 256-byte tables |
-| app3 `0x0808` | five i32 values `(7, 11, 248, 0, 0x20000)` — likely a 7×11 grid of detailed tiles, 248 coarse grids, and a scale |
+| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04 and 210 in CAT05); `s` a 16.16 value from 1.0 to 2.0 (see the table above), largest in the most mountainous area — perhaps a height scale, **unverified** |
 | app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`) |
 | app5 | 693 textures = 77 tiles × 9 mip levels (256² … 1²) — aerial photography |
-| app6 | 77 four-byte values, one per tile |
+| app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; other values on every tile in CAT04 and CAT05 (meaning unknown there) |
 | app7 `0x0807` | 312 bytes = 26 × 12-byte records |
 
 - Each tile has 19 consecutive ids, starting with its app6 value at `0x0908 + 19·t`:
   - LOD heightmaps at `+1`…`+7`;
   - the mip chain at `+8`…`+16`;
   - `+17` and `+18` unused (no resources).
-- **Known:**
+- **Layout — known:** tiles are stored row by row. Tile `t` is at column `t % columns`,
+  row `t / columns`.
+  - Neighbouring tiles share their edge row of heights exactly. All six areas have zero
+    difference across every seam, and the photos continue across the seams.
+  - (An earlier version of these notes said that no simple arrangement fits. That was a
+    misreading of `research/tile_order.py`, whose output shows a zero difference for the
+    row-by-row order.)
+- **Coarser heightmaps:** the file's coarser heightmaps are filtered tile by tile, so they
+  are no longer exact subsamples (off by up to 12 steps) and neighbours no longer meet at
+  the edges (off by up to 10 steps). fuview subsamples the 65² heights instead; at every
+  level that gives neighbours identical edges.
+- **Also known:**
   - A heightmap's rows line up with its photo's rows: snow and bare rock sit on the high
     ground.
   - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps.
-- Implemented in `src/core/FuTerrain.cpp`. A tile becomes a 64×64-quad grid centred on
-  the origin (x east, z south — assuming row 0 is north), with the 256² photo as its
-  texture.
-- **Open questions:**
-  - Tile placement: no simple row- or column-major arrangement gives continuous seams
-    (`research/tile_order.py`). app6, app7 or the 256×256 grid probably encode it. The
-    3×3 SM files may be an easier place to start.
+- **Implementation:** `src/core/FuTerrain.cpp`.
+  - A tile becomes a grid of 64×64 quads with its 256² photo. An area places the tiles
+    with x east and z south, assuming row 0 is north.
+  - Coarser levels halve both the grid and the texture.
+- **Open:**
   - Units: the tile edge length and the height step. fuview defaults to 2048 m and 4 m,
-    which are guesses. 0x20000 in the header may be related.
+    which are guesses; the header's fifth value may be related.
+  - What the 16×16, 64×64 and 256×256 grids, app1, app2 and app7 hold.
 
 ## Other files
 

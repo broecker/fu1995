@@ -50,7 +50,8 @@ struct OrbitCamera {
         pitch = std::clamp(pitch + dpitch, -89.f, 89.f);
     }
 
-    void zoom(float factor) { distance = std::clamp(distance * factor, sceneRadius * 0.05f, sceneRadius * 50.f); }
+    // Close enough to skim over a terrain area, far enough to see all of it.
+    void zoom(float factor) { distance = std::clamp(distance * factor, sceneRadius * 0.002f, sceneRadius * 50.f); }
 
     glm::vec3 eye() const {
         const float y = glm::radians(yaw), p = glm::radians(pitch);

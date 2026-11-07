@@ -11,6 +11,7 @@
 //   fu_res export-models DATA OUT [MODEL...]   OBJ (+MTL, PNG textures) and PLY per model;
 //                                              default: the five aircraft
 //   fu_res export-tiles DATA SCENERY OUT [TILE...]  terrain tiles as OBJ (+MTL, PNG) and PLY
+//   fu_res export-area DATA SCENERY OUT [LOD]  a whole area as one OBJ (+MTL, PNG per tile) and PLY
 
 #include <algorithm>
 #include <cctype>
@@ -230,6 +231,22 @@ int cmdExportTiles(const std::string &data, const std::string &scenery, const st
     return 0;
 }
 
+int cmdExportArea(const std::string &data, const std::string &scenery, const std::string &outDir, int lod) {
+    GameFiles files(data);
+    Scenery sc(files.openRes(sceneryFileName(scenery)));
+    TerrainOptions o;
+    o.lodCount = lod + 1;
+    o.skirts = false; // one level everywhere: no cracks to hide
+    const TerrainArea area = sc.area(o);
+    Mesh mesh;
+    mesh.name = area.name + (lod ? " LOD" + std::to_string(lod) : "");
+    for (const auto &tile : area.tiles) appendMesh(mesh, tile.lods.back());
+    std::printf("%s: %d x %d tiles\n", area.name.c_str(), area.columns, area.rows);
+    fs::create_directories(outDir);
+    exportMesh(mesh, fs::path(outDir) / (safeName(area.name) + (lod ? "_lod" + std::to_string(lod) : "")));
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage:\n"
@@ -244,7 +261,9 @@ void usage() {
                  "  fu_res export-models DATA OUT [MODEL...]  OBJ+MTL+PNG and PLY; MODEL = id, name or all\n"
                  "                                            (default: the five aircraft)\n"
                  "  fu_res export-tiles DATA SCENERY OUT [TILE...]\n"
-                 "                                            terrain tiles; SCENERY = 0..5 or CATnnLG\n");
+                 "                                            terrain tiles; SCENERY = 0..5 or CATnnLG\n"
+                 "  fu_res export-area DATA SCENERY OUT [LOD] a whole area as one mesh; LOD 0..3 halves the\n"
+                 "                                            resolution each step (default 0)\n");
 }
 
 } // namespace
@@ -265,6 +284,8 @@ int main(int argc, char **argv) {
         if (argc == 3 && std::strcmp(argv[1], "models") == 0) return cmdModels(argv[2]);
         if (argc >= 4 && std::strcmp(argv[1], "export-models") == 0)
             return cmdExportModels(argv[2], argv[3], std::vector<std::string>(argv + 4, argv + argc));
+        if ((argc == 5 || argc == 6) && std::strcmp(argv[1], "export-area") == 0)
+            return cmdExportArea(argv[2], argv[3], argv[4], argc == 6 ? std::clamp(std::atoi(argv[5]), 0, 3) : 0);
         if (argc >= 5 && std::strcmp(argv[1], "export-tiles") == 0)
             return cmdExportTiles(argv[2], argv[3], argv[4], std::vector<std::string>(argv + 5, argv + argc));
     } catch (const std::exception &ex) {
