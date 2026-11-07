@@ -42,7 +42,7 @@ struct TerrainOptions {
   float heightScale = 0.f;
   int lod = 0; // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
   int lodCount =
-      3; // areas: detail levels per tile, each halving the resolution
+      4; // areas: detail levels per tile, each halving the resolution
   bool skirts = true; // areas: hang strips below tile edges to hide cracks
                       // between neighbours drawn at different levels
 };
@@ -122,7 +122,7 @@ public:
   static constexpr uint16_t kFirstTile = 0x0908;
   static constexpr uint16_t kTileStride = 19;
   static constexpr int kLods = 7, kMips = 9;
-  static constexpr int kMaxAreaLods = 4; // 65, 33, 17, 9 samples
+  static constexpr int kMaxAreaLods = 6; // 65, 33, 17, 9, 5, 3 samples
 
   explicit Scenery(ResFile res); // throws FormatError
 

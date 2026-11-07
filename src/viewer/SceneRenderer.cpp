@@ -332,7 +332,9 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
           {1.f, 1.f, 1.f},
           {0.55f, 0.7f, 1.3f},
           {1.35f, 0.6f, 0.55f},
-          {1.3f, 1.2f, 0.45f}};
+          {0.6f, 0.9f, 1.2f},
+          {1.3f, 1.2f, 0.45f},
+          {0.2f, 1.0f, 1.5f}};
       if (options.textures && !level.texture)
         level.texture = toTexture(level.image);
       surface_->texture = options.textures ? level.texture : nullptr;

@@ -38,7 +38,7 @@ struct RenderOptions {
   // of mirrorRadius cells on each side of the cell under the orbit point,
   // refilled as that point moves.
   bool mirror = false;
-  int mirrorRadius = 6;
+  int mirrorRadius = 8;
   bool showMirrors = false; // darken the mirrored copies
   bool haze = true;         // fade mirrored terrain out before the window ends
   glm::vec3 lightDirection =
