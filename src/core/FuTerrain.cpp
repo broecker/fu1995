@@ -9,222 +9,282 @@
 namespace fu93::fuview {
 
 std::string sceneryFileName(const std::string &arg) {
-    if (!arg.empty() && std::all_of(arg.begin(), arg.end(), [](unsigned char c) { return std::isdigit(c); }) &&
-        arg.size() <= 2) {
-        char name[16];
-        std::snprintf(name, sizeof name, "CAT%02dLG.RES", std::stoi(arg));
-        return name;
-    }
-    std::string s = arg;
-    for (auto &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    if (s.size() < 4 || s.substr(s.size() - 4) != ".RES") s += ".RES";
-    return s;
+  if (!arg.empty() &&
+      std::all_of(arg.begin(), arg.end(),
+                  [](unsigned char c) { return std::isdigit(c); }) &&
+      arg.size() <= 2) {
+    char name[16];
+    std::snprintf(name, sizeof name, "CAT%02dLG.RES", std::stoi(arg));
+    return name;
+  }
+  std::string s = arg;
+  for (auto &c : s)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  if (s.size() < 4 || s.substr(s.size() - 4) != ".RES") s += ".RES";
+  return s;
 }
 
 Scenery::Scenery(ResFile res) : res_(std::move(res)) {
-    const ResEntry *pal = res_.find(kPalette), *hdr = res_.find(kHeader);
-    if (!pal || !hdr) throw FormatError(res_.name() + ": not a scenery file (no palette or header)");
-    palette_ = decodePalette(res_.load(*pal));
-    const Bytes h = res_.load(*hdr);
-    columns_ = readI32(h, 0);
-    rows_ = readI32(h, 4);
-    if (columns_ <= 0 || rows_ <= 0 || columns_ * rows_ > 4096) throw FormatError(res_.name() + ": bad tile grid");
-    // Count the tiles actually present (expected: columns * rows).
-    while (tiles_ < columns_ * rows_ && res_.find(static_cast<uint16_t>(kFirstTile + kTileStride * tiles_ + 1)))
-        ++tiles_;
-    if (tiles_ == 0) throw FormatError(res_.name() + ": no terrain tiles");
+  const ResEntry *pal = res_.find(kPalette), *hdr = res_.find(kHeader);
+  if (!pal || !hdr)
+    throw FormatError(res_.name() +
+                      ": not a scenery file (no palette or header)");
+  palette_ = decodePalette(res_.load(*pal));
+  const Bytes h = res_.load(*hdr);
+  columns_ = readI32(h, 0);
+  rows_ = readI32(h, 4);
+  if (columns_ <= 0 || rows_ <= 0 || columns_ * rows_ > 4096)
+    throw FormatError(res_.name() + ": bad tile grid");
+  // Count the tiles actually present (expected: columns * rows).
+  while (
+      tiles_ < columns_ * rows_ &&
+      res_.find(static_cast<uint16_t>(kFirstTile + kTileStride * tiles_ + 1)))
+    ++tiles_;
+  if (tiles_ == 0) throw FormatError(res_.name() + ": no terrain tiles");
 }
 
 const ResEntry &Scenery::entry(int tile, int offset) const {
-    if (tile < 0 || tile >= tiles_) throw FormatError("tile " + std::to_string(tile) + " out of range");
-    const ResEntry *e = res_.find(static_cast<uint16_t>(kFirstTile + kTileStride * tile + offset));
-    if (!e) throw FormatError("tile " + std::to_string(tile) + ": missing resource");
-    return *e;
+  if (tile < 0 || tile >= tiles_)
+    throw FormatError("tile " + std::to_string(tile) + " out of range");
+  const ResEntry *e = res_.find(
+      static_cast<uint16_t>(kFirstTile + kTileStride * tile + offset));
+  if (!e)
+    throw FormatError("tile " + std::to_string(tile) + ": missing resource");
+  return *e;
 }
 
 IndexedImage Scenery::heightmap(int tile, int lod) const {
-    if (lod < 0 || lod >= kLods) throw FormatError("bad heightmap LOD");
-    const auto items = res_.items(entry(tile, 1 + lod));
-    if (items.size() != 2) throw FormatError("tile " + std::to_string(tile) + ": unexpected heightmap layout");
-    Bytes bm = items[0];
-    bm.insert(bm.end(), items[1].begin(), items[1].end());
-    return decodeLgBitmap(bm);
+  if (lod < 0 || lod >= kLods) throw FormatError("bad heightmap LOD");
+  const auto items = res_.items(entry(tile, 1 + lod));
+  if (items.size() != 2)
+    throw FormatError("tile " + std::to_string(tile) +
+                      ": unexpected heightmap layout");
+  Bytes bm = items[0];
+  bm.insert(bm.end(), items[1].begin(), items[1].end());
+  return decodeLgBitmap(bm);
 }
 
 IndexedImage Scenery::texture(int tile, int mip) const {
-    if (mip < 0 || mip >= kMips) throw FormatError("bad texture mip level");
-    const Bytes px = res_.load(entry(tile, 8 + mip));
-    const int side = 256 >> mip;
-    if (px.size() != static_cast<size_t>(side) * side) throw FormatError("tile " + std::to_string(tile) + ": bad texture size");
-    return {side, side, px};
+  if (mip < 0 || mip >= kMips) throw FormatError("bad texture mip level");
+  const Bytes px = res_.load(entry(tile, 8 + mip));
+  const int side = 256 >> mip;
+  if (px.size() != static_cast<size_t>(side) * side)
+    throw FormatError("tile " + std::to_string(tile) + ": bad texture size");
+  return {side, side, px};
 }
 
 std::string Scenery::shortName() const {
-    std::string stem = name();
-    if (const auto slash = stem.find_last_of("/\\"); slash != std::string::npos) stem = stem.substr(slash + 1);
-    if (const auto dot = stem.rfind('.'); dot != std::string::npos) stem = stem.substr(0, dot);
-    return stem;
+  std::string stem = name();
+  if (const auto slash = stem.find_last_of("/\\"); slash != std::string::npos)
+    stem = stem.substr(slash + 1);
+  if (const auto dot = stem.rfind('.'); dot != std::string::npos)
+    stem = stem.substr(0, dot);
+  return stem;
 }
 
 namespace {
 
 constexpr int kSamples = 65; // full-resolution heightmap edge
 
-uint8_t height(const IndexedImage &h, int i, int j) { return h.pixels[static_cast<size_t>(j) * kSamples + i]; }
+uint8_t height(const IndexedImage &h, int i, int j) {
+  return h.pixels[static_cast<size_t>(j) * kSamples + i];
+}
 
-// Largest gap (in height steps) between the full-resolution edge of a tile and the same edge
-// at the coarser levels: the crack a neighbour at another level could leave there.
+// Largest gap (in height steps) between the full-resolution edge of a tile and
+// the same edge at the coarser levels: the crack a neighbour at another level
+// could leave there.
 int edgeDeviation(const IndexedImage &h, int lodCount) {
-    int worst = 0;
-    for (int lod = 1; lod < lodCount; ++lod) {
-        const int s = 1 << lod;
-        for (int edge = 0; edge < 4; ++edge) {
-            auto at = [&](int k) {
-                switch (edge) {
-                case 0: return height(h, k, 0);
-                case 1: return height(h, k, kSamples - 1);
-                case 2: return height(h, 0, k);
-                default: return height(h, kSamples - 1, k);
-                }
-            };
-            for (int k = 0; k < kSamples; ++k) {
-                const int a = (k / s) * s, b = std::min(a + s, kSamples - 1);
-                const float t = b == a ? 0.f : static_cast<float>(k - a) / static_cast<float>(b - a);
-                const float coarse = at(a) + (at(b) - at(a)) * t;
-                worst = std::max(worst, static_cast<int>(std::ceil(std::abs(at(k) - coarse))));
-            }
+  int worst = 0;
+  for (int lod = 1; lod < lodCount; ++lod) {
+    const int s = 1 << lod;
+    for (int edge = 0; edge < 4; ++edge) {
+      auto at = [&](int k) {
+        switch (edge) {
+        case 0:
+          return height(h, k, 0);
+        case 1:
+          return height(h, k, kSamples - 1);
+        case 2:
+          return height(h, 0, k);
+        default:
+          return height(h, kSamples - 1, k);
         }
+      };
+      for (int k = 0; k < kSamples; ++k) {
+        const int a = (k / s) * s, b = std::min(a + s, kSamples - 1);
+        const float t =
+            b == a ? 0.f
+                   : static_cast<float>(k - a) / static_cast<float>(b - a);
+        const float coarse = at(a) + (at(b) - at(a)) * t;
+        worst = std::max(worst,
+                         static_cast<int>(std::ceil(std::abs(at(k) - coarse))));
+      }
     }
-    return worst;
+  }
+  return worst;
 }
 
 } // namespace
 
-Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod, const TerrainOptions &o, Vec3 offset,
+Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
+                        const TerrainOptions &o, Vec3 offset,
                         float skirtDepth) const {
-    if (h.width != kSamples || h.height != kSamples) throw FormatError("tile " + std::to_string(tile) + ": heightmap is not 65x65");
-    lod = std::clamp(lod, 0, kLods - 1);
-    const int s = 1 << lod, n = (kSamples - 1) / s + 1;
-    auto tex = std::make_shared<Image>(toRgba(texture(tile, std::min(lod, kMips - 1)), palette_));
+  if (h.width != kSamples || h.height != kSamples)
+    throw FormatError("tile " + std::to_string(tile) +
+                      ": heightmap is not 65x65");
+  lod = std::clamp(lod, 0, kLods - 1);
+  const int s = 1 << lod, n = (kSamples - 1) / s + 1;
+  auto tex = std::make_shared<Image>(
+      toRgba(texture(tile, std::min(lod, kMips - 1)), palette_));
 
-    Mesh mesh;
-    mesh.name = shortName() + " tile " + std::to_string(tile) + (lod ? " LOD" + std::to_string(lod) : "");
-    Material m;
-    m.name = "tile" + std::to_string(tile);
-    m.texture = tex;
-    m.color = averageColor(*tex);
-    mesh.materials.push_back(m);
+  Mesh mesh;
+  mesh.name = shortName() + " tile " + std::to_string(tile) +
+              (lod ? " LOD" + std::to_string(lod) : "");
+  Material m;
+  m.name = "tile" + std::to_string(tile);
+  m.texture = tex;
+  m.color = averageColor(*tex);
+  mesh.materials.push_back(m);
 
-    const float step = o.tileSize / static_cast<float>(n - 1);
-    for (int j = 0; j < n; ++j)
-        for (int i = 0; i < n; ++i)
-            mesh.addVertex({offset.x + (i - (n - 1) * 0.5f) * step, offset.y + height(h, i * s, j * s) * o.heightScale,
-                            offset.z + (j - (n - 1) * 0.5f) * step});
-    auto uv = [&](int i, int j) { return Uv{static_cast<float>(i) / (n - 1), static_cast<float>(j) / (n - 1)}; };
-    auto at = [&](int i, int j) { return static_cast<uint32_t>(j * n + i); };
-    for (int j = 0; j + 1 < n; ++j) {
-        for (int i = 0; i + 1 < n; ++i) {
-            mesh.triangles.push_back({{at(i, j), at(i, j + 1), at(i + 1, j + 1)}, m.color, 0,
-                                      {uv(i, j), uv(i, j + 1), uv(i + 1, j + 1)}});
-            mesh.triangles.push_back({{at(i, j), at(i + 1, j + 1), at(i + 1, j)}, m.color, 0,
-                                      {uv(i, j), uv(i + 1, j + 1), uv(i + 1, j)}});
-        }
+  const float step = o.tileSize / static_cast<float>(n - 1);
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i)
+      mesh.addVertex({offset.x + (i - (n - 1) * 0.5f) * step,
+                      offset.y + height(h, i * s, j * s) * o.heightScale,
+                      offset.z + (j - (n - 1) * 0.5f) * step});
+  auto uv = [&](int i, int j) {
+    return Uv{static_cast<float>(i) / (n - 1), static_cast<float>(j) / (n - 1)};
+  };
+  auto at = [&](int i, int j) { return static_cast<uint32_t>(j * n + i); };
+  for (int j = 0; j + 1 < n; ++j) {
+    for (int i = 0; i + 1 < n; ++i) {
+      mesh.triangles.push_back({{at(i, j), at(i, j + 1), at(i + 1, j + 1)},
+                                m.color,
+                                0,
+                                {uv(i, j), uv(i, j + 1), uv(i + 1, j + 1)}});
+      mesh.triangles.push_back({{at(i, j), at(i + 1, j + 1), at(i + 1, j)},
+                                m.color,
+                                0,
+                                {uv(i, j), uv(i + 1, j + 1), uv(i + 1, j)}});
     }
+  }
 
-    if (skirtDepth > 0) {
-        // Each edge: a strip from the edge down by skirtDepth, textured with the edge texels.
-        for (int edge = 0; edge < 4; ++edge) {
-            auto ij = [&](int k) {
-                switch (edge) {
-                case 0: return std::pair{k, 0};
-                case 1: return std::pair{k, n - 1};
-                case 2: return std::pair{0, k};
-                default: return std::pair{n - 1, k};
-                }
-            };
-            const uint32_t base = static_cast<uint32_t>(mesh.positions.size());
-            for (int k = 0; k < n; ++k) {
-                const auto [i, j] = ij(k);
-                Vec3 p = mesh.positions[at(i, j)];
-                p.y -= skirtDepth;
-                mesh.addVertex(p);
-            }
-            for (int k = 0; k + 1 < n; ++k) {
-                const auto [i0, j0] = ij(k);
-                const auto [i1, j1] = ij(k + 1);
-                const uint32_t top0 = at(i0, j0), top1 = at(i1, j1), bottom0 = base + k, bottom1 = base + k + 1;
-                const Uv u0 = uv(i0, j0), u1 = uv(i1, j1);
-                mesh.triangles.push_back({{top0, bottom0, bottom1}, m.color, 0, {u0, u0, u1}});
-                mesh.triangles.push_back({{top0, bottom1, top1}, m.color, 0, {u0, u1, u1}});
-            }
+  if (skirtDepth > 0) {
+    // Each edge: a strip from the edge down by skirtDepth, textured with the
+    // edge texels.
+    for (int edge = 0; edge < 4; ++edge) {
+      auto ij = [&](int k) {
+        switch (edge) {
+        case 0:
+          return std::pair{k, 0};
+        case 1:
+          return std::pair{k, n - 1};
+        case 2:
+          return std::pair{0, k};
+        default:
+          return std::pair{n - 1, k};
         }
+      };
+      const uint32_t base = static_cast<uint32_t>(mesh.positions.size());
+      for (int k = 0; k < n; ++k) {
+        const auto [i, j] = ij(k);
+        Vec3 p = mesh.positions[at(i, j)];
+        p.y -= skirtDepth;
+        mesh.addVertex(p);
+      }
+      for (int k = 0; k + 1 < n; ++k) {
+        const auto [i0, j0] = ij(k);
+        const auto [i1, j1] = ij(k + 1);
+        const uint32_t top0 = at(i0, j0), top1 = at(i1, j1), bottom0 = base + k,
+                       bottom1 = base + k + 1;
+        const Uv u0 = uv(i0, j0), u1 = uv(i1, j1);
+        mesh.triangles.push_back(
+            {{top0, bottom0, bottom1}, m.color, 0, {u0, u0, u1}});
+        mesh.triangles.push_back(
+            {{top0, bottom1, top1}, m.color, 0, {u0, u1, u1}});
+      }
     }
-    return mesh;
+  }
+  return mesh;
 }
 
 Mesh Scenery::tileMesh(int tile, const TerrainOptions &o) const {
-    return buildTile(tile, heightmap(tile, 0), o.lod, o, {0, 0, 0}, 0.f);
+  return buildTile(tile, heightmap(tile, 0), o.lod, o, {0, 0, 0}, 0.f);
 }
 
 TerrainArea Scenery::area(const TerrainOptions &o) const {
-    TerrainArea a;
-    a.name = shortName();
-    a.columns = columns_;
-    a.rows = rows_;
-    a.tileSize = o.tileSize;
-    const int lods = std::clamp(o.lodCount, 1, kMaxAreaLods);
-    for (int t = 0; t < tiles_; ++t) {
-        TerrainTile tile;
-        tile.index = t;
-        tile.column = t % columns_;
-        tile.row = t / columns_;
-        const Vec3 offset{(tile.column - (columns_ - 1) * 0.5f) * o.tileSize, 0.f,
-                          (tile.row - (rows_ - 1) * 0.5f) * o.tileSize};
-        const IndexedImage h = heightmap(t, 0);
-        // Deep enough to cover the largest crack, plus a little so it never shows as a slit.
-        const float skirt = o.skirts && lods > 1
-                                ? edgeDeviation(h, lods) * std::abs(o.heightScale) + o.tileSize / 256.f
-                                : 0.f;
-        for (int lod = 0; lod < lods; ++lod) {
-            tile.lods.push_back(buildTile(t, h, lod, o, offset, skirt));
-            tile.bounds.extend(tile.lods.back().bounds());
-        }
-        a.tiles.push_back(std::move(tile));
+  TerrainArea a;
+  a.name = shortName();
+  a.columns = columns_;
+  a.rows = rows_;
+  a.tileSize = o.tileSize;
+  const int lods = std::clamp(o.lodCount, 1, kMaxAreaLods);
+  for (int t = 0; t < tiles_; ++t) {
+    TerrainTile tile;
+    tile.index = t;
+    tile.column = t % columns_;
+    tile.row = t / columns_;
+    const Vec3 offset{(tile.column - (columns_ - 1) * 0.5f) * o.tileSize, 0.f,
+                      (tile.row - (rows_ - 1) * 0.5f) * o.tileSize};
+    const IndexedImage h = heightmap(t, 0);
+    // Deep enough to cover the largest crack, plus a little so it never shows
+    // as a slit.
+    const float skirt = o.skirts && lods > 1
+                            ? edgeDeviation(h, lods) * std::abs(o.heightScale) +
+                                  o.tileSize / 256.f
+                            : 0.f;
+    for (int lod = 0; lod < lods; ++lod) {
+      tile.lods.push_back(buildTile(t, h, lod, o, offset, skirt));
+      tile.bounds.extend(tile.lods.back().bounds());
     }
-    return a;
+    a.tiles.push_back(std::move(tile));
+  }
+  return a;
 }
 
 Bounds TerrainArea::bounds() const {
-    Bounds b;
-    for (const auto &t : tiles) b.extend(t.bounds);
-    return b;
+  Bounds b;
+  for (const auto &t : tiles) b.extend(t.bounds);
+  return b;
 }
 
 std::optional<float> TerrainArea::heightAt(float x, float z) const {
-    if (tiles.empty() || tileSize <= 0) return std::nullopt;
-    const float fx = (x + columns * tileSize * 0.5f) / tileSize, fz = (z + rows * tileSize * 0.5f) / tileSize;
-    const int col = static_cast<int>(std::floor(fx)), row = static_cast<int>(std::floor(fz));
-    if (col < 0 || col >= columns || row < 0 || row >= rows) return std::nullopt;
-    const size_t index = static_cast<size_t>(row) * columns + col;
-    if (index >= tiles.size() || tiles[index].lods.empty()) return std::nullopt;
-    const Mesh &m = tiles[index].lods[0];
-    if (m.positions.size() < static_cast<size_t>(kSamples) * kSamples) return std::nullopt;
-    const float u = std::clamp(fx - col, 0.f, 1.f) * (kSamples - 1), v = std::clamp(fz - row, 0.f, 1.f) * (kSamples - 1);
-    const int i = std::min(static_cast<int>(u), kSamples - 2), j = std::min(static_cast<int>(v), kSamples - 2);
-    const float tu = u - i, tv = v - j;
-    auto h = [&](int a, int b) { return m.positions[static_cast<size_t>(b) * kSamples + a].y; };
-    const float top = h(i, j) + (h(i + 1, j) - h(i, j)) * tu, bottom = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * tu;
-    return top + (bottom - top) * tv;
+  if (tiles.empty() || tileSize <= 0) return std::nullopt;
+  const float fx = (x + columns * tileSize * 0.5f) / tileSize,
+              fz = (z + rows * tileSize * 0.5f) / tileSize;
+  const int col = static_cast<int>(std::floor(fx)),
+            row = static_cast<int>(std::floor(fz));
+  if (col < 0 || col >= columns || row < 0 || row >= rows) return std::nullopt;
+  const size_t index = static_cast<size_t>(row) * columns + col;
+  if (index >= tiles.size() || tiles[index].lods.empty()) return std::nullopt;
+  const Mesh &m = tiles[index].lods[0];
+  if (m.positions.size() < static_cast<size_t>(kSamples) * kSamples)
+    return std::nullopt;
+  const float u = std::clamp(fx - col, 0.f, 1.f) * (kSamples - 1),
+              v = std::clamp(fz - row, 0.f, 1.f) * (kSamples - 1);
+  const int i = std::min(static_cast<int>(u), kSamples - 2),
+            j = std::min(static_cast<int>(v), kSamples - 2);
+  const float tu = u - i, tv = v - j;
+  auto h = [&](int a, int b) {
+    return m.positions[static_cast<size_t>(b) * kSamples + a].y;
+  };
+  const float top = h(i, j) + (h(i + 1, j) - h(i, j)) * tu,
+              bottom = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * tu;
+  return top + (bottom - top) * tv;
 }
 
 int selectLod(const Bounds &b, const Vec3 &eye, float distance, int lodCount) {
-    if (lodCount <= 1 || distance <= 0) return 0;
-    auto gap = [](float lo, float hi, float v) { return std::max({lo - v, 0.f, v - hi}); };
-    const float dx = gap(b.min.x, b.max.x, eye.x), dy = gap(b.min.y, b.max.y, eye.y), dz = gap(b.min.z, b.max.z, eye.z);
-    const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (d < distance) return 0;
-    const int level = 1 + static_cast<int>(std::floor(std::log2(d / distance)));
-    return std::min(level, lodCount - 1);
+  if (lodCount <= 1 || distance <= 0) return 0;
+  auto gap = [](float lo, float hi, float v) {
+    return std::max({lo - v, 0.f, v - hi});
+  };
+  const float dx = gap(b.min.x, b.max.x, eye.x),
+              dy = gap(b.min.y, b.max.y, eye.y),
+              dz = gap(b.min.z, b.max.z, eye.z);
+  const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+  if (d < distance) return 0;
+  const int level = 1 + static_cast<int>(std::floor(std::log2(d / distance)));
+  return std::min(level, lodCount - 1);
 }
 
 } // namespace fu93::fuview

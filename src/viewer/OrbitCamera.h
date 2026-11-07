@@ -12,59 +12,72 @@ namespace fu93::fuview {
 
 // Orbits a target point; yaw/pitch in degrees.
 struct OrbitCamera {
-    glm::vec3 target{0.f};
-    float distance = 10.f;
-    float yaw = 35.f;
-    float pitch = 18.f;
-    float fovY = 45.f;
-    float sceneRadius = 5.f;
+  glm::vec3 target{0.f};
+  float distance = 10.f;
+  float yaw = 35.f;
+  float pitch = 18.f;
+  float fovY = 45.f;
+  float sceneRadius = 5.f;
 
-    // Centres the box and picks the distance at which all its corners stay in view while
-    // orbiting at the current pitch (sampled every 15 degrees of yaw).
-    void frame(const Bounds &b, float aspect) {
-        const Vec3 c = b.center();
-        target = {c.x, c.y, c.z};
-        sceneRadius = std::max(b.radius(), 0.01f);
-        const float tanV = std::tan(glm::radians(fovY) * 0.5f), tanH = tanV * aspect;
-        const float savedYaw = yaw;
-        float needed = 0.f;
-        for (int step = 0; step < 24; ++step) {
-            yaw = step * 15.f;
-            const glm::vec3 back = glm::normalize(eye() - target); // from target toward the eye
-            const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0, 1, 0), back));
-            const glm::vec3 up = glm::cross(back, right);
-            for (int k = 0; k < 8; ++k) {
-                const glm::vec3 p = glm::vec3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y,
-                                              k & 4 ? b.max.z : b.min.z) - target;
-                const float toward = glm::dot(p, back); // how far the corner sticks out toward the eye
-                needed = std::max({needed, toward + std::abs(glm::dot(p, right)) / tanH,
-                                   toward + std::abs(glm::dot(p, up)) / tanV});
-            }
-        }
-        yaw = savedYaw;
-        distance = std::max(needed * 1.04f, sceneRadius * 0.1f);
+  // Centres the box and picks the distance at which all its corners stay in
+  // view while orbiting at the current pitch (sampled every 15 degrees of yaw).
+  void frame(const Bounds &b, float aspect) {
+    const Vec3 c = b.center();
+    target = {c.x, c.y, c.z};
+    sceneRadius = std::max(b.radius(), 0.01f);
+    const float tanV = std::tan(glm::radians(fovY) * 0.5f),
+                tanH = tanV * aspect;
+    const float savedYaw = yaw;
+    float needed = 0.f;
+    for (int step = 0; step < 24; ++step) {
+      yaw = step * 15.f;
+      const glm::vec3 back =
+          glm::normalize(eye() - target); // from target toward the eye
+      const glm::vec3 right =
+          glm::normalize(glm::cross(glm::vec3(0, 1, 0), back));
+      const glm::vec3 up = glm::cross(back, right);
+      for (int k = 0; k < 8; ++k) {
+        const glm::vec3 p =
+            glm::vec3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y,
+                      k & 4 ? b.max.z : b.min.z) -
+            target;
+        const float toward =
+            glm::dot(p, back); // how far the corner sticks out toward the eye
+        needed = std::max({needed, toward + std::abs(glm::dot(p, right)) / tanH,
+                           toward + std::abs(glm::dot(p, up)) / tanV});
+      }
     }
+    yaw = savedYaw;
+    distance = std::max(needed * 1.04f, sceneRadius * 0.1f);
+  }
 
-    void rotate(float dyaw, float dpitch) {
-        yaw = std::fmod(yaw + dyaw, 360.f);
-        pitch = std::clamp(pitch + dpitch, -89.f, 89.f);
-    }
+  void rotate(float dyaw, float dpitch) {
+    yaw = std::fmod(yaw + dyaw, 360.f);
+    pitch = std::clamp(pitch + dpitch, -89.f, 89.f);
+  }
 
-    // Close enough to skim over a terrain area, far enough to see all of it.
-    void zoom(float factor) { distance = std::clamp(distance * factor, sceneRadius * 0.002f, sceneRadius * 50.f); }
+  // Close enough to skim over a terrain area, far enough to see all of it.
+  void zoom(float factor) {
+    distance =
+        std::clamp(distance * factor, sceneRadius * 0.002f, sceneRadius * 50.f);
+  }
 
-    glm::vec3 eye() const {
-        const float y = glm::radians(yaw), p = glm::radians(pitch);
-        return target + distance * glm::vec3(std::cos(p) * std::sin(y), std::sin(p), std::cos(p) * std::cos(y));
-    }
+  glm::vec3 eye() const {
+    const float y = glm::radians(yaw), p = glm::radians(pitch);
+    return target + distance * glm::vec3(std::cos(p) * std::sin(y), std::sin(p),
+                                         std::cos(p) * std::cos(y));
+  }
 
-    glm::mat4 view() const { return glm::lookAt(eye(), target, glm::vec3(0, 1, 0)); }
+  glm::mat4 view() const {
+    return glm::lookAt(eye(), target, glm::vec3(0, 1, 0));
+  }
 
-    glm::mat4 projection(float aspect) const {
-        const float nearPlane = std::max(distance - sceneRadius * 1.5f, distance * 0.01f);
-        const float farPlane = distance + sceneRadius * 3.f;
-        return glm::perspective(glm::radians(fovY), aspect, nearPlane, farPlane);
-    }
+  glm::mat4 projection(float aspect) const {
+    const float nearPlane =
+        std::max(distance - sceneRadius * 1.5f, distance * 0.01f);
+    const float farPlane = distance + sceneRadius * 3.f;
+    return glm::perspective(glm::radians(fovY), aspect, nearPlane, farPlane);
+  }
 };
 
 } // namespace fu93::fuview

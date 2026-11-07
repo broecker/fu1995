@@ -1,6 +1,7 @@
-// Unit tests for fuview_core. The fixtures in tests/fixtures were produced by Looking
-// Glass's original LZW encoder and resource-file writer (see tests/fixtures/README.md); the
-// uncompressed inputs are regenerated here with the same deterministic generator.
+// Unit tests for fuview_core. The fixtures in tests/fixtures were produced by
+// Looking Glass's original LZW encoder and resource-file writer (see
+// tests/fixtures/README.md); the uncompressed inputs are regenerated here with
+// the same deterministic generator.
 
 #include <algorithm>
 #include <cmath>
@@ -20,183 +21,245 @@ namespace fu93::fuview {
 namespace {
 
 int failures = 0;
-#define CHECK(cond)                                                                   \
-    do {                                                                              \
-        if (!(cond)) {                                                                \
-            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
-            ++failures;                                                               \
-        }                                                                             \
-    } while (0)
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__,    \
+                   #cond);                                                     \
+      ++failures;                                                              \
+    }                                                                          \
+  } while (0)
 
-std::string fixture(const char *name) { return std::string(FUVIEW_FIXTURE_DIR) + "/" + name; }
+std::string fixture(const char *name) {
+  return std::string(FUVIEW_FIXTURE_DIR) + "/" + name;
+}
 
 // Same LCG as the fixture generator.
 struct Lcg {
-    uint32_t s;
-    uint8_t next() { s = s * 1103515245u + 12345u; return static_cast<uint8_t>(s >> 16); }
+  uint32_t s;
+  uint8_t next() {
+    s = s * 1103515245u + 12345u;
+    return static_cast<uint8_t>(s >> 16);
+  }
 };
-Bytes genRandom() { Lcg g{1}; Bytes b(60000); for (auto &c : b) c = g.next(); return b; }
-Bytes genRuns() {
-    Lcg g{2}; Bytes b;
-    while (b.size() < 100000) {
-        uint8_t v = g.next() & 3; int len = 1 + g.next() % 200;
-        for (int k = 0; k < len && b.size() < 100000; ++k) b.push_back(v);
-    }
-    return b;
+Bytes genRandom() {
+  Lcg g{1};
+  Bytes b(60000);
+  for (auto &c : b) c = g.next();
+  return b;
 }
-Bytes genKwk() { Bytes b; for (int i = 0; i < 20000; ++i) { b.push_back('a'); b.push_back('b'); } b.insert(b.end(), 40, 'a'); return b; }
+Bytes genRuns() {
+  Lcg g{2};
+  Bytes b;
+  while (b.size() < 100000) {
+    uint8_t v = g.next() & 3;
+    int len = 1 + g.next() % 200;
+    for (int k = 0; k < len && b.size() < 100000; ++k) b.push_back(v);
+  }
+  return b;
+}
+Bytes genKwk() {
+  Bytes b;
+  for (int i = 0; i < 20000; ++i) {
+    b.push_back('a');
+    b.push_back('b');
+  }
+  b.insert(b.end(), 40, 'a');
+  return b;
+}
 
 void testLzw() {
-    struct Case { const char *file; std::function<Bytes()> gen; };
-    const Case cases[] = {{"lzw_random.lzw", genRandom}, // > 16K codes: exercises table flushes
-                          {"lzw_runs.lzw", genRuns},
-                          {"lzw_kwk.lzw", genKwk},       // KwKwK special case
-                          {"lzw_single.lzw", [] { return Bytes{'Z'}; }}};
-    for (const auto &c : cases) {
-        Bytes compressed = readFile(fixture(c.file));
-        Bytes expected = c.gen();
-        CHECK(lzwExpand(compressed, expected.size()) == expected);
-        CHECK(lzwExpand(compressed) == expected); // run to the end code
-    }
-    // Truncated input must throw, not read out of bounds.
-    Bytes truncated = readFile(fixture("lzw_runs.lzw"));
-    truncated.resize(truncated.size() / 2);
-    bool threw = false;
-    try { lzwExpand(truncated, 100000); } catch (const FormatError &) { threw = true; }
-    CHECK(threw);
+  struct Case {
+    const char *file;
+    std::function<Bytes()> gen;
+  };
+  const Case cases[] = {
+      {"lzw_random.lzw", genRandom}, // > 16K codes: exercises table flushes
+      {"lzw_runs.lzw", genRuns},
+      {"lzw_kwk.lzw", genKwk}, // KwKwK special case
+      {"lzw_single.lzw", [] { return Bytes{'Z'}; }}};
+  for (const auto &c : cases) {
+    Bytes compressed = readFile(fixture(c.file));
+    Bytes expected = c.gen();
+    CHECK(lzwExpand(compressed, expected.size()) == expected);
+    CHECK(lzwExpand(compressed) == expected); // run to the end code
+  }
+  // Truncated input must throw, not read out of bounds.
+  Bytes truncated = readFile(fixture("lzw_runs.lzw"));
+  truncated.resize(truncated.size() / 2);
+  bool threw = false;
+  try {
+    lzwExpand(truncated, 100000);
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
 }
 
 void testResFileFromLgWriter() {
-    ResFile rf = ResFile::open(fixture("lgwriter.res"));
-    CHECK(rf.entries().size() == 3);
-    const ResEntry *s = rf.find(0x0100), *img = rf.find(0x0101), *app = rf.find(0x0102);
-    CHECK(s && img && app);
-    if (!s || !img || !app) return;
-    CHECK(resTypeName(s->type) == "string" && !s->compressed() && s->size == 23);
-    Bytes str = rf.load(*s);
-    CHECK(str.size() == 23 && std::memcmp(str.data(), "hello flight unlimited", 23) == 0);
-    CHECK(img->compressed() && resTypeName(img->type) == "image");
-    CHECK(rf.load(*img) == genRuns());
-    CHECK(resTypeName(app->type) == "app3");
-    Bytes rnd = genRandom();
-    CHECK(rf.load(*app) == Bytes(rnd.begin() + 5, rnd.begin() + 5 + 999)); // follows the unaligned one
+  ResFile rf = ResFile::open(fixture("lgwriter.res"));
+  CHECK(rf.entries().size() == 3);
+  const ResEntry *s = rf.find(0x0100), *img = rf.find(0x0101),
+                 *app = rf.find(0x0102);
+  CHECK(s && img && app);
+  if (!s || !img || !app) return;
+  CHECK(resTypeName(s->type) == "string" && !s->compressed() && s->size == 23);
+  Bytes str = rf.load(*s);
+  CHECK(str.size() == 23 &&
+        std::memcmp(str.data(), "hello flight unlimited", 23) == 0);
+  CHECK(img->compressed() && resTypeName(img->type) == "image");
+  CHECK(rf.load(*img) == genRuns());
+  CHECK(resTypeName(app->type) == "app3");
+  Bytes rnd = genRandom();
+  CHECK(rf.load(*app) ==
+        Bytes(rnd.begin() + 5,
+              rnd.begin() + 5 + 999)); // follows the unaligned one
 }
 
-// Builds a resource file around one compound+LZW resource whose data part was compressed by
-// LG's encoder (the System Shock port lacks compound writing, so the container is made here
-// following the layout ResRetrieve()/ResDecodeRefTable() read).
+// Builds a resource file around one compound+LZW resource whose data part was
+// compressed by LG's encoder (the System Shock port lacks compound writing, so
+// the container is made here following the layout
+// ResRetrieve()/ResDecodeRefTable() read).
 void testCompound() {
-    Bytes rnd = genRandom(), runs = genRuns();
-    std::vector<Bytes> items = {{'a', 'b', 'c'}, {'d', 'e', 'f', 'g', 'h'}, Bytes(rnd.begin(), rnd.begin() + 1000),
-                                {}, Bytes(runs.begin(), runs.begin() + 300)};
-    Bytes compressed = readFile(fixture("compound_data.lzw"));
+  Bytes rnd = genRandom(), runs = genRuns();
+  std::vector<Bytes> items = {{'a', 'b', 'c'},
+                              {'d', 'e', 'f', 'g', 'h'},
+                              Bytes(rnd.begin(), rnd.begin() + 1000),
+                              {},
+                              Bytes(runs.begin(), runs.begin() + 300)};
+  Bytes compressed = readFile(fixture("compound_data.lzw"));
 
-    auto le16 = [](Bytes &b, uint16_t v) { b.push_back(v & 0xFF); b.push_back(v >> 8); };
-    auto le32 = [](Bytes &b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((v >> (8 * i)) & 0xFF); };
+  auto le16 = [](Bytes &b, uint16_t v) {
+    b.push_back(v & 0xFF);
+    b.push_back(v >> 8);
+  };
+  auto le32 = [](Bytes &b, uint32_t v) {
+    for (int i = 0; i < 4; ++i) b.push_back((v >> (8 * i)) & 0xFF);
+  };
 
-    Bytes table;
-    le16(table, static_cast<uint16_t>(items.size()));
-    uint32_t off = 2 + 4 * (items.size() + 1);
-    for (const auto &it : items) { le32(table, off); off += static_cast<uint32_t>(it.size()); }
+  Bytes table;
+  le16(table, static_cast<uint16_t>(items.size()));
+  uint32_t off = 2 + 4 * (items.size() + 1);
+  for (const auto &it : items) {
     le32(table, off);
-    const uint32_t fullSize = off;
+    off += static_cast<uint32_t>(it.size());
+  }
+  le32(table, off);
+  const uint32_t fullSize = off;
 
-    Bytes file(128, 0);
-    std::memcpy(file.data(), "LG Res File v2\r\n", 16);
-    std::memcpy(file.data() + 16, "fuview test\x1a", 12);
-    file.insert(file.end(), table.begin(), table.end());
-    file.insert(file.end(), compressed.begin(), compressed.end());
-    const uint32_t diskSize = static_cast<uint32_t>(table.size() + compressed.size());
-    while (file.size() % 4) file.push_back(0);
-    const uint32_t dirOffset = static_cast<uint32_t>(file.size());
-    for (int i = 0; i < 4; ++i) file[124 + i] = (dirOffset >> (8 * i)) & 0xFF;
-    le16(file, 1);
-    le32(file, 128);
-    le16(file, 0x0f00);
-    le32(file, fullSize | (uint32_t(kResFlagLzw | kResFlagCompound) << 24));
-    le32(file, diskSize | (uint32_t(15) << 24)); // RTYPE_OBJ3D
+  Bytes file(128, 0);
+  std::memcpy(file.data(), "LG Res File v2\r\n", 16);
+  std::memcpy(file.data() + 16, "fuview test\x1a", 12);
+  file.insert(file.end(), table.begin(), table.end());
+  file.insert(file.end(), compressed.begin(), compressed.end());
+  const uint32_t diskSize =
+      static_cast<uint32_t>(table.size() + compressed.size());
+  while (file.size() % 4) file.push_back(0);
+  const uint32_t dirOffset = static_cast<uint32_t>(file.size());
+  for (int i = 0; i < 4; ++i) file[124 + i] = (dirOffset >> (8 * i)) & 0xFF;
+  le16(file, 1);
+  le32(file, 128);
+  le16(file, 0x0f00);
+  le32(file, fullSize | (uint32_t(kResFlagLzw | kResFlagCompound) << 24));
+  le32(file, diskSize | (uint32_t(15) << 24)); // RTYPE_OBJ3D
 
-    ResFile rf = ResFile::fromBytes(file, "compound");
-    CHECK(rf.comment() == "fuview test");
-    CHECK(rf.entries().size() == 1);
-    const auto &e = rf.entries()[0];
-    CHECK(e.compound() && e.compressed() && resTypeName(e.type) == "obj3d");
-    CHECK(rf.itemCount(e) == items.size());
-    CHECK(rf.items(e) == items);
+  ResFile rf = ResFile::fromBytes(file, "compound");
+  CHECK(rf.comment() == "fuview test");
+  CHECK(rf.entries().size() == 1);
+  const auto &e = rf.entries()[0];
+  CHECK(e.compound() && e.compressed() && resTypeName(e.type) == "obj3d");
+  CHECK(rf.itemCount(e) == items.size());
+  CHECK(rf.items(e) == items);
 }
 
 void testRejectsGarbage() {
-    bool threw = false;
-    try { ResFile::fromBytes(Bytes(300, 0x41)); } catch (const FormatError &) { threw = true; }
-    CHECK(threw);
-    // Directory offset pointing past the end.
-    Bytes bad = readFile(fixture("lgwriter.res"));
-    bad[124] = 0xFF; bad[125] = 0xFF; bad[126] = 0x0F;
-    threw = false;
-    try { ResFile::fromBytes(bad); } catch (const FormatError &) { threw = true; }
-    CHECK(threw);
+  bool threw = false;
+  try {
+    ResFile::fromBytes(Bytes(300, 0x41));
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
+  // Directory offset pointing past the end.
+  Bytes bad = readFile(fixture("lgwriter.res"));
+  bad[124] = 0xFF;
+  bad[125] = 0xFF;
+  bad[126] = 0x0F;
+  threw = false;
+  try {
+    ResFile::fromBytes(bad);
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
 }
 
 void testMeshRoundTrip() {
-    Mesh m = makeDemoAircraft();
-    const fs::path dir = fs::temp_directory_path() / "fuview_test";
-    fs::create_directories(dir);
-    for (const char *name : {"plane.ply", "plane.obj"}) {
-        const std::string path = (dir / name).string();
-        if (std::strstr(name, ".ply")) writePly(m, path); else writeObj(m, path);
-        Mesh r = readMesh(path);
-        CHECK(r.positions.size() == m.positions.size());
-        CHECK(r.triangles.size() == m.triangles.size());
-        bool same = r.triangles.size() == m.triangles.size();
-        for (size_t i = 0; same && i < m.positions.size(); ++i)
-            same = std::abs(r.positions[i].x - m.positions[i].x) < 1e-4f && std::abs(r.positions[i].z - m.positions[i].z) < 1e-4f;
-        CHECK(same);
-        // OBJ groups faces by material (reordering them), so compare (corners, colour) multisets.
-        auto canonical = [](const Mesh &mesh) {
-            std::vector<std::string> out;
-            for (const auto &t : mesh.triangles) {
-                char buf[256];
-                std::string s;
-                for (uint32_t v : t.v) {
-                    const Vec3 &p = mesh.positions[v];
-                    std::snprintf(buf, sizeof buf, "(%.5f,%.5f,%.5f)", p.x, p.y, p.z);
-                    s += buf;
-                }
-                std::snprintf(buf, sizeof buf, "#%02x%02x%02x", t.color.r, t.color.g, t.color.b);
-                out.push_back(s + buf);
-            }
-            std::sort(out.begin(), out.end());
-            return out;
-        };
-        CHECK(canonical(r) == canonical(m));
-        if (std::strstr(name, ".ply")) {
-            for (size_t i = 0; i < m.triangles.size(); ++i) {
-                CHECK(r.triangles[i].v == m.triangles[i].v);
-                CHECK(r.triangles[i].color == m.triangles[i].color);
-            }
+  Mesh m = makeDemoAircraft();
+  const fs::path dir = fs::temp_directory_path() / "fuview_test";
+  fs::create_directories(dir);
+  for (const char *name : {"plane.ply", "plane.obj"}) {
+    const std::string path = (dir / name).string();
+    if (std::strstr(name, ".ply"))
+      writePly(m, path);
+    else
+      writeObj(m, path);
+    Mesh r = readMesh(path);
+    CHECK(r.positions.size() == m.positions.size());
+    CHECK(r.triangles.size() == m.triangles.size());
+    bool same = r.triangles.size() == m.triangles.size();
+    for (size_t i = 0; same && i < m.positions.size(); ++i)
+      same = std::abs(r.positions[i].x - m.positions[i].x) < 1e-4f &&
+             std::abs(r.positions[i].z - m.positions[i].z) < 1e-4f;
+    CHECK(same);
+    // OBJ groups faces by material (reordering them), so compare (corners,
+    // colour) multisets.
+    auto canonical = [](const Mesh &mesh) {
+      std::vector<std::string> out;
+      for (const auto &t : mesh.triangles) {
+        char buf[256];
+        std::string s;
+        for (uint32_t v : t.v) {
+          const Vec3 &p = mesh.positions[v];
+          std::snprintf(buf, sizeof buf, "(%.5f,%.5f,%.5f)", p.x, p.y, p.z);
+          s += buf;
         }
+        std::snprintf(buf, sizeof buf, "#%02x%02x%02x", t.color.r, t.color.g,
+                      t.color.b);
+        out.push_back(s + buf);
+      }
+      std::sort(out.begin(), out.end());
+      return out;
+    };
+    CHECK(canonical(r) == canonical(m));
+    if (std::strstr(name, ".ply")) {
+      for (size_t i = 0; i < m.triangles.size(); ++i) {
+        CHECK(r.triangles[i].v == m.triangles[i].v);
+        CHECK(r.triangles[i].color == m.triangles[i].color);
+      }
     }
-    Image img(3, 2);
-    img.pixel(2, 1)[0] = 255;
-    writePng(img, (dir / "img.png").string());
-    Bytes png = readFile((dir / "img.png").string());
-    CHECK(png.size() > 50 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
+  }
+  Image img(3, 2);
+  img.pixel(2, 1)[0] = 255;
+  writePng(img, (dir / "img.png").string());
+  Bytes png = readFile((dir / "img.png").string());
+  CHECK(png.size() > 50 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
 }
 
 } // namespace
 } // namespace fu93::fuview
 
 int main() {
-    using namespace fu93::fuview;
-    testLzw();
-    testResFileFromLgWriter();
-    testCompound();
-    testRejectsGarbage();
-    testMeshRoundTrip();
-    if (failures) {
-        std::fprintf(stderr, "%d check(s) failed\n", failures);
-        return 1;
-    }
-    std::printf("all core tests passed\n");
-    return 0;
+  using namespace fu93::fuview;
+  testLzw();
+  testResFileFromLgWriter();
+  testCompound();
+  testRejectsGarbage();
+  testMeshRoundTrip();
+  if (failures) {
+    std::fprintf(stderr, "%d check(s) failed\n", failures);
+    return 1;
+  }
+  std::printf("all core tests passed\n");
+  return 0;
 }

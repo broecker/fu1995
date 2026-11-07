@@ -142,6 +142,15 @@ docs         FORMATS.md: what is known about the game's data formats
 research     Python prototypes used to work the formats out
 ```
 
+## Code style
+
+C++ is formatted with clang-format (`.clang-format`: LLVM style, 2-space indent, 80
+columns). Before committing:
+
+```sh
+clang-format -i $(git ls-files '*.cpp' '*.h')
+```
+
 ## Notes on the gfx1993 dependency
 
 gfx1993 is consumed unmodified, pinned to commit `5086b82` or later. Earlier revisions need
