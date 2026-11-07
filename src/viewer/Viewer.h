@@ -13,6 +13,7 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
 #include "fuview/MeshIO.h"
@@ -40,6 +41,31 @@ struct Args {
   int maxFrames = 0;
   float yaw = 35, pitch = 18, zoom = 1;
   RenderOptions render;
+  std::string replay;    // a recording to replay (DEMO.03, ...)
+  float replayTime = -1; // start there (s); < 0: the beginning
+  bool chase = false;    // camera behind the aircraft
+};
+
+// A flight recording being replayed over its area.
+struct Replay {
+  std::string name;
+  Recording track;         // unwrapped against its area
+  int wraps = 0;           // jumps the game made at the world's edge
+  bool leavesArea = false; // flies over the mirrored copies
+  bool matchesArea = true; // recorded on today's layout of the area
+  float time = 0;          // current, in the recording's seconds
+  bool playing = true;
+  float speed = 1;
+  bool follow = true; // keep the orbit point on the aircraft
+  bool chase = false; // and look along its heading
+  bool showTrack = true, showAircraft = true;
+  // Updated by Viewer::updateReplay for the panel.
+  RecordingSample now;
+  std::optional<float> clearance; // above the ground under it (m)
+  // The area the track's world points were made for.
+  const TerrainArea *builtFor = nullptr;
+  Vec3 origin; // of the recording in the area (game metres)
+  std::vector<glm::vec3> world;
 };
 
 // One thing to look at: a mesh, or a whole terrain area.
@@ -73,6 +99,7 @@ inline bool sameTerrainOptions(const TerrainOptions &a,
 
 struct Viewer {
   std::vector<SceneItem> items;
+  std::optional<Replay> replay;
   std::shared_ptr<GameCatalog> catalog; // set when --data is given
   size_t current = 0;
   SceneRenderer renderer;
@@ -165,6 +192,14 @@ struct Viewer {
     if (auto h = groundAt(camera.target)) camera.target.y = *h;
   }
 
+  // Replays a recording from the catalog: opens its area and puts the
+  // aircraft there (Viewer.cpp). Throws if there is no such recording.
+  void startReplay(const std::string &name, float startTime = -1);
+  void stopReplay();
+  // Advances the replay by dt real seconds and places the aircraft, track and
+  // camera; does nothing without one.
+  void updateReplay(float dt);
+
   void render() {
     // Mirrored terrain reaches past the area: keep the window's far corner
     // in front of the far plane.
@@ -198,7 +233,18 @@ struct Viewer {
     } else {
       std::snprintf(buf, sizeof buf, "%zu triangles", st.triangles);
     }
-    return buf;
+    std::string line = buf;
+    if (replay) {
+      std::snprintf(buf, sizeof buf, "; %s at %.1f s: %.0f m up, %.0f km/h",
+                    replay->name.c_str(), replay->time,
+                    replay->clearance.value_or(replay->now.position.z),
+                    std::sqrt(replay->now.velocity.x * replay->now.velocity.x +
+                              replay->now.velocity.y * replay->now.velocity.y +
+                              replay->now.velocity.z * replay->now.velocity.z) *
+                        3.6f);
+      line += buf;
+    }
+    return line;
   }
 };
 

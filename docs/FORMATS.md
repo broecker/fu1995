@@ -13,7 +13,8 @@ means consistent with everything seen so far but not proven, and **unknown** mea
   directly.
 - The game data that matters lives in `CDROM/GENPILE` (models, textures) and `CDROM/CATS`
   (scenery). The installed `FLIGHT` folder holds the executable, configuration, saved
-  flights (`RECORD`) and some hangar scenes (`FBO*.RES`).
+  flights (`RECORD`) and some hangar scenes (`FBO*.RES`). On the disc the same files are in
+  `HD/` (`HD/RECORD`, `HD/GENPILE`).
 
 ## LG Res File v2 (`*.RES`) — known
 
@@ -184,7 +185,7 @@ The table below describes CAT00LG; the other files differ only in their counts.
 | app0 `0x0800` | palette |
 | app1 | a 65792-byte table (256×257 — a shading table?) |
 | app2 | four 256-byte tables |
-| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04 and 210 in CAT05); `s` a 16.16 value from 1.0 to 2.0 (see the table above), largest in the most mountainous area — perhaps a height scale, **unverified** |
+| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04 and 210 in CAT05); `s` (16.16, 1.0 to 2.0, table above) is the **height unit: one height step is `s` texels, i.e. 3·`s` m** — **known**, see Scale below |
 | app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`) |
 | app5 | 693 textures = 77 tiles × 9 mip levels (256² … 1²) — aerial photography |
 | app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; other values on every tile in CAT04 and CAT05 (meaning unknown there) |
@@ -211,41 +212,153 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps.
 - **Implementation:** `src/core/FuTerrain.cpp`.
   - A tile becomes a grid of 64×64 quads with its 256² photo. An area places the tiles
-    with x east and z south, assuming row 0 is north.
+    with x east and z south; row 0 is north (confirmed by the recordings).
   - Coarser levels halve both the grid and the texture.
-- **Horizontal scale — measured:** about 3.4 m per texel, so a tile (256 texels) is about
-  870 m across. Each runway was measured in its area's texture and compared with the
-  airport's published length:
+- **Scale — known** (from FLIGHT.EXE and the flight recordings):
+  - The game works in metres. A texel is **3 m**, so a tile (256 texels) is **768 m** and a
+    height sample (every 4 texels) 12 m apart. One height step is **3·`s` m**, with `s` from
+    the header: 6 m in Denali, 5.25 m in Sugarloaf, 3.75 m in Sedona, 4.5 m in
+    Springfield, 3 m in Sky Bryce and Dinan.
+  - FLIGHT.EXE sets the world scale once: `mov edx, 0x30000` (3.0) stored to the global at
+    `0x1AA12E` (code at `0x6021C`, file `0xD2AC0`). The terrain height query at `0x602A4`
+    (file `0xD2B48`) divides x and −y by that global, looks up the height, and multiplies
+    the result by it again. See [FLIGHT.EXE](#flightexe).
+  - The recordings confirm it. Every tow plane starts parked on its runway with its
+    altitude exactly 3·`s` × the raw height under it, plus 0.9–1.3 m (the height of the
+    aircraft's reference point above its wheels). The aircraft models are also in metres
+    and true to size: the Decathlon spans 9.8 m and the Grob 17.6 m. And FLIGHT.EXE
+    converts metres to feet for the gauges (below).
+  - fuview's defaults follow the game: 768 m tiles, height step `s`·tile/256. Both can
+    still be overridden.
+  - **The game world is about 12% smaller than reality.** Measured against the airports'
+    published runway lengths, the photos suggested about 3.4 m per texel (870 m tiles),
+    which fuview used before the recordings were decoded:
 
-  | area | runway | real length | texels | m per texel |
-  |---|---|---|---|---|
-  | Denali | 16/34, gravel | 914 m (3,000 ft) | ~271 | 3.37 |
-  | Sugarloaf | 17/35 | 853 m (2,800 ft) | ~247 | 3.45 |
-  | Sedona | 3/21 | 1,564 m (5,132 ft) | ~378 | 4.14 |
-  | Springfield | 11/29 | 914 m (3,000 ft) | ~273 | 3.35 |
-  | Springfield | 5/23 | 1,677 m (5,501 ft) | ~492 | 3.41 |
-  | Sky Bryce | 5/23 | 683 m (2,240 ft) | ~232 | 2.94 |
-  | Dinan | 07/25 | 835 m | ~236 | 3.54 |
+    | area | runway | real length | texels | m per texel |
+    |---|---|---|---|---|
+    | Denali | 16/34, gravel | 914 m (3,000 ft) | ~271 | 3.37 |
+    | Sugarloaf | 17/35 | 853 m (2,800 ft) | ~247 | 3.45 |
+    | Sedona | 3/21 | 1,564 m (5,132 ft) | ~378 | 4.14 |
+    | Springfield | 11/29 | 914 m (3,000 ft) | ~273 | 3.35 |
+    | Springfield | 5/23 | 1,677 m (5,501 ft) | ~492 | 3.41 |
+    | Sky Bryce | 5/23 | 683 m (2,240 ft) | ~232 | 2.94 |
+    | Dinan | 07/25 | 835 m | ~236 | 3.54 |
 
-  - The median is 3.41 m per texel.
-  - Both Springfield runways agree with each other.
-  - Sedona and Sky Bryce are the outliers. The painted runways are only approximate, and
-    the lengths above are today's, which may differ from 1995.
-  - fuview's default tile size is 870 m.
-- **Open:**
-  - Height step: fuview defaults to 4 m per step, which is a guess.
-    - Sedona's mesa top stands 53 steps above the town below it, against roughly
-      130–170 m in reality, which suggests about 2.5–3 m per step there.
-    - The header's fifth value (1.0–2.0 per area) may scale heights per area.
-  - What the 16×16, 64×64 and 256×256 grids, app1, app2 and app7 hold.
+    The median of 3.41 m per texel is 14% more than the game's 3 m: the world, runways
+    included, is shrunk compared with the real places. Sedona's mesa top stands 53 steps
+    (199 m at 3.75 m) above the town, against roughly 130–170 m in reality, so heights are
+    somewhat exaggerated there.
+- **World coordinates — known** (from the recordings): x east and y north in metres, with
+  0 at the area's north-west corner, so y is negative inside the area; z is altitude. Tile
+  `(column, row)` covers x from 768·column to 768·(column + 1) and y from −768·row down to
+  −768·(row + 1). This confirms row 0 as north.
+- **Mirrored surroundings — known:**
+  - Beyond its edges the game continues each area reflected, so the world repeats the
+    area and its mirror image. Positions wrap at **twice the area's size**: x stays in
+    [0, 2W) and y in (−2H, 0]. A flight that crosses the wrap jumps by 2W or 2H between
+    two samples (DEMO.14 at 6.5 s: x 12279 → 5 in Dinan's 12288 m period).
+  - The reflections are about the area's edges: column `c` of the endless grid shows
+    column `c mod 2C` when that is below C, else column `2C − 1 − (c mod 2C)` flipped. Rows
+    work the same way. That is how fuview draws it, and the recordings agree. REC4.11
+    lands its Sukhoi on the *mirrored* copy of Springfield's runway south of the area: it
+    rolls for 70 s at 0.7–1 m above the mirrored ground, over 254 samples.
+- **Open:** what the 16×16, 64×64 and 256×256 grids, app1, app2 and app7 hold.
+
+## Flight recordings: `RECORD/*`, `GENPILE/HOOP*.REC` — known
+
+The game records flights for its demos, the glider tow plane, the pilot's saved flights
+and the hoop-course ghosts. They are written and read by the `Recording` class
+(`src\flite\recorder.cc`) through `RecordFile` (`src\flite\recfile.cc`). Implemented
+in `src/core/FuRecording.cpp`. `fu_res recordings DATA` lists them, `fu_res export-track
+DATA FILE OUT.csv` dumps one, and `fu_viewer --replay FILE` (or the panel) flies it over
+its area.
+
+| files | count | what | name in FLIGHT.EXE |
+|---|---|---|---|
+| `RECORD/DEMO.00`…`DEMO.36` | 37 | attract-mode demo flights, mostly aerobatics; 11 s to 3 min | `demo.0%d` / `demo.%d` |
+| `RECORD/TOWPLANE.0`…`.5` | 6 | one tow-plane flight per area (number = area), 3.5–5.5 min | `towplane.%d` |
+| `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
+| `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
+| `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
+| `RECORD/SUPER.DMO` | 1 | another format (version byte 2, 6424 bytes) — **unknown** | `superman.cc`? |
+
+**Layout.** An 18-byte header, then blocks of 4008 bytes:
+
+| offset | type | meaning |
+|---|---|---|
+| 0 | u8 | version: 1 |
+| 1 | u32 | area 0…5 (CAT*nn*) |
+| 5 | u32 | aircraft 0…4: Extra 300S, Decathlon, Pitts S-2B, Sukhoi Su-31, Grob G103 Twin II (models `0x1A90` + n; the Grob's recordings have no engine RPM) |
+| 9 | u8 | 0 |
+| 10 | u32 | width of the terrain it was recorded on, in 128 m units (6 per tile) |
+| 14 | u32 | depth, likewise |
+
+Each block holds 50 slots of 80 bytes (4000 bytes), followed by two i32:
+
+| block offset | meaning |
+|---|---|
+| `+4000` (`0xFA0`) | first status slot: starts at 50 and counts down |
+| `+4004` (`0xFA4`) | last sample slot: starts at −1 and counts up |
+
+Samples fill a block from the front and status records from the back. Slots between the
+two hold stale data from earlier flights. Most blocks have one status record, in slot 49.
+
+**Sample** (20 × `fix`):
+
+| slot offset | meaning |
+|---|---|
+| 0 | time in seconds since the start, about 4 samples per second |
+| 4, 8, 12 | position in metres: x east, y north, z up (see World coordinates) |
+| 16…48 | 3×3 rotation, row by row: the aircraft's **right**, **forward** and **up** axes in world coordinates (forward agrees with the velocity to cos 0.996). The rows are stored about 1.6% short of unit length |
+| 52, 56, 60 | velocity in m/s (agrees with the change in position) |
+| 64, 68, 72 | control inputs −1…1, probably elevator, aileron and rudder (in steps of 1/500) — **likely** |
+| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing, always 0 in the glider |
+
+**Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
+rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
+
+**Terrain size and older layouts.** The header's size names the terrain the flight was
+recorded on.
+- All REC*, all TOWPLANE.* and most demos match today's areas: their ground contacts sit
+  at 3·`s` × the raw height, to within a metre.
+- 12 do not:
+  - DEMO.03, 08, 10, 17 and 18 have width and depth swapped (an earlier, rotated layout).
+  - DEMO.16 and 34 have other sizes.
+  - DEMO.02, 32, 35, 36 and PLANE.TOW have 18 × 18: the 3×3 tiles of an `SM` file, with
+    their origin at the north-west corner of the tile left of and above the airfield tile.
+- DEMO.03 and PLANE.TOW start parked on Sedona's runway, but at 4.5 × the raw height
+  rather than 3.75 ×, about 96 m too high. They seem to come from a time when Sedona's
+  `s` was 1.5.
+- The 48 hoop ghosts are all 18 × 18 and wrap at 4608 m (2 × 3 tiles), so they fly an
+  SM-sized world. Against today's SM terrain several dip up to 120 m below the ground, so
+  the hoop courses' terrain is still **unknown**.
+- fuview flags all of these.
+
+**In FLIGHT.EXE** (addresses as mapped by `research/le_load.py`; file offsets in
+brackets):
+
+| address | file | what |
+|---|---|---|
+| `0x7492A` | `0xE71CE` | `RecordFile`: reads the 0x12-byte header |
+| `0x74A04` | `0xE72A8` | `RecordFile` debug dump ("Header:", recfile.cc): loops over `(size − 0x12) / 0xFA8` blocks |
+| `0x74FE0`, `0x75010` | `0xE7884`, `0xE78B4` | seek to `block × 0xFA8 + 0x12` and transfer 0xFA8 bytes (calls `0xBE32B` and `0xBE4FF`; presumably read and write) |
+| `0x758AA` | `0xE814E` | builds `rec%x.%x` (string `0x132344`); `rec*.%x` and `record\%s` follow |
+| `0x75DA3` | `0xE8647` | builds the demo file name: `demo.0%d` below 10 (`0x1323B6`), `demo.%d` below 100 (`0x1323BF`) |
+| `0x436ED` | `0xB5F91` | uses `towplane.%d` (`0x13126C`) |
+| `0x78267` | `0xEAB0B` | starts a block: `[block + 0xFA4] = −1`, `[block + 0xFA0] = 0x32`. The recorder keeps its block index at `[this + 0x57]` and its buffer at `[this + 0x77]` |
+| `0x7831C` | `0xEABC0` | gets the current block, if it has room |
+| `0x783F0` | `0xEAC94` | `Recording::next_recording_sample()`: `++[block + 0xFA4]`, returns `block + 80·index` |
+| `0x78454` | `0xEACF8` | `Recording::next_recording_status_sample()`: `--[block + 0xFA0]`, returns `block + 80·index` |
+| `0x779D3`, `0x77CCE` | `0xEA277`, `0xEA572` | `record.tst`; "RECORDING::load Could not open lesson" |
+| `0x78E3C`, `0x78E54` | `0xEB6E0`, `0xEB6F8` | debug prints "HEader! Where =" and "REntry!" |
 
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
 - `FBO*.RES` — hangar scenes.
-- `RECORD/*` — flight recordings: an 18-byte header followed by 4008-byte blocks. Not
-  decoded.
+- `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
+- `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
 ## FLIGHT.EXE
 
@@ -255,3 +368,28 @@ The table below describes CAT00LG; the other files differ only in their counts.
 - `research/le_load.py` maps the objects at their base addresses and applies the fixups, so
   tables such as the opcode dispatch table hold real addresses.
 - The opcode table was located through the embedded `$RCSfile: interp.asm` string.
+- `research/flight_exe.py` lists strings, cross-references (code that mentions an address)
+  and disassembly (via `ndisasm`) by linear address, with file offsets.
+- Object 1 (code) is based at `0x10000` and object 3 (data) at `0x130000`. Their pages
+  are contiguous in the file: file offset = address + `0x728A4` for code and address +
+  `0x578A4` for data. Data beyond the file's pages, such as `0x1AA12E`, is
+  zero-initialised at load.
+- **Source files** named in the binary (assertion paths), which give a map of the
+  engine: `src\flite\`: recorder.cc, recfile.cc, pilotlog.cc/.h, superman.cc,
+  mainloop.cc, instruct.cc, cokpit.cc, cokpit2d.cc, comment.cc, brain.cc, wrldload.cc,
+  dpypilog.cc. `src\zoar\` (the terrain and rendering library): wview.cc, world.cc,
+  tile.cc, image.cc, land.cc, palette.cc, mesh.cc, qimage.cc, window.cc, resimage.cc,
+  hazetab.cc, args.cc, texture.cc.
+- **Terrain:**
+
+  | address | file | what |
+  |---|---|---|
+  | `0x60210` | `0xD2AB4` | world set-up: `mov edx, 0x30000` / `mov [0x1AA12E], edx` at `0x6021C`: 3.0 m per texel |
+  | `0x602A4` | `0xD2B48` | height at (x, y): `x / [0x1AA12E]` and `−y / [0x1AA12E]` (16.16 divides at `0x60303` and `0x60316`), the world's height there (`call 0x9EF60`), times `[0x1AA12E]` (`0x60343`). "Queried terrain on NULL world" if there is no world |
+  | `0x8667C` | `0xF8F20` | builds the scenery file name `cat%c%c%s.res` (string `0x13295D`): two digits and `lg`/`sm` |
+  | strings | | `src\zoar\tile.cc` (`0x134C54`…); "FliteCasher::free_a_tile()"; "TileSpoofer", "DataTile::texture_at()" |
+
+- **Units for the gauges:** `0x347AE` (3.28 in 16.16, metres to feet) is loaded as an
+  immediate and multiplied with `imul` + `shrd 16` at `0x46140`, `0x461BF`, `0x4F300`,
+  `0x4F345`, `0x4F63C`, `0x4F659`, `0x4FC9E`, `0x5FB98`, `0x5FBDE`, `0x5FF60`, `0x5FF8D`
+  and `0x60F81`.

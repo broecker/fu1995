@@ -1,6 +1,7 @@
 #pragma once
-// The game's models and terrain, loaded on demand: what the viewer's panel
-// offers to switch between, and what --model / --tile / --area load.
+// The game's models, terrain and flight recordings, loaded on demand: what
+// the viewer's panel offers to switch between, and what --model / --tile /
+// --area / --replay load.
 
 #include <cstdint>
 #include <map>
@@ -11,6 +12,7 @@
 
 #include "Viewer.h"
 #include "fuview/FuModel.h"
+#include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 
@@ -41,6 +43,18 @@ public:
                  const TerrainOptions &o) const;
   std::shared_ptr<Scenery> scenery(const std::string &file) const;
 
+  // Every recording in RECORD that decodes (all but SUPER.DMO) and the hoop
+  // ghosts (GENPILE/HOOP*.REC), by name; read on first use. Positions are as
+  // stored (wrapped): see Recording::unwrap().
+  struct RecordingInfo {
+    std::string name; // DEMO.03
+    int area = 0;
+    int aircraft = 0;
+    float duration = 0;
+  };
+  const std::vector<RecordingInfo> &recordings() const;
+  std::shared_ptr<const Recording> recording(const std::string &name) const;
+
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
 
@@ -49,6 +63,8 @@ private:
   std::unique_ptr<ModelLibrary> models_;
   std::vector<Area> areas_;
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;
+  mutable std::optional<std::vector<RecordingInfo>> recordingList_;
+  mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
 };
 
 } // namespace fu93::fuview

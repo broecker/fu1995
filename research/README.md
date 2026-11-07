@@ -13,6 +13,7 @@ copy of the game files; no data is included.
 | `lg3d.py` | instruction lengths for the 3D interpreter, plus a walker that visits every branch |
 | `fu_model.py` | aircraft extractor: `fu_model.py CDROM/GENPILE/MODELRES.RES OUTDIR [ids…]` → PLY files coloured with vcolors and average texture colours (superseded by `fu_res export-models`) |
 | `le_load.py` | minimal DOS/4GW LE loader with fixups (used to find tables in `FLIGHT.EXE`) |
+| `flight_exe.py` | `FLIGHT.EXE` explorer on top of `le_load.py`: strings, cross-references, disassembly (`ndisasm`) and immediates by linear address, with file offsets |
 | `terr4.py` | `terr4.py TERR4.RES OUTDIR` → horizon panoramas as PNG |
 | `dump_cat_headers.py`, `survey_cat.py`, `tile_order.py` | scenery (`CATS/*.RES`) exploration; `tile_order.py` tests tile arrangements by seam continuity (row by row gives a zero difference) |
 | `hx.py` | hex dump: `hx.py FILE [offset] [length] [width]` |

@@ -1,6 +1,7 @@
 #pragma once
-// Dear ImGui control panel for the viewer window: scene selection, performance
-// and level-of-detail statistics, and the render, camera and terrain settings.
+// Dear ImGui control panel for the viewer window: scene selection, flight
+// recordings, performance and level-of-detail statistics, and the render,
+// camera and terrain settings.
 
 #include <array>
 #include <cstddef>
@@ -37,6 +38,7 @@ public:
 private:
   void scene(Viewer &v);
   void gameData(Viewer &v);
+  void recordings(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
   void camera(Viewer &v);

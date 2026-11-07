@@ -52,9 +52,10 @@ void usage() {
       "                     dinan, or CATnnLG / CATnnSM\n"
       "  --tile T           a terrain tile (0..76) or 'all'; repeatable\n"
       "  --scenery S        area for --tile (as for --area; default 0)\n"
-      "  --tile-size M      tile edge in metres (default 870, from the\n"
-      "                     runways' real lengths)\n"
-      "  --height-scale M   metres per height step (default 4; not yet known)\n"
+      "  --tile-size M      tile edge in metres (default 768: 3 m per\n"
+      "                     texel, as in the game)\n"
+      "  --height-scale M   metres per height step (default: the game's, s\n"
+      "                     texels with s from the area: 3 to 6 m)\n"
       "  --lod N            --tile detail: 0 = 65x65 samples (default) ... 6\n"
       "                     = 2x2\n"
       "  --terrain-lods N   --area detail levels per tile, each halving the\n"
@@ -71,6 +72,10 @@ void usage() {
       "                     the game does, N cells around the orbit point\n"
       "                     (default 6)\n"
       "  --show-mirrors     darken the mirrored copies\n"
+      "  --replay R         replay a flight recording over its area (DEMO.03,\n"
+      "                     TOWPLANE.2, ...; fu_res recordings lists them)\n"
+      "  --replay-time S    start the replay at S seconds\n"
+      "  --chase            camera behind the replayed aircraft\n"
       "  --no-haze          let mirrored terrain end at the window's edge\n"
       "  --look-at P        orbit around a point: X,Z in metres (X,Y,Z to\n"
       "                     set the height too), or 'airfield'\n"
@@ -99,7 +104,8 @@ void usage() {
       "  orbit, Tab/Right = next item, Left = previous item, W = wireframe, L\n"
       "  = lighting, T = textures, B = sky, C = culling, V = tint tiles by\n"
       "  detail level, M = mirror the terrain beyond its edges, [ ] = terrain\n"
-      "  detail distance, R = reset view, S = screenshot, Esc/Q = quit\n");
+      "  detail distance, Space = pause the replay, R = reset view, S =\n"
+      "  screenshot, Esc/Q = quit\n");
 }
 
 bool parse(int argc, char **argv, Args &a) {
@@ -169,6 +175,12 @@ bool parse(int argc, char **argv, Args &a) {
         a.render.mirrorRadius = std::clamp(std::atoi(argv[++i]), 1, 32);
     } else if (s == "--show-mirrors")
       a.render.showMirrors = true;
+    else if (s == "--replay")
+      a.replay = next();
+    else if (s == "--replay-time")
+      a.replayTime = std::stof(next());
+    else if (s == "--chase")
+      a.chase = true;
     else if (s == "--no-haze")
       a.render.haze = false;
     else if (s == "--look-at") {
@@ -207,7 +219,7 @@ void loadGameData(const Args &a, Viewer &v) {
   v.catalog = std::make_shared<GameCatalog>(a.data);
   const GameCatalog &cat = *v.catalog;
   std::vector<std::string> models = a.models;
-  if (models.empty() && a.tiles.empty() && a.areas.empty())
+  if (models.empty() && a.tiles.empty() && a.areas.empty() && a.replay.empty())
     models.push_back("aircraft");
   std::vector<uint16_t> ids;
   for (const auto &m : models) {
@@ -253,6 +265,7 @@ std::string numbered(const std::string &path, int n) {
 int runHeadless(Viewer &v) {
   const int frames = v.args.turntable > 0 ? v.args.turntable : 1;
   for (int f = 0; f < frames; ++f) {
+    v.updateReplay(0.f);
     if (v.args.turntable > 0) v.camera.yaw = v.args.yaw + 360.f * f / frames;
     const auto t0 = std::chrono::steady_clock::now();
     v.render();
@@ -305,6 +318,7 @@ int runWindow(Viewer &v) {
   int frame = 0;
   double renderMs = 0, frameMs = 0;
   auto lastFrame = std::chrono::steady_clock::now();
+  auto lastUpdate = lastFrame;
   size_t titleItem = SIZE_MAX;
   while (running) {
     SDL_Event e;
@@ -335,8 +349,10 @@ int runWindow(Viewer &v) {
       case SDL_MOUSEMOTION:
         if (dragging)
           v.camera.rotate(-e.motion.xrel * 0.4f, e.motion.yrel * 0.4f);
-        else if (panning)
+        else if (panning) {
+          if (v.replay) v.replay->follow = false; // the user takes over
           v.pan(-e.motion.xrel * 0.002f, e.motion.yrel * 0.002f);
+        }
         break;
       case SDL_MOUSEWHEEL:
         v.camera.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
@@ -384,6 +400,9 @@ int runWindow(Viewer &v) {
         case SDLK_m:
           v.args.render.mirror = !v.args.render.mirror;
           break;
+        case SDLK_SPACE:
+          if (v.replay) v.replay->playing = !v.replay->playing;
+          break;
         case SDLK_LEFTBRACKET:
           v.args.render.lodDistance *= 0.8f;
           break;
@@ -412,6 +431,9 @@ int runWindow(Viewer &v) {
     }
 
     const auto t0 = std::chrono::steady_clock::now();
+    v.updateReplay(
+        std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count()));
+    lastUpdate = t0;
     v.render();
     renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
                                           std::chrono::steady_clock::now() - t0)
@@ -512,7 +534,9 @@ int main(int argc, char **argv) {
   }
 
   try {
-    viewer.select(0);
+    if (!viewer.items.empty()) viewer.select(0);
+    if (!args.replay.empty()) viewer.startReplay(args.replay, args.replayTime);
+    if (viewer.items.empty()) throw std::runtime_error("nothing to show");
 #ifdef FUVIEW_HAS_SDL
     if (!args.headless) return runWindow(viewer);
 #else

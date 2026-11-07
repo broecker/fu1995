@@ -18,6 +18,10 @@
 //   fu_res export-area DATA AREA OUT [LOD]
 //                                   a whole area as one OBJ (+MTL, PNG per
 //                                   tile) and PLY
+//   fu_res recordings DATA          list the flight recordings (RECORD/*,
+//                                   GENPILE/HOOP*.REC)
+//   fu_res export-track DATA FILE OUT.csv
+//                                   one recording's samples as CSV
 
 #include <algorithm>
 #include <cctype>
@@ -26,10 +30,12 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "fuview/FuModel.h"
+#include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 #include "fuview/IsoImage.h"
@@ -267,7 +273,8 @@ int cmdExportTiles(const std::string &data, const std::string &scenery,
 
 int cmdAreas(const std::string &data) {
   GameFiles files(data);
-  std::printf("area  file     location               grid    airfield\n");
+  std::printf("area  file     location               grid  height  "
+              "airfield\n");
   for (int i = 0; i < kSceneryCount; ++i) {
     const SceneryLocation &l = sceneryLocation(i);
     const std::string file = sceneryFileName(std::to_string(i));
@@ -278,8 +285,10 @@ int cmdAreas(const std::string &data) {
       continue;
     }
     Scenery sc(files.openRes(file));
-    std::printf("%-5d %-8s %-22s %dx%-5d %s\n", i, sc.shortName().c_str(),
-                where.c_str(), sc.columns(), sc.rows(), l.airport);
+    // Height unit: texels per height step, so 3 m x unit per step.
+    std::printf("%-5d %-8s %-22s %dx%-3d %4.2f m  %s\n", i,
+                sc.shortName().c_str(), where.c_str(), sc.columns(), sc.rows(),
+                3.f * sc.heightUnit(), l.airport);
   }
   return 0;
 }
@@ -304,6 +313,104 @@ int cmdExportArea(const std::string &data, const std::string &scenery,
   return 0;
 }
 
+std::string baseName(const std::string &path) {
+  const auto slash = path.find_last_of("/\\");
+  return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+// "recorded on 9x6 tiles": the terrain size in the header, in tiles.
+std::string layout(const Recording &r) {
+  char buf[48];
+  if (r.onAirfieldTiles()) return "recorded on the airfield's 3x3 (SM)";
+  std::snprintf(buf, sizeof buf, "recorded on %gx%g tiles", r.width / 6.0,
+                r.depth / 6.0);
+  return buf;
+}
+
+int cmdRecordings(const std::string &data) {
+  GameFiles files(data);
+  std::map<int, std::pair<int, int>> grids; // area -> columns, rows
+  for (int i = 0; i < kSceneryCount; ++i) {
+    if (!files.find(sceneryFileName(std::to_string(i)))) continue;
+    Scenery sc(files.openRes(sceneryFileName(std::to_string(i))));
+    grids[i] = {sc.columns(), sc.rows()};
+  }
+  std::printf("file        area         aircraft            time  samples  "
+              "range (m)                top (m)\n");
+  std::vector<std::string> paths = files.list("RECORD");
+  for (const std::string &path : files.list("GENPILE")) // hoop ghosts
+    if (path.size() > 4 && (path.compare(path.size() - 4, 4, ".REC") == 0 ||
+                            path.compare(path.size() - 4, 4, ".rec") == 0))
+      paths.push_back(path);
+  for (const std::string &path : paths) {
+    const std::string name = baseName(path);
+    try {
+      Recording r = Recording::parse(files.read(path), name);
+      const int wraps = r.unwrap();
+      bool matches = true;
+      if (auto g = grids.find(r.area); g != grids.end())
+        matches =
+            r.width == g->second.first * 6 && r.depth == g->second.second * 6;
+      const Bounds b = r.bounds();
+      // Outside the area: over the game's mirrored copies of it.
+      bool outside = false;
+      if (auto g = grids.find(r.area); g != grids.end()) {
+        const float w = g->second.first * TerrainOptions::kGameTileSize,
+                    h = g->second.second * TerrainOptions::kGameTileSize;
+        outside = b.min.x < 0 || b.max.x > w || b.max.y > 0 || b.min.y < -h;
+      }
+      std::printf("%-11s %-12.12s %-18.18s %5.0fs  %7zu  %5.0f x %-5.0f %s %s"
+                  "  %6.0f  %s\n",
+                  name.c_str(), sceneryLocation(std::min(r.area, 5)).name,
+                  aircraftName(r.aircraft), r.endTime() - r.startTime(),
+                  r.samples.size(), b.max.x - b.min.x, b.max.y - b.min.y,
+                  outside ? "out" : "   ", wraps ? "wraps" : "     ", b.max.z,
+                  matches ? "" : layout(r).c_str());
+    } catch (const FormatError &e) {
+      std::printf("%-11s (%s)\n", name.c_str(), e.what());
+    }
+  }
+  std::printf("time: length of the flight; range: east-west x north-south "
+              "extent\n(unwrapped); out: leaves the area, over its mirrored "
+              "copies; wraps: the game\nwrapped the position at twice the "
+              "area's size; top: highest altitude; \"recorded on\":\n"
+              "made on another layout of the terrain (does not meet today's "
+              "ground)\n");
+  return 0;
+}
+
+int cmdExportTrack(const std::string &data, const std::string &file,
+                   const std::string &out) {
+  GameFiles files(data);
+  const auto path = files.find(file);
+  if (!path) throw std::runtime_error(file + " not found in " + data);
+  const Recording r = Recording::parse(files.read(*path), file);
+  // As stored: positions are wrapped at twice the area's size.
+  FILE *f = std::fopen(out.c_str(), "w");
+  if (!f) throw std::runtime_error("cannot write " + out);
+  // Game coordinates: metres, x east, y north (0 at the area's north-west
+  // corner), z up; axes are the rows of the plane's rotation.
+  std::fprintf(f, "# %s: area %d (%s), aircraft %d (%s)\n", file.c_str(),
+               r.area, sceneryLocation(std::min(r.area, 5)).name, r.aircraft,
+               aircraftName(r.aircraft));
+  std::fprintf(f, "time,x,y,z,vx,vy,vz,right_x,right_y,right_z,forward_x,"
+                  "forward_y,forward_z,up_x,up_y,up_z,elevator,aileron,"
+                  "rudder,rpm\n");
+  for (const auto &s : r.samples) {
+    std::fprintf(f, "%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f", s.time, s.position.x,
+                 s.position.y, s.position.z, s.velocity.x, s.velocity.y,
+                 s.velocity.z);
+    for (const Vec3 &a : s.axes)
+      std::fprintf(f, ",%.5f,%.5f,%.5f", a.x, a.y, a.z);
+    std::fprintf(f, ",%.4f,%.4f,%.4f,%.1f\n", s.controls[0], s.controls[1],
+                 s.controls[2], s.rpm);
+  }
+  std::fclose(f);
+  std::printf("%s: %zu samples, %.0f s -> %s\n", file.c_str(), r.samples.size(),
+              r.endTime() - r.startTime(), out.c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(
       stderr,
@@ -325,6 +432,10 @@ void usage() {
       "  fu_res export-area DATA AREA OUT [LOD]\n"
       "                                  a whole area as one mesh; LOD 0..3\n"
       "                                  halves the resolution each step\n"
+      "  fu_res recordings DATA          list the flight recordings\n"
+      "  fu_res export-track DATA FILE OUT.csv\n"
+      "                                  a recording (DEMO.03, TOWPLANE.2,\n"
+      "                                  ...) as CSV in game metres\n"
       "AREA = 0..5, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
@@ -357,6 +468,10 @@ int main(int argc, char **argv) {
       return cmdExportArea(argv[2], argv[3], argv[4],
                            argc == 6 ? std::clamp(std::atoi(argv[5]), 0, 3)
                                      : 0);
+    if (argc == 3 && std::strcmp(argv[1], "recordings") == 0)
+      return cmdRecordings(argv[2]);
+    if (argc == 5 && std::strcmp(argv[1], "export-track") == 0)
+      return cmdExportTrack(argv[2], argv[3], argv[4]);
     if (argc >= 5 && std::strcmp(argv[1], "export-tiles") == 0)
       return cmdExportTiles(argv[2], argv[3], argv[4],
                             std::vector<std::string>(argv + 5, argv + argc));

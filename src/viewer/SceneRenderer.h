@@ -1,10 +1,13 @@
 #pragma once
 // Draws a fu93::fuview::Mesh, or a whole terrain area with per-tile detail
-// levels and view-frustum culling, with gfx1993's software rasterizer.
+// levels and view-frustum culling, with gfx1993's software rasterizer; over
+// either, optionally a second mesh placed by a matrix (a replayed aircraft)
+// and a polyline (its track).
 
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <BoundingVolumes.h>
@@ -77,6 +80,19 @@ public:
 
   void setMesh(const Mesh &mesh);
   void setTerrain(std::shared_ptr<const TerrainArea> area);
+
+  // The overlay survives setMesh / setTerrain; clearOverlay() removes it.
+  void setActor(const Mesh &mesh); // built once
+  void setActorTransform(const glm::mat4 &model, bool visible);
+  // Track points in world space; the first `done` segments are drawn in the
+  // "flown" colour, the rest in the "to come" colour.
+  void setTrack(std::vector<glm::vec3> points);
+  void setTrackProgress(size_t done) { trackDone_ = done; }
+  // A vertical line from a point down to the ground (or none).
+  void setDropLine(std::optional<std::pair<glm::vec3, glm::vec3>> line) {
+    dropLine_ = line;
+  }
+  void clearOverlay();
   // The window of mirrored terrain is centred on the camera's target.
   void render(const OrbitCamera &camera, const RenderOptions &options);
   Image image() const;
@@ -91,6 +107,16 @@ private:
   struct DrawGroup {
     std::shared_ptr<gfx1993::Texture> texture;
     gfx1993::IndexList indices;
+  };
+  // A mesh ready to draw: unshared vertices per triangle (flat colours and
+  // uvs), its line primitives, and a wireframe overlay.
+  struct MeshBuffers {
+    gfx1993::VertexList vertices;
+    std::vector<DrawGroup> groups;
+    gfx1993::IndexList edges;
+    gfx1993::VertexList lineVertices;
+    gfx1993::IndexList lines;
+    size_t triangles = 0;
   };
 
   // One detail level of a terrain tile: shared vertices, built once.
@@ -121,7 +147,9 @@ private:
   // hazed terrain) instead of darkening towards the ground.
   void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                bool hazyGround);
-  void drawMesh(const RenderOptions &options);
+  void buildMesh(const Mesh &mesh, MeshBuffers &out);
+  void drawMesh(const MeshBuffers &m, const RenderOptions &options);
+  void drawOverlay(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
   std::shared_ptr<gfx1993::Texture>
@@ -135,13 +163,18 @@ private:
   std::shared_ptr<gfx1993::InputColorShader> unlit_;
   std::shared_ptr<gfx1993::SingleColorShader> edgeColor_;
 
-  gfx1993::VertexList vertices_; // three unshared vertices per triangle
-  std::vector<DrawGroup> groups_;
-  gfx1993::IndexList edges_;         // wireframe overlay, into vertices_
-  gfx1993::VertexList lineVertices_; // the mesh's own line primitives
-  gfx1993::IndexList lines_;
-  size_t meshTriangles_ = 0;
+  MeshBuffers mesh_;
+  bool hasMesh_ = false;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
+
+  MeshBuffers actor_;
+  bool hasActor_ = false, actorVisible_ = false;
+  glm::mat4 actorModel_{1.f};
+  gfx1993::VertexList trackVertices_;
+  gfx1993::IndexList trackDoneIdx_, trackTodoIdx_;
+  size_t trackDone_ = 0;
+  std::optional<std::pair<glm::vec3, glm::vec3>> dropLine_;
+  std::shared_ptr<gfx1993::SingleColorShader> trackDone_s_, trackTodo_s_;
 
   std::shared_ptr<const TerrainArea> terrain_;
   std::vector<TerrainTileBuffers> tiles_;

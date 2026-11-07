@@ -29,6 +29,9 @@ public:
   // files share the name, the one with the shortest path wins.
   std::optional<std::string> find(const std::string &name) const;
   Bytes read(const std::string &path) const;
+  // Paths of the files directly inside folders called `folder` (case-
+  // insensitive, e.g. "RECORD"), sorted by file name.
+  std::vector<std::string> list(const std::string &folder) const;
   // find + read + parse; throws std::runtime_error naming the missing file.
   ResFile openRes(const std::string &name) const;
 

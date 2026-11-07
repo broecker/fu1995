@@ -1,5 +1,6 @@
 add_executable(fu_viewer
     main.cpp
+    Viewer.cpp
     GameCatalog.cpp
     SceneRenderer.cpp
 )
