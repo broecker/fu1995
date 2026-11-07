@@ -19,12 +19,30 @@ struct OrbitCamera {
     float fovY = 45.f;
     float sceneRadius = 5.f;
 
-    void frame(const Bounds &b) {
+    // Centres the box and picks the distance at which all its corners stay in view while
+    // orbiting at the current pitch (sampled every 15 degrees of yaw).
+    void frame(const Bounds &b, float aspect) {
         const Vec3 c = b.center();
         target = {c.x, c.y, c.z};
         sceneRadius = std::max(b.radius(), 0.01f);
-        // The bounding-box sphere overestimates flat shapes like aircraft; frame a bit tighter.
-        distance = sceneRadius / std::tan(glm::radians(fovY) * 0.5f) * 0.8f;
+        const float tanV = std::tan(glm::radians(fovY) * 0.5f), tanH = tanV * aspect;
+        const float savedYaw = yaw;
+        float needed = 0.f;
+        for (int step = 0; step < 24; ++step) {
+            yaw = step * 15.f;
+            const glm::vec3 back = glm::normalize(eye() - target); // from target toward the eye
+            const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0, 1, 0), back));
+            const glm::vec3 up = glm::cross(back, right);
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec3 p = glm::vec3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y,
+                                              k & 4 ? b.max.z : b.min.z) - target;
+                const float toward = glm::dot(p, back); // how far the corner sticks out toward the eye
+                needed = std::max({needed, toward + std::abs(glm::dot(p, right)) / tanH,
+                                   toward + std::abs(glm::dot(p, up)) / tanV});
+            }
+        }
+        yaw = savedYaw;
+        distance = std::max(needed * 1.04f, sceneRadius * 0.1f);
     }
 
     void rotate(float dyaw, float dpitch) {

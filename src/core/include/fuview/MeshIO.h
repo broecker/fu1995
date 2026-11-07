@@ -8,10 +8,12 @@
 
 namespace fu93::fuview {
 
-// Binary little-endian PLY with per-face colours (and per-vertex colours/uvs if present).
+// Binary little-endian PLY with per-face colours (textured faces get their material's average
+// colour; PLY has no textures).
 void writePly(const Mesh &mesh, const std::string &path);
-// Wavefront OBJ plus a .mtl next to it (one material per distinct face colour; the texture,
-// if any, is written as a PNG next to the OBJ).
+// Wavefront OBJ plus a .mtl next to it: one material per mesh material (textures written as
+// <stem>_<material>.png and referenced with map_Kd) and per distinct flat colour; lines as
+// `l` elements.
 void writeObj(const Mesh &mesh, const std::string &path);
 
 // Reads .ply (ascii or binary little-endian) or .obj by extension. Throws on error.

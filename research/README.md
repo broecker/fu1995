@@ -11,7 +11,7 @@ copy of the game files; no data is included.
 |---|---|
 | `lgres.py` | LG Res File v2 reader (LZW, compound resources); `lgres.py list FILE.RES` |
 | `lg3d.py` | instruction lengths for the 3D interpreter, plus a walker that visits every branch |
-| `fu_model.py` | aircraft extractor: `fu_model.py CDROM/GENPILE/MODELRES.RES OUTDIR [ids…]` → PLY files coloured with vcolors and average texture colours |
+| `fu_model.py` | aircraft extractor: `fu_model.py CDROM/GENPILE/MODELRES.RES OUTDIR [ids…]` → PLY files coloured with vcolors and average texture colours (superseded by `fu_res export-models`) |
 | `le_load.py` | minimal DOS/4GW LE loader with fixups (used to find tables in `FLIGHT.EXE`) |
 | `terr4.py` | `terr4.py TERR4.RES OUTDIR` → horizon panoramas as PNG |
 | `dump_cat_headers.py`, `survey_cat.py`, `tile_order.py` | scenery (`CATS/*.RES`) exploration; `tile_order.py` tests tile arrangements by seam continuity |

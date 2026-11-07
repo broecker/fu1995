@@ -1,9 +1,12 @@
 // fu_viewer: software-rendered (gfx1993) viewer for meshes extracted from Flight Unlimited.
 //
 //   fu_viewer [options] [mesh.ply|mesh.obj ...]
+//   fu_viewer --data FlightU.iso [--model pitts] [--tile 15]
 //
-// With no files it shows placeholder demo content. See --help for options and controls.
+// With no files or game data it shows placeholder demo content. See --help for options and
+// controls.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +16,9 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuModel.h"
+#include "fuview/FuTerrain.h"
+#include "fuview/GameData.h"
 #include "fuview/MeshIO.h"
 
 #ifdef FUVIEW_HAS_SDL
@@ -24,6 +30,11 @@ namespace {
 
 struct Args {
     std::vector<std::string> files;
+    std::string data;                 // game folder or CD image
+    std::vector<std::string> models;  // ids, names, "aircraft" or "all"
+    std::string scenery = "0";
+    std::vector<std::string> tiles;   // tile numbers or "all"
+    TerrainOptions terrain;
     bool headless = false;
     bool demoPlane = false, demoTerrain = false;
     std::string out = "fu_viewer.png";
@@ -39,6 +50,16 @@ void usage() {
     std::printf(
         "usage: fu_viewer [options] [mesh.ply|mesh.obj ...]\n"
         "\n"
+        "game data (DATA = the CD image or a folder with the CD's files):\n"
+        "  --data DATA        load models and terrain from the game; shows the five aircraft\n"
+        "                     unless --model or --tile is given\n"
+        "  --model M          a model by id (0x1a92) or name (pitts); also 'aircraft' or 'all'\n"
+        "  --scenery S        scenery file for --tile: 0..5 or CATnnLG/CATnnSM (default 0)\n"
+        "  --tile T           a terrain tile (0..76) or 'all'; repeatable\n"
+        "  --tile-size M      tile edge in metres (default 2048; real scale not yet known)\n"
+        "  --height-scale M   metres per height step (default 4; not yet known)\n"
+        "  --lod N            terrain detail: 0 = 65x65 samples (default) ... 6 = 2x2\n"
+        "\n"
         "  --size WxH         render resolution (default 640x400)\n"
         "  --scale N          window pixels per rendered pixel (default 2)\n"
         "  --headless         render without a window and write --out\n"
@@ -48,6 +69,7 @@ void usage() {
         "  --zoom F           initial zoom factor (>1 = closer)\n"
         "  --wireframe        draw triangle edges\n"
         "  --unlit            flat colours without lighting\n"
+        "  --no-textures      material colours instead of textures\n"
         "  --no-sky           plain background\n"
         "  --demo-plane       add the placeholder demo aircraft\n"
         "  --demo-terrain     add the placeholder demo terrain\n"
@@ -55,7 +77,7 @@ void usage() {
         "  --frames N         quit the window after N frames (testing)\n"
         "\n"
         "window controls: drag = orbit, wheel = zoom, arrows = orbit, Tab/Right = next mesh,\n"
-        "  Left = previous mesh, W = wireframe, L = lighting, B = sky, R = reset view,\n"
+        "  Left = previous mesh, W = wireframe, L = lighting, T = textures, B = sky, R = reset view,\n"
         "  S = screenshot, Esc/Q = quit\n");
 }
 
@@ -79,6 +101,14 @@ bool parse(int argc, char **argv, Args &a) {
         else if (s == "--zoom") a.zoom = std::max(0.01f, std::stof(next()));
         else if (s == "--wireframe") a.render.wireframe = true;
         else if (s == "--unlit") a.render.lighting = false;
+        else if (s == "--no-textures") a.render.textures = false;
+        else if (s == "--data") a.data = next();
+        else if (s == "--model") a.models.push_back(next());
+        else if (s == "--scenery") a.scenery = next();
+        else if (s == "--tile") a.tiles.push_back(next());
+        else if (s == "--tile-size") a.terrain.tileSize = std::max(1.f, std::stof(next()));
+        else if (s == "--height-scale") a.terrain.heightScale = std::stof(next());
+        else if (s == "--lod") a.terrain.lod = std::clamp(std::atoi(next()), 0, Scenery::kLods - 1);
         else if (s == "--no-sky") a.render.sky = false;
         else if (s == "--demo-plane") a.demoPlane = true;
         else if (s == "--demo-terrain") a.demoTerrain = true;
@@ -107,14 +137,47 @@ struct Viewer {
 
     void resetView() {
         camera = OrbitCamera{};
-        camera.frame(meshes[current].bounds());
         camera.yaw = args.yaw;
         camera.pitch = args.pitch;
+        camera.frame(meshes[current].bounds(), static_cast<float>(args.width) / static_cast<float>(args.height));
         camera.zoom(1.f / args.zoom);
     }
 
     void render() { renderer.render(camera, args.render); }
 };
+
+// Models and terrain tiles from the game data, as selected by --model / --tile.
+void loadGameData(const Args &a, std::vector<Mesh> &out) {
+    GameFiles files(a.data);
+    std::vector<std::string> models = a.models;
+    if (models.empty() && a.tiles.empty()) models.push_back("aircraft");
+    if (!models.empty()) {
+        ModelLibrary lib(files.openRes("MODELRES.RES"));
+        std::vector<uint16_t> ids;
+        for (const auto &m : models) {
+            if (m == "aircraft") {
+                for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k) ids.push_back(ModelLibrary::kFirstModel + k);
+            } else if (m == "all") {
+                for (const auto &info : lib.models()) ids.push_back(info.id);
+            } else if (auto id = lib.lookup(m)) {
+                ids.push_back(*id);
+            } else {
+                throw std::runtime_error("no model \"" + m + "\" (fu_res models DATA lists them)");
+            }
+        }
+        for (uint16_t id : ids) out.push_back(lib.load(id));
+    }
+    if (!a.tiles.empty()) {
+        Scenery scenery(files.openRes(sceneryFileName(a.scenery)));
+        for (const auto &t : a.tiles) {
+            if (t == "all") {
+                for (int k = 0; k < scenery.tileCount(); ++k) out.push_back(scenery.tileMesh(k, a.terrain));
+            } else {
+                out.push_back(scenery.tileMesh(std::stoi(t), a.terrain));
+            }
+        }
+    }
+}
 
 std::string numbered(const std::string &path, int n) {
     std::filesystem::path p(path);
@@ -184,6 +247,7 @@ int runWindow(Viewer &v) {
                 case SDLK_d: v.camera.rotate(10, 0); break;
                 case SDLK_w: v.args.render.wireframe = !v.args.render.wireframe; break;
                 case SDLK_l: v.args.render.lighting = !v.args.render.lighting; break;
+                case SDLK_t: v.args.render.textures = !v.args.render.textures; break;
                 case SDLK_b: v.args.render.sky = !v.args.render.sky; break;
                 case SDLK_r: v.resetView(); break;
                 case SDLK_s: {
@@ -248,11 +312,12 @@ int main(int argc, char **argv) {
     Viewer viewer(args);
     try {
         for (const auto &f : args.files) viewer.meshes.push_back(readMesh(f));
+        if (!args.data.empty()) loadGameData(args, viewer.meshes);
     } catch (const std::exception &e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
     }
-    const bool demoDefault = args.files.empty() && !args.demoPlane && !args.demoTerrain;
+    const bool demoDefault = args.files.empty() && args.data.empty() && !args.demoPlane && !args.demoTerrain;
     if (args.demoPlane || demoDefault) viewer.meshes.push_back(makeDemoAircraft());
     if (args.demoTerrain || demoDefault) viewer.meshes.push_back(makeDemoTerrain());
 

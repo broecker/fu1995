@@ -78,8 +78,10 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 | 0x51 | u8 number of 12-byte vectors following at 0x68 (hard points: gear, wing tips, …) |
 | 0x68 + 12·n | start of the 3D interpreter program |
 
-Axes are in metres, with +x toward the tail, y along the span and z up. Whether +y is the
-left or the right wing is still to be checked against texture text (registration letters).
+Axes are in metres, with +x toward the tail, +y toward the right wing and +z up — a
+right-handed frame. **Verified:** with this mapping, the glider's registration (`N786G`) reads
+correctly on both sides of the fin. fuview converts to Y-up with the nose toward −Z
+(viewer x = y, y = z, z = x).
 
 ### 3D interpreter program — known
 
@@ -98,7 +100,7 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 2 | lnres | 6 | u16 p0, p1 — line |
 | 3 | multires | 6+12n | u16 n @2, u16 first @4, n × fix[3] — define points |
 | 4 | polyres | 4+2n | u16 n, n × u16 point — flat polygon |
-| 5 | setcolor | 4 | u16 colour |
+| 5 | setcolor | 4 | u16 colour. The values are small (0–26, as for getvcolor), so fuview looks them up in the vcolor table — **unverified** |
 | 6 | sortnorm | 34 | fix normal @2, fix point @14, **i32** offsets @26 and @30 (BSP split: draw the two halves in view order) |
 | 7 | debug | 2 | |
 | 8 | setshade | 4+4n | |
@@ -136,11 +138,30 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 - UVs are 16.16 fixed values normalised to 0..1, with v = 0 on the bitmap's top row.
 - To collect all geometry, walk every branch: both sortnorm halves, the jnorm target and
   the fall-through. Faces must be resolved when they are emitted, because sub-objects
-  transform the points defined inside them. See `research/fu_model.py`.
+  transform the points defined inside them.
+- Implemented in `src/core/FuModel.cpp` (prototype: `research/fu_model.py`).
+- All 46 models with this header decode: 5 aircraft, their body, LOD and ghost variants,
+  6 wireframe models (setcolor and polyline only, no polygons), and the hangar furniture.
+- In the real models every polygon is preceded by its own colour instruction, so it makes
+  no difference whether a branch's colour carries over to the code after it. fuview keeps
+  the colour per path.
 
 ## Scenery: `CDROM/CATS/CATxxLG.RES`, `CATxxSM.RES` — partly known
 
-There are six scenery areas.
+There are six scenery areas. Each `LG` file holds the detailed tiles; each `SM` file holds
+a 3×3 grid of tiles in the same format.
+
+| file | grid (app3) | tiles |
+|---|---|---|
+| CAT00LG | 7 × 11 | 77 |
+| CAT01LG | 6 × 8 | 48 |
+| CAT02LG | 6 × 9 | 54 |
+| CAT03LG | 8 × 6 | 48 |
+| CAT04LG | 5 × 9 | 45 |
+| CAT05LG | 8 × 7 | 56 |
+| CATnnSM | 3 × 3 | 9 |
+
+The table below describes CAT00LG; the other files differ only in their counts.
 
 | type / id | contents |
 |---|---|
@@ -153,13 +174,23 @@ There are six scenery areas.
 | app6 | 77 four-byte values, one per tile |
 | app7 `0x0807` | 312 bytes = 26 × 12-byte records |
 
-- Each tile has 19 consecutive ids, starting with its app6 value at `0x0908 + 19·t`. Its
-  LOD0 heightmap is at `+1` (LODs at `+1`…`+7`), and its mip chain is at `+8`…`+16`. `+17`
-  and `+18` are not yet identified.
+- Each tile has 19 consecutive ids, starting with its app6 value at `0x0908 + 19·t`:
+  - LOD heightmaps at `+1`…`+7`;
+  - the mip chain at `+8`…`+16`;
+  - `+17` and `+18` unused (no resources).
+- **Known:**
+  - A heightmap's rows line up with its photo's rows: snow and bare rock sit on the high
+    ground.
+  - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps.
+- Implemented in `src/core/FuTerrain.cpp`. A tile becomes a 64×64-quad grid centred on
+  the origin (x east, z south — assuming row 0 is north), with the 256² photo as its
+  texture.
 - **Open questions:**
-  - Tile placement: no simple row- or column-major 7×11 arrangement gives continuous seams
-    (`research/tile_order.py`). app6, app7 or the 256×256 grid probably encode it.
-  - The height scale.
+  - Tile placement: no simple row- or column-major arrangement gives continuous seams
+    (`research/tile_order.py`). app6, app7 or the 256×256 grid probably encode it. The
+    3×3 SM files may be an easier place to start.
+  - Units: the tile edge length and the height step. fuview defaults to 2048 m and 4 m,
+    which are guesses. 0x20000 in the header may be related.
 
 ## Other files
 

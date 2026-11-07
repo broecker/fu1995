@@ -3,6 +3,13 @@ target_link_libraries(fuview_core_tests PRIVATE fuview_core)
 target_compile_definitions(fuview_core_tests PRIVATE FUVIEW_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME fuview_core COMMAND fuview_core_tests)
 
+# Model, bitmap and scenery decoders on synthetic data. Set FU_DATA (game folder or CD image)
+# in the environment to also decode the real game files.
+add_executable(fuview_format_tests test_formats.cpp)
+target_link_libraries(fuview_format_tests PRIVATE fuview_core)
+target_compile_options(fuview_format_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_formats COMMAND fuview_format_tests)
+
 # Smoke tests for the command-line programs.
 add_test(NAME fuview_res_list COMMAND fu_res list ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lgwriter.res)
 add_test(NAME fuview_viewer_headless
