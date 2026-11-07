@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -383,6 +384,21 @@ void testScenery() {
   CHECK(sceneryFileName("3") == "CAT03LG.RES");
   CHECK(sceneryFileName("cat03sm") == "CAT03SM.RES");
   CHECK(sceneryFileName("CAT01LG.RES") == "CAT01LG.RES");
+  CHECK(sceneryFileName("sedona") == "CAT02LG.RES");
+  CHECK(sceneryFileName("Sky Bryce") == "CAT04LG.RES");
+  CHECK(sceneryFileName("SKYBRYCE") == "CAT04LG.RES");
+  CHECK(sceneryDisplayName("CAT05SM.RES") == "Dinan, France");
+  CHECK(sceneryDisplayName("/cd/CATS/CAT00LG.RES") == "Denali, Alaska");
+  CHECK(sceneryDisplayName("CATTEST.RES").empty());
+  CHECK(std::string(sceneryLocation(3).name) == "Springfield");
+  CHECK(sceneryLocation(2).airfieldTile == 26);
+  bool threw = false;
+  try {
+    sceneryLocation(kSceneryCount);
+  } catch (const std::out_of_range &) {
+    threw = true;
+  }
+  CHECK(threw);
 
   Scenery sc(ResFile::fromBytes(scenery(1, 2), "CATTEST.RES"));
   CHECK(sc.columns() == 1 && sc.rows() == 2 && sc.tileCount() == 2);
@@ -523,6 +539,13 @@ void testGameData() {
   for (int s = 0; s < 6; ++s) {
     Scenery sc(files.openRes(sceneryFileName(std::to_string(s))));
     CHECK(sc.tileCount() == sc.columns() * sc.rows());
+    CHECK(sc.airfieldTile() == sceneryLocation(s).airfieldTile);
+    CHECK(sc.area().airfieldTile == sc.airfieldTile());
+    CHECK(Scenery(files.openRes("CAT0" + std::to_string(s) + "SM.RES"))
+              .airfieldTile() == 4);
+    CHECK(sc.displayName() == std::string(sceneryLocation(s).name) + ", " +
+                                  sceneryLocation(s).region + " (" +
+                                  sc.shortName() + ")");
     CHECK(sc.tileMesh(0).triangles.size() == 8192);
     // Row-by-row layout: every tile's heights continue exactly into its right
     // and lower neighbours.

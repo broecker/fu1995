@@ -233,7 +233,7 @@ void ViewerPanel::terrain(Viewer &v) {
   ImGui::DragFloat("##heightScale", &t.heightScale, 0.05f, 0.f, 64.f,
                    "height step %.2f m");
   rebuild |= ImGui::IsItemDeactivatedAfterEdit();
-  ImGui::TextDisabled("tile size and height step are guesses");
+  ImGui::TextDisabled("tile size measured from runways; height step a guess");
   if (rebuild) v.rebuildTerrain();
 }
 

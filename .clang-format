@@ -5,3 +5,5 @@ ColumnLimit: 80
 IndentWidth: 2
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: true
+# Keep hand-aligned comment tables as written (wrap them by hand at 80).
+ReflowComments: false

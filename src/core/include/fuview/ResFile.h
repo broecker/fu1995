@@ -3,15 +3,15 @@
 //
 // Layout (documented from the System Shock source release, src/Libraries/RES):
 //   header  128 bytes: signature "LG Res File v2\r\n", comment[96],
-//   reserved[12], u32 dirOffset data    resources back to back; each starts on
-//   a 4-byte boundary dir     at dirOffset: u16 numEntries, u32 dataOffset,
-//   then 10-byte entries:
+//           reserved[12], u32 dirOffset
+//   data    resources back to back; each starts on a 4-byte boundary
+//   dir     at dirOffset: u16 numEntries, u32 dataOffset, then 10-byte
+//           entries:
 //             u16 id, u24 size (in memory), u8 flags, u24 diskSize, u8 type
 //   flags   0x01 = LZW compressed, 0x02 = compound (a table of sub-items)
-//   compound: u16 numRefs, (numRefs+1) x u32 offsets measured from the resource
-//   start.
-//             When compressed, only the data after this table is
-//             LZW-compressed.
+//   compound: u16 numRefs, (numRefs+1) x u32 offsets measured from the
+//             resource start. When compressed, only the data after this
+//             table is LZW-compressed.
 
 #include <cstdint>
 #include <string>
