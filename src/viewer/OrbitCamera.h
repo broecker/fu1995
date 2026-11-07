@@ -8,7 +8,7 @@
 
 #include "fuview/Mesh.h"
 
-namespace fuview {
+namespace fu93::fuview {
 
 // Orbits a target point; yaw/pitch in degrees.
 struct OrbitCamera {
@@ -48,4 +48,4 @@ struct OrbitCamera {
     }
 };
 
-} // namespace fuview
+} // namespace fu93::fuview

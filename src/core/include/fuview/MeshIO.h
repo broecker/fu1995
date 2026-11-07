@@ -6,7 +6,7 @@
 
 #include "fuview/Mesh.h"
 
-namespace fuview {
+namespace fu93::fuview {
 
 // Binary little-endian PLY with per-face colours (and per-vertex colours/uvs if present).
 void writePly(const Mesh &mesh, const std::string &path);
@@ -17,4 +17,4 @@ void writeObj(const Mesh &mesh, const std::string &path);
 // Reads .ply (ascii or binary little-endian) or .obj by extension. Throws on error.
 Mesh readMesh(const std::string &path);
 
-} // namespace fuview
+} // namespace fu93::fuview

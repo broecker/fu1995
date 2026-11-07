@@ -5,7 +5,7 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace fuview {
+namespace fu93::fuview {
 
 // ---------------------------------------------------------------------------------------
 // Mesh
@@ -243,4 +243,4 @@ Mesh makeDemoTerrain(int cells, float size) {
     return m;
 }
 
-} // namespace fuview
+} // namespace fu93::fuview

@@ -1,5 +1,5 @@
 #pragma once
-// Draws a fuview::Mesh with gfx1993's software rasterizer.
+// Draws a fu93::fuview::Mesh with gfx1993's software rasterizer.
 
 #include <memory>
 
@@ -11,7 +11,7 @@
 #include "OrbitCamera.h"
 #include "fuview/Mesh.h"
 
-namespace fuview {
+namespace fu93::fuview {
 
 struct RenderOptions {
     bool lighting = true;
@@ -57,4 +57,4 @@ private:
     gfx1993::IndexList edges_;
 };
 
-} // namespace fuview
+} // namespace fu93::fuview

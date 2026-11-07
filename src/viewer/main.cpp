@@ -19,8 +19,7 @@
 #include <SDL.h>
 #endif
 
-using namespace fuview;
-
+namespace fu93::fuview {
 namespace {
 
 struct Args {
@@ -230,8 +229,10 @@ int runWindow(Viewer &v) {
 #endif
 
 } // namespace
+} // namespace fu93::fuview
 
 int main(int argc, char **argv) {
+    using namespace fu93::fuview;
     Args args;
     try {
         if (!parse(argc, argv, args)) {

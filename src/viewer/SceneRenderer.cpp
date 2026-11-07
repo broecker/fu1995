@@ -8,7 +8,7 @@
 #include <Framebuffer.h>
 #include <Viewport.h>
 
-namespace fuview {
+namespace fu93::fuview {
 
 gfx1993::Fragment FlatLitShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
     const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
@@ -119,4 +119,4 @@ Image SceneRenderer::image() const {
     return img;
 }
 
-} // namespace fuview
+} // namespace fu93::fuview

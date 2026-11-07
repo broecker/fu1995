@@ -14,10 +14,12 @@
 #include "fuview/MeshIO.h"
 #include "fuview/ResFile.h"
 
-using namespace fuview;
 namespace fs = std::filesystem;
 
-static int failures = 0;
+namespace fu93::fuview {
+namespace {
+
+int failures = 0;
 #define CHECK(cond)                                                                   \
     do {                                                                              \
         if (!(cond)) {                                                                \
@@ -26,15 +28,15 @@ static int failures = 0;
         }                                                                             \
     } while (0)
 
-static std::string fixture(const char *name) { return std::string(FUVIEW_FIXTURE_DIR) + "/" + name; }
+std::string fixture(const char *name) { return std::string(FUVIEW_FIXTURE_DIR) + "/" + name; }
 
 // Same LCG as the fixture generator.
 struct Lcg {
     uint32_t s;
     uint8_t next() { s = s * 1103515245u + 12345u; return static_cast<uint8_t>(s >> 16); }
 };
-static Bytes genRandom() { Lcg g{1}; Bytes b(60000); for (auto &c : b) c = g.next(); return b; }
-static Bytes genRuns() {
+Bytes genRandom() { Lcg g{1}; Bytes b(60000); for (auto &c : b) c = g.next(); return b; }
+Bytes genRuns() {
     Lcg g{2}; Bytes b;
     while (b.size() < 100000) {
         uint8_t v = g.next() & 3; int len = 1 + g.next() % 200;
@@ -42,9 +44,9 @@ static Bytes genRuns() {
     }
     return b;
 }
-static Bytes genKwk() { Bytes b; for (int i = 0; i < 20000; ++i) { b.push_back('a'); b.push_back('b'); } b.insert(b.end(), 40, 'a'); return b; }
+Bytes genKwk() { Bytes b; for (int i = 0; i < 20000; ++i) { b.push_back('a'); b.push_back('b'); } b.insert(b.end(), 40, 'a'); return b; }
 
-static void testLzw() {
+void testLzw() {
     struct Case { const char *file; std::function<Bytes()> gen; };
     const Case cases[] = {{"lzw_random.lzw", genRandom}, // > 16K codes: exercises table flushes
                           {"lzw_runs.lzw", genRuns},
@@ -64,7 +66,7 @@ static void testLzw() {
     CHECK(threw);
 }
 
-static void testResFileFromLgWriter() {
+void testResFileFromLgWriter() {
     ResFile rf = ResFile::open(fixture("lgwriter.res"));
     CHECK(rf.entries().size() == 3);
     const ResEntry *s = rf.find(0x0100), *img = rf.find(0x0101), *app = rf.find(0x0102);
@@ -83,7 +85,7 @@ static void testResFileFromLgWriter() {
 // Builds a resource file around one compound+LZW resource whose data part was compressed by
 // LG's encoder (the System Shock port lacks compound writing, so the container is made here
 // following the layout ResRetrieve()/ResDecodeRefTable() read).
-static void testCompound() {
+void testCompound() {
     Bytes rnd = genRandom(), runs = genRuns();
     std::vector<Bytes> items = {{'a', 'b', 'c'}, {'d', 'e', 'f', 'g', 'h'}, Bytes(rnd.begin(), rnd.begin() + 1000),
                                 {}, Bytes(runs.begin(), runs.begin() + 300)};
@@ -123,7 +125,7 @@ static void testCompound() {
     CHECK(rf.items(e) == items);
 }
 
-static void testRejectsGarbage() {
+void testRejectsGarbage() {
     bool threw = false;
     try { ResFile::fromBytes(Bytes(300, 0x41)); } catch (const FormatError &) { threw = true; }
     CHECK(threw);
@@ -135,7 +137,7 @@ static void testRejectsGarbage() {
     CHECK(threw);
 }
 
-static void testMeshRoundTrip() {
+void testMeshRoundTrip() {
     Mesh m = makeDemoAircraft();
     const fs::path dir = fs::temp_directory_path() / "fuview_test";
     fs::create_directories(dir);
@@ -181,7 +183,11 @@ static void testMeshRoundTrip() {
     CHECK(png.size() > 50 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
 }
 
+} // namespace
+} // namespace fu93::fuview
+
 int main() {
+    using namespace fu93::fuview;
     testLzw();
     testResFileFromLgWriter();
     testCompound();

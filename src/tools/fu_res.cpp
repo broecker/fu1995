@@ -18,8 +18,8 @@
 #include "fuview/ResFile.h"
 
 namespace fs = std::filesystem;
-using namespace fuview;
 
+namespace fu93::fuview {
 namespace {
 
 std::string identify(ByteView head, uintmax_t size) {
@@ -155,8 +155,10 @@ void usage() {
 }
 
 } // namespace
+} // namespace fu93::fuview
 
 int main(int argc, char **argv) {
+    using namespace fu93::fuview;
     try {
         if (argc >= 3 && std::strcmp(argv[1], "list") == 0) {
             int rc = 0;

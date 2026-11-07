@@ -12,7 +12,7 @@
 
 #include "fuview/Binary.h"
 
-namespace fuview {
+namespace fu93::fuview {
 
 struct IsoEntry {
     std::string path; // "/DIR/FILE.EXT"
@@ -49,4 +49,4 @@ private:
     std::vector<uint32_t> visited_;
 };
 
-} // namespace fuview
+} // namespace fu93::fuview

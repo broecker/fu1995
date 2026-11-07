@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace fuview {
+namespace fu93::fuview {
 
 namespace {
 constexpr uint8_t kBitmapFlat8 = 2;
@@ -59,4 +59,4 @@ Rgba averageColor(const Image &img) {
     return {static_cast<uint8_t>(r / n), static_cast<uint8_t>(g / n), static_cast<uint8_t>(b / n), 255};
 }
 
-} // namespace fuview
+} // namespace fu93::fuview

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace fuview {
+namespace fu93::fuview {
 
 struct Vec3 {
     float x = 0, y = 0, z = 0;
@@ -83,4 +83,4 @@ struct Mesh {
 Mesh makeDemoAircraft();
 Mesh makeDemoTerrain(int cells = 48, float size = 2000.f);
 
-} // namespace fuview
+} // namespace fu93::fuview

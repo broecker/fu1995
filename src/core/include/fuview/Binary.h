@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace fuview {
+namespace fu93::fuview {
 
 using Bytes = std::vector<uint8_t>;
 using ByteView = std::span<const uint8_t>;
@@ -43,4 +43,4 @@ inline ByteView subspan(ByteView b, size_t off, size_t len) {
 Bytes readFile(const std::string &path);
 void writeFile(const std::string &path, ByteView data);
 
-} // namespace fuview
+} // namespace fu93::fuview
