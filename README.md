@@ -90,7 +90,11 @@ build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --
 ```
 
 The window has a control panel (Dear ImGui; F1 hides it):
-- **Scene:** pick the model, tile or area; arrows step through them.
+- **Scene:**
+  - *objects / terrain areas* switches what the *game* list offers: every model
+    on the CD, or the six areas. Picking one loads it on first use.
+  - *loaded* lists what is in memory; arrows step through it. An item picked
+    again is reused rather than rebuilt.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;

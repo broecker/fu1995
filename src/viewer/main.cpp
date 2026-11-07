@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "GameCatalog.h"
 #include "Viewer.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuTerrain.h"
@@ -185,69 +186,44 @@ bool parse(int argc, char **argv, Args &a) {
 }
 
 // Models, terrain tiles and areas from the game data, as selected by --model /
-// --tile / --area.
-void loadGameData(const Args &a, std::vector<SceneItem> &out) {
-  GameFiles files(a.data);
+// --tile / --area. The catalog stays with the viewer so the panel can load
+// more.
+void loadGameData(const Args &a, Viewer &v) {
+  v.catalog = std::make_shared<GameCatalog>(a.data);
+  const GameCatalog &cat = *v.catalog;
   std::vector<std::string> models = a.models;
   if (models.empty() && a.tiles.empty() && a.areas.empty())
     models.push_back("aircraft");
-  if (!models.empty()) {
-    ModelLibrary lib(files.openRes("MODELRES.RES"));
-    std::vector<uint16_t> ids;
-    for (const auto &m : models) {
-      if (m == "aircraft") {
-        for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k)
-          ids.push_back(ModelLibrary::kFirstModel + k);
-      } else if (m == "all") {
-        for (const auto &info : lib.models()) ids.push_back(info.id);
-      } else if (auto id = lib.lookup(m)) {
-        ids.push_back(*id);
-      } else {
-        throw std::runtime_error("no model \"" + m +
-                                 "\" (fu_res models DATA lists them)");
-      }
+  std::vector<uint16_t> ids;
+  for (const auto &m : models) {
+    if (!cat.hasModels()) throw std::runtime_error("MODELRES.RES not found");
+    if (m == "aircraft") {
+      for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k)
+        ids.push_back(ModelLibrary::kFirstModel + k);
+    } else if (m == "all") {
+      for (const auto &info : cat.models()) ids.push_back(info.id);
+    } else if (auto id = cat.lookupModel(m)) {
+      ids.push_back(*id);
+    } else {
+      throw std::runtime_error("no model \"" + m +
+                               "\" (fu_res models DATA lists them)");
     }
-    for (uint16_t id : ids) out.push_back(SceneItem::of(lib.load(id)));
   }
+  for (uint16_t id : ids) v.items.push_back(cat.model(id));
   if (!a.tiles.empty()) {
-    auto scenery =
-        std::make_shared<Scenery>(files.openRes(sceneryFileName(a.scenery)));
+    const std::string file = sceneryFileName(a.scenery);
     std::vector<int> tiles;
     for (const auto &t : a.tiles) {
       if (t == "all")
-        for (int k = 0; k < scenery->tileCount(); ++k) tiles.push_back(k);
+        for (int k = 0; k < cat.scenery(file)->tileCount(); ++k)
+          tiles.push_back(k);
       else
         tiles.push_back(std::stoi(t));
     }
-    for (int t : tiles) {
-      std::function<SceneItem(const TerrainOptions &)> build =
-          [scenery, t](const TerrainOptions &o) {
-            return SceneItem{scenery->tileMesh(t, o), nullptr, {}, o};
-          };
-      SceneItem item = build(a.terrain);
-      item.rebuild = build;
-      out.push_back(std::move(item));
-    }
+    for (int t : tiles) v.items.push_back(cat.tile(file, t, a.terrain));
   }
-  for (const auto &name : a.areas) {
-    auto scenery =
-        std::make_shared<Scenery>(files.openRes(sceneryFileName(name)));
-    std::function<SceneItem(const TerrainOptions &)> build =
-        [scenery](const TerrainOptions &o) {
-          const auto t0 = std::chrono::steady_clock::now();
-          auto area = std::make_shared<TerrainArea>(scenery->area(o));
-          const double ms = std::chrono::duration<double, std::milli>(
-                                std::chrono::steady_clock::now() - t0)
-                                .count();
-          std::printf("%s: %d x %d tiles, %zu levels each, built in %.0f ms\n",
-                      area->name.c_str(), area->columns, area->rows,
-                      area->lodCount(), ms);
-          return SceneItem{{}, std::move(area), {}, o};
-        };
-    SceneItem item = build(a.terrain);
-    item.rebuild = build;
-    out.push_back(std::move(item));
-  }
+  for (const auto &name : a.areas)
+    v.items.push_back(cat.area(sceneryFileName(name), a.terrain));
 }
 
 std::string numbered(const std::string &path, int n) {
@@ -487,7 +463,7 @@ int main(int argc, char **argv) {
   try {
     for (const auto &f : args.files)
       viewer.items.push_back(SceneItem::of(readMesh(f)));
-    if (!args.data.empty()) loadGameData(args, viewer.items);
+    if (!args.data.empty()) loadGameData(args, viewer);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;

@@ -1,5 +1,6 @@
 add_executable(fu_viewer
     main.cpp
+    GameCatalog.cpp
     SceneRenderer.cpp
 )
 target_link_libraries(fu_viewer PRIVATE fuview_core gfx1993)
