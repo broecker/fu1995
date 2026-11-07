@@ -129,7 +129,7 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 40/41 | sub-object | 52 | u16 parameter @2, fix origin A @4, rows of M: B @16, C @28, D @40. The nested program follows inline; `world = A + M·local` |
 | 42 | callback | 16 | call through a function table (animated parts) |
 | 43 | polyline | 4+2n | u16 n, n × u16 point |
-| 44 | point | 16 | u16 idx, fix[3] |
+| 44 | special point | 16 | u16 idx, fix[3]. Stored **outside** the vertex pool: one per powered aircraft, under the nose (the smoke/exhaust point), and two for the glider at the wing tips (smoke). Writing it into the pool corrupts later polygons that use the same index, so it must be a separate table |
 | 45 | vertex normal | 28 | u16 vertex, fix normal[3], fix position[3] |
 | 46/47 | | 2 | |
 | 48/49 | | 3 | u8 parameter |
