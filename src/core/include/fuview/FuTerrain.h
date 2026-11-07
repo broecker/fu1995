@@ -1,20 +1,22 @@
 #pragma once
-// Flight Unlimited scenery (CDROM/CATS/CATnnLG.RES): per-tile heightmaps and aerial-photo
-// textures. Each tile has 19 consecutive resource ids starting at 0x0908 + 19 * tile:
-//   +0        app6: one 32-bit value (256 marks the airfield's row of tiles in most areas)
-//   +1 .. +7  heightmap LODs 65x65 ... 2x2: compound (bitmap header, 8-bit heights)
-//   +8 .. +16 texture mips 256x256 ... 1x1: raw 8-bit indices into the palette at 0x0800
+// Flight Unlimited scenery (CDROM/CATS/CATnnLG.RES): per-tile heightmaps and
+// aerial-photo textures. Each tile has 19 consecutive resource ids starting at
+// 0x0908 + 19 * tile:
+//   +0        app6: one 32-bit value (256 marks the airfield's row of tiles in
+//   most areas) +1 .. +7  heightmap LODs 65x65 ... 2x2: compound (bitmap
+//   header, 8-bit heights) +8 .. +16 texture mips 256x256 ... 1x1: raw 8-bit
+//   indices into the palette at 0x0800
 //
-// Tiles are stored row by row: tile t is at column t % columns, row t / columns of the grid
-// given in the header (0x0808). Neighbouring tiles share their edge row of heights exactly,
-// so the full-resolution tiles join without cracks.
+// Tiles are stored row by row: tile t is at column t % columns, row t / columns
+// of the grid given in the header (0x0808). Neighbouring tiles share their edge
+// row of heights exactly, so the full-resolution tiles join without cracks.
 //
-// The coarser heightmaps in the file were filtered tile by tile and no longer meet at the
-// edges, so fuview builds its own coarser levels by subsampling the 65x65 heights; those
-// meet exactly between tiles at the same level.
+// The coarser heightmaps in the file were filtered tile by tile and no longer
+// meet at the edges, so fuview builds its own coarser levels by subsampling the
+// 65x65 heights; those meet exactly between tiles at the same level.
 //
-// Not yet known: the units of tile size and height. TerrainOptions makes both adjustable;
-// the defaults are guesses.
+// Not yet known: the units of tile size and height. TerrainOptions makes both
+// adjustable; the defaults are guesses.
 
 #include <cstdint>
 #include <optional>
@@ -28,78 +30,85 @@
 namespace fu93::fuview {
 
 struct TerrainOptions {
-    float tileSize = 2048.f;   // metres per tile edge (guess)
-    float heightScale = 4.f;   // metres per height unit (guess)
-    int lod = 0;               // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
-    int lodCount = 3;          // areas: detail levels per tile, each halving the resolution
-    bool skirts = true;        // areas: hang strips below tile edges to hide cracks between
-                               // neighbours drawn at different levels
+  float tileSize = 2048.f; // metres per tile edge (guess)
+  float heightScale = 4.f; // metres per height unit (guess)
+  int lod = 0; // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
+  int lodCount =
+      3; // areas: detail levels per tile, each halving the resolution
+  bool skirts = true; // areas: hang strips below tile edges to hide cracks
+                      // between neighbours drawn at different levels
 };
 
 // One tile of an area, with its meshes from full detail (lods[0]) down.
 struct TerrainTile {
-    int index = 0, column = 0, row = 0;
-    Bounds bounds;           // all levels, skirts included
-    std::vector<Mesh> lods;
+  int index = 0, column = 0, row = 0;
+  Bounds bounds; // all levels, skirts included
+  std::vector<Mesh> lods;
 };
 
-// A whole scenery area, laid out in world space: x east, z south, y up, centred on the
-// middle of the grid.
+// A whole scenery area, laid out in world space: x east, z south, y up, centred
+// on the middle of the grid.
 struct TerrainArea {
-    std::string name;
-    int columns = 0, rows = 0;
-    float tileSize = 0;
-    std::vector<TerrainTile> tiles;
+  std::string name;
+  int columns = 0, rows = 0;
+  float tileSize = 0;
+  std::vector<TerrainTile> tiles;
 
-    Bounds bounds() const;
-    size_t lodCount() const { return tiles.empty() ? 0 : tiles.front().lods.size(); }
-    // Ground height at (x, z) from the full-detail tiles; nullopt outside the area.
-    std::optional<float> heightAt(float x, float z) const;
+  Bounds bounds() const;
+  size_t lodCount() const {
+    return tiles.empty() ? 0 : tiles.front().lods.size();
+  }
+  // Ground height at (x, z) from the full-detail tiles; nullopt outside the
+  // area.
+  std::optional<float> heightAt(float x, float z) const;
 };
 
-// Detail level for a tile seen from `eye`: 0 while the eye is within `distance` of the
-// tile's box, one level coarser each time the distance doubles, at most lodCount - 1.
-int selectLod(const Bounds &tile, const Vec3 &eye, float distance, int lodCount);
+// Detail level for a tile seen from `eye`: 0 while the eye is within `distance`
+// of the tile's box, one level coarser each time the distance doubles, at most
+// lodCount - 1.
+int selectLod(const Bounds &tile, const Vec3 &eye, float distance,
+              int lodCount);
 
 // "3" -> "CAT03LG.RES", "cat03sm" -> "CAT03SM.RES", "CAT03LG.RES" unchanged.
 std::string sceneryFileName(const std::string &arg);
 
 class Scenery {
 public:
-    static constexpr uint16_t kPalette = 0x0800;
-    static constexpr uint16_t kHeader = 0x0808;
-    static constexpr uint16_t kFirstTile = 0x0908;
-    static constexpr uint16_t kTileStride = 19;
-    static constexpr int kLods = 7, kMips = 9;
-    static constexpr int kMaxAreaLods = 4; // 65, 33, 17, 9 samples
+  static constexpr uint16_t kPalette = 0x0800;
+  static constexpr uint16_t kHeader = 0x0808;
+  static constexpr uint16_t kFirstTile = 0x0908;
+  static constexpr uint16_t kTileStride = 19;
+  static constexpr int kLods = 7, kMips = 9;
+  static constexpr int kMaxAreaLods = 4; // 65, 33, 17, 9 samples
 
-    explicit Scenery(ResFile res); // throws FormatError
+  explicit Scenery(ResFile res); // throws FormatError
 
-    const std::string &name() const { return res_.name(); }
-    std::string shortName() const; // "CAT00LG"
-    int columns() const { return columns_; }
-    int rows() const { return rows_; }
-    int tileCount() const { return tiles_; }
-    const Palette &palette() const { return palette_; }
+  const std::string &name() const { return res_.name(); }
+  std::string shortName() const; // "CAT00LG"
+  int columns() const { return columns_; }
+  int rows() const { return rows_; }
+  int tileCount() const { return tiles_; }
+  const Palette &palette() const { return palette_; }
 
-    // As stored in the file.
-    IndexedImage heightmap(int tile, int lod = 0) const;
-    IndexedImage texture(int tile, int mip = 0) const;
+  // As stored in the file.
+  IndexedImage heightmap(int tile, int lod = 0) const;
+  IndexedImage texture(int tile, int mip = 0) const;
 
-    // One tile centred on the origin (x east, z south, y up), draped with its photo, at
-    // options.lod (heights subsampled from the full-resolution map, texture mip to match).
-    Mesh tileMesh(int tile, const TerrainOptions &options = {}) const;
-    // All tiles in place, each at options.lodCount levels.
-    TerrainArea area(const TerrainOptions &options = {}) const;
+  // One tile centred on the origin (x east, z south, y up), draped with its
+  // photo, at options.lod (heights subsampled from the full-resolution map,
+  // texture mip to match).
+  Mesh tileMesh(int tile, const TerrainOptions &options = {}) const;
+  // All tiles in place, each at options.lodCount levels.
+  TerrainArea area(const TerrainOptions &options = {}) const;
 
 private:
-    const ResEntry &entry(int tile, int offset) const;
-    Mesh buildTile(int tile, const IndexedImage &heights, int lod, const TerrainOptions &o, Vec3 offset,
-                   float skirtDepth) const;
+  const ResEntry &entry(int tile, int offset) const;
+  Mesh buildTile(int tile, const IndexedImage &heights, int lod,
+                 const TerrainOptions &o, Vec3 offset, float skirtDepth) const;
 
-    ResFile res_;
-    Palette palette_{};
-    int columns_ = 0, rows_ = 0, tiles_ = 0;
+  ResFile res_;
+  Palette palette_{};
+  int columns_ = 0, rows_ = 0, tiles_ = 0;
 };
 
 } // namespace fu93::fuview

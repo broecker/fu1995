@@ -11,59 +11,62 @@ namespace fs = std::filesystem;
 namespace {
 
 std::string upper(std::string s) {
-    for (auto &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
+  for (auto &c : s)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return s;
 }
 
 std::string baseName(const std::string &path) {
-    const auto slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? path : path.substr(slash + 1);
+  const auto slash = path.find_last_of("/\\");
+  return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
 } // namespace
 
 GameFiles::GameFiles(const std::string &path) : source_(path) {
-    auto add = [&](const std::string &p) {
-        const std::string key = upper(baseName(p));
-        auto it = byName_.find(key);
-        if (it == byName_.end() || p.size() < it->second.size()) byName_[key] = p;
-    };
-    std::error_code ec;
-    if (fs::is_directory(path, ec)) {
-        constexpr int kMaxDepth = 8;
-        fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end;
-        for (; !ec && it != end; it.increment(ec)) {
-            if (it.depth() > kMaxDepth) it.disable_recursion_pending();
-            if (it->is_regular_file(ec)) add(it->path().string());
-        }
-    } else if (fs::is_regular_file(path, ec) && IsoImage::looksLikeIso(path)) {
-        iso_ = std::make_unique<IsoImage>(path);
-        for (const auto &e : iso_->entries())
-            if (!e.directory) add(e.path);
-    } else {
-        throw std::runtime_error(path + ": not a directory or an ISO 9660 image");
+  auto add = [&](const std::string &p) {
+    const std::string key = upper(baseName(p));
+    auto it = byName_.find(key);
+    if (it == byName_.end() || p.size() < it->second.size()) byName_[key] = p;
+  };
+  std::error_code ec;
+  if (fs::is_directory(path, ec)) {
+    constexpr int kMaxDepth = 8;
+    fs::recursive_directory_iterator it(
+        path, fs::directory_options::skip_permission_denied, ec),
+        end;
+    for (; !ec && it != end; it.increment(ec)) {
+      if (it.depth() > kMaxDepth) it.disable_recursion_pending();
+      if (it->is_regular_file(ec)) add(it->path().string());
     }
+  } else if (fs::is_regular_file(path, ec) && IsoImage::looksLikeIso(path)) {
+    iso_ = std::make_unique<IsoImage>(path);
+    for (const auto &e : iso_->entries())
+      if (!e.directory) add(e.path);
+  } else {
+    throw std::runtime_error(path + ": not a directory or an ISO 9660 image");
+  }
 }
 
 std::optional<std::string> GameFiles::find(const std::string &name) const {
-    auto it = byName_.find(upper(name));
-    if (it == byName_.end()) return std::nullopt;
-    return it->second;
+  auto it = byName_.find(upper(name));
+  if (it == byName_.end()) return std::nullopt;
+  return it->second;
 }
 
 Bytes GameFiles::read(const std::string &path) const {
-    if (iso_) {
-        const IsoEntry *e = iso_->find(path);
-        if (!e) throw std::runtime_error(path + ": not on the CD image");
-        return iso_->read(*e);
-    }
-    return readFile(path);
+  if (iso_) {
+    const IsoEntry *e = iso_->find(path);
+    if (!e) throw std::runtime_error(path + ": not on the CD image");
+    return iso_->read(*e);
+  }
+  return readFile(path);
 }
 
 ResFile GameFiles::openRes(const std::string &name) const {
-    const auto path = find(name);
-    if (!path) throw std::runtime_error(name + " not found in " + source_);
-    return ResFile::fromBytes(read(*path), *path);
+  const auto path = find(name);
+  if (!path) throw std::runtime_error(name + " not found in " + source_);
+  return ResFile::fromBytes(read(*path), *path);
 }
 
 } // namespace fu93::fuview

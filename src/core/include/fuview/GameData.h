@@ -1,7 +1,8 @@
 #pragma once
-// Access to the Flight Unlimited files, from either a directory (the CD contents or an
-// installation) or the CD image itself. Files are found by name anywhere in the tree,
-// ignoring case, because the CD and installed layouts differ.
+// Access to the Flight Unlimited files, from either a directory (the CD
+// contents or an installation) or the CD image itself. Files are found by name
+// anywhere in the tree, ignoring case, because the CD and installed layouts
+// differ.
 
 #include <map>
 #include <memory>
@@ -17,24 +18,24 @@ namespace fu93::fuview {
 
 class GameFiles {
 public:
-    // A directory or an ISO 9660 image; throws std::runtime_error if neither.
-    explicit GameFiles(const std::string &path);
+  // A directory or an ISO 9660 image; throws std::runtime_error if neither.
+  explicit GameFiles(const std::string &path);
 
-    const std::string &source() const { return source_; }
-    bool isIso() const { return iso_ != nullptr; }
-    size_t fileCount() const { return byName_.size(); }
+  const std::string &source() const { return source_; }
+  bool isIso() const { return iso_ != nullptr; }
+  size_t fileCount() const { return byName_.size(); }
 
-    // Path of the file called `name` (case-insensitive), if present. When several files share
-    // the name, the one with the shortest path wins.
-    std::optional<std::string> find(const std::string &name) const;
-    Bytes read(const std::string &path) const;
-    // find + read + parse; throws std::runtime_error naming the missing file.
-    ResFile openRes(const std::string &name) const;
+  // Path of the file called `name` (case-insensitive), if present. When several
+  // files share the name, the one with the shortest path wins.
+  std::optional<std::string> find(const std::string &name) const;
+  Bytes read(const std::string &path) const;
+  // find + read + parse; throws std::runtime_error naming the missing file.
+  ResFile openRes(const std::string &name) const;
 
 private:
-    std::string source_;
-    std::unique_ptr<IsoImage> iso_;
-    std::map<std::string, std::string> byName_; // upper-case file name -> path
+  std::string source_;
+  std::unique_ptr<IsoImage> iso_;
+  std::map<std::string, std::string> byName_; // upper-case file name -> path
 };
 
 } // namespace fu93::fuview
