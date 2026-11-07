@@ -481,6 +481,25 @@ void testArea() {
         near(*a.heightAt(-625.f, -640.f), 0.5f)); // halfway between 0 and 1
   CHECK(!a.heightAt(700.f, 0.f) && !a.heightAt(0.f, -641.f));
 
+  // Mirrored grid: the area itself, then reflected copies on every side.
+  auto cell = [&](int c, int r) { return a.mirrorCell(c, r); };
+  CHECK(cell(1, 0).tile == 1 && !cell(1, 0).flipX && !cell(1, 0).flipZ);
+  CHECK(cell(2, 0).tile == 1 && cell(2, 0).flipX); // east edge reflects
+  CHECK(cell(3, 0).tile == 0 && cell(3, 0).flipX);
+  CHECK(cell(4, 0).tile == 0 && !cell(4, 0).flipX); // period of 2 columns
+  CHECK(cell(-1, 0).tile == 0 && cell(-1, 0).flipX);
+  // Two copies west the columns read forwards again; one row north is flipped.
+  CHECK(cell(-3, -1).tile == 1 && !cell(-3, -1).flipX && cell(-3, -1).flipZ);
+  CHECK(near(cell(2, -1).center, {960.f, 0.f, -960.f}));
+  CHECK(a.cellAt(0.f, -1.f) == std::make_pair(1, 0));
+  CHECK(a.cellAt(-641.f, 1300.f) == std::make_pair(-1, 3));
+  // Heights continue across the edge as in a mirror, and match inside.
+  CHECK(near(*a.heightAtMirrored(0.f, 0.f), *a.heightAt(0.f, 0.f)));
+  CHECK(near(*a.heightAtMirrored(-655.f, -640.f), *a.heightAt(-625.f, -640.f)));
+  CHECK(near(*a.heightAtMirrored(640.f + 2560.f + 10.f, 5.f),
+             *a.heightAt(640.f - 10.f, 5.f)));
+  CHECK(a.heightAtMirrored(640.f, 640.f).has_value()); // the far corner
+
   // Without skirts the tiles are bare grids.
   o.skirts = false;
   CHECK(sc.area(o).tiles[0].lods[0].triangles.size() == 2 * 64 * 64);

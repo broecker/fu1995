@@ -11,17 +11,29 @@
 
 namespace fu93::fuview {
 
+namespace {
+const glm::vec4 kBackground(0.55f, 0.65f, 0.80f, 1.f); // without the sky
+const glm::vec3 kHorizon(0.78f, 0.84f, 0.90f);         // the sky's, and haze
+} // namespace
+
 gfx1993::Fragment
 SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
   const glm::vec4 base =
       (texture ? texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP)
                : in.color) *
       glm::vec4(tint, 1.f);
-  if (!lighting) return gfx1993::Fragment{glm::vec4(glm::vec3(base), 1.f)};
-  const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
-  const float light = ambient + (1.f - ambient) * diffuse;
-  return gfx1993::Fragment{
-      glm::vec4(glm::clamp(glm::vec3(base) * light, 0.f, 1.f), 1.f)};
+  glm::vec3 c(base);
+  if (lighting) {
+    const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
+    c = glm::clamp(c * (ambient + (1.f - ambient) * diffuse), 0.f, 1.f);
+  }
+  if (hazeEnd > 0.f) {
+    const float d =
+        glm::length(glm::vec2(in.position.x, in.position.z) - hazeCenter);
+    c = glm::mix(c, hazeColor,
+                 glm::clamp((d - hazeStart) / (hazeEnd - hazeStart), 0.f, 1.f));
+  }
+  return gfx1993::Fragment{glm::vec4(c, 1.f)};
 }
 
 SceneRenderer::SceneRenderer(int width, int height)
@@ -64,6 +76,9 @@ void SceneRenderer::clear() {
   meshTriangles_ = 0;
   terrain_.reset();
   tiles_.clear();
+  inPlace_.clear();
+  window_.clear();
+  windowFills_ = 0;
   stats_ = {};
 }
 
@@ -105,7 +120,51 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
       if (material) level.image = material->texture;
       buffers.levels.push_back(std::move(level));
     }
+    TerrainInstance in;
+    in.tile = static_cast<int>(tiles_.size());
+    in.bounds = buffers.bounds;
+    in.box = buffers.box;
+    inPlace_.push_back(in);
     tiles_.push_back(std::move(buffers));
+  }
+}
+
+// Every cell within `radius` of (column, row): which tile, where, and
+// whether reflected. The tile's own vertices are reused; the model matrix
+// moves them from the tile's place in the area to the cell, mirroring about
+// the tile's centre. (Back faces are not culled, and the lighting is
+// two-sided, so the reversed winding of a mirrored copy does not matter.)
+void SceneRenderer::fillWindow(int column, int row, int radius) {
+  const std::array<int, 3> key{column, row, radius};
+  if (!window_.empty() && key == windowKey_) return;
+  windowKey_ = key;
+  ++windowFills_;
+  window_.clear();
+  const TerrainArea &a = *terrain_;
+  for (int r = row - radius; r <= row + radius; ++r) {
+    for (int c = column - radius; c <= column + radius; ++c) {
+      const TerrainArea::MirrorCell cell = a.mirrorCell(c, r);
+      if (cell.tile < 0 || cell.tile >= static_cast<int>(tiles_.size()))
+        continue;
+      const TerrainTile &tile = a.tiles[cell.tile];
+      const Vec3 from = a.cellCenter(tile.column, tile.row), to = cell.center;
+      TerrainInstance in;
+      in.tile = cell.tile;
+      in.mirrored = c < 0 || c >= a.columns || r < 0 || r >= a.rows;
+      in.model =
+          glm::translate(glm::mat4(1.f), glm::vec3(to.x, 0.f, to.z)) *
+          glm::scale(glm::mat4(1.f), glm::vec3(cell.flipX ? -1.f : 1.f, 1.f,
+                                               cell.flipZ ? -1.f : 1.f)) *
+          glm::translate(glm::mat4(1.f), glm::vec3(-from.x, 0.f, -from.z));
+      // The box is symmetric about the tile's centre, so it just moves.
+      const Vec3 shift{to.x - from.x, 0.f, to.z - from.z};
+      const Bounds &b = tiles_[cell.tile].bounds;
+      in.bounds.extend(Vec3{b.min.x + shift.x, b.min.y, b.min.z + shift.z});
+      in.bounds.extend(Vec3{b.max.x + shift.x, b.max.y, b.max.z + shift.z});
+      in.box.min = {in.bounds.min.x, in.bounds.min.y, in.bounds.min.z};
+      in.box.max = {in.bounds.max.x, in.bounds.max.y, in.bounds.max.z};
+      window_.push_back(in);
+    }
   }
 }
 
@@ -169,11 +228,12 @@ void SceneRenderer::render(const OrbitCamera &camera,
   const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
   const glm::mat4 view = camera.view(), projection = camera.projection(aspect);
 
-  config_.clearBuffers(glm::vec4(0.55f, 0.65f, 0.80f, 1.f));
+  config_.clearBuffers(kBackground);
   // Decoded game meshes may not have consistent winding, so draw both sides.
   config_.cullBackFaces = false;
 
-  if (options.sky) drawSky(view, projection);
+  if (options.sky)
+    drawSky(view, projection, terrain_ && options.mirror && options.haze);
 
   transform_->viewMatrix = view;
   transform_->projectionMatrix = projection;
@@ -201,14 +261,33 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   const Vec3 eye{e.x, e.y, e.z};
   const int lodCount = static_cast<int>(terrain_->lodCount());
   const float distance = options.lodDistance * terrain_->tileSize;
-  for (auto &tile : tiles_) {
+  const std::vector<TerrainInstance> *instances = &inPlace_;
+  if (options.mirror) {
+    const glm::vec3 t = camera.target;
+    const auto [column, row] = terrain_->cellAt(t.x, t.z);
+    fillWindow(column, row, std::max(options.mirrorRadius, 0));
+    instances = &window_;
+    if (options.haze) {
+      // Gone by the window's inscribed edge, so its corners never show.
+      surface_->hazeCenter = {t.x, t.z};
+      surface_->hazeEnd = options.mirrorRadius * terrain_->tileSize;
+      surface_->hazeStart = surface_->hazeEnd * 0.4f;
+      surface_->hazeColor = options.sky ? kHorizon : glm::vec3(kBackground);
+    }
+    stats_.windowCells = static_cast<int>(window_.size());
+    stats_.windowColumn = column;
+    stats_.windowRow = row;
+    stats_.windowFills = windowFills_;
+  }
+  for (const TerrainInstance &in : *instances) {
     if (options.culling &&
-        frustum.testIntersection(tile.box) == gfx1993::Frustum::OUTSIDE) {
+        frustum.testIntersection(in.box) == gfx1993::Frustum::OUTSIDE) {
       ++stats_.tilesCulled;
       continue;
     }
-    const int lod = selectLod(tile.bounds, eye, distance, lodCount);
-    TileLevel &level = tile.levels[lod];
+    const int lod = selectLod(in.bounds, eye, distance, lodCount);
+    TileLevel &level = tiles_[in.tile].levels[lod];
+    transform_->modelMatrix = in.model;
     ++stats_.tilesDrawn;
     ++stats_.tilesPerLod[lod];
     stats_.triangles += level.triangles.size() / 3;
@@ -223,6 +302,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
         level.texture = toTexture(level.image);
       surface_->texture = options.textures ? level.texture : nullptr;
       surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
+      if (options.showMirrors && in.mirrored) surface_->tint *= 0.6f;
       config_.fragmentShader = surface_;
       rasterizer_.drawTriangles(config_, level.vertices, level.triangles);
       surface_->texture = nullptr;
@@ -236,6 +316,8 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       rasterizer_.drawLines(config_, level.vertices, level.edges);
     }
   }
+  transform_->modelMatrix = glm::mat4(1.f);
+  surface_->hazeEnd = 0.f;
 }
 
 void SceneRenderer::drawMesh(const RenderOptions &options) {
@@ -265,11 +347,11 @@ void SceneRenderer::drawMesh(const RenderOptions &options) {
 // row, written straight into gfx1993's framebuffer. (The orbit camera never
 // rolls, so rows are level; this replaces a full-screen shader pass that cost
 // ~5x the whole scene.)
-void SceneRenderer::drawSky(const glm::mat4 &view,
-                            const glm::mat4 &projection) {
+void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
+                            bool hazyGround) {
   const glm::mat4 inv = glm::inverse(projection * view);
-  const glm::vec3 zenith(0.30f, 0.45f, 0.75f), horizon(0.78f, 0.84f, 0.90f),
-      ground(0.36f, 0.40f, 0.36f);
+  const glm::vec3 zenith(0.30f, 0.45f, 0.75f), horizon = kHorizon,
+                                               ground(0.36f, 0.40f, 0.36f);
   auto &fb = *config_.framebuffer;
   for (int y = 0; y < height_; ++y) {
     const float ndcY = 1.f - 2.f * (y + 0.5f) / height_;
@@ -280,7 +362,9 @@ void SceneRenderer::drawSky(const glm::mat4 &view,
     const float e = dir.y;
     const glm::vec3 c =
         e >= 0 ? glm::mix(horizon, zenith, std::sqrt(std::min(e, 1.f)))
-               : glm::mix(horizon, ground, std::sqrt(std::min(-e * 4.f, 1.f)));
+        : hazyGround
+            ? horizon
+            : glm::mix(horizon, ground, std::sqrt(std::min(-e * 4.f, 1.f)));
     const glm::vec4 c4(c, 1.f);
     for (int x = 0; x < width_; ++x) fb.plot(x, y, c4);
   }

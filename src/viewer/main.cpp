@@ -8,6 +8,7 @@
 // options and controls.
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -66,6 +67,11 @@ void usage() {
       "                     levels)\n"
       "  --show-lods        tint tiles by detail level: full, blue, red,\n"
       "                     yellow\n"
+      "  --mirror [N]       continue the area mirrored beyond its edges, as\n"
+      "                     the game does, N cells around the orbit point\n"
+      "                     (default 6)\n"
+      "  --show-mirrors     darken the mirrored copies\n"
+      "  --no-haze          let mirrored terrain end at the window's edge\n"
       "  --look-at P        orbit around a point: X,Z in metres (X,Y,Z to\n"
       "                     set the height too), or 'airfield'\n"
       "\n"
@@ -92,8 +98,8 @@ void usage() {
       "  drag = orbit, wheel = zoom, right-drag = pan (areas), arrows =\n"
       "  orbit, Tab/Right = next item, Left = previous item, W = wireframe, L\n"
       "  = lighting, T = textures, B = sky, C = culling, V = tint tiles by\n"
-      "  detail level, [ ] = terrain detail distance, R = reset view, S =\n"
-      "  screenshot, Esc/Q = quit\n");
+      "  detail level, M = mirror the terrain beyond its edges, [ ] = terrain\n"
+      "  detail distance, R = reset view, S = screenshot, Esc/Q = quit\n");
 }
 
 bool parse(int argc, char **argv, Args &a) {
@@ -156,6 +162,15 @@ bool parse(int argc, char **argv, Args &a) {
       a.terrain.skirts = false;
     else if (s == "--show-lods")
       a.render.showLods = true;
+    else if (s == "--mirror") {
+      a.render.mirror = true;
+      if (i + 1 < argc &&
+          std::isdigit(static_cast<unsigned char>(argv[i + 1][0])))
+        a.render.mirrorRadius = std::clamp(std::atoi(argv[++i]), 1, 32);
+    } else if (s == "--show-mirrors")
+      a.render.showMirrors = true;
+    else if (s == "--no-haze")
+      a.render.haze = false;
     else if (s == "--look-at") {
       float x = 0, y = 0, z = 0;
       const char *v = next();
@@ -365,6 +380,9 @@ int runWindow(Viewer &v) {
           break;
         case SDLK_v:
           v.args.render.showLods = !v.args.render.showLods;
+          break;
+        case SDLK_m:
+          v.args.render.mirror = !v.args.render.mirror;
           break;
         case SDLK_LEFTBRACKET:
           v.args.render.lodDistance *= 0.8f;

@@ -117,7 +117,9 @@ struct Viewer {
   }
 
   std::optional<float> groundAt(const glm::vec3 &p) const {
-    return item().area ? item().area->heightAt(p.x, p.z) : std::nullopt;
+    if (!item().area) return std::nullopt;
+    return args.render.mirror ? item().area->heightAtMirrored(p.x, p.z)
+                              : item().area->heightAt(p.x, p.z);
   }
 
   // Moves the orbit point across the ground, keeping it on the terrain for
@@ -163,7 +165,16 @@ struct Viewer {
     if (auto h = groundAt(camera.target)) camera.target.y = *h;
   }
 
-  void render() { renderer.render(camera, args.render); }
+  void render() {
+    // Mirrored terrain reaches past the area: keep the window's far corner
+    // in front of the far plane.
+    const SceneItem &it = item();
+    camera.viewRange =
+        args.render.mirror && it.area
+            ? (args.render.mirrorRadius + 1) * it.area->tileSize * 1.5f
+            : 0.f;
+    renderer.render(camera, args.render);
+  }
 
   // Writes the last rendered frame to fu_viewer_shot_NNN.png; returns the name.
   std::string screenshot() {

@@ -31,6 +31,13 @@ struct RenderOptions {
   float lodDistance = 1.f;
   bool culling = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
+  // Continue the area mirrored beyond its edges, as the game does: a window
+  // of mirrorRadius cells on each side of the cell under the orbit point,
+  // refilled as that point moves.
+  bool mirror = false;
+  int mirrorRadius = 6;
+  bool showMirrors = false; // darken the mirrored copies
+  bool haze = true;         // fade mirrored terrain out before the window ends
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
 };
@@ -47,6 +54,11 @@ public:
   glm::vec3 lightDirection{0, 1, 0};
   float ambient = 0.42f;
   glm::vec3 tint{1.f};
+  // Haze: towards hazeColor between hazeStart and hazeEnd metres (measured
+  // across the ground from hazeCenter); off while hazeEnd is 0.
+  glm::vec2 hazeCenter{0.f};
+  float hazeStart = 0.f, hazeEnd = 0.f;
+  glm::vec3 hazeColor{1.f};
 };
 
 // What the last render() drew (terrain counts are 0 for plain meshes).
@@ -54,6 +66,9 @@ struct FrameStats {
   size_t triangles = 0;
   int tilesDrawn = 0, tilesCulled = 0;
   std::array<int, Scenery::kMaxAreaLods> tilesPerLod{};
+  // Mirrored terrain: the window's size and centre cell, and how often it
+  // has been refilled since the area was set.
+  int windowCells = 0, windowColumn = 0, windowRow = 0, windowFills = 0;
 };
 
 class SceneRenderer {
@@ -62,6 +77,7 @@ public:
 
   void setMesh(const Mesh &mesh);
   void setTerrain(std::shared_ptr<const TerrainArea> area);
+  // The window of mirrored terrain is centred on the camera's target.
   void render(const OrbitCamera &camera, const RenderOptions &options);
   Image image() const;
 
@@ -90,8 +106,21 @@ private:
     std::vector<TileLevel> levels;
   };
 
+  // A tile drawn somewhere: in place, or as a copy in a mirrored cell.
+  struct TerrainInstance {
+    int tile = 0;
+    bool mirrored = false; // outside the area
+    glm::mat4 model{1.f};
+    Bounds bounds;
+    gfx1993::AABB box;
+  };
+
   void clear();
-  void drawSky(const glm::mat4 &view, const glm::mat4 &projection);
+  void fillWindow(int column, int row, int radius);
+  // hazyGround: below the horizon stays the horizon's colour (endless,
+  // hazed terrain) instead of darkening towards the ground.
+  void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
+               bool hazyGround);
   void drawMesh(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
@@ -116,6 +145,10 @@ private:
 
   std::shared_ptr<const TerrainArea> terrain_;
   std::vector<TerrainTileBuffers> tiles_;
+  std::vector<TerrainInstance> inPlace_; // the area itself
+  std::vector<TerrainInstance> window_;  // the mirrored window
+  std::array<int, 3> windowKey_{};       // column, row, radius it was made for
+  int windowFills_ = 0;
   FrameStats stats_;
 };
 

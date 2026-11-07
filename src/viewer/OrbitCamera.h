@@ -18,6 +18,7 @@ struct OrbitCamera {
   float pitch = 18.f;
   float fovY = 45.f;
   float sceneRadius = 5.f;
+  float viewRange = 0.f; // if set, see at least this far beyond the target
 
   // Centres the box and picks the distance at which all its corners stay in
   // view while orbiting at the current pitch (sampled every 15 degrees of yaw).
@@ -75,7 +76,7 @@ struct OrbitCamera {
   glm::mat4 projection(float aspect) const {
     const float nearPlane =
         std::max(distance - sceneRadius * 1.5f, distance * 0.01f);
-    const float farPlane = distance + sceneRadius * 3.f;
+    const float farPlane = distance + std::max(sceneRadius * 3.f, viewRange);
     return glm::perspective(glm::radians(fovY), aspect, nearPlane, farPlane);
   }
 };
