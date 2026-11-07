@@ -8,6 +8,7 @@
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_sdlrenderer2.h>
 
+#include "GameCatalog.h"
 #include "Viewer.h"
 
 namespace fu93::fuview {
@@ -75,16 +76,21 @@ void ViewerPanel::present() {
 }
 
 void ViewerPanel::scene(Viewer &v) {
+  if (v.catalog) gameData(v);
+
+  // Everything loaded so far (game data, files, demo content).
   ImGui::SetNextItemWidth(260);
-  char label[96];
+  char label[128];
   std::snprintf(label, sizeof label, "%s  [%zu/%zu]", v.item().name().c_str(),
                 v.current + 1, v.items.size());
   if (ImGui::BeginCombo("##item", label)) {
     for (size_t i = 0; i < v.items.size(); ++i) {
       const bool selected = i == v.current;
+      ImGui::PushID(static_cast<int>(i));
       if (ImGui::Selectable(v.items[i].name().c_str(), selected) && !selected)
         v.select(i);
       if (selected) ImGui::SetItemDefaultFocus();
+      ImGui::PopID();
     }
     ImGui::EndCombo();
   }
@@ -93,6 +99,60 @@ void ViewerPanel::scene(Viewer &v) {
     v.select(v.current + v.items.size() - 1);
   ImGui::SameLine();
   if (ImGui::ArrowButton("##next", ImGuiDir_Right)) v.select(v.current + 1);
+  ImGui::SameLine();
+  ImGui::TextDisabled("loaded");
+}
+
+// Pick any model or terrain area from the game; it is loaded on first use.
+void ViewerPanel::gameData(Viewer &v) {
+  const GameCatalog &cat = *v.catalog;
+  if (category_ < 0) category_ = v.item().area ? 1 : 0;
+  ImGui::RadioButton("objects", &category_, 0);
+  ImGui::SameLine();
+  ImGui::RadioButton("terrain areas", &category_, 1);
+
+  ImGui::SetNextItemWidth(260);
+  const std::string key = v.item().key; // items may grow below
+  if (category_ == 0) {
+    std::string preview = "(choose a model)";
+    for (const auto &m : cat.models())
+      if (key == GameCatalog::modelKey(m.id)) preview = m.name;
+    if (ImGui::BeginCombo("##models", preview.c_str(),
+                          ImGuiComboFlags_HeightLarge)) {
+      for (const auto &m : cat.models()) {
+        const bool aircraft =
+            m.id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount;
+        char text[64];
+        std::snprintf(text, sizeof text, "%-8s 0x%04x%s", m.name.c_str(), m.id,
+                      aircraft ? "  aircraft" : "");
+        const bool selected = key == GameCatalog::modelKey(m.id);
+        if (ImGui::Selectable(text, selected) && !selected) {
+          const uint16_t id = m.id;
+          v.open(GameCatalog::modelKey(id), [&] { return cat.model(id); });
+        }
+        if (selected) ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    }
+  } else {
+    std::string preview = "(choose an area)";
+    for (const auto &a : cat.areas())
+      if (key == GameCatalog::areaKey(a.file)) preview = a.name;
+    if (ImGui::BeginCombo("##areas", preview.c_str())) {
+      for (const auto &a : cat.areas()) {
+        const bool selected = key == GameCatalog::areaKey(a.file);
+        if (ImGui::Selectable(a.name.c_str(), selected) && !selected) {
+          const std::string file = a.file;
+          v.open(GameCatalog::areaKey(file),
+                 [&] { return cat.area(file, v.args.terrain); });
+        }
+        if (selected) ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    }
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("game");
 }
 
 void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {

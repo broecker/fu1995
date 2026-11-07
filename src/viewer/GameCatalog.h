@@ -1,0 +1,54 @@
+#pragma once
+// The game's models and terrain, loaded on demand: what the viewer's panel
+// offers to switch between, and what --model / --tile / --area load.
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Viewer.h"
+#include "fuview/FuModel.h"
+#include "fuview/FuTerrain.h"
+#include "fuview/GameData.h"
+
+namespace fu93::fuview {
+
+class GameCatalog {
+public:
+  // DATA: the CD image or a folder with the CD's files. Throws if it can't be
+  // opened; a missing MODELRES.RES or scenery file just leaves that part out.
+  explicit GameCatalog(const std::string &data);
+
+  struct Area {
+    int index = 0;    // 0..5
+    std::string file; // CATnnLG.RES
+    std::string name; // "Sedona, Arizona"
+  };
+
+  bool hasModels() const { return models_ != nullptr; }
+  const std::vector<ModelInfo> &models() const;
+  std::optional<uint16_t> lookupModel(const std::string &idOrName) const;
+  const std::vector<Area> &areas() const { return areas_; }
+
+  // Scene items with a key ("model:6802", "area:CAT02LG.RES",
+  // "tile:CAT02LG.RES:26") so the viewer can tell what is loaded already.
+  SceneItem model(uint16_t id) const;
+  SceneItem area(const std::string &file, const TerrainOptions &o) const;
+  SceneItem tile(const std::string &file, int tile,
+                 const TerrainOptions &o) const;
+  std::shared_ptr<Scenery> scenery(const std::string &file) const;
+
+  static std::string modelKey(uint16_t id);
+  static std::string areaKey(const std::string &file);
+
+private:
+  GameFiles files_;
+  std::unique_ptr<ModelLibrary> models_;
+  std::vector<Area> areas_;
+  mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;
+};
+
+} // namespace fu93::fuview

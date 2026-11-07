@@ -19,6 +19,8 @@
 
 namespace fu93::fuview {
 
+class GameCatalog;
+
 struct Args {
   std::vector<std::string> files;
   std::string data;                // game folder or CD image
@@ -48,6 +50,9 @@ struct SceneItem {
   // for models and mesh files.
   std::function<SceneItem(const TerrainOptions &)> rebuild;
   TerrainOptions builtWith;
+  // Identifies game data loaded through GameCatalog ("model:6802",
+  // "area:CAT02LG.RES"); empty for files and demo content.
+  std::string key;
 
   const std::string &name() const { return area ? area->name : mesh.name; }
   Bounds bounds() const { return area ? area->bounds() : mesh.bounds(); }
@@ -68,6 +73,7 @@ inline bool sameTerrainOptions(const TerrainOptions &a,
 
 struct Viewer {
   std::vector<SceneItem> items;
+  std::shared_ptr<GameCatalog> catalog; // set when --data is given
   size_t current = 0;
   SceneRenderer renderer;
   OrbitCamera camera;
@@ -124,10 +130,23 @@ struct Viewer {
     if (auto h = groundAt(camera.target)) camera.target.y = *h;
   }
 
+  // Shows the item with this key, loading it first if needed.
+  void open(const std::string &key, const std::function<SceneItem()> &load) {
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (!key.empty() && items[i].key == key) {
+        if (i != current) select(i);
+        return;
+      }
+    }
+    items.push_back(load());
+    select(items.size() - 1);
+  }
+
   // The item rebuilt with args.terrain (keeping its rebuild function).
   SceneItem rebuilt(const SceneItem &it) const {
     SceneItem out = it.rebuild(args.terrain);
     out.rebuild = it.rebuild;
+    out.key = it.key;
     return out;
   }
 

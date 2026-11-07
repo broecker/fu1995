@@ -36,6 +36,7 @@ public:
 
 private:
   void scene(Viewer &v);
+  void gameData(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
   void camera(Viewer &v);
@@ -46,6 +47,7 @@ private:
   std::array<float, kHistory> renderHistory_{};
   size_t frames_ = 0;
   std::string status_;
+  int category_ = -1; // game data: 0 = objects, 1 = terrain areas
 };
 
 } // namespace fu93::fuview
