@@ -444,9 +444,13 @@ brackets):
     the dump is one instant in a pull. `dosbox_map.py` now also prints the instrument
     inputs `[0x1AC615]` and the rest (the `0x4FC44` getters), so that the next reading
     settles whether the gauge is in mph (as the ×2.232 suggests) or knots.
-  - In a push the dump read −3.58 g with the needle near −3 g. The needle code does not
-    smooth the load (`0x6CE64`), so the difference is timing (a dump stops the game
-    mid-frame, while the screen shows the last frame drawn) or the reading of the dial.
+  - The g-meter reads low against its dial. The dump gave 2.62 g with the needle near 2,
+    and −3.58 g with the needle near −3. The telltales read 5.55 and −3.61 g, and in a
+    screenshot they pointed at about +91° and −60° from the top: that is 16.9° per g, as
+    the code turns them (`0x6CE64`, not damped). The dial's numbers, however, run from
+    −4 g at about −82° to 12 g at about 242°, roughly 20° per g. So the values in memory
+    are right, and readings taken off the dial are about 0.83 × the actual load. The
+    difference is invisible near 0 g.
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.
