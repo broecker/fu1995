@@ -182,12 +182,13 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0xC2B5A`, `0xC2BAE`, `0xC2B84` | ops 16, 17, 18 (System Shock's `icall_p`, `icall_b`, `icall_h`): call a sub-object turned by an angle parameter in pitch, bank or heading (`0x9C9B8`, `0x9CD02`, `0x9C80F`). Op 40 uses the pitch routine, i.e. it turns about x. Not used by the aircraft |
   | `0x67850` | draw aircraft *n* = id − 0x1A90 (callers `0x19211`, `0x29085`, `0x4B7A6`). If the glider (`[0x14AA14]`, the current aircraft 0–4, is 4): 10 parameters; else 6 |
   | `0x679C8` | another aircraft draw (one caller, `0x369FF`) that divides every control by 6 |
-  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 for the glider its airbrake from the throttle lever `[0x18A194]`, else `[0x1896B0]` (where playback stores RPM / 9.51: probably engine speed in rad/s), +0x1C the wing-bend value `[0x1ACA95]` × 0xA7 >> 16 (`0x11764`) |
+  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 for the glider its airbrake from the throttle lever `[0x18A194]`, else `[0x1896B0]` (where playback stores RPM / 9.49: probably engine speed in rad/s, 60/2π = 9.55), +0x1C the wing-bend value `[0x1ACA95]` × 0xA7 >> 16 (`0x11764`) |
   | `0x76489`–`0x764C9` | the recorder writes `[0x18A19C]`, `[0x18A198]`, `[0x18A190]` to sample offsets 64, 68 and 72, and to 76 the glider's lever `[0x18A194]` or else the engine RPM (`call 0x4FCE4`) |
   | `0x76E2E`–`0x76E8B` | playback writes them back |
   | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
-  | `0x4FC60` | `[0x1ACA95]` × 0x1A1F (1/9.8): the load in g, probably for the g-meter |
-  | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0` |
+  | `0x4FC44`–`0x4FCE4` | instrument getters, called through a table and not directly. Each stores a global × a 16.16 constant: `0x4FC44` airspeed `[0x1AC615]` × 0x23B64 (2.232, m/s → mph); `0x4FC60` load `[0x1ACA95]` × 0x1A1F (1/9.8, → g); `0x4FC7C` vertical speed `[0x189644]` × 0x1EAC0 (1.917, about m/s → 100 ft/min); `0x4FC98` altitude `[0x189640]` × 0x347AE (3.28, m → ft) − `[0x19E04C]`; `0x4FCC0` `[0x1AC619]` × 0.2 + 10 (unknown); `0x4FCE4` engine speed `[0x1ACD3C]` × 0x97D70 (9.49, → RPM) |
+  | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
+  | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0`, transposed: the sample's rows are the matrix's columns. The forward row is −(column 0) (`0x763E6`–`0x76423`), so the game's body x axis points aft; the up row is column 2 |
   | `0x55210` | airspeed for the instructor ("PERFECT airspeed", `0x5FAD8`): the integer part of the 16.16 value at `[[obj + 0x63] + 0x58C]`, a structure reached through a pointer, not a fixed address |
 
 
@@ -436,6 +437,12 @@ brackets):
     level flight it read 0x7EB, i.e. 1.24 g, and the parameters 0xA8 (0.92°). In a 60° bank
     with the stick near neutral (elevator 0.03) it read 0x59F, i.e. 0.88 g: the turn was
     not held level, which would take about 2 g.
+  - The velocity at `0x156BD4` gives the speed. In the Extra the user read about 105 kt on
+    the gauge while climbing hard (about 2 g on the meter). The dump gave 51.8 m/s (101 kn)
+    climbing at 27.9 m/s, and a load of 2.62 g. The needle is probably damped or lagging;
+    the dump is one instant in a pull. `dosbox_map.py` now also prints the instrument
+    inputs `[0x1AC615]` and the rest (the `0x4FC44` getters), so that the next reading
+    settles whether the gauge is in mph (as the ×2.232 suggests) or knots.
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.

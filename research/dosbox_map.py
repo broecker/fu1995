@@ -60,9 +60,22 @@ GLOBALS = [
                          '4 Grob'),
     (0x1AAA18, 4, 'fix', 'surface struct: aileron, -aileron, elevator, rudder'),
     (0x1AAA28, 1, 'fix', 'surface struct +0x10: the glider\'s airbrake; else engine '
-                         'speed (playback stores RPM / 9.51 here)'),
+                         'speed (playback stores RPM / 9.49 here)'),
     (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
     (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
+]
+
+# Instrument getters 0x4FC44..0x4FCE4: each stores [global] * scale (- [offset]).
+# Playback (0x76CF0..0x76E6A) fills the globals from the recording; in flight the
+# flight model does. (global, scale, constant added, global subtracted or 0, label)
+GAUGES = [
+    (0x1AC615, 0x23B64 / 65536, 0, 0, 'airspeed along the nose, m/s x 2.232 '
+                                      '(m/s -> mph)'),
+    (0x1ACA95, 0x1A1F / 65536, 0, 0, 'load, m/s^2 x 1/9.8 -> g'),
+    (0x189644, 0x1EAC0 / 65536, 0, 0, 'vertical speed, m/s x 1.917 (~100 ft/min)'),
+    (0x189640, 0x347AE / 65536, 0, 0x19E04C, 'altitude z, m x 3.28 - [0x19e04c] -> ft'),
+    (0x1AC619, 0x3333 / 65536, 10, 0, 'unknown, x 0.2 + 10'),
+    (0x1ACD3C, 0x97D70 / 65536, 0, 0, 'engine speed x 9.49 -> RPM'),
 ]
 
 # Code locations worth a breakpoint: (our address, label).
@@ -138,6 +151,26 @@ def state(mem):
     if load is not None:
         print(f'  0x1aca95 load       {load / 65536:.2f} m/s^2 along the up axis = '
               f'{load / 65536 / 9.8:.2f} g')
+    rows = [fix3(0x156BA0 + 12 * k) for k in range(3)]
+    if vel and None not in rows:
+        print('  0x156ba0 rotation   rows ' + '  '.join(
+            '(' + ', '.join(f'{c:+.3f}' for c in r) + ')' for r in rows))
+        dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+        cols = [[rows[i][k] for i in range(3)] for k in range(3)]
+        # Column 0 points aft: the recorder stores its negation as the sample's
+        # forward row (0x763E6), and playback sets [0x1ac615] = -velocity . column 0.
+        print(f'           along the nose {-dot(vel, cols[0]):.1f} m/s '
+              f'= {-dot(vel, cols[0]) * 1.94384:.0f} kn (-velocity . column 0; '
+              f'what playback stores as the airspeed)')
+    print()
+    print('instrument inputs (the getters at 0x4fc44..0x4fce4 scale these for the gauges):')
+    for addr, scale, add, offset, label in GAUGES:
+        v = mem.dword(addr)
+        if v is None:
+            continue
+        sub = mem.dword(offset) / 65536 if offset else 0.
+        shown = v / 65536 * scale + add - sub
+        print(f'  {addr:#08x} {v / 65536:10.3f}  -> {shown:9.2f}  {label}')
     print()
 
 
