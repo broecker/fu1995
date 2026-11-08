@@ -164,7 +164,7 @@ void testBitmap() {
 
 // A small model exercising branches, colours, textures, a sub-object and a
 // line.
-Bytes buildModel(size_t *jnormAt = nullptr) {
+Bytes buildModel(size_t *jnormAt = nullptr, size_t *subAt = nullptr) {
   Writer w;
   w.u16(1);
   w.u16(10);
@@ -176,6 +176,7 @@ Bytes buildModel(size_t *jnormAt = nullptr) {
   while (w.pos() < 0x68) w.u8(0);
   w.put16(0x4a, 4); // polygons
   w.put16(0x4c, 7); // points
+  w.put16(0x4e, 1); // parameters
   w.b[0x51] = 1;    // one 12-byte vector before the program
   w.vec(9, 9, 9);
 
@@ -216,8 +217,9 @@ Bytes buildModel(size_t *jnormAt = nullptr) {
   w.u16(0);
   w.u16(2);
   w.u16(3); // textured 0,2,3
+  if (subAt) *subAt = w.pos();
   w.u16(40);
-  w.u16(0); // sub-object at x = 10
+  w.u16(0); // sub-object at x = 10, turned by parameter 0
   w.vec(10, 0, 0);
   w.vec(1, 0, 0);
   w.vec(0, 1, 0);
@@ -284,6 +286,61 @@ void testModel() {
     // alone.
     CHECK(near(m.positions[m.lines[0].v[0]], {0, 0, 10}));
     CHECK(near(m.positions[m.lines[0].v[1]], {0, 2, 10}));
+  }
+
+  // The sub-object is a joint: its points follow parameter 0.
+  {
+    const RiggedModel r = decodeRiggedModel(data, vcolors, textures);
+    CHECK(h.parameters == 1 && r.rig.parameterCount == 1);
+    CHECK(r.rig.joints.size() == 1 &&
+          r.mesh.positions.size() == m.positions.size());
+    if (r.rig.joints.size() == 1 && m.lines.size() == 1) {
+      const ModelJoint &j = r.rig.joints[0];
+      CHECK(j.parent == -1 && j.parameter == 0 && !j.slides);
+      CHECK(near(j.origin, {0, 0, 10}) && near(j.hinge, {0, 0, 1}));
+      const uint32_t a = m.lines[0].v[0], b = m.lines[0].v[1];
+      CHECK(r.rig.vertexJoint[a] == 0 && r.rig.vertexJoint[b] == 0);
+      CHECK(r.rig.vertexJoint[m.triangles[0].v[0]] == -1);
+      // A quarter turn about the hinge (FU x): FU z -> -y, i.e. viewer up ->
+      // viewer left. The hinge point stays.
+      const float quarter[1] = {90.f};
+      const auto turned = r.rig.posed(r.mesh.positions, quarter);
+      CHECK(near(turned[a], {0, 0, 10}) && near(turned[b], {-2, 0, 10}));
+      CHECK(
+          near(turned[m.triangles[0].v[1]], m.positions[m.triangles[0].v[1]]));
+      const auto rest = r.rig.posed(r.mesh.positions, {});
+      CHECK(near(rest[b], m.positions[b]));
+    }
+    // Op 41 slides along the hinge instead (FU x = viewer z).
+    size_t sub = 0;
+    Bytes slide = buildModel(nullptr, &sub);
+    slide[sub] = 41;
+    const RiggedModel r2 = decodeRiggedModel(slide, vcolors, textures);
+    if (r2.rig.joints.size() == 1 && r2.mesh.lines.size() == 1) {
+      CHECK(r2.rig.joints[0].slides);
+      const float out[1] = {0.5f};
+      const auto moved = r2.rig.posed(r2.mesh.positions, out);
+      CHECK(near(moved[r2.mesh.lines[0].v[1]], {0, 2, 10.5f}));
+    } else {
+      CHECK(false);
+    }
+  }
+
+  // What the game passes for the recorded controls: aileron / 4 and its
+  // negative, elevator / 6, rudder / 4 of a turn; the Pitts' upper ailerons
+  // repeat the lower; the Grob's airbrakes slide out by up to 1/8 m as the
+  // lever goes from 127 (closed) to 0.
+  {
+    const float c[3] = {0.6f, 0.2f, -0.4f};
+    const auto p = aircraftParameters(0, c, 2400.f);
+    CHECK(p.size() == 6 && near(p[0], 18.f) && near(p[1], -18.f) &&
+          near(p[2], 36.f) && near(p[3], -36.f) && near(p[4], 18.f) &&
+          near(p[5], -18.f));
+    const auto closed = aircraftParameters(4, c, 127.f);
+    const auto open = aircraftParameters(4, c, 0.f);
+    CHECK(closed.size() == 10 && open.size() == 10);
+    CHECK(near(closed[8], 0.f) && near(closed[4], 0.f));
+    CHECK(std::abs(open[8] - 0.124f) < 0.001f && open[9] == open[8]);
   }
 
   // A texture index outside the model's list gets the placeholder colour, not a
@@ -708,6 +765,42 @@ void testGameData() {
       }
     }
     CHECK(mismatches == 0);
+  }
+
+  // Moving parts: each aircraft's control surfaces deflect the way the
+  // recordings fly (elevator > 0 pitches up, aileron > 0 rolls left, rudder >
+  // 0 yaws left): trailing edges up, left up / right down, and to the left.
+  const int partCounts[5] = {6, 8, 7, 8, 11};
+  const int parameterCounts[5] = {4, 4, 6, 4, 10};
+  for (int a = 0; a < 5; ++a) {
+    const RiggedModel m = lib.loadRigged(static_cast<uint16_t>(0x1a90 + a));
+    CHECK(static_cast<int>(m.rig.joints.size()) == partCounts[a] &&
+          m.rig.parameterCount == parameterCounts[a] &&
+          m.rig.vertexJoint.size() == m.mesh.positions.size());
+    for (int control = 0; control < 3; ++control) {
+      float c[3] = {0, 0, 0};
+      c[control] = 0.3f;
+      const auto params = aircraftParameters(a, c, 127.f);
+      const auto posed = m.rig.posed(m.mesh.positions, params);
+      for (size_t j = 0; j < m.rig.joints.size(); ++j) {
+        const ModelJoint &joint = m.rig.joints[j];
+        if (joint.slides ||
+            joint.parameter >= static_cast<int>(params.size()) ||
+            params[joint.parameter] == 0.f)
+          continue;
+        int edge = -1; // the part's trailing edge: its rearmost vertex
+        for (size_t i = 0; i < posed.size(); ++i)
+          if (m.rig.vertexJoint[i] == static_cast<int>(j) &&
+              (edge < 0 || m.mesh.positions[i].z > m.mesh.positions[edge].z))
+            edge = static_cast<int>(i);
+        if (edge < 0) continue;
+        const Vec3 from = m.mesh.positions[edge], to = posed[edge];
+        if (control == 0) CHECK(to.y > from.y + 0.01f);
+        if (control == 1) // left wing (x < 0) up, right wing down
+          CHECK(from.x < 0 ? to.y > from.y + 0.01f : to.y < from.y - 0.01f);
+        if (control == 2) CHECK(to.x < from.x - 0.01f);
+      }
+    }
   }
 
   // Recordings: everything in RECORD but SUPER.DMO decodes, and each tow

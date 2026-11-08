@@ -25,7 +25,8 @@ Status:
   - LG bitmaps and palettes.
   - **Models:** all 46 models in `MODELRES.RES` (the five aircraft, their variants and
     wireframes, and furniture) decode with textures. The decoder runs the programs for
-    Looking Glass's 3D interpreter.
+    Looking Glass's 3D interpreter. Their moving parts (control surfaces, the glider's
+    airbrakes) are decoded as joints and posed the way the game drives them.
   - **Terrain:** all six scenery areas load whole, with their tiles in place (stored row
     by row). Each tile is a heightmap draped with its aerial photo.
   - **Terrain rendering:**
@@ -40,7 +41,7 @@ Status:
   - **Flight recordings:** the demo flights, tow-plane paths, saved flights and hoop
     ghosts (`RECORD/*`, `GENPILE/HOOP*.REC`) decode: time, position, orientation,
     velocity, controls and RPM. The viewer replays them with the aircraft flying over
-    its area.
+    its area, moving its control surfaces as recorded.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
@@ -112,6 +113,10 @@ build/bin/fu_res recordings FlightU.iso
 build/bin/fu_viewer --data FlightU.iso --replay TOWPLANE.2
 build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chase --mirror
 
+# Control surfaces: elevator, aileron (> 0 rolls left), rudder; the glider's airbrakes.
+build/bin/fu_viewer --data FlightU.iso --model sukhoi --controls 0.6,0.25,0.5
+build/bin/fu_viewer --data FlightU.iso --model grob --airbrakes 1
+
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
 build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
@@ -123,11 +128,14 @@ The window has a control panel (Dear ImGui; F1 hides it):
     on the CD, or the six areas. Picking one loads it on first use.
   - *loaded* lists what is in memory; arrows step through it. An item picked
     again is reused rather than rebuilt.
+- **Control surfaces** (an aircraft shown on its own): elevator, aileron and rudder
+  sliders, the glider's airbrakes, *neutral*, and *sweep* to move them all.
 - **Flight recordings:** pick one to replay it over its area (the area opens if
   needed). Play/pause, time, speed, follow (orbit around the aircraft), chase (from
-  behind), the track (amber: flown, white: to come, with a line down to the ground)
-  and the aircraft. Shows height above ground, speed, RPM and the control inputs, and
-  warns when a recording was made on an older terrain layout or leaves the area.
+  behind), the track (amber: flown, white: to come, with a line down to the ground),
+  the aircraft, and its surfaces (moved as recorded). Shows height above ground,
+  speed, RPM and the control inputs, and warns when a recording was made on an older
+  terrain layout or leaves the area.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;

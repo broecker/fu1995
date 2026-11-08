@@ -39,6 +39,7 @@ private:
   void scene(Viewer &v);
   void gameData(Viewer &v);
   void recordings(Viewer &v);
+  void controlSurfaces(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
   void camera(Viewer &v);
@@ -49,7 +50,9 @@ private:
   std::array<float, kHistory> renderHistory_{};
   size_t frames_ = 0;
   std::string status_;
-  int category_ = -1; // game data: 0 = objects, 1 = terrain areas
+  int category_ = -1;  // game data: 0 = objects, 1 = terrain areas
+  bool sweep_ = false; // move the control surfaces by themselves
+  double sweepTime_ = 0;
 };
 
 } // namespace fu93::fuview

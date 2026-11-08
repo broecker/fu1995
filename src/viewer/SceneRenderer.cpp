@@ -204,6 +204,7 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
                         glm::vec2(t.uv[k][0], t.uv[k][1]));
       group.indices.push_back(static_cast<unsigned int>(out.vertices.size()));
       out.vertices.push_back(v);
+      out.source.push_back(src);
     }
     const unsigned int base =
         static_cast<unsigned int>(out.vertices.size() - 3);
@@ -222,8 +223,30 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
       out.lines.push_back(static_cast<unsigned int>(out.lineVertices.size()));
       out.lineVertices.emplace_back(glm::vec4(p.x, p.y, p.z, 1.f),
                                     rgba(l.color));
+      out.lineSource.push_back(src);
     }
   }
+}
+
+void SceneRenderer::movePositions(MeshBuffers &m,
+                                  std::span<const Vec3> positions) {
+  auto move = [&](gfx1993::VertexList &vs, const std::vector<uint32_t> &src) {
+    for (size_t i = 0; i < vs.size() && i < src.size(); ++i) {
+      if (src[i] >= positions.size()) continue;
+      const Vec3 &p = positions[src[i]];
+      vs[i].position = glm::vec4(p.x, p.y, p.z, 1.f);
+    }
+  };
+  move(m.vertices, m.source);
+  move(m.lineVertices, m.lineSource);
+}
+
+void SceneRenderer::setMeshPositions(std::span<const Vec3> positions) {
+  if (hasMesh_) movePositions(mesh_, positions);
+}
+
+void SceneRenderer::setActorPositions(std::span<const Vec3> positions) {
+  if (hasActor_) movePositions(actor_, positions);
 }
 
 void SceneRenderer::setMesh(const Mesh &mesh) {

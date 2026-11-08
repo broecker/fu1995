@@ -76,6 +76,11 @@ void usage() {
       "                     TOWPLANE.2, ...; fu_res recordings lists them)\n"
       "  --replay-time S    start the replay at S seconds\n"
       "  --chase            camera behind the replayed aircraft\n"
+      "  --controls E,A,R   deflect an aircraft's control surfaces:\n"
+      "                     elevator, aileron (> 0 rolls left), rudder, as\n"
+      "                     recorded (about -0.7..0.7, -0.25..0.25, "
+      "-0.9..0.9)\n"
+      "  --airbrakes F      the glider's airbrakes, 0 (in) .. 1 (out)\n"
       "  --no-haze          let mirrored terrain end at the window's edge\n"
       "  --look-at P        orbit around a point: X,Z in metres (X,Y,Z to\n"
       "                     set the height too), or 'airfield'\n"
@@ -181,6 +186,13 @@ bool parse(int argc, char **argv, Args &a) {
       a.replayTime = std::stof(next());
     else if (s == "--chase")
       a.chase = true;
+    else if (s == "--controls") {
+      const char *v = next();
+      if (std::sscanf(v, "%f,%f,%f", &a.controls[0], &a.controls[1],
+                      &a.controls[2]) != 3)
+        throw std::runtime_error("bad --controls, expected E,A,R");
+    } else if (s == "--airbrakes")
+      a.airbrakes = std::clamp(std::stof(next()), 0.f, 1.f);
     else if (s == "--no-haze")
       a.render.haze = false;
     else if (s == "--look-at") {

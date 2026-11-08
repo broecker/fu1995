@@ -76,6 +76,7 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 | 0x1e | fix bbox min[3] |
 | 0x4a | u16 polygon count |
 | 0x4c | u16 point count |
+| 0x4e | u16 parameter count: how many values the program's joints use (4 for most aircraft, 6 for the Pitts, 10 for the Grob) |
 | 0x51 | u8 number of 12-byte vectors following at 0x68 (hard points: gear, wing tips, …) |
 | 0x68 + 12·n | start of the 3D interpreter program |
 
@@ -127,7 +128,7 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 37 | uvlist | 4+10n | u16 n, n × (u16 point, fix u, fix v) |
 | 38 | tmap_op | 6+2n | u16 texture index @2, u16 n @4, n × u16 point — textured polygon |
 | 39 | dbg | 8 | |
-| 40/41 | sub-object | 52 | u16 parameter @2, fix origin A @4, rows of M: B @16, C @28, D @40. The nested program follows inline; `world = A + M·local` |
+| 40/41 | joint (sub-object) | 52 | u16 parameter @2, fix origin A @4, rows of M: B @16, C @28, D @40. The nested program follows inline; `world = A + M·local`, then the part moves along its local x by parameter @2: 40 turns it about local x by the parameter's low 16 bits (65536 = one turn), 41 slides it along local x by the parameter (16.16). See Moving parts below |
 | 42 | callback | 16 | call through a function table (animated parts) |
 | 43 | polyline | 4+2n | u16 n, n × u16 point |
 | 44 | special point | 16 | u16 idx, fix[3]. Stored **outside** the vertex pool: one per powered aircraft, under the nose (the smoke/exhaust point), and two for the glider at the wing tips (smoke). Writing it into the pool corrupts later polygons that use the same index, so it must be a separate table |
@@ -137,6 +138,55 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 50 | lit normal | 28 | |
 
 - UVs are 16.16 fixed values normalised to 0..1, with v = 0 on the bitmap's top row.
+### Moving parts — known
+
+The aircraft's control surfaces are joints (ops 40 and 41). The game passes their values
+when it draws a model, and the interpreter copies them to a table that joints index.
+Implemented in `ModelRig` / `aircraftParameters()` (`src/core/FuModel.cpp`).
+
+| aircraft | parts |
+|---|---|
+| Extra 300S | 6: two elevator halves, the rudder in two pieces, both ailerons |
+| Decathlon | 8: elevator in four pieces, rudder in two, both ailerons |
+| Pitts S-2B | 7: two elevator halves, rudder, four ailerons (upper and lower wings) |
+| Sukhoi Su-31 | 8: elevator in four pieces, rudder in two, both ailerons |
+| Grob G103 | 11: each wing in two bending sections (inner, outer), each aileron on its outer section, an airbrake sliding out of each inner section, two elevator halves, rudder |
+
+Parameters, as the main aircraft draw routine sets them (FLIGHT.EXE `0x67850`), with
+values from the flight model. These are exactly the values a recording stores (elevator,
+aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and yaws left):
+
+| param | value | turns per unit | at the largest recorded input |
+|---|---|---|---|
+| 0 | left aileron: aileron / 4 | ¼ | 23° (aileron 0.26) |
+| 1 | right aileron: −aileron / 4 | ¼ | |
+| 2 | elevator / 6 | ⅙ | 42° (elevator 0.7) |
+| 3 | rudder / 4 | ¼ | 36° at the 99th percentile (rudder 0.4) |
+| 4, 5 | Pitts: upper ailerons, as 0 and 1 | | |
+| 4…7 | Grob: wing bend (all four the same) from a flight-model value not in the recordings (`[0x1ACA95]` × 0xA7 / 65536 / 12) — **likely** the wing's load | | |
+| 8, 9 | Grob: airbrakes, sliding out by clamp(b, 0, 1) / 8 m, with b = (127 − lever) × 513 / 65536 and the lever as recorded at offset 76 (127 = closed) | | 0.124 m |
+
+- **Signs, checked against the recordings:** positive elevator lifts the elevator's
+  trailing edge, positive aileron raises the left aileron and lowers the right, and
+  positive rudder swings the rudder's trailing edge left. Pitch, roll and yaw rates agree:
+  the correlations are +0.52, −0.88 against rolling right, and −0.70 against yawing right,
+  over 8679 samples.
+- **In FLIGHT.EXE:**
+
+  | address | what |
+  |---|---|
+  | `0xC2618` | draw a model with parameters (varargs): copies u16 [header + 0x44] values (the game's view of our 0x4E) to the table at `0x140094` |
+  | `0x13EBF0` | the interpreter's opcode table (u32 per opcode); the dispatch loop is at `0xC2708` |
+  | `0xC2BD8` | op 40: sets up the part's frame (`call 0x9CFB5`), loads the **low 16 bits** of parameter `[ebp+2]` (`mov bx, [idx·4 + 0x140094]`), rotates about x (`call 0x9C9B8`), runs the nested program |
+  | `0xC2C11` | op 41: the same frame, then the full 32-bit parameter, subtracted from the viewer's position in object space (`[0x13B11E]`): the part moves by +parameter along its local x |
+  | `0xC2B5A`, `0xC2BAE`, `0xC2B84` | ops 16, 17, 18 (System Shock's `icall_p`, `icall_b`, `icall_h`): call a sub-object turned by an angle parameter in pitch, bank or heading (`0x9C9B8`, `0x9CD02`, `0x9C80F`). Op 40 uses the pitch routine, i.e. it turns about x. Not used by the aircraft |
+  | `0x67850` | draw aircraft *n* = id − 0x1A90 (callers `0x19211`, `0x29085`, `0x4B7A6`). If the glider (`[0x14AA14]` = 4): 10 parameters; else 6 |
+  | `0x679C8` | another aircraft draw (one caller, `0x369FF`) that divides every control by 6 |
+  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 the glider's airbrake from `[0x18A194]`, +0x1C the wing-bend value |
+  | `0x76489`–`0x764C9` | the recorder writes `[0x18A19C]`, `[0x18A198]`, `[0x18A190]` to sample offsets 64, 68 and 72, and to 76 the glider's lever `[0x18A194]` or else the engine RPM (`call 0x4FCE4`) |
+  | `0x76E2E`–`0x76E8B` | playback writes them back |
+
+
 - To collect all geometry, walk every branch: both sortnorm halves, the jnorm target and
   the fall-through. Faces must be resolved when they are emitted, because sub-objects
   transform the points defined inside them.
@@ -311,8 +361,8 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 | 4, 8, 12 | position in metres: x east, y north, z up (see World coordinates) |
 | 16…48 | 3×3 rotation, row by row: the aircraft's **right**, **forward** and **up** axes in world coordinates (forward agrees with the velocity to cos 0.996). The rows are stored about 1.6% short of unit length |
 | 52, 56, 60 | velocity in m/s (agrees with the change in position) |
-| 64, 68, 72 | control inputs −1…1, probably elevator, aileron and rudder (in steps of 1/500) — **likely** |
-| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing, always 0 in the glider |
+| 64, 68, 72 | elevator, aileron and rudder, as the flight model has them (`[0x18A19C]`, `[0x18A198]`, `[0x18A190]`): > 0 pitches up, rolls left, yaws left. In steps of 1/500; recorded up to about 0.7, 0.26 and 0.9. They drive the control surfaces (Moving parts) |
+| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing. For the glider, the airbrake lever instead: 127 = closed, 0 = fully out |
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.

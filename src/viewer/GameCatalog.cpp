@@ -39,7 +39,12 @@ std::string GameCatalog::areaKey(const std::string &file) {
 
 SceneItem GameCatalog::model(uint16_t id) const {
   if (!models_) throw std::runtime_error("MODELRES.RES not found");
-  SceneItem item = SceneItem::of(models_->load(id));
+  RiggedModel m = models_->loadRigged(id);
+  SceneItem item = SceneItem::of(std::move(m.mesh));
+  item.rig = std::make_shared<const ModelRig>(std::move(m.rig));
+  if (id >= ModelLibrary::kFirstModel &&
+      id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount)
+    item.aircraft = id - ModelLibrary::kFirstModel;
   item.key = modelKey(id);
   return item;
 }
