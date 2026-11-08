@@ -163,7 +163,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
 | 2 | elevator / 6 | ⅙ | 42° (elevator 0.7) |
 | 3 | rudder / 4 | ¼ | 36° at the 99th percentile (rudder 0.4) |
 | 4, 5 | Pitts: upper ailerons, as 0 and 1 | | |
-| 4…7 | Grob: wing bend (all four the same) from a flight-model value not in the recordings (`[0x1ACA95]` × 0xA7 / 65536 / 12) — **likely** the wing's load | | |
+| 4…7 | Grob: wing bend, all four the same: the load along the up axis `[0x1ACA95]` (m/s², 9.8 = 1 g) × 0xA7 / 65536 / 12. About 0.75° per g at each hinge; positive bends the tips up | | 2.6° at 3.5 g |
 | 8, 9 | Grob: airbrakes, sliding out by clamp(b, 0, 1) / 8 m, with b = (127 − lever) × 513 / 65536 and the lever as recorded at offset 76 (127 = closed) | | 0.124 m |
 
 - **Signs, checked against the recordings:** positive elevator lifts the elevator's
@@ -182,9 +182,11 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0xC2B5A`, `0xC2BAE`, `0xC2B84` | ops 16, 17, 18 (System Shock's `icall_p`, `icall_b`, `icall_h`): call a sub-object turned by an angle parameter in pitch, bank or heading (`0x9C9B8`, `0x9CD02`, `0x9C80F`). Op 40 uses the pitch routine, i.e. it turns about x. Not used by the aircraft |
   | `0x67850` | draw aircraft *n* = id − 0x1A90 (callers `0x19211`, `0x29085`, `0x4B7A6`). If the glider (`[0x14AA14]`, the current aircraft 0–4, is 4): 10 parameters; else 6 |
   | `0x679C8` | another aircraft draw (one caller, `0x369FF`) that divides every control by 6 |
-  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 for the glider its airbrake from `[0x18A194]`, else `[0x1896B0]` (where playback stores RPM / 9.51: probably engine speed in rad/s), +0x1C the wing-bend value |
+  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 for the glider its airbrake from `[0x18A194]`, else `[0x1896B0]` (where playback stores RPM / 9.51: probably engine speed in rad/s), +0x1C the wing-bend value `[0x1ACA95]` × 0xA7 >> 16 (`0x11764`) |
   | `0x76489`–`0x764C9` | the recorder writes `[0x18A19C]`, `[0x18A198]`, `[0x18A190]` to sample offsets 64, 68 and 72, and to 76 the glider's lever `[0x18A194]` or else the engine RPM (`call 0x4FCE4`) |
   | `0x76E2E`–`0x76E8B` | playback writes them back |
+  | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
+  | `0x4FC60` | `[0x1ACA95]` × 0x1A1F (1/9.8): the load in g, probably for the g-meter |
 
 
 - To collect all geometry, walk every branch: both sortnorm halves, the jnorm target and
@@ -427,6 +429,11 @@ brackets):
     objects. The scale read 3.0 and `[0x14AA14]` 1 (the Decathlon); a session with the Pitts
     read 2. The parameter table
     held elevator / 6 (`0x300` for `0x1200`).
+  - The Grob's wing-bend value matched the formula. In a hard pull it read 0x1657, i.e. a load
+    of 34.3 m/s² (3.5 g), and the parameters were 0x1DC (2.61°) = 0x1657 / 12. In roughly
+    level flight it read 0x7EB, i.e. 1.24 g, and the parameters 0xA8 (0.92°). In a 60° bank
+    with the stick near neutral (elevator 0.03) it read 0x59F, i.e. 0.88 g: the turn was
+    not held level, which would take about 2 g.
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.

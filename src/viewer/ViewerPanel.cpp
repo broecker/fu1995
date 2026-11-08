@@ -292,10 +292,17 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
     ImGui::SetNextItemWidth(220);
     changed |=
         ImGui::SliderFloat("airbrakes", &v.args.airbrakes, 0.f, 1.f, "%.2f");
+    ImGui::SetNextItemWidth(220);
+    changed |=
+        ImGui::SliderFloat("g load", &v.args.gLoad, -2.f, 5.3f, "%+.1f g");
+    ImGui::SetItemTooltip("Bends the wings as the game does: about %.2f deg "
+                          "per g at each of the four hinges.",
+                          kGameGravity * 167.f / 65536.f / 12.f * 360.f);
   }
   if (ImGui::Button("neutral")) {
     c = {};
     v.args.airbrakes = 0;
+    v.args.gLoad = 0;
     sweep_ = false;
     changed = true;
   }
@@ -309,6 +316,7 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
          0.26f * static_cast<float>(std::sin(t * 1.9 + 1.0)),
          0.6f * static_cast<float>(std::sin(t * 1.1 + 2.0))};
     v.args.airbrakes = 0.5f + 0.5f * static_cast<float>(std::sin(t * 0.7));
+    v.args.gLoad = 1.5f + 2.f * static_cast<float>(std::sin(t * 0.9 + 0.5));
     changed = true;
   }
   ImGui::TextDisabled("%zu moving parts", it.rig->joints.size());
@@ -401,8 +409,10 @@ void ViewerPanel::recordings(Viewer &v) {
   else
     ImGui::Text("altitude %.0f m, %.0f km/h (%.0f kn), %.0f rpm", s.position.z,
                 speed * 3.6f, speed * 1.94384f, s.rpm);
-  ImGui::TextDisabled("elevator %+.2f  aileron %+.2f  rudder %+.2f",
-                      s.controls[0], s.controls[1], s.controls[2]);
+  ImGui::TextDisabled("elevator %+.2f  aileron %+.2f  rudder %+.2f  "
+                      "load %+.1f g",
+                      s.controls[0], s.controls[1], s.controls[2],
+                      s.load / kGameGravity);
   if (r.track.onAirfieldTiles())
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "recorded on the 3x3 tiles around the airfield (the\n"

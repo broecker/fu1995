@@ -530,7 +530,7 @@ std::vector<Vec3> ModelRig::posed(std::span<const Vec3> restPositions,
 
 std::vector<float> aircraftParameters(int aircraft,
                                       std::span<const float, 3> controls,
-                                      float lastField) {
+                                      float lastField, float load) {
   const float elevator = controls[0], aileron = controls[1],
               rudder = controls[2];
   // The game passes 16.16 values whose low 16 bits are angles (65536 = one
@@ -543,6 +543,10 @@ std::vector<float> aircraftParameters(int aircraft,
     const float open =
         std::clamp((127.f - lastField) * 513.f / 65536.f, 0.f, 1.f);
     p[8] = p[9] = open / 8.f;
+    // FLIGHT.EXE 0x11764: [0x1ACA95] (the load, 16.16 m/s²) * 0xA7 >> 16,
+    // then / 12 at 0x67A08: one angle for all four wing hinges.
+    const float bend = load * 167.f / 65536.f / 12.f * turn;
+    for (int i = 4; i < 8; ++i) p[i] = bend;
   } else {
     p.push_back(p[0]); // the Pitts' upper ailerons
     p.push_back(p[1]);

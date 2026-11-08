@@ -341,6 +341,11 @@ void testModel() {
     CHECK(closed.size() == 10 && open.size() == 10);
     CHECK(near(closed[8], 0.f) && near(closed[4], 0.f));
     CHECK(std::abs(open[8] - 0.124f) < 0.001f && open[9] == open[8]);
+    // Wing bend: the load * 0xA7 / 65536 / 12 of a turn on all four hinges,
+    // 0.749 deg at 1 g; nothing for the powered aircraft.
+    const auto bent = aircraftParameters(4, c, 127.f, kGameGravity);
+    CHECK(std::abs(bent[4] - 0.7494f) < 0.001f && bent[7] == bent[4]);
+    CHECK(aircraftParameters(0, c, 0.f, 30.f) == p);
   }
 
   // A texture index outside the model's list gets the placeholder colour, not a
@@ -646,6 +651,24 @@ void testRecording() {
   CHECK(near(s0.controls[0], 0.25f) && near(s0.controls[1], -0.5f) &&
         near(s0.rpm, 2400.f));
   CHECK(near(r.status[1].time, 1.f) && r.status[0].raw[5] == 5);
+  // Level flight, wings level: the load is 1 g however the heading turns
+  // (the turn here is horizontal, so it adds nothing along up).
+  for (const auto &smp : r.samples) CHECK(near(smp.load, kGameGravity));
+  {
+    // A pull-up: vertical speed growing by 9.8 m/s each second is 2 g.
+    Recording pull;
+    for (int i = 0; i < 5; ++i) {
+      RecordingSample smp;
+      smp.time = 0.25f * i;
+      smp.velocity = {50.f, 0.f, kGameGravity * smp.time};
+      smp.axes = {Vec3{0, -1, 0}, Vec3{1, 0, 0}, Vec3{0, 0, 1}};
+      pull.samples.push_back(smp);
+    }
+    pull.computeLoads();
+    for (const auto &smp : pull.samples)
+      CHECK(near(smp.load, 2.f * kGameGravity));
+    CHECK(near(pull.at(0.6f).load, 2.f * kGameGravity));
+  }
 
   // Between samples: on the straight segment exactly halfway; the turn
   // between 1.0 and 1.5 s slerps the heading.
@@ -837,6 +860,13 @@ void testGameData() {
     const TerrainArea a =
         Scenery(files.openRes(sceneryFileName(std::to_string(s)))).area(o);
     CHECK(r.matches(a));
+    // Mostly cruising: the median load is about 1 g.
+    std::vector<float> loads;
+    for (const auto &smp : r.samples) loads.push_back(smp.load);
+    std::nth_element(loads.begin(), loads.begin() + loads.size() / 2,
+                     loads.end());
+    const float median = loads[loads.size() / 2] / kGameGravity;
+    CHECK(median > 0.9f && median < 1.1f);
     const Vec3 p = gameToArea(a, r.samples.front().position);
     const auto ground = a.heightAt(p.x, p.z);
     CHECK(ground && std::abs(p.y - *ground) < 2.f);

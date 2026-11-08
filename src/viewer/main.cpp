@@ -81,6 +81,7 @@ void usage() {
       "                     recorded (about -0.7..0.7, -0.25..0.25, "
       "-0.9..0.9)\n"
       "  --airbrakes F      the glider's airbrakes, 0 (in) .. 1 (out)\n"
+      "  --g-load G         bend the glider's wings as for G g of load\n"
       "  --no-haze          let mirrored terrain end at the window's edge\n"
       "  --look-at P        orbit around a point: X,Z in metres (X,Y,Z to\n"
       "                     set the height too), or 'airfield'\n"
@@ -193,6 +194,8 @@ bool parse(int argc, char **argv, Args &a) {
         throw std::runtime_error("bad --controls, expected E,A,R");
     } else if (s == "--airbrakes")
       a.airbrakes = std::clamp(std::stof(next()), 0.f, 1.f);
+    else if (s == "--g-load")
+      a.gLoad = std::clamp(std::stof(next()), -10.f, 10.f);
     else if (s == "--no-haze")
       a.render.haze = false;
     else if (s == "--look-at") {
