@@ -179,7 +179,8 @@ def state(mem):
 
 def airspeed_needle(mem):
     """The airspeed needle (0x6CFB0..0x6D08D): per aircraft, mph x scale clamped to
-    [min, max], then a piecewise-linear table of needle angles every `step` units."""
+    [min, max], then a piecewise-linear table of needle angles (percent of a turn)
+    every `step` units."""
     craft, mph = mem.dword(0x14AA14), mem.dword(0x1AC615)
     if craft is None or mph is None or not 0 <= craft < 5:
         return
@@ -190,7 +191,7 @@ def airspeed_needle(mem):
     low, high, step, scale = (x / 65536 for x in entry)
     print(f'  airspeed needle (aircraft {craft}): entry 0x{0x1AC378 + 16 * craft:x} '
           f'min {low:.2f}, max {high:.2f}, step {step:.2f}, scale {scale:.4f} '
-          f'(mph x scale: 1.609 would be km/h, 0.869 knots)')
+          f'(mph x scale; km/h is 1.609, knots 0.869)')
     print('    angles 0x{:x}: '.format(0x1AC3C8 + 56 * craft)
           + ' '.join(f'{t / 65536:.3f}' for t in table))
     if step <= 0:
@@ -199,8 +200,9 @@ def airspeed_needle(mem):
     i = min(int(v / step), 12)
     t0, t1 = table[i] / 65536, table[i + 1] / 65536
     angle = t0 + (t1 - t0) * (v - i * step) / step
-    print(f'    dial value {v:.1f}, needle angle {angle:.3f} '
-          f'({math.degrees(angle):.1f} deg if radians)')
+    # 0x6D095: angle / 100 x [0x1B1C74] (2 pi): the table is in percent of a turn.
+    print(f'    dial value {v:.1f}, needle at {angle:.2f}% of a turn = '
+          f'{angle * 3.6:.1f} deg clockwise from the top')
 
 
 def find(mem, value, tol):
