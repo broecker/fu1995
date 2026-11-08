@@ -75,6 +75,24 @@ void Viewer::startReplay(const std::string &name, float startTime) {
                  b.min.y + o.y < -d;
   r.time = startTime >= 0 ? startTime : r.track.startTime();
   r.chase = args.chase;
+  if (auto course = catalog->hoopCourse(r.name);
+      course && !r.track.samples.empty()) {
+    course->alignTo(r.track.samples.front().position);
+    // The ghost passes a hoop where it comes closest.
+    for (const Hoop &h : course->hoops) {
+      float best = 1e30f, when = 0;
+      for (const auto &smp : r.track.samples) {
+        const float dx = smp.position.x - h.position.x,
+                    dy = smp.position.y - h.position.y,
+                    dz = smp.position.z - h.position.z,
+                    d = dx * dx + dy * dy + dz * dz;
+        if (d < best) best = d, when = smp.time;
+      }
+      r.hoopTimes.push_back(when);
+    }
+    r.course = std::move(course);
+    r.palette = catalog->scenery(file)->palette();
+  }
   replay = std::move(r);
 
   renderer.clearOverlay();
@@ -93,6 +111,38 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   updateReplay(0.f);
 }
 
+void Viewer::updateHoops(Replay &r, const TerrainArea &area) {
+  if (!r.course) return;
+  const auto &hoops = r.course->hoops;
+  r.nextHoop =
+      static_cast<int>(std::find_if(r.hoopTimes.begin(), r.hoopTimes.end(),
+                                    [&](float t) { return t > r.time; }) -
+                       r.hoopTimes.begin());
+  // 0x497AC: one pyramid of the next hoop is marked, moving on every quarter
+  // second.
+  const int step = static_cast<int>(std::floor(r.time * 4.f));
+  const int highlight = 5 - ((step % 6) + 6) % 6;
+  const bool pulsing = std::any_of(hoops.begin(), hoops.end(),
+                                   [](const Hoop &h) { return h.pulsing; });
+  const std::array<int, 3> key{r.nextHoop * 8 + highlight, r.showHoops ? 1 : 0,
+                               pulsing ? step : 0};
+  if (key == r.hoopsKey && r.hoopsFor == &area && !pulsing) return;
+  r.hoopsKey = key;
+  r.hoopsFor = &area;
+  Mesh all;
+  if (r.showHoops) {
+    for (size_t k = 0; k < hoops.size(); ++k) {
+      const int i = static_cast<int>(k);
+      Mesh m = hoopMesh(
+          hoops[k], r.palette, hoopColour(hoops[k], i, r.nextHoop),
+          i == r.nextHoop ? highlight : -1, hoopPulse(hoops[k], i, r.time));
+      for (Vec3 &v : m.positions) v = gameToArea(area, add(v, r.origin));
+      appendMesh(all, m);
+    }
+  }
+  renderer.setProps(all);
+}
+
 void Viewer::stopReplay() {
   replay.reset();
   renderer.clearOverlay();
@@ -107,7 +157,8 @@ void Viewer::updateReplay(float dt) {
     renderer.setActorTransform(glm::mat4(1.f), false);
     renderer.setTrack({});
     renderer.setDropLine(std::nullopt);
-    r.builtFor = nullptr;
+    renderer.setProps({});
+    r.builtFor = r.hoopsFor = nullptr;
     return;
   }
   if (r.builtFor != area) { // new area mesh (or other tile size / heights)
@@ -146,6 +197,8 @@ void Viewer::updateReplay(float dt) {
       [](float t, const RecordingSample &s) { return t < s.time; });
   renderer.setTrackProgress(static_cast<size_t>(
       std::max<ptrdiff_t>(0, done - r.track.samples.begin() - 1)));
+
+  updateHoops(r, *area);
 
   const auto ground = groundAt(p);
   r.clearance =

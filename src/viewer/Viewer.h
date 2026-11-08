@@ -13,6 +13,7 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
@@ -77,6 +78,16 @@ struct Replay {
   const TerrainArea *builtFor = nullptr;
   Vec3 origin; // of the recording in the area (game metres)
   std::vector<glm::vec3> world;
+
+  // The hoop course a ghost flies (HOOPnnnG.REC), aligned with the track.
+  std::optional<HoopCourse> course;
+  std::vector<float> hoopTimes; // when the ghost passes each hoop (s)
+  Palette palette{};            // the area's: hoop colours
+  bool showHoops = true;
+  int nextHoop = 0; // the first hoop not yet passed (hoops.size(): done)
+  // What the hoops were last built with: highlight, area, shown.
+  std::array<int, 3> hoopsKey{-1, -1, -1};
+  const TerrainArea *hoopsFor = nullptr;
 };
 
 // One thing to look at: a mesh, or a whole terrain area.
@@ -237,6 +248,9 @@ struct Viewer {
   // aircraft there (Viewer.cpp). Throws if there is no such recording.
   void startReplay(const std::string &name, float startTime = -1);
   void stopReplay();
+  // Builds the course's hoops in the area, the next one marked as the game
+  // does; only when that changes (or a hoop pulses).
+  void updateHoops(Replay &r, const TerrainArea &area);
   // Advances the replay by dt real seconds and places the aircraft, track and
   // camera; does nothing without one.
   void updateReplay(float dt);
@@ -284,6 +298,12 @@ struct Viewer {
                               replay->now.velocity.z * replay->now.velocity.z) *
                         3.6f);
       line += buf;
+      if (replay->course) {
+        const int n = static_cast<int>(replay->course->hoops.size());
+        std::snprintf(buf, sizeof buf, ", hoop %d of %d",
+                      std::min(replay->nextHoop + 1, n), n);
+        line += buf;
+      }
     }
     return line;
   }

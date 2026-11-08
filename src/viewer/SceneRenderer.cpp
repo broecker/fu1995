@@ -260,6 +260,12 @@ void SceneRenderer::setActor(const Mesh &mesh) {
   hasActor_ = true;
 }
 
+void SceneRenderer::setProps(const Mesh &mesh) {
+  props_ = {};
+  hasProps_ = !mesh.triangles.empty() || !mesh.lines.empty();
+  if (hasProps_) buildMesh(mesh, props_);
+}
+
 void SceneRenderer::setActorTransform(const glm::mat4 &model, bool visible) {
   actorModel_ = model;
   actorVisible_ = visible;
@@ -274,7 +280,8 @@ void SceneRenderer::setTrack(std::vector<glm::vec3> points) {
 
 void SceneRenderer::clearOverlay() {
   actor_ = {};
-  hasActor_ = actorVisible_ = false;
+  props_ = {};
+  hasActor_ = actorVisible_ = hasProps_ = false;
   trackVertices_.clear();
   trackDone_ = 0;
   dropLine_.reset();
@@ -434,6 +441,11 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     transform_->modelMatrix = glm::mat4(1.f);
     config_.fragmentShader = trackTodo_s_;
     rasterizer_.drawLines(config_, v, idx);
+  }
+  if (hasProps_) {
+    transform_->modelMatrix = glm::mat4(1.f);
+    drawMesh(props_, options);
+    stats_.triangles += props_.triangles;
   }
   if (hasActor_ && actorVisible_) {
     transform_->modelMatrix = actorModel_;

@@ -97,6 +97,9 @@ public:
   void setDropLine(std::optional<std::pair<glm::vec3, glm::vec3>> line) {
     dropLine_ = line;
   }
+  // Static geometry in world space beside the actor (the hoops of a course);
+  // an empty mesh removes it.
+  void setProps(const Mesh &mesh);
   void clearOverlay();
   // The window of mirrored terrain is centred on the camera's target.
   void render(const OrbitCamera &camera, const RenderOptions &options);
@@ -175,8 +178,8 @@ private:
   bool hasMesh_ = false;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
-  MeshBuffers actor_;
-  bool hasActor_ = false, actorVisible_ = false;
+  MeshBuffers actor_, props_;
+  bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
   glm::mat4 actorModel_{1.f};
   gfx1993::VertexList trackVertices_;
   gfx1993::IndexList trackDoneIdx_, trackTodoIdx_;

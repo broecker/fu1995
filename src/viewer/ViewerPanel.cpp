@@ -410,12 +410,27 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SameLine();
   ImGui::Checkbox("surfaces", &r.animate);
   ImGui::SetItemTooltip("Move the control surfaces as recorded.");
+  if (r.course) {
+    ImGui::SameLine();
+    ImGui::Checkbox("hoops", &r.showHoops);
+    ImGui::SetItemTooltip("The course this ghost flies (%s), drawn as the\n"
+                          "game does: six pyramids around each ring; one\n"
+                          "of the next hoop's turns white.",
+                          HoopCourse::fileName(r.course->number).c_str());
+  }
 
   const RecordingSample &s = r.now;
   const float speed =
       std::sqrt(s.velocity.x * s.velocity.x + s.velocity.y * s.velocity.y +
                 s.velocity.z * s.velocity.z);
   ImGui::Text("%s", aircraftName(r.track.aircraft));
+  if (r.course) {
+    const HoopScore &best = r.course->scores[0];
+    const int n = static_cast<int>(r.course->hoops.size());
+    ImGui::Text("course %d: hoop %d of %d; best %.1f s by %s", r.course->number,
+                std::min(r.nextHoop + 1, n), n, best.splits[3],
+                best.pilot.c_str());
+  }
   if (r.clearance)
     ImGui::Text("%.0f m above ground, %.0f km/h (%.0f kn), %.0f rpm",
                 *r.clearance, speed * 3.6f, speed * 1.94384f, s.rpm);

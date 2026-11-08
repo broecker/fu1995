@@ -415,7 +415,8 @@ recorded on.
   `s` was 1.5.
 - The 48 hoop ghosts are all 18 × 18 and wrap at 4608 m (2 × 3 tiles), so they fly an
   SM-sized world. Against today's SM terrain several dip up to 120 m below the ground, so
-  the hoop courses' terrain is still **unknown**.
+  the hoop courses' terrain is still **unknown**. Their courses (`HOOPnnn.DAT`, below)
+  lie along them.
 - fuview flags all of these.
 
 **In FLIGHT.EXE** (addresses as mapped by `research/le_load.py`; file offsets in
@@ -436,12 +437,86 @@ brackets):
 | `0x779D3`, `0x77CCE` | `0xEA277`, `0xEA572` | `record.tst`; "RECORDING::load Could not open lesson" |
 | `0x78E3C`, `0x78E54` | `0xEB6E0`, `0xEB6F8` | debug prints "HEader! Where =" and "REntry!" |
 
+## Hoop courses: `HD/GENPILE/HOOPnnn.DAT` — mostly known
+
+48 courses of hoops to fly through, each with its ghost `HOOPnnnG.REC` (a recording, see
+above). `research/hoops.py` lists them and checks them against their ghosts.
+
+- **Names:** `nnn` is the course number in **octal**: the loader (`0x49143`) writes the
+  number's bits 6–8, 3–5 and 0–2 as three digits into `hoopxxx.dat` (`0x1314D8`, in
+  `genpile\`). The files are courses 0–11, 64–75, 128–139 and 192–203 (HOOP000–013,
+  100–113, 200–213, 300–313): four groups of twelve, generally growing longer (5 to 44 hoops)
+  within a group. The ghost is `x.rec` appended to the same name (`0x1314F4`);
+  `hoopcur.rec` (`0x1314FC`) is presumably the run being flown.
+- **Ground:** like their ghosts, the courses are laid out on an SM-sized world (the 3×3
+  tiles around the airfield, repeating every 2 × 2304 m); the ghosts' areas are
+  Springfield (28), Sugarloaf (11) and Sky Bryce (9).
+- **Layout,** as the loader reads it (`0x491DE`–`0x492B1`; `0xBE32B` reads):
+
+  | offset | size | what |
+  |---|---|---|
+  | 0x00 | 5 × 20 | high scores, best first: four split times (16.16 s, at each quarter of the course; the last is the total) and the number of hoops missed (i32) |
+  | 0x64 | 5 × 20 | the pilots' names (e.g. "Dfan", "Moose", "Steve II", "R'Q'L", "Xemu") |
+  | 0xC8 | 5 × 4 | their aircraft: 6 + 16 × aircraft (0 Extra … 4 Grob) |
+  | 0xDC | 0x24 | course header: +0 hoop count (i16); the rest are pointers, replaced when loaded |
+  | 0x100 | 0x34 | not yet known (small 16.16 values, then e.g. 351.8, −646.9, 785.6, 90, 1) |
+  | 0x134 | count × 0x44 | the hoops |
+
+  The first high score is the ghost's: its aircraft, and split times that match the
+  ghost passing those hoops (e.g. HOOP003's 8.80, 17.36, 25.82, 34.12 s after hoops 4, 7,
+  10 and 13).
+- **A hoop** (0x44 bytes, read as 0x10 + 0xC + 0x24 + 2 + 2):
+
+  | offset | what |
+  |---|---|
+  | +0 | byte: bits 0–5 the kind (1 in most hoops; 1 sets ±45° and a 1/8 larger ring, anything else ±54°; it also sets the colour, below), bit 6 a pulsing hoop |
+  | +1 | byte: size r, in texels: usually 8, up to 32 in the first courses. The pyramids sit about 2r out (below) |
+  | +2 | byte: colour, as the game last set it (`0x4A21F`, below): not data |
+  | +3 | byte: status during a run (0x20 and 0x40 select colours 0x33 and 0x37, other values 0x98: presumably flown and missed); the rest up to +0xF is in-memory state (+4 i16 is used as an index) |
+  | +0x10 | position: x east, y **south**, z up (16.16 texels, so × 3 for metres) |
+  | +0x1C | 3×3 matrix (16.16): row 0 points back against the direction of flight (the ring's axis); rows 1 and 2 are roughly the aircraft's right and up when the hoop was placed, negated and as is. Some matrices have determinant −1, and many a uniform scale of 0.8–1.0 |
+  | +0x40 | i16, i16: how many times x and y wrapped around the 1536-texel world. Position + wraps × 1536 continues the course without jumps |
+
+  In game metres, as the recordings use them: (x + wraps_x × 1536) × 3,
+  −(y + wraps_y × 1536) × 3, z × 3.
+- **Against the ghosts:** all 922 hoops lie on their ghost's path, median 7 m to the side
+  and 4 m in height (9 m in 3D after `HoopCourse::alignTo`); 94% within r × 3 m of the
+  centre, well inside the pyramids. The files keep wrap counts from wherever a course was
+  laid out (HOOP012's hoops all carry (3, −2)), so fuview shifts each course by whole
+  4608 m repeats to its ghost's start.
+- **Drawing** (`0x47A84`): six triangular pyramids around the ring, pointing inwards.
+  - `0x47864` builds one (with the System Shock 3D library's point routines: `0xA22EA`
+    transforms, `0xA29DD`, `0xA2B81` and `0xA2CB4` add deltas along x, xy and yz): apex
+    (0, 0, 2s − 2r), base corners (0, 2s), (−1.714s, −s) and (1.714s, −s) at z = −s − 2r,
+    in texels in the ring's frame (x along its axis). So the apexes point at the centre
+    from 2r − 2s and the bases lie 2r + s out: 13 and 17 texels (39 and 51 m) for r = 8.
+  - s is 1.5 for a pulsing hoop, else r / 8 + 0.5 (`0x47AE7`); kind 1 scales r by 9/8
+    after that (`0x47B19`). `0x49730` gives r: byte +1, and for a pulsing hoop times a
+    triangle wave from 0 to 2 and back over 4 s (phased by index / 64 s), at least 1.
+  - The first loop turns the pyramid by the kind's three angles about the ring's axis
+    (−54°, 0°, +54°, the table at `0x4781C`), the second by the same plus 180° (`0x47CCF`):
+    two groups of three, above and below.
+  - The four faces take four consecutive palette colours from the hoop's (`0x47964`). The
+    palette's first 61 entries are ten-shade ramps, the same in every scenery: red 1–10,
+    green 11–20, blue 21–30, yellow 31–40, pink 41–50, grey to white 51–60.
+  - `0x497AC` marks the next hoop: one of its pyramids, `5 − (time >> 14) mod 6`, moving on
+    every quarter second, is drawn in colour 0x33 (white).
+  - Below about 4 pixels a hoop is drawn as a point (`0x47B55`). The red/green/blue
+    wireframe arrow seen in the game points to the next hoop.
+- **Colours** (`0x4A21F`, for every hoop): kind 3 and up green (14); kind 1 blue (21) and
+  others red (1), during a run a shade darker for every three hoops away from the next
+  one (at most four). A status at +3 overrides this (above).
+- **fuview** (`FuHoops.h`) reads the courses, and the viewer draws a ghost's course while
+  replaying it (`--replay HOOP000G.REC`), coloured as the game does, with the next hoop
+  marked; the status colours are left out.
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
 - `FBO*.RES` — hangar scenes.
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
+- `GENPILE/HOOP*.DAT` — hoop courses, see above.
 - `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
 ## FLIGHT.EXE

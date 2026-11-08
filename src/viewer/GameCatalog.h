@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Viewer.h"
+#include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
@@ -54,6 +55,8 @@ public:
   };
   const std::vector<RecordingInfo> &recordings() const;
   std::shared_ptr<const Recording> recording(const std::string &name) const;
+  // The hoop course a ghost flies (HOOPnnnG.REC -> HOOPnnn.DAT), if any.
+  std::optional<HoopCourse> hoopCourse(const std::string &recording) const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);

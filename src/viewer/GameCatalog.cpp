@@ -118,6 +118,15 @@ GameCatalog::recording(const std::string &name) const {
   return nullptr;
 }
 
+std::optional<HoopCourse>
+GameCatalog::hoopCourse(const std::string &recording) const {
+  const int number = HoopCourse::numberFromName(recording);
+  if (number < 0) return std::nullopt;
+  const auto path = files_.find(HoopCourse::fileName(number));
+  if (!path) return std::nullopt;
+  return HoopCourse::parse(files_.read(*path), number);
+}
+
 SceneItem GameCatalog::tile(const std::string &file, int t,
                             const TerrainOptions &o) const {
   std::shared_ptr<Scenery> sc = scenery(file);
