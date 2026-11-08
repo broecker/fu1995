@@ -28,6 +28,8 @@ Options:
                     found shifts (a check that the shifts are right)
   --read ADDR[:N]   print N dwords (default 1) at one of our addresses, e.g. 0x18a190:4
   --breakpoints     print runtime addresses of useful code locations for BP
+  --diff            with --exe: list the code ranges that differ from the exe (code
+                    the game changed at run time, and selector fixups)
 """
 import argparse
 import os
@@ -47,10 +49,13 @@ GLOBALS = [
     (0x18A19C, 1, 'fix', 'elevator (> 0 pitches up)'),
     (0x18A198, 1, 'fix', 'aileron (> 0 rolls left)'),
     (0x18A190, 1, 'fix', 'rudder (> 0 yaws left)'),
-    (0x18A194, 1, 'fix', 'glider airbrake lever (127 = closed)'),
-    (0x14AA14, 1, 'i32', 'aircraft? (the draw code tests it for 4 = glider)'),
+    (0x18A194, 1, 'fix', 'lever 0..127: the glider\'s airbrakes (127 = closed); '
+                         'for powered aircraft probably the throttle'),
+    (0x14AA14, 1, 'i32', 'current aircraft: 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, '
+                         '4 Grob'),
     (0x1AAA18, 4, 'fix', 'surface struct: aileron, -aileron, elevator, rudder'),
-    (0x1AAA28, 1, 'fix', 'surface struct +0x10: airbrake (glider) / other'),
+    (0x1AAA28, 1, 'fix', 'surface struct +0x10: the glider\'s airbrake; else engine '
+                         'speed (playback stores RPM / 9.51 here)'),
     (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
     (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
 ]
@@ -119,8 +124,10 @@ def show(value, kind):
     return s
 
 
-def check_code(exe, mem):
-    """Fraction of the code object that matches the exe relocated by the shifts."""
+def check_code(exe, mem, ranges=None):
+    """Fraction of the code object that matches the exe relocated by the shifts. With a
+    list for `ranges`, appends (our start, our end) of each differing run (runs closer
+    than 16 bytes are merged)."""
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     from le_load import LEImage
@@ -130,7 +137,21 @@ def check_code(exe, mem):
     if start < 0 or start + len(code) > len(mem.dump):
         return None
     got = mem.dump[start:start + len(code)]
-    same = sum(1 for a, b in zip(code, got) if a == b)
+    same = 0
+    run = None
+    for i, (a, b) in enumerate(zip(code, got)):
+        if a == b:
+            same += 1
+            continue
+        if ranges is not None:
+            if run and i - run[1] <= 16:
+                run[1] = i + 1
+            else:
+                if run:
+                    ranges.append((CODE_BASE + run[0], CODE_BASE + run[1]))
+                run = [i, i + 1]
+    if ranges is not None and run:
+        ranges.append((CODE_BASE + run[0], CODE_BASE + run[1]))
     return same / len(code)
 
 
@@ -146,6 +167,7 @@ def main():
     ap.add_argument('--exe')
     ap.add_argument('--read', action='append', default=[], type=parse_read)
     ap.add_argument('--breakpoints', action='store_true')
+    ap.add_argument('--diff', action='store_true')
     a = ap.parse_args()
 
     dump = open(a.dump, 'rb').read()
@@ -154,13 +176,23 @@ def main():
     print(f'world-scale setup found at linear {at:#x} (ours {SIGNATURE_AT:#x})')
     print(f'code: ours + {code_shift:#x}  (object at {CODE_BASE + code_shift:#x})')
     print(f'data: ours + {data_shift:#x}  (object at {DATA_BASE + data_shift:#x})')
+    ranges = [] if a.diff else None
+    if a.diff and not a.exe:
+        raise SystemExit('--diff needs --exe FLIGHT.EXE')
     if a.exe:
-        match = check_code(a.exe, mem)
+        match = check_code(a.exe, mem, ranges)
         if match is None:
             print('code check: the code object is not wholly inside the dump')
         else:
             print(f'code check: {match:.2%} of the code object matches FLIGHT.EXE '
                   f'({"good" if match > 0.99 else "suspicious: wrong shifts or a different exe"})')
+        if ranges:
+            print(f'{len(ranges)} differing ranges (ours; '
+                  f'spanning {sum(e - s for s, e in ranges)} bytes):')
+            for s_, e_ in ranges:
+                at = s_ + mem.code_shift - mem.base
+                print(f'  {s_:#08x}..{e_:#08x} ({e_ - s_:4d} bytes)  '
+                      f'now {mem.dump[at:at + min(e_ - s_, 16)].hex(" ")}')
     print()
     for addr, n, kind, label in GLOBALS:
         rt = mem.runtime(addr)
