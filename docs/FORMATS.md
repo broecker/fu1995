@@ -186,7 +186,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x76489`–`0x764C9` | the recorder writes `[0x18A19C]`, `[0x18A198]`, `[0x18A190]` to sample offsets 64, 68 and 72, and to 76 the glider's lever `[0x18A194]` or else the engine RPM (`call 0x4FCE4`) |
   | `0x76E2E`–`0x76E8B` | playback writes them back |
   | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
-  | `0x4FC44`–`0x4FCE4` | instrument getters, called through a table and not directly. Each stores a global × a 16.16 constant: `0x4FC44` airspeed `[0x1AC615]` × 0x23B64 (2.232, m/s → mph); `0x4FC60` load `[0x1ACA95]` × 0x1A1F (1/9.8, → g); `0x4FC7C` vertical speed `[0x189644]` × 0x1EAC0 (1.917, about m/s → 100 ft/min); `0x4FC98` altitude `[0x189640]` × 0x347AE (3.28, m → ft) − `[0x19E04C]`; `0x4FCC0` `[0x1AC619]` × 0.2 + 10 (unknown); `0x4FCE4` engine speed `[0x1ACD3C]` × 0x97D70 (9.49, → RPM) |
+  | `0x4FC44`–`0x4FCE4` | instrument getters, called through a table and not directly. Each stores a global × a 16.16 constant: `0x4FC44` airspeed `[0x1AC615]` × 0x23B64 (2.232, m/s → mph, though the gauges treat the result as knots: see below); `0x4FC60` load `[0x1ACA95]` × 0x1A1F (1/9.8, → g); `0x4FC7C` vertical speed `[0x189644]` × 0x1EAC0 (1.917, about m/s → 100 ft/min); `0x4FC98` altitude `[0x189640]` × 0x347AE (3.28, m → ft) − `[0x19E04C]`; `0x4FCC0` `[0x1AC619]` × 0.2 + 10 (unknown); `0x4FCE4` engine speed `[0x1ACD3C]` × 0x97D70 (9.49, → RPM) |
   | `0x6CDF8`–`0x6CF15` | the g-meter. `0x6CDF8` resets it (`0x6CE48` clears `0x1AC350`, 8 bytes, first). `0x6CE64` reads the load in g (`call 0x4FC60`), clamps it to ±10, raises `[0x1AC370]` to the highest and lowers `[0x1AC374]` to the lowest value so far (the telltale needles; needle 4 shows the highest, 5 the lowest, others the current value), and turns the needle by g × 0xC08 / 65536 × `[0x1B1C74]`: about 16.9° per g, linear and not damped. `[0x1B1C74]` turns angle units into radians throughout the game (results are wrapped to ±π, 0x3243F). The panel code around `0x6CDFE`–`0x6D1CF` calls every instrument getter |
   | `0x6CFB0`–`0x6D08D` | the airspeed needle, per aircraft *a* (0–4): the entry at `0x1AC378` + 16*a* holds (minimum, maximum, step, scale). The needle takes the mph from `0x4FC44`, multiplies by the scale (presumably to the dial's unit), clamps, and interpolates the angle linearly in a 14-entry table at `0x1AC3C8` + 56*a*, one entry per step. The angle is in percent of a turn (`0x6D095`: / 100 × 2π). Both tables are filled at run time. The Sukhoi's (*a* = 3): 0 to 449, step 50, scale 1.85, angles 3.11, 9, 15, 26.62, 37.72, 49.52, 61.31, 72.83, 84.5, 96 |
   | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
@@ -457,7 +457,16 @@ brackets):
     nose in m/s in flight too (241 km/h, 150 mph). The needle in the screenshot pointed
     near 27–28 (tens of km/h) on the dial, and the table put it at 276.4 (55.75% of a
     turn, 200.7°, as measured). The Sukhoi's scale is 1.85, about the knots-to-km/h factor
-    (1.852), applied to mph (km/h would be 1.609), so its airspeed indicator reads 15% high.
+    (1.852).
+  - The Extra's entry (*a* = 0): 0 to 259, step 20, scale 1.0, angles 0, 2.7, 5.5, 11.6,
+    21, 30.9, 40.3, 50.6, 60.6, 70.1, 79.06, 87.04, 94.4, 100; its dial says "KNOTS". At
+    70.1 m/s along the nose (136 kn) the needle stood at 156 (58.8% of a turn), as the
+    table predicts.
+  - So the gauges take the getter's value as knots (scale 1 on the Extra's knots dial,
+    1.852 = knots to km/h on the Sukhoi's), but `0x4FC44` multiplies m/s by 2.232, which
+    converts to mph; knots would be 1.944. Every airspeed indicator therefore reads 2.232 /
+    1.944 = 1.148 times the true airspeed, about 15% high. The value in memory,
+    `[0x1AC615]`, is right: the speed along the nose in m/s.
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.

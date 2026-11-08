@@ -72,7 +72,7 @@ GLOBALS = [
 # flight model does. (global, scale, constant added, global subtracted or 0, label)
 GAUGES = [
     (0x1AC615, 0x23B64 / 65536, 0, 0, 'airspeed along the nose, m/s x 2.232 '
-                                      '(m/s -> mph)'),
+                                      '(m/s -> mph; the gauges take it as knots)'),
     (0x1ACA95, 0x1A1F / 65536, 0, 0, 'load, m/s^2 x 1/9.8 -> g'),
     (0x189644, 0x1EAC0 / 65536, 0, 0, 'vertical speed, m/s x 1.917 (~100 ft/min)'),
     (0x189640, 0x347AE / 65536, 0, 0x19E04C, 'altitude z, m x 3.28 - [0x19e04c] -> ft'),
@@ -191,7 +191,7 @@ def airspeed_needle(mem):
     low, high, step, scale = (x / 65536 for x in entry)
     print(f'  airspeed needle (aircraft {craft}): entry 0x{0x1AC378 + 16 * craft:x} '
           f'min {low:.2f}, max {high:.2f}, step {step:.2f}, scale {scale:.4f} '
-          f'(mph x scale; km/h is 1.609, knots 0.869)')
+          f'(the gauges take "mph" as knots: 1 = knots dial, 1.852 = km/h)')
     print('    angles 0x{:x}: '.format(0x1AC3C8 + 56 * craft)
           + ' '.join(f'{t / 65536:.3f}' for t in table))
     if step <= 0:
