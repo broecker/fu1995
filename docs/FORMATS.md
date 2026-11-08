@@ -227,8 +227,9 @@ file has one, almost identical between the two.
   altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). Five areas hold the
   real airfield's elevation: Denali 1720, Sugarloaf 885, Sedona 4827, Sky Bryce 1263,
   Dinan 394. Springfield holds 51 (Hartness State is at 577 ft), and also 51 at +0x120,
-  where the others have 0: apparently a data error, so its altimeter should read about
-  51 ft on the runway (not yet checked in the game).
+  where the others have 0: a data error. A dump at Springfield confirmed 51 in the world
+  object, with the reference ground at z = 279.0 m, so altitude = z − 263.5 m and the
+  altimeter reads 526 ft too low everywhere in that area (about 51 ft on the runway).
 - +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
   813): perhaps the airfield's position in that file's grid.
 - Before that, 24-byte records of small integers and 16.16 values, not yet decoded.
