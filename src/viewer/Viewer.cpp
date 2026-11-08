@@ -118,7 +118,8 @@ void Viewer::updateReplay(float dt) {
         r.animate ? r.now.controls : std::array<float, 3>{};
     renderer.setActorPositions(r.rig->posed(
         r.actorRest,
-        partParameters(r.track.aircraft, c, r.animate ? r.now.rpm : 127.f)));
+        partParameters(r.track.aircraft, c, r.animate ? r.now.rpm : 127.f,
+                       r.animate ? r.now.load : 0.f)));
   }
   const auto done = std::upper_bound(
       r.track.samples.begin(), r.track.samples.end(), r.time,

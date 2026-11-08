@@ -49,8 +49,8 @@ GLOBALS = [
     (0x18A19C, 1, 'fix', 'elevator (> 0 pitches up)'),
     (0x18A198, 1, 'fix', 'aileron (> 0 rolls left)'),
     (0x18A190, 1, 'fix', 'rudder (> 0 yaws left)'),
-    (0x18A194, 1, 'fix', 'lever 0..127: the glider\'s airbrakes (127 = closed); '
-                         'for powered aircraft probably the throttle'),
+    (0x18A194, 1, 'fix', 'throttle lever 0..127 (0 idle, 127 full); '
+                         'the glider\'s airbrakes (127 = closed)'),
     (0x14AA14, 1, 'i32', 'current aircraft: 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, '
                          '4 Grob'),
     (0x1AAA18, 4, 'fix', 'surface struct: aileron, -aileron, elevator, rudder'),

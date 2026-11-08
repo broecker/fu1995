@@ -97,12 +97,17 @@ RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
 //   0 left aileron  aileron / 4 turn     1 right aileron  -aileron / 4 turn
 //   2 elevator      elevator / 6 turn    3 rudder         rudder / 4 turn
 //   Pitts: 4, 5 the upper ailerons, as 0 and 1
-//   Grob:  4..7 wing bend (not recorded: 0), 8, 9 airbrakes, sliding up to
+//   Grob:  4..7 wing bend, from the load along the aircraft's up axis
+//          (m/s², 9.8 = 1 g): load * 0xA7 / 65536 / 12 turn, about 0.75 deg
+//          per g at each of the four hinges; 8, 9 airbrakes, sliding up to
 //          1/8 m
 // Rotations come out in degrees, slides in metres.
 std::vector<float> aircraftParameters(int aircraft,
                                       std::span<const float, 3> controls,
-                                      float lastField);
+                                      float lastField, float load = 0.f);
+
+// Standard gravity as FLIGHT.EXE uses it (0x9CCCC in 16.16).
+constexpr float kGameGravity = 9.8f;
 
 struct ModelInfo {
   uint16_t id = 0;

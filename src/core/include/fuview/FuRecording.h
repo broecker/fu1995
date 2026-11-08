@@ -44,7 +44,12 @@ struct RecordingSample {
   std::array<Vec3, 3> axes{};      // right, forward, up; unit length
   Vec3 velocity;                   // m/s
   std::array<float, 3> controls{}; // elevator, aileron, rudder (inferred)
-  float rpm = 0;                   // engine; 0 for the glider
+  // Engine RPM; for the glider the airbrake lever (127 = closed).
+  float rpm = 0;
+  // The load along the up axis, in m/s² (9.8 = 1 g): the change in velocity
+  // plus gravity, as the game works it out in playback (FLIGHT.EXE 0x76DE6)
+  // for the g-meter and the glider's wing bend. Computed, not stored.
+  float load = 0;
 };
 
 // The records at the back of each block: a time and a raw snapshot that is not
@@ -74,6 +79,9 @@ public:
   static constexpr float kSizeUnit = 128.f;
   std::vector<RecordingSample> samples; // in time order
   std::vector<RecordingStatus> status;  // in time order
+
+  // Fills each sample's load from the velocities and axes (parse() does).
+  void computeLoads();
 
   float startTime() const;
   float endTime() const;

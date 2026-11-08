@@ -46,6 +46,7 @@ struct Args {
   // (as recorded: aileron > 0 rolls left) and the glider's airbrakes (0..1).
   std::array<float, 3> controls{};
   float airbrakes = 0;
+  float gLoad = 0;       // the glider's wing bend, in g (0: as modelled)
   std::string replay;    // a recording to replay (DEMO.03, ...)
   float replayTime = -1; // start there (s); < 0: the beginning
   bool chase = false;    // camera behind the aircraft
@@ -136,10 +137,11 @@ struct Viewer {
 
   // The parameters for an aircraft's moving parts from control values (the
   // last as recorded: engine RPM, or the glider's airbrake lever).
-  static std::vector<float>
-  partParameters(int aircraft, const std::array<float, 3> &c, float lastField) {
-    return aircraftParameters(aircraft, std::span<const float, 3>(c),
-                              lastField);
+  static std::vector<float> partParameters(int aircraft,
+                                           const std::array<float, 3> &c,
+                                           float lastField, float load) {
+    return aircraftParameters(aircraft, std::span<const float, 3>(c), lastField,
+                              load);
   }
 
   // Poses the shown model's control surfaces from args.controls.
@@ -148,7 +150,8 @@ struct Viewer {
     if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
     // The glider's lever: 127 closed, 0 fully open.
     const float lever = 127.f * (1.f - std::clamp(args.airbrakes, 0.f, 1.f));
-    const auto p = partParameters(it.aircraft, args.controls, lever);
+    const auto p = partParameters(it.aircraft, args.controls, lever,
+                                  args.gLoad * kGameGravity);
     renderer.setMeshPositions(it.rig->posed(it.mesh.positions, p));
   }
 

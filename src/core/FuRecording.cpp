@@ -1,5 +1,7 @@
 #include "fuview/FuRecording.h"
 
+#include "fuview/FuModel.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -134,7 +136,27 @@ Recording Recording::parse(ByteView data, const std::string &name) {
   auto byTime = [](const auto &a, const auto &b) { return a.time < b.time; };
   std::stable_sort(r.samples.begin(), r.samples.end(), byTime);
   std::stable_sort(r.status.begin(), r.status.end(), byTime);
+  r.computeLoads();
   return r;
+}
+
+void Recording::computeLoads() {
+  // Acceleration from the recorded velocities (central differences, one-sided
+  // at the ends), plus gravity, along the up axis.
+  const size_t n = samples.size();
+  for (size_t i = 0; i < n; ++i) {
+    const RecordingSample &a = samples[i > 0 ? i - 1 : i];
+    const RecordingSample &b = samples[i + 1 < n ? i + 1 : i];
+    const float dt = b.time - a.time;
+    Vec3 acc{};
+    if (dt > 1e-4f)
+      acc = {(b.velocity.x - a.velocity.x) / dt,
+             (b.velocity.y - a.velocity.y) / dt,
+             (b.velocity.z - a.velocity.z) / dt};
+    RecordingSample &s = samples[i];
+    const Vec3 &up = s.axes[2];
+    s.load = acc.x * up.x + acc.y * up.y + (acc.z + kGameGravity) * up.z;
+  }
 }
 
 float Recording::startTime() const {
@@ -176,6 +198,7 @@ RecordingSample Recording::at(float t) const {
   for (int c = 0; c < 3; ++c)
     s.controls[c] = lerp(a.controls[c], b.controls[c]);
   s.rpm = lerp(a.rpm, b.rpm);
+  s.load = lerp(a.load, b.load);
   s.axes = fromQuat(slerp(toQuat(a.axes), toQuat(b.axes), u));
   return s;
 }
