@@ -83,6 +83,8 @@ void usage() {
       "  --airbrakes F      the glider's airbrakes, 0 (in) .. 1 (out)\n"
       "  --g-load G         bend the glider's wings as for G g of load\n"
       "  --no-haze          let mirrored terrain end at the window's edge\n"
+      "  --no-fixes         show the game's bugs as they ship (with\n"
+      "                     FUVIEW_WITH_FIXES; see the panel's Game bugs)\n"
       "  --look-at P        orbit around a point: X,Z in metres (X,Y,Z to\n"
       "                     set the height too), or 'airfield'\n"
       "\n"
@@ -187,6 +189,8 @@ bool parse(int argc, char **argv, Args &a) {
       a.replayTime = std::stof(next());
     else if (s == "--chase")
       a.chase = true;
+    else if (s == "--no-fixes")
+      a.fixes = false;
     else if (s == "--controls") {
       const char *v = next();
       if (std::sscanf(v, "%f,%f,%f", &a.controls[0], &a.controls[1],
@@ -293,6 +297,15 @@ int runHeadless(Viewer &v) {
     std::printf("wrote %s (%s, %s, %dx%d, %.1f ms)\n", path.c_str(),
                 v.item().name().c_str(), v.statusLine().c_str(),
                 v.renderer.width(), v.renderer.height(), ms);
+  }
+  if (const auto alt = v.altimeter()) {
+    const float z = v.replay
+                        ? v.replay->now.position.z
+                        : v.camera.target.y * v.item().area->gameHeightScale();
+    std::printf("altimeter %.0f ft at the %s (field elevation %d ft%s)\n",
+                alt->feet(z), v.replay ? "aircraft" : "orbit point",
+                alt->fieldElevationFeet,
+                Viewer::hasFixes() && v.args.fixes ? ", game bugs fixed" : "");
   }
   return 0;
 }

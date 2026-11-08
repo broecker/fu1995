@@ -5,6 +5,9 @@
 #include <stdexcept>
 
 #include "GameCatalog.h"
+#ifdef FUVIEW_HAS_FIXES
+#include "fuview/GameFixes.h"
+#endif
 
 namespace fu93::fuview {
 
@@ -31,6 +34,23 @@ glm::mat4 aircraftMatrix(const glm::vec3 &position,
 }
 
 } // namespace
+
+bool Viewer::hasFixes() {
+#ifdef FUVIEW_HAS_FIXES
+  return true;
+#else
+  return false;
+#endif
+}
+
+std::optional<Altimeter> Viewer::altimeter() const {
+  const auto &area = item().area;
+  if (!area) return std::nullopt;
+#ifdef FUVIEW_HAS_FIXES
+  if (args.fixes) return fixes::altimeter(*area);
+#endif
+  return area->altimeter;
+}
 
 void Viewer::startReplay(const std::string &name, float startTime) {
   if (!catalog) throw std::runtime_error("--replay needs --data");

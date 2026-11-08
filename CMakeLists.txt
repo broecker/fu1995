@@ -25,10 +25,14 @@ endif()
 
 option(FUVIEW_WITH_SDL "Build the interactive SDL2 viewer window (headless rendering is always available)" ON)
 option(FUVIEW_BUILD_TESTS "Build fuview's unit tests" ON)
+option(FUVIEW_WITH_FIXES "Build the fixes for bugs in the game's data (src/fixes); the viewer applies them unless switched off" ON)
 
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/core)
+if(FUVIEW_WITH_FIXES)
+    add_subdirectory(src/fixes)
+endif()
 add_subdirectory(src/tools)
 add_subdirectory(src/viewer)
 

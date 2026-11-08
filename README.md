@@ -77,6 +77,7 @@ The first configure downloads gfx1993 (pinned to a commit) and the libraries it 
 |---|---|---|
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
+| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless run with `--no-fixes` |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
@@ -117,6 +118,10 @@ build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chas
 # Control surfaces: elevator, aileron (> 0 rolls left), rudder; the glider's airbrakes.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --controls 0.6,0.25,0.5
 build/bin/fu_viewer --data FlightU.iso --model grob --airbrakes 1 --g-load 3.5
+
+# The game's bugs (panel: Game bugs). Springfield's airfield is stored at 51 ft
+# instead of 577; --no-fixes shows the game as it ships.
+build/bin/fu_viewer --data FlightU.iso --area springfield --look-at airfield --no-fixes
 
 # Screenshots without a window.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
@@ -210,6 +215,9 @@ build/bin/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
 src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,
              model and terrain decoders, mesh/image types, PLY/OBJ/PNG I/O
              (no renderer dependency)
+src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
+             for those that affect what fuview shows; fuview_core itself always
+             reads the data as it is
 src/tools    fu_res command-line tool
 src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
 tests        unit tests: container fixtures generated with Looking Glass's original code;

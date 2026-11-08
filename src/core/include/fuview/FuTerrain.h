@@ -54,17 +54,59 @@ struct TerrainTile {
   std::vector<Mesh> lods;
 };
 
+// Where an aircraft starts on the runway (scenery resource 0x0807, the first
+// two 24-byte records): tile column and row, texel x and y in the tile, and a
+// 16.16 heading. In game metres: x east of the file's west edge, y north (so
+// negative), as the recordings use them.
+struct StartPosition {
+  float x = 0, y = 0;
+  float headingX = 0, headingY = 0; // unit vector
+};
+
+// Scenery resource 0x0807: the start positions and the airfield's elevation
+// above sea level, which sets the altimeter (FLIGHT.EXE 0x60F79).
+struct AirfieldInfo {
+  static constexpr size_t kStarts = 2;
+  StartPosition starts[kStarts];
+  int elevationFeet = 0; // +0x124, as stored
+};
+
+// The game's altimeter (0x4FC98 with the reference set at 0x60F79): feet =
+// (z - referenceGround) * 3.28 + fieldElevationFeet, where referenceGround is
+// the terrain height under the first start position. So on the runway it
+// reads the field elevation.
+struct Altimeter {
+  static constexpr float kFeetPerMetre = 3.28f; // the game's 0x347AE
+  int fieldElevationFeet = 0;
+  float referenceGround = 0; // game metres
+  // What the altimeter shows at game height z (metres).
+  float feet(float z) const {
+    return (z - referenceGround) * kFeetPerMetre + fieldElevationFeet;
+  }
+  // The same height above sea level in metres.
+  float metres(float z) const { return feet(z) / kFeetPerMetre; }
+};
+
 // A whole scenery area, laid out in world space: x east, z south, y up, centred
 // on the middle of the grid.
 struct TerrainArea {
   std::string name;
-  int index = -1; // 0..5 for CATnnLG, else -1
+  int index = -1;    // 0..5 for CATnnLG, else -1
+  int location = -1; // 0..5 for CATnnLG and CATnnSM, else -1
   int columns = 0, rows = 0;
   float tileSize = 0;
   float heightUnit = 1;  // the header's s: texels per height step
   float heightStep = 0;  // metres per height step in this mesh
   int airfieldTile = -1; // the tile with the runway, if known
   std::vector<TerrainTile> tiles;
+  // The game's altimeter for this area, if the file describes its airfield.
+  std::optional<Altimeter> altimeter;
+
+  // Game metres per unit of y (1 at the game's scale).
+  float gameHeightScale() const {
+    return heightStep != 0 && heightUnit > 0 ? 3.f * heightUnit / heightStep
+                                             : 1.f;
+  }
 
   Bounds bounds() const;
   size_t lodCount() const {
@@ -119,6 +161,7 @@ class Scenery {
 public:
   static constexpr uint16_t kPalette = 0x0800;
   static constexpr uint16_t kHeader = 0x0808;
+  static constexpr uint16_t kAirfield = 0x0807; // AirfieldInfo
   static constexpr uint16_t kFirstTile = 0x0908;
   static constexpr uint16_t kTileStride = 19;
   static constexpr int kLods = 7, kMips = 9;
@@ -134,6 +177,11 @@ public:
   int airfieldTile() const;
   // 0..5 for CATnnLG, else -1 (SM files cover only the airfield).
   int index() const;
+  // 0..5 for CATnnLG and CATnnSM, else -1.
+  int location() const;
+  // The start positions and field elevation, in this file's own grid; nullopt
+  // if the file has no resource 0x0807.
+  std::optional<AirfieldInfo> airfield() const;
   int columns() const { return columns_; }
   int rows() const { return rows_; }
   int tileCount() const { return tiles_; }

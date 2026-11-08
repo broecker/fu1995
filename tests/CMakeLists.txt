@@ -10,6 +10,13 @@ target_link_libraries(fuview_format_tests PRIVATE fuview_core)
 target_compile_options(fuview_format_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_formats COMMAND fuview_format_tests)
 
+if(FUVIEW_WITH_FIXES)
+    add_executable(fuview_fixes_tests test_fixes.cpp)
+    target_link_libraries(fuview_fixes_tests PRIVATE fuview_fixes)
+    target_compile_options(fuview_fixes_tests PRIVATE -Wall -Wextra)
+    add_test(NAME fuview_fixes COMMAND fuview_fixes_tests)
+endif()
+
 # Smoke tests for the command-line programs.
 add_test(NAME fuview_res_list COMMAND fu_res list ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lgwriter.res)
 add_test(NAME fuview_viewer_headless

@@ -10,6 +10,9 @@
 
 #include "GameCatalog.h"
 #include "Viewer.h"
+#ifdef FUVIEW_HAS_FIXES
+#include "fuview/GameFixes.h"
+#endif
 
 namespace fu93::fuview {
 
@@ -59,6 +62,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
       rendering(v);
       camera(v);
       if (v.item().isTerrain()) terrain(v);
+      gameBugs(v);
       if (ImGui::CollapsingHeader("Mouse and keys")) {
         ImGui::TextUnformatted(
             "drag: orbit   wheel: zoom   right-drag: pan (areas)\n"
@@ -257,6 +261,15 @@ void ViewerPanel::camera(Viewer &v) {
                      c.sceneRadius * 50.f, "distance %.1f m",
                      ImGuiSliderFlags_Logarithmic);
   ImGui::Text("target %.0f, %.0f, %.0f m", c.target.x, c.target.y, c.target.z);
+  if (const auto alt = v.altimeter()) {
+    const float z = c.target.y * v.item().area->gameHeightScale();
+    ImGui::Text("altimeter %.0f ft (%.0f m above sea level)", alt->feet(z),
+                alt->metres(z));
+    ImGui::SetItemTooltip("What the game's altimeter would show at the "
+                          "target:\nthe field elevation (%d ft) on the "
+                          "runway.",
+                          alt->fieldElevationFeet);
+  }
   if (ImGui::Button("reset view")) v.resetView();
   ImGui::SameLine();
   if (ImGui::Button("screenshot")) status_ = "wrote " + v.screenshot();
@@ -409,6 +422,9 @@ void ViewerPanel::recordings(Viewer &v) {
   else
     ImGui::Text("altitude %.0f m, %.0f km/h (%.0f kn), %.0f rpm", s.position.z,
                 speed * 3.6f, speed * 1.94384f, s.rpm);
+  if (const auto alt = v.altimeter())
+    ImGui::Text("altimeter %.0f ft (%.0f m above sea level)",
+                alt->feet(s.position.z), alt->metres(s.position.z));
   ImGui::TextDisabled("elevator %+.2f  aileron %+.2f  rudder %+.2f  "
                       "load %+.1f g",
                       s.controls[0], s.controls[1], s.controls[2],
@@ -508,6 +524,41 @@ void ViewerPanel::terrain(Viewer &v) {
   }
   ImGui::SetItemTooltip("768 m tiles (3 m per texel), as in FLIGHT.EXE.");
   if (rebuild) v.rebuildTerrain();
+}
+
+} // namespace fu93::fuview
+
+namespace fu93::fuview {
+
+// The bugs found in the game, and whether fuview fixes them.
+void ViewerPanel::gameBugs(Viewer &v) {
+#ifdef FUVIEW_HAS_FIXES
+  if (!ImGui::CollapsingHeader("Game bugs")) return;
+  ImGui::Checkbox("fix game bugs", &v.args.fixes);
+  ImGui::SetItemTooltip("Off: show the game's data exactly as it ships.");
+  for (const fixes::GameBug &b : fixes::knownBugs()) {
+    ImGui::BulletText("%s", b.title);
+    if (ImGui::BeginItemTooltip()) {
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.f);
+      ImGui::TextUnformatted(b.details);
+      if (b.fix) {
+        ImGui::Separator();
+        ImGui::TextUnformatted(b.fix);
+      }
+      ImGui::PopTextWrapPos();
+      ImGui::EndTooltip();
+    }
+    ImGui::SameLine();
+    if (!b.fix)
+      ImGui::TextDisabled("(documented)");
+    else if (v.args.fixes)
+      ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.f), "(fixed)");
+    else
+      ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), "(not fixed)");
+  }
+#else
+  (void)v;
+#endif
 }
 
 } // namespace fu93::fuview

@@ -44,6 +44,7 @@ private:
   void rendering(Viewer &v);
   void camera(Viewer &v);
   void terrain(Viewer &v);
+  void gameBugs(Viewer &v);
 
   SDL_Renderer *renderer_;
   static constexpr size_t kHistory = 240;

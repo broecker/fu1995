@@ -221,10 +221,22 @@ around the area's airfield, which is the centre tile.
 | CAT05LG | Dinan, France | Dinan-Trélivan Airfield | 8 × 7 | 56 | 28 | 1.0 |
 | CATnnSM | as its LG file | | 3 × 3 | 9 | 4 | as its LG file |
 
-**Area description: resource 2055 (type 55, 312 bytes) — partly known.** Every LG and SM
-file has one, almost identical between the two.
+**Airfield description: resource 2055 = 0x0807 (type 55, 312 bytes) — partly known.**
+Every LG and SM file has one, almost identical between the two. Read by
+`Scenery::airfield()`.
+- Twelve 24-byte records: tile column, tile row, texel x, texel y (i32 each), then two
+  16.16 values. In records 0 and 1 these are a unit heading (north/south and east/west):
+  the two start positions on the runway. A Pitts stopped on Sugarloaf's runway stood at
+  record 1, facing its heading (west). In game metres: x = column × 768 + texel x × 3,
+  y = −(row × 768 + texel y × 3). The SM files hold the same positions in their own
+  3×3 grid. In every area both start positions lie on flat runway at the same height.
+  Records 2–11 carry other pairs (e.g. (63, 4), (90, 7)): not yet known.
 - +0x124 (i32) is the airfield's elevation in feet, which world set-up copies into the
-  altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). Five areas hold the
+  altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). The reference
+  ground is the terrain height under start position 0 (the same under 1; Sugarloaf 362.25 m and
+  Springfield 279.0 m, as read from the game's memory), so the altimeter shows
+  (z − that height) × 3.28 + elevation feet. fuview reproduces it (`Altimeter`), and the
+  tow plane standing at Sugarloaf reads 888 ft there, as the game did. Five areas hold the
   real airfield's elevation: Denali 1720, Sugarloaf 885, Sedona 4827, Sky Bryce 1263,
   Dinan 394. Springfield holds 51 (Hartness State is at 577 ft), and also 51 at +0x120,
   where the others have 0: a data error. A dump at Springfield confirmed 51 in the world
@@ -232,7 +244,8 @@ file has one, almost identical between the two.
   altimeter reads 526 ft too low everywhere in that area (about 51 ft on the runway).
 - +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
   813): perhaps the airfield's position in that file's grid.
-- Before that, 24-byte records of small integers and 16.16 values, not yet decoded.
+- The fixes library (`src/fixes`, optional) lists Springfield's elevation among the
+  game's bugs, and the viewer uses 577 ft unless run with `--no-fixes`.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
 - `ENGPILE/SCRNRES.RES` holds six "Greetings from…" screens, ids `0x5dd`…`0x5e2`. In order
