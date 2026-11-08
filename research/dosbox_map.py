@@ -201,7 +201,7 @@ def altimeter(mem):
     ground = (offset / 65536 + elev) / 3.28
     print(f'  altimeter: field elevation {elev} ft = {elev * 0.3048:.0f} m '
           f'([[0x1aa17c] {world:#x}] + 0x134); reference ground at z = {ground:.1f} m, '
-          f'so altitude = z + {elev / 3.28 - ground:.1f} m')
+          f'so altitude = z {elev / 3.28 - ground:+.1f} m')
 
 
 def airspeed_needle(mem):
