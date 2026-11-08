@@ -402,8 +402,22 @@ void testModel() {
 
 // Heights are i + 2j + tile, or with `continuous` a ramp over the whole area so
 // that neighbouring tiles share their edges as in the game.
-Bytes scenery(int columns, int rows, bool continuous = false) {
+Bytes scenery(int columns, int rows, bool continuous = false,
+              bool airfield = false) {
   ResBuilder rb;
+  if (airfield) {
+    // Two start positions (tile column, row, texel x, y, 16.16 heading), then
+    // the field elevation at +0x124.
+    Writer w;
+    const int32_t starts[2][6] = {{1, 1, 64, 32, 0, -0x10000},
+                                  {0, 1, 128, 0, 0x10000, 0}};
+    for (const auto &r : starts)
+      for (int32_t v : r) w.u32(static_cast<uint32_t>(v));
+    w.b.resize(0x124, 0);
+    w.u32(1234);
+    w.b.resize(312, 0);
+    rb.add(Scenery::kAirfield, 55, w.b);
+  }
   Bytes pal(768, 0);
   pal[3 * 7] = 10;
   pal[3 * 7 + 1] = 20;
@@ -492,6 +506,42 @@ void testScenery() {
   CHECK(throwsFormatError([&] { sc.texture(0, 9); }));
   ResBuilder empty;
   CHECK(throwsFormatError([&] { Scenery(ResFile::fromBytes(empty.build())); }));
+}
+
+void testAirfield() {
+  Scenery plain(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
+  CHECK(!plain.airfield() && !plain.area().altimeter);
+  CHECK(plain.location() == -1);
+
+  Scenery sc(ResFile::fromBytes(scenery(2, 2, true, true), "CAT03SM.RES"));
+  CHECK(sc.index() == -1 && sc.location() == 3);
+  const auto info = sc.airfield();
+  CHECK(info.has_value());
+  if (!info) return;
+  CHECK(info->elevationFeet == 1234);
+  // Game metres: 768 per tile, 3 per texel; y points north, so negative.
+  CHECK(near(info->starts[0].x, 768.f + 64 * 3.f));
+  CHECK(near(info->starts[0].y, -(768.f + 32 * 3.f)));
+  CHECK(near(info->starts[0].headingX, 0.f) &&
+        near(info->starts[0].headingY, -1.f));
+  CHECK(near(info->starts[1].x, 128 * 3.f) && near(info->starts[1].y, -768.f));
+  CHECK(near(info->starts[1].headingX, 1.f));
+
+  // The reference ground is under start 0: texel (64, 32) of tile (1, 1) is
+  // sample (80, 72) of the continuous heights, (80 + 72) / 2 = 76 steps of
+  // 3 * 2 game metres. The same at any tile size and height scale.
+  TerrainOptions scaled;
+  scaled.tileSize = 640.f;
+  scaled.heightScale = 1.f;
+  for (const TerrainOptions &o : {TerrainOptions{}, scaled}) {
+    const TerrainArea a = sc.area(o);
+    CHECK(a.location == 3 && a.altimeter.has_value());
+    if (!a.altimeter) continue;
+    CHECK(near(a.altimeter->referenceGround, 76 * 6.f));
+    CHECK(near(a.altimeter->feet(76 * 6.f), 1234.f));
+    CHECK(near(a.altimeter->feet(76 * 6.f + 100.f), 1234.f + 328.f));
+    CHECK(near(a.altimeter->metres(76 * 6.f), 1234.f / 3.28f));
+  }
 }
 
 void testArea() {
@@ -760,8 +810,47 @@ void testGameData() {
     CHECK(lib.load(static_cast<uint16_t>(ModelLibrary::kFirstModel + k))
               .triangles.size() == size_t(expected[k]));
   const float heightUnits[6] = {2.f, 1.75f, 1.25f, 1.5f, 1.f, 1.f};
+  // Field elevations as stored (Springfield's 51 is the game's bug; the real
+  // airport is at 577 ft), and the reference ground read from the game's
+  // memory at Sugarloaf (362.25 m) and Springfield (279.0 m).
+  const int elevations[6] = {1720, 885, 4827, 51, 1263, 394};
+  const float referenceGround[6] = {-1, 362.25f, -1, 279.f, -1, -1};
   for (int s = 0; s < 6; ++s) {
     Scenery sc(files.openRes(sceneryFileName(std::to_string(s))));
+    Scenery small(files.openRes("CAT0" + std::to_string(s) + "SM.RES"));
+    CHECK(sc.location() == s && small.location() == s);
+    const auto info = sc.airfield(), smallInfo = small.airfield();
+    CHECK(info && smallInfo);
+    if (info && smallInfo) {
+      CHECK(info->elevationFeet == elevations[s] &&
+            smallInfo->elevationFeet == elevations[s]);
+      // The SM file's start positions are in its own 3x3 grid, around the
+      // airfield tile.
+      const int col = sc.airfieldTile() % sc.columns(),
+                row = sc.airfieldTile() / sc.columns();
+      for (size_t k = 0; k < AirfieldInfo::kStarts; ++k) {
+        const StartPosition &p = info->starts[k], &q = smallInfo->starts[k];
+        CHECK(near(std::hypot(p.headingX, p.headingY), 1.f));
+        CHECK(near(p.x - q.x, (col - 1) * 768.f) &&
+              near(p.y - q.y, -(row - 1) * 768.f));
+      }
+    }
+    const TerrainArea big = sc.area(), copy = small.area();
+    CHECK(big.altimeter && copy.altimeter);
+    if (big.altimeter && copy.altimeter) {
+      // Both start positions lie on the same flat runway, in both files.
+      const StartPosition &p = info->starts[1];
+      const Vec3 q = gameToArea(big, {p.x, p.y, 0.f});
+      const auto other = big.heightAt(q.x, q.z);
+      CHECK(other && near(*other, big.altimeter->referenceGround));
+      CHECK(near(copy.altimeter->referenceGround,
+                 big.altimeter->referenceGround));
+      if (referenceGround[s] > 0)
+        CHECK(near(big.altimeter->referenceGround, referenceGround[s]));
+      std::printf("  %s: field %d ft, runway ground at %.2f m\n",
+                  sc.shortName().c_str(), big.altimeter->fieldElevationFeet,
+                  big.altimeter->referenceGround);
+    }
     CHECK(sc.index() == s && near(sc.heightUnit(), heightUnits[s]));
     CHECK(sc.tileCount() == sc.columns() * sc.rows());
     CHECK(sc.airfieldTile() == sceneryLocation(s).airfieldTile);
@@ -888,6 +977,7 @@ int main() {
   testModel();
   testScenery();
   testArea();
+  testAirfield();
   testRecording();
   testGameData();
   if (failures) {

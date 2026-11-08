@@ -50,6 +50,8 @@ struct Args {
   std::string replay;    // a recording to replay (DEMO.03, ...)
   float replayTime = -1; // start there (s); < 0: the beginning
   bool chase = false;    // camera behind the aircraft
+  // Fix the game's known bugs (src/fixes), if fuview was built with them.
+  bool fixes = true;
 };
 
 // A flight recording being replayed over its area.
@@ -175,6 +177,12 @@ struct Viewer {
     }
     camera.zoom(1.f / args.zoom);
   }
+
+  // The current area's altimeter: the game's, with its bugs fixed if
+  // args.fixes is set and fuview was built with FUVIEW_WITH_FIXES.
+  std::optional<Altimeter> altimeter() const;
+  // True if this build has the fixes library.
+  static bool hasFixes();
 
   std::optional<float> groundAt(const glm::vec3 &p) const {
     if (!item().area) return std::nullopt;

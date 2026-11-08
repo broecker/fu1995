@@ -288,6 +288,7 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
   a.rows = rows_;
   a.index = index();
   a.tileSize = o.tileSize;
+  a.location = location();
   a.heightUnit = heightUnit_;
   a.heightStep = heightStep(o);
   const int lods = std::clamp(o.lodCount, 1, kMaxAreaLods);
@@ -311,7 +312,34 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
     }
     a.tiles.push_back(std::move(tile));
   }
+  if (const auto info = airfield()) {
+    // The ground under the first start position, as the game measures it.
+    const StartPosition &p = info->starts[0];
+    const float k = o.tileSize / TerrainOptions::kGameTileSize;
+    if (const auto h = a.heightAt(p.x * k - columns_ * o.tileSize * 0.5f,
+                                  -p.y * k - rows_ * o.tileSize * 0.5f))
+      a.altimeter = Altimeter{info->elevationFeet, *h * a.gameHeightScale()};
+  }
   return a;
+}
+
+std::optional<AirfieldInfo> Scenery::airfield() const {
+  const ResEntry *e = res_.find(kAirfield);
+  if (!e) return std::nullopt;
+  const Bytes d = res_.load(*e);
+  if (d.size() < 0x128) return std::nullopt;
+  AirfieldInfo info;
+  const float tile = TerrainOptions::kGameTileSize, texel = tile / 256.f;
+  for (size_t i = 0; i < AirfieldInfo::kStarts; ++i) {
+    const size_t r = 24 * i;
+    StartPosition &p = info.starts[i];
+    p.x = readI32(d, r) * tile + readI32(d, r + 8) * texel;
+    p.y = -(readI32(d, r + 4) * tile + readI32(d, r + 12) * texel);
+    p.headingX = readI32(d, r + 16) / 65536.f;
+    p.headingY = readI32(d, r + 20) / 65536.f;
+  }
+  info.elevationFeet = readI32(d, 0x124);
+  return info;
 }
 
 float Scenery::heightStep(const TerrainOptions &o) const {
@@ -326,6 +354,17 @@ int Scenery::index() const {
     char lg[16];
     std::snprintf(lg, sizeof lg, "CAT%02dLG", i);
     if (stem == squashed(lg)) return i;
+  }
+  return -1;
+}
+
+int Scenery::location() const {
+  const std::string stem = squashed(shortName());
+  for (int i = 0; i < kSceneryCount; ++i) {
+    char lg[16], sm[16];
+    std::snprintf(lg, sizeof lg, "CAT%02dLG", i);
+    std::snprintf(sm, sizeof sm, "CAT%02dSM", i);
+    if (stem == squashed(lg) || stem == squashed(sm)) return i;
   }
   return -1;
 }
