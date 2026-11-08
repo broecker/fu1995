@@ -188,7 +188,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
   | `0x4FC44`–`0x4FCE4` | instrument getters, called through a table and not directly. Each stores a global × a 16.16 constant: `0x4FC44` airspeed `[0x1AC615]` × 0x23B64 (2.232, m/s → mph, though the gauges treat the result as knots: see below); `0x4FC60` load `[0x1ACA95]` × 0x1A1F (1/9.8, → g); `0x4FC7C` vertical speed `[0x189644]` × 0x1EAC0 (1.917, about m/s → 100 ft/min); `0x4FC98` altitude `[0x189640]` × 0x347AE (3.28, m → ft) − `[0x19E04C]`; `0x4FCC0` `[0x1AC619]` × 0.2 + 10 (unknown); `0x4FCE4` engine speed `[0x1ACD3C]` × 0x97D70 (9.49, → RPM) |
   | `0x6CDF8`–`0x6CF15` | the g-meter. `0x6CDF8` resets it (`0x6CE48` clears `0x1AC350`, 8 bytes, first). `0x6CE64` reads the load in g (`call 0x4FC60`), clamps it to ±10, raises `[0x1AC370]` to the highest and lowers `[0x1AC374]` to the lowest value so far (the telltale needles; needle 4 shows the highest, 5 the lowest, others the current value), and turns the needle by g × 0xC08 / 65536 × `[0x1B1C74]`: about 16.9° per g, linear and not damped. `[0x1B1C74]` turns angle units into radians throughout the game (results are wrapped to ±π, 0x3243F). The panel code around `0x6CDFE`–`0x6D1CF` calls every instrument getter |
-  | `0x60F79`–`0x60FB1` | world set-up sets the altimeter reference: `[0x19E04C]` = the terrain height at a reference point (`call 0x602A4`; probably the airfield) × 3.28 − a whole number of feet at `[[0x1AA17C] + 0x134]`, presumably the field elevation. The altimeter (`0x4FC98`) shows z × 3.28 − `[0x19E04C]`, so it reads the field elevation on the reference ground |
+  | `0x60F79`–`0x60FB1` | world set-up sets the altimeter reference: `[0x19E04C]` = the terrain height at a reference point (`call 0x602A4`; probably the airfield) × 3.28 − a whole number of feet at `[[0x1AA17C] + 0x134]`: the field elevation (885 at Sugarloaf, the real airport's). The altimeter (`0x4FC98`) shows z × 3.28 − `[0x19E04C]`, so it reads the field elevation on the reference ground |
   | `0x6CFB0`–`0x6D08D` | the airspeed needle, per aircraft *a* (0–4): the entry at `0x1AC378` + 16*a* holds (minimum, maximum, step, scale). The needle takes the mph from `0x4FC44`, multiplies by the scale (presumably to the dial's unit), clamps, and interpolates the angle linearly in a 14-entry table at `0x1AC3C8` + 56*a*, one entry per step. The angle is in percent of a turn (`0x6D095`: / 100 × 2π). Both tables are filled at run time. The Sukhoi's (*a* = 3): 0 to 449, step 50, scale 1.85, angles 3.11, 9, 15, 26.62, 37.72, 49.52, 61.31, 72.83, 84.5, 96 |
   | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
   | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0`, transposed: the sample's rows are the matrix's columns. The forward row is −(column 0) (`0x763E6`–`0x76423`), so the game's body x axis points aft; the up row is column 2 |
@@ -220,6 +220,19 @@ around the area's airfield, which is the centre tile.
 | CAT04LG | Sky Bryce, Virginia | Sky Bryce Airport | 5 × 9 | 45 | 22 | 1.0 |
 | CAT05LG | Dinan, France | Dinan-Trélivan Airfield | 8 × 7 | 56 | 28 | 1.0 |
 | CATnnSM | as its LG file | | 3 × 3 | 9 | 4 | as its LG file |
+
+**Area description: resource 2055 (type 55, 312 bytes) — partly known.** Every LG and SM
+file has one, almost identical between the two.
+- +0x124 (i32) is the airfield's elevation in feet, which world set-up copies into the
+  altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). Five areas hold the
+  real airfield's elevation: Denali 1720, Sugarloaf 885, Sedona 4827, Sky Bryce 1263,
+  Dinan 394. Springfield holds 51 (Hartness State is at 577 ft), and also 51 at +0x120,
+  where the others have 0: a data error. A dump at Springfield confirmed 51 in the world
+  object, with the reference ground at z = 279.0 m, so altitude = z − 263.5 m and the
+  altimeter reads 526 ft too low everywhere in that area (about 51 ft on the runway).
+- +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
+  813): perhaps the airfield's position in that file's grid.
+- Before that, 24-byte records of small integers and 16.16 values, not yet decoded.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
 - `ENGPILE/SCRNRES.RES` holds six "Greetings from…" screens, ids `0x5dd`…`0x5e2`. In order
@@ -474,7 +487,7 @@ brackets):
     this and the Sukhoi dump, so the altimeter shows z + 199 m. That is the field
     elevation `[[0x1AA17C] + 0x134]` less the reference ground's height (`0x60F79`).
   - On the runway at Sugarloaf (Pitts, stopped) `[0x19E04C]` read +303.2 ft and the
-    altimeter 888 ft. Sugarloaf Regional (B21) is at 885 ft. With 885 ft stored, the
+    altimeter 888 ft. Sugarloaf Regional (B21) is at 885 ft, and the world held 885. So the
     reference ground is at z = (885 + 303.2) / 3.28 = 362.25 m, and the aircraft at
     z = 363.2 m stands 0.95 m above it (3.1 ft: 885 + 3.1 = 888). So the altimeter shows
     true altitude above sea level, referenced to the real field elevation. The vertical-speed factor 1.917 is 2.6% short of m/s → 100

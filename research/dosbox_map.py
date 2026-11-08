@@ -127,6 +127,13 @@ class Memory:
             return addr + self.data_shift
         return addr  # outside the exe's objects: taken as linear
 
+    def linear(self, addr):
+        """Dword at a runtime linear address, such as a pointer read from memory."""
+        at = addr - self.base
+        if not 0 <= at <= len(self.dump) - 4:
+            return None
+        return struct.unpack_from('<i', self.dump, at)[0]
+
     def dword(self, addr):
         at = self.runtime(addr) - self.base
         if not 0 <= at <= len(self.dump) - 4:
@@ -188,13 +195,13 @@ def altimeter(mem):
     world, offset = mem.dword(0x1AA17C), mem.dword(0x19E04C)
     if not world or offset is None:
         return
-    elev = mem.dword(world + 0x134)
+    elev = mem.linear(world + 0x134)  # a runtime pointer: no shift
     if elev is None:
         return
     ground = (offset / 65536 + elev) / 3.28
     print(f'  altimeter: field elevation {elev} ft = {elev * 0.3048:.0f} m '
           f'([[0x1aa17c] {world:#x}] + 0x134); reference ground at z = {ground:.1f} m, '
-          f'so altitude = z + {elev / 3.28 - ground:.1f} m')
+          f'so altitude = z {elev / 3.28 - ground:+.1f} m')
 
 
 def airspeed_needle(mem):
