@@ -467,6 +467,12 @@ brackets):
     converts to mph; knots would be 1.944. Every airspeed indicator therefore reads 2.232 /
     1.944 = 1.148 times the true airspeed, about 15% high. The value in memory,
     `[0x1AC615]`, is right: the speed along the nose in m/s.
+  - A further Extra dump matched every gauge in its screenshot: airspeed 148 (54.6% of a
+    turn), altimeter 3108 ft, tachometer 1770 RPM, g 0.58, and the vertical-speed needle
+    pegged at 20 for −37.6 (×100 ft/min). The altimeter's `[0x19E04C]` read −652.9 ft in
+    this and the Sukhoi dump, so the altimeter shows z + 199 m: presumably the scenery's
+    elevation above sea level. The vertical-speed factor 1.917 is 2.6% short of m/s → 100
+    ft/min (1.9685).
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.

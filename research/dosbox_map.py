@@ -63,6 +63,8 @@ GLOBALS = [
                          'speed (playback stores RPM / 9.49 here)'),
     (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
     (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
+    (0x19E04C, 1, 'fix', 'altimeter offset, ft, subtracted (-652.9 = +199 m: the '
+                         'scenery\'s elevation?)'),
     (0x1AC370, 2, 'fix', 'g-meter telltales: highest, lowest g so far (clamped to '
                          '+-10; 0x6CE64)'),
 ]
@@ -74,7 +76,7 @@ GAUGES = [
     (0x1AC615, 0x23B64 / 65536, 0, 0, 'airspeed along the nose, m/s x 2.232 '
                                       '(m/s -> mph; the gauges take it as knots)'),
     (0x1ACA95, 0x1A1F / 65536, 0, 0, 'load, m/s^2 x 1/9.8 -> g'),
-    (0x189644, 0x1EAC0 / 65536, 0, 0, 'vertical speed, m/s x 1.917 (~100 ft/min)'),
+    (0x189644, 0x1EAC0 / 65536, 0, 0, 'vertical speed, m/s x 1.917 -> 100 ft/min (true: 1.9685)'),
     (0x189640, 0x347AE / 65536, 0, 0x19E04C, 'altitude z, m x 3.28 - [0x19e04c] -> ft'),
     (0x1AC619, 0x3333 / 65536, 10, 0, 'unknown, x 0.2 + 10'),
     (0x1ACD3C, 0x97D70 / 65536, 0, 0, 'engine speed x 9.49 -> RPM'),
