@@ -63,8 +63,8 @@ GLOBALS = [
                          'speed (playback stores RPM / 9.49 here)'),
     (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
     (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
-    (0x19E04C, 1, 'fix', 'altimeter offset, ft, subtracted (-652.9 = +199 m: the '
-                         'scenery\'s elevation?)'),
+    (0x19E04C, 1, 'fix', 'altimeter offset, ft, subtracted: reference ground x 3.28 '
+                         '- field elevation (0x60F79)'),
     (0x1AC370, 2, 'fix', 'g-meter telltales: highest, lowest g so far (clamped to '
                          '+-10; 0x6CE64)'),
 ]
@@ -176,7 +176,25 @@ def state(mem):
         shown = v / 65536 * scale + add - sub
         print(f'  {addr:#08x} {v / 65536:10.3f}  -> {shown:9.2f}  {label}')
     airspeed_needle(mem)
+    altimeter(mem)
     print()
+
+
+def altimeter(mem):
+    """The altimeter reference (0x60F79..0x60FB1, at world set-up):
+    [0x19E04C] = height(reference point) x 3.28 - elevation, with the elevation a
+    whole number of feet at [[0x1AA17C] + 0x134]. The altimeter shows
+    z x 3.28 - [0x19E04C], so on the reference ground it reads the elevation."""
+    world, offset = mem.dword(0x1AA17C), mem.dword(0x19E04C)
+    if not world or offset is None:
+        return
+    elev = mem.dword(world + 0x134)
+    if elev is None:
+        return
+    ground = (offset / 65536 + elev) / 3.28
+    print(f'  altimeter: field elevation {elev} ft = {elev * 0.3048:.0f} m '
+          f'([[0x1aa17c] {world:#x}] + 0x134); reference ground at z = {ground:.1f} m, '
+          f'so altitude = z + {elev / 3.28 - ground:.1f} m')
 
 
 def airspeed_needle(mem):
