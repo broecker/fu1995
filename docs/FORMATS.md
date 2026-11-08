@@ -187,6 +187,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x76E2E`–`0x76E8B` | playback writes them back |
   | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
   | `0x4FC44`–`0x4FCE4` | instrument getters, called through a table and not directly. Each stores a global × a 16.16 constant: `0x4FC44` airspeed `[0x1AC615]` × 0x23B64 (2.232, m/s → mph); `0x4FC60` load `[0x1ACA95]` × 0x1A1F (1/9.8, → g); `0x4FC7C` vertical speed `[0x189644]` × 0x1EAC0 (1.917, about m/s → 100 ft/min); `0x4FC98` altitude `[0x189640]` × 0x347AE (3.28, m → ft) − `[0x19E04C]`; `0x4FCC0` `[0x1AC619]` × 0.2 + 10 (unknown); `0x4FCE4` engine speed `[0x1ACD3C]` × 0x97D70 (9.49, → RPM) |
+  | `0x6CDF8`–`0x6CF15` | the g-meter. `0x6CDF8` resets it (`0x6CE48` clears `0x1AC350`, 8 bytes, first). `0x6CE64` reads the load in g (`call 0x4FC60`), clamps it to ±10, raises `[0x1AC370]` to the highest and lowers `[0x1AC374]` to the lowest value so far (the telltale needles; needle 4 shows the highest, 5 the lowest, others the current value), and turns the needle by g × 0xC08 / 65536 × `[0x1B1C74]`: about 16.9° per g, linear and not damped. `[0x1B1C74]` turns angle units into radians throughout the game (results are wrapped to ±π, 0x3243F). The panel code around `0x6CDFE`–`0x6D1CF` calls every instrument getter |
   | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
   | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0`, transposed: the sample's rows are the matrix's columns. The forward row is −(column 0) (`0x763E6`–`0x76423`), so the game's body x axis points aft; the up row is column 2 |
   | `0x55210` | airspeed for the instructor ("PERFECT airspeed", `0x5FAD8`): the integer part of the 16.16 value at `[[obj + 0x63] + 0x58C]`, a structure reached through a pointer, not a fixed address |
@@ -443,6 +444,9 @@ brackets):
     the dump is one instant in a pull. `dosbox_map.py` now also prints the instrument
     inputs `[0x1AC615]` and the rest (the `0x4FC44` getters), so that the next reading
     settles whether the gauge is in mph (as the ×2.232 suggests) or knots.
+  - In a push the dump read −3.58 g with the needle near −3 g. The needle code does not
+    smooth the load (`0x6CE64`), so the difference is timing (a dump stops the game
+    mid-frame, while the screen shows the last frame drawn) or the reading of the dial.
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
     `--diff` lists where.

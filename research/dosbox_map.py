@@ -63,6 +63,8 @@ GLOBALS = [
                          'speed (playback stores RPM / 9.49 here)'),
     (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
     (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
+    (0x1AC370, 2, 'fix', 'g-meter telltales: highest, lowest g so far (clamped to '
+                         '+-10; 0x6CE64)'),
 ]
 
 # Instrument getters 0x4FC44..0x4FCE4: each stores [global] * scale (- [offset]).
