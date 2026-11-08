@@ -364,7 +364,7 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 | 16…48 | 3×3 rotation, row by row: the aircraft's **right**, **forward** and **up** axes in world coordinates (forward agrees with the velocity to cos 0.996). The rows are stored about 1.6% short of unit length |
 | 52, 56, 60 | velocity in m/s (agrees with the change in position) |
 | 64, 68, 72 | elevator, aileron and rudder, as the flight model has them (`[0x18A19C]`, `[0x18A198]`, `[0x18A190]`): > 0 pitches up, rolls left, yaws left. In steps of 1/500; recorded up to about 0.7, 0.26 and 0.9. They drive the control surfaces (Moving parts) |
-| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing. For the glider, the airbrake lever `[0x18A194]` instead: 127 = closed, 0 = fully out. It is the throttle lever (0…127): 0 at engine setting 1 (idle), 60.0 at a middle setting in the Decathlon. The glider uses it for its airbrakes, so its "throttle" up closes them |
+| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing. For the glider, the airbrake lever `[0x18A194]` instead: 127 = closed, 0 = fully out. It is the throttle lever (0…127): 0 at engine setting 1 (idle), 60.0 at a middle setting in the Decathlon, 127 at full throttle in the Extra. The glider uses it for its airbrakes, so its "throttle" up closes them |
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
