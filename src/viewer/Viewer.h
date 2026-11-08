@@ -13,6 +13,7 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
@@ -41,6 +42,10 @@ struct Args {
   int maxFrames = 0;
   float yaw = 35, pitch = 18, zoom = 1;
   RenderOptions render;
+  // Control surfaces of a model shown on its own: elevator, aileron, rudder
+  // (as recorded: aileron > 0 rolls left) and the glider's airbrakes (0..1).
+  std::array<float, 3> controls{};
+  float airbrakes = 0;
   std::string replay;    // a recording to replay (DEMO.03, ...)
   float replayTime = -1; // start there (s); < 0: the beginning
   bool chase = false;    // camera behind the aircraft
@@ -59,6 +64,9 @@ struct Replay {
   bool follow = true; // keep the orbit point on the aircraft
   bool chase = false; // and look along its heading
   bool showTrack = true, showAircraft = true;
+  bool animate = true; // move the control surfaces as recorded
+  std::shared_ptr<const ModelRig> rig;
+  std::vector<Vec3> actorRest; // the aircraft's vertices, surfaces neutral
   // Updated by Viewer::updateReplay for the panel.
   RecordingSample now;
   std::optional<float> clearance; // above the ground under it (m)
@@ -79,6 +87,9 @@ struct SceneItem {
   // Identifies game data loaded through GameCatalog ("model:6802",
   // "area:CAT02LG.RES"); empty for files and demo content.
   std::string key;
+  // Moving parts (game models), and which aircraft it is (0..4, else -1).
+  std::shared_ptr<const ModelRig> rig;
+  int aircraft = -1;
 
   const std::string &name() const { return area ? area->name : mesh.name; }
   Bounds bounds() const { return area ? area->bounds() : mesh.bounds(); }
@@ -119,7 +130,26 @@ struct Viewer {
       renderer.setTerrain(item().area);
     else
       renderer.setMesh(item().mesh);
+    applyControls();
     resetView();
+  }
+
+  // The parameters for an aircraft's moving parts from control values (the
+  // last as recorded: engine RPM, or the glider's airbrake lever).
+  static std::vector<float>
+  partParameters(int aircraft, const std::array<float, 3> &c, float lastField) {
+    return aircraftParameters(aircraft, std::span<const float, 3>(c),
+                              lastField);
+  }
+
+  // Poses the shown model's control surfaces from args.controls.
+  void applyControls() {
+    const SceneItem &it = item();
+    if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
+    // The glider's lever: 127 closed, 0 fully open.
+    const float lever = 127.f * (1.f - std::clamp(args.airbrakes, 0.f, 1.f));
+    const auto p = partParameters(it.aircraft, args.controls, lever);
+    renderer.setMeshPositions(it.rig->posed(it.mesh.positions, p));
   }
 
   void resetView() {

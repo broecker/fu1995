@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 
 #include "fuview/LgImage.h"
@@ -13,7 +14,8 @@ namespace {
 
 // Header layout (docs/FORMATS.md).
 constexpr size_t kName = 0x0a, kNameLen = 8;
-constexpr size_t kPolygons = 0x4a, kPoints = 0x4c, kVectorCount = 0x51;
+constexpr size_t kPolygons = 0x4a, kPoints = 0x4c, kParameters = 0x4e,
+                 kVectorCount = 0x51;
 constexpr size_t kVectors = 0x68, kVectorSize = 12;
 
 // Nesting of branches and sub-objects. Long runs of jnorm instructions nest one
@@ -142,7 +144,8 @@ public:
   Decoder(ByteView b, std::span<const Rgba> vcolors,
           std::span<const Material> textures)
       : b_(b), vcolors_(vcolors), visited_(b.size(), 0), points_(kMaxPoints),
-        defined_(kMaxPoints, 0), uvs_(kMaxPoints), hasUv_(kMaxPoints, 0) {
+        defined_(kMaxPoints, 0), pointJoint_(kMaxPoints, -1), uvs_(kMaxPoints),
+        hasUv_(kMaxPoints, 0) {
     mesh_.materials.assign(textures.begin(), textures.end());
   }
 
@@ -150,6 +153,15 @@ public:
     mesh_.name = h.name;
     walk(h.programStart, Transform{}, 0, -1);
     return std::move(mesh_);
+  }
+
+  RiggedModel runRigged(const ModelHeader &h) {
+    RiggedModel m;
+    m.rig.parameterCount = h.parameters;
+    m.mesh = run(h);
+    m.rig.joints = std::move(joints_);
+    m.rig.vertexJoint = std::move(vertexJoint_);
+    return m;
   }
 
 private:
@@ -165,6 +177,14 @@ private:
     if (index >= kMaxPoints) fail(o, "point index out of range");
     points_[index] = p;
     defined_[index] = 1;
+    pointJoint_[index] = joint_; // points move with the frame they were made in
+  }
+
+  // A mesh vertex for point `index`, remembering its joint.
+  uint32_t vertex(size_t o, int index) {
+    const uint32_t v = mesh_.addVertex(toViewer(point(o, index)));
+    vertexJoint_.push_back(pointJoint_[index]);
+    return v;
   }
 
   const D3 &point(size_t o, int index) {
@@ -192,7 +212,7 @@ private:
     if (idx.size() < 3) return;
     std::vector<uint32_t> v;
     v.reserve(idx.size());
-    for (int i : idx) v.push_back(mesh_.addVertex(toViewer(point(o, i))));
+    for (int i : idx) v.push_back(vertex(o, i));
     for (size_t k = 2; k < v.size(); ++k) {
       Triangle t;
       t.v = {v[0], v[k - 1], v[k]};
@@ -305,9 +325,31 @@ private:
       }
       case 40:
       case 41: { // sub-object: nested program follows inline, then the parent
-                 // ends
+                 // ends. A joint: the game turns (40) or slides (41) it along
+                 // its local x by parameter @2.
         const std::array<D3, 3> r{vec(o + 16), vec(o + 28), vec(o + 40)};
-        walk(o + n, x.compose(vec(o + 4), r), depth + 1, color);
+        const Transform child = x.compose(vec(o + 4), r);
+        ModelJoint j;
+        j.parent = joint_;
+        j.parameter = readU16(b_, o + 2);
+        j.slides = op == 41;
+        j.origin = toViewer(child.origin);
+        // Viewer axes are (y, z, x) of the model's: the matrix from local to
+        // viewer coordinates is the child's with its rows reordered.
+        const auto &R = child.rows;
+        const D3 viewerRows[3] = {R[1], R[2], R[0]};
+        for (int i = 0; i < 3; ++i)
+          j.rows[i] = {static_cast<float>(viewerRows[i].x),
+                       static_cast<float>(viewerRows[i].y),
+                       static_cast<float>(viewerRows[i].z)};
+        const Vec3 h{j.rows[0].x, j.rows[1].x, j.rows[2].x};
+        const float len = std::sqrt(h.x * h.x + h.y * h.y + h.z * h.z);
+        j.hinge = len > 0 ? Vec3{h.x / len, h.y / len, h.z / len} : h;
+        const int saved = joint_;
+        joint_ = static_cast<int>(joints_.size());
+        joints_.push_back(j);
+        walk(o + n, child, depth + 1, color);
+        joint_ = saved;
         return;
       }
       case 43: { // polyline: n points, joined in order
@@ -339,8 +381,8 @@ private:
   }
 
   void addLine(size_t o, int a, int c, int color) {
-    const uint32_t va = mesh_.addVertex(toViewer(point(o, a)));
-    const uint32_t vc = mesh_.addVertex(toViewer(point(o, c)));
+    const uint32_t va = vertex(o, a);
+    const uint32_t vc = vertex(o, c);
     mesh_.lines.push_back({{va, vc}, colorOf(color)});
   }
 
@@ -350,6 +392,10 @@ private:
   std::vector<uint8_t> visited_;
   std::vector<D3> points_;
   std::vector<uint8_t> defined_;
+  std::vector<int> pointJoint_;
+  std::vector<ModelJoint> joints_;
+  std::vector<int> vertexJoint_;
+  int joint_ = -1;
   std::vector<Uv> uvs_;
   std::vector<uint8_t> hasUv_;
 };
@@ -373,6 +419,7 @@ ModelHeader parseModelHeader(ByteView d) {
   }
   h.polygons = readU16(d, kPolygons);
   h.points = readU16(d, kPoints);
+  h.parameters = readU16(d, kParameters);
   h.programStart = kVectors + kVectorSize * d[kVectorCount];
   if (h.programStart + 2 > d.size())
     throw FormatError("model " + h.name + ": program start past the end");
@@ -383,6 +430,124 @@ Mesh decodeModel(ByteView data, std::span<const Rgba> vcolors,
                  std::span<const Material> textures) {
   const ModelHeader h = parseModelHeader(data);
   return Decoder(data, vcolors, textures).run(h);
+}
+
+RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
+                              std::span<const Material> textures) {
+  const ModelHeader h = parseModelHeader(data);
+  return Decoder(data, vcolors, textures).runRigged(h);
+}
+
+namespace {
+
+// Affine 3x4 (row-major: 3 rows of [r0 r1 r2 t]) helpers for the rig.
+using Affine = std::array<double, 12>;
+
+Affine affineIdentity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}; }
+
+Affine affineMul(const Affine &a, const Affine &b) {
+  Affine c{};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 4; ++j) {
+      double s = j == 3 ? a[i * 4 + 3] : 0.0;
+      for (int k = 0; k < 3; ++k) s += a[i * 4 + k] * b[k * 4 + j];
+      c[i * 4 + j] = s;
+    }
+  }
+  return c;
+}
+
+// Inverse of a transform whose 3x3 part is orthonormal (a rotation, or a
+// rotation with a reflection).
+Affine affineInverseRigid(const Affine &a) {
+  Affine c{};
+  for (int i = 0; i < 3; ++i)
+    for (int k = 0; k < 3; ++k) c[i * 4 + k] = a[k * 4 + i];
+  for (int i = 0; i < 3; ++i)
+    c[i * 4 + 3] =
+        -(c[i * 4 + 0] * a[3] + c[i * 4 + 1] * a[7] + c[i * 4 + 2] * a[11]);
+  return c;
+}
+
+Affine jointRest(const ModelJoint &j) {
+  return {j.rows[0].x, j.rows[0].y, j.rows[0].z, j.origin.x,
+          j.rows[1].x, j.rows[1].y, j.rows[1].z, j.origin.y,
+          j.rows[2].x, j.rows[2].y, j.rows[2].z, j.origin.z};
+}
+
+} // namespace
+
+std::vector<std::array<float, 12>>
+ModelRig::pose(std::span<const float> params) const {
+  // The change D of each joint from rest: D = D_parent · R · motion · R^-1,
+  // with R the joint's absolute rest frame and the motion along its local x.
+  // Joints come after their parents.
+  std::vector<Affine> delta(joints.size());
+  std::vector<std::array<float, 12>> out(joints.size());
+  for (size_t i = 0; i < joints.size(); ++i) {
+    const ModelJoint &j = joints[i];
+    const Affine rest = jointRest(j);
+    Affine motion = affineIdentity();
+    const float v =
+        j.parameter >= 0 && static_cast<size_t>(j.parameter) < params.size()
+            ? params[j.parameter]
+            : 0.f;
+    if (j.slides) {
+      motion[3] = v;
+    } else {
+      // Right-handed about local x: y' = y cos - z sin, z' = y sin + z cos.
+      const double a = v * 3.14159265358979323846 / 180.0;
+      motion[5] = std::cos(a);
+      motion[6] = -std::sin(a);
+      motion[9] = std::sin(a);
+      motion[10] = std::cos(a);
+    }
+    const bool root = j.parent < 0 || static_cast<size_t>(j.parent) >= i;
+    const Affine own =
+        affineMul(affineMul(rest, motion), affineInverseRigid(rest));
+    delta[i] = root ? own : affineMul(delta[j.parent], own);
+    for (int k = 0; k < 12; ++k) out[i][k] = static_cast<float>(delta[i][k]);
+  }
+  return out;
+}
+
+std::vector<Vec3> ModelRig::posed(std::span<const Vec3> restPositions,
+                                  std::span<const float> params) const {
+  std::vector<Vec3> out(restPositions.begin(), restPositions.end());
+  if (joints.empty()) return out;
+  const auto m = pose(params);
+  for (size_t i = 0; i < out.size() && i < vertexJoint.size(); ++i) {
+    const int j = vertexJoint[i];
+    if (j < 0 || static_cast<size_t>(j) >= m.size()) continue;
+    const auto &a = m[j];
+    const Vec3 p = restPositions[i];
+    out[i] = {a[0] * p.x + a[1] * p.y + a[2] * p.z + a[3],
+              a[4] * p.x + a[5] * p.y + a[6] * p.z + a[7],
+              a[8] * p.x + a[9] * p.y + a[10] * p.z + a[11]};
+  }
+  return out;
+}
+
+std::vector<float> aircraftParameters(int aircraft,
+                                      std::span<const float, 3> controls,
+                                      float lastField) {
+  const float elevator = controls[0], aileron = controls[1],
+              rudder = controls[2];
+  // The game passes 16.16 values whose low 16 bits are angles (65536 = one
+  // turn): aileron / 4, elevator / 6, rudder / 4.
+  const float turn = 360.f;
+  std::vector<float> p{aileron / 4.f * turn, -aileron / 4.f * turn,
+                       elevator / 6.f * turn, rudder / 4.f * turn};
+  if (aircraft == 4) { // Grob: wing bend (4..7), airbrakes (8, 9)
+    p.resize(10, 0.f);
+    const float open =
+        std::clamp((127.f - lastField) * 513.f / 65536.f, 0.f, 1.f);
+    p[8] = p[9] = open / 8.f;
+  } else {
+    p.push_back(p[0]); // the Pitts' upper ailerons
+    p.push_back(p[1]);
+  }
+  return p;
 }
 
 ModelLibrary::ModelLibrary(ResFile res) : res_(std::move(res)) {
@@ -479,6 +644,14 @@ Mesh ModelLibrary::load(uint16_t id) const {
   const Bytes data = res_.load(*e);
   const auto materials = textureMaterials(id);
   return decodeModel(data, vcolors_, materials);
+}
+
+RiggedModel ModelLibrary::loadRigged(uint16_t id) const {
+  const ResEntry *e = res_.find(id);
+  if (!e) throw FormatError("no resource " + std::to_string(id));
+  const Bytes data = res_.load(*e);
+  const auto materials = textureMaterials(id);
+  return decodeRiggedModel(data, vcolors_, materials);
 }
 
 } // namespace fu93::fuview

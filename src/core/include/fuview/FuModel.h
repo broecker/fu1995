@@ -11,6 +11,7 @@
 // visited at most once, nesting is limited, and malformed programs throw
 // FormatError.
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -29,6 +30,7 @@ struct ModelHeader {
   std::string name;
   uint16_t polygons = 0;
   uint16_t points = 0;
+  uint16_t parameters = 0; // u16 at 0x4e: how many the program's joints use
   size_t programStart = 0;
 };
 
@@ -46,6 +48,61 @@ ModelHeader parseModelHeader(ByteView data);
 // on both sides of the fin).
 Mesh decodeModel(ByteView data, std::span<const Rgba> vcolors,
                  std::span<const Material> textures);
+
+// The moving parts of a model: its sub-objects (ops 40 and 41), which the game
+// animates per frame from a list of parameters passed when it draws the model
+// (copied to a table at 0x140094 in FLIGHT.EXE). Op 40 rotates the part about
+// its local x axis (the hinge) by its parameter's angle; op 41 slides it along
+// local x by its parameter's distance. On the aircraft the parameters are the
+// control surfaces: see aircraftParameters().
+struct ModelJoint {
+  int parent = -1;     // enclosing joint, -1 = the body
+  int parameter = 0;   // index into the parameter list
+  bool slides = false; // op 41: translate instead of rotate
+  // Rest transform (all parameters 0), absolute: viewer position = origin +
+  // rows · local, with local in the model's own axes (x toward the tail, y
+  // right, z up) as the program defines the part.
+  Vec3 origin;
+  std::array<Vec3, 3> rows{};
+  Vec3 hinge; // local x (the hinge or slide direction) in viewer axes
+};
+
+struct ModelRig {
+  std::vector<ModelJoint> joints;
+  std::vector<int> vertexJoint; // per mesh position: -1 = the body
+  int parameterCount = 0;       // from the model header (u16 at 0x4e)
+
+  bool empty() const { return joints.empty(); }
+  // For each joint, the 3x4 transform (row-major) from the rest pose to the
+  // pose for these parameters: rotations in degrees, slides in metres.
+  // Missing parameters count as 0.
+  std::vector<std::array<float, 12>> pose(std::span<const float> params) const;
+  // The rest positions moved to that pose.
+  std::vector<Vec3> posed(std::span<const Vec3> rest,
+                          std::span<const float> params) const;
+};
+
+struct RiggedModel {
+  Mesh mesh;
+  ModelRig rig;
+};
+
+RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
+                              std::span<const Material> textures);
+
+// The parameters the game passes when it draws aircraft `aircraft` (0..4),
+// from FLIGHT.EXE at 0x678A0, for the recorded control values (elevator,
+// aileron, rudder; positive aileron rolls left) and the last sample field
+// (engine RPM, or the airbrake lever for the glider: 127 = closed):
+//   0 left aileron  aileron / 4 turn     1 right aileron  -aileron / 4 turn
+//   2 elevator      elevator / 6 turn    3 rudder         rudder / 4 turn
+//   Pitts: 4, 5 the upper ailerons, as 0 and 1
+//   Grob:  4..7 wing bend (not recorded: 0), 8, 9 airbrakes, sliding up to
+//          1/8 m
+// Rotations come out in degrees, slides in metres.
+std::vector<float> aircraftParameters(int aircraft,
+                                      std::span<const float, 3> controls,
+                                      float lastField);
 
 struct ModelInfo {
   uint16_t id = 0;
@@ -74,6 +131,7 @@ public:
   const std::vector<Rgba> &colorTable() const { return vcolors_; }
 
   Mesh load(uint16_t id) const;
+  RiggedModel loadRigged(uint16_t id) const;
 
 private:
   std::vector<Material> textureMaterials(uint16_t modelId) const;

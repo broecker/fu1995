@@ -53,6 +53,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
     if (ImGui::Begin("fu_viewer  (F1 hides this panel)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize)) {
       scene(v);
+      controlSurfaces(v);
       recordings(v);
       performance(v, renderMs, frameMs);
       rendering(v);
@@ -265,6 +266,55 @@ void ViewerPanel::camera(Viewer &v) {
   }
 }
 
+// An aircraft shown on its own: deflect its control surfaces by hand, as the
+// game would draw them for these control values.
+void ViewerPanel::controlSurfaces(Viewer &v) {
+  const SceneItem &it = v.item();
+  if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
+  if (!ImGui::CollapsingHeader("Control surfaces",
+                               ImGuiTreeNodeFlags_DefaultOpen))
+    return;
+  auto &c = v.args.controls;
+  bool changed = false;
+  // Ranges: as far as the recordings go.
+  ImGui::SetNextItemWidth(220);
+  changed |= ImGui::SliderFloat("elevator", &c[0], -0.7f, 0.7f, "%+.2f");
+  ImGui::SetItemTooltip("> 0: stick back, trailing edge up (%.0f deg at "
+                        "0.7)",
+                        0.7f / 6.f * 360.f);
+  ImGui::SetNextItemWidth(220);
+  changed |= ImGui::SliderFloat("aileron", &c[1], -0.26f, 0.26f, "%+.2f");
+  ImGui::SetItemTooltip("> 0: roll left, left aileron up (%.0f deg at 0.26)",
+                        0.26f / 4.f * 360.f);
+  ImGui::SetNextItemWidth(220);
+  changed |= ImGui::SliderFloat("rudder", &c[2], -0.9f, 0.9f, "%+.2f");
+  if (it.aircraft == 4) {
+    ImGui::SetNextItemWidth(220);
+    changed |=
+        ImGui::SliderFloat("airbrakes", &v.args.airbrakes, 0.f, 1.f, "%.2f");
+  }
+  if (ImGui::Button("neutral")) {
+    c = {};
+    v.args.airbrakes = 0;
+    sweep_ = false;
+    changed = true;
+  }
+  ImGui::SameLine();
+  ImGui::Checkbox("sweep", &sweep_);
+  ImGui::SetItemTooltip("Move every surface through its range.");
+  if (sweep_) {
+    sweepTime_ += ImGui::GetIO().DeltaTime;
+    const double t = sweepTime_;
+    c = {0.7f * static_cast<float>(std::sin(t * 1.3)),
+         0.26f * static_cast<float>(std::sin(t * 1.9 + 1.0)),
+         0.6f * static_cast<float>(std::sin(t * 1.1 + 2.0))};
+    v.args.airbrakes = 0.5f + 0.5f * static_cast<float>(std::sin(t * 0.7));
+    changed = true;
+  }
+  ImGui::TextDisabled("%zu moving parts", it.rig->joints.size());
+  if (changed) v.applyControls();
+}
+
 // Flight recordings (RECORD/*): pick one to replay it over its area.
 void ViewerPanel::recordings(Viewer &v) {
   if (!v.catalog) return;
@@ -336,6 +386,9 @@ void ViewerPanel::recordings(Viewer &v) {
                         "line drops to the ground under the aircraft.");
   ImGui::SameLine();
   ImGui::Checkbox("aircraft", &r.showAircraft);
+  ImGui::SameLine();
+  ImGui::Checkbox("surfaces", &r.animate);
+  ImGui::SetItemTooltip("Move the control surfaces as recorded.");
 
   const RecordingSample &s = r.now;
   const float speed =
@@ -348,8 +401,7 @@ void ViewerPanel::recordings(Viewer &v) {
   else
     ImGui::Text("altitude %.0f m, %.0f km/h (%.0f kn), %.0f rpm", s.position.z,
                 speed * 3.6f, speed * 1.94384f, s.rpm);
-  ImGui::TextDisabled("controls %+.2f %+.2f %+.2f (elevator, aileron, "
-                      "rudder?)",
+  ImGui::TextDisabled("elevator %+.2f  aileron %+.2f  rudder %+.2f",
                       s.controls[0], s.controls[1], s.controls[2]);
   if (r.track.onAirfieldTiles())
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),

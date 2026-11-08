@@ -58,9 +58,13 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   replay = std::move(r);
 
   renderer.clearOverlay();
-  if (catalog->hasModels())
-    renderer.setActor(
-        catalog->model(aircraftModel(replay->track.aircraft)).mesh);
+  if (catalog->hasModels()) {
+    const SceneItem plane =
+        catalog->model(aircraftModel(replay->track.aircraft));
+    renderer.setActor(plane.mesh);
+    replay->rig = plane.rig;
+    replay->actorRest = plane.mesh.positions;
+  }
   // Close to the aircraft (--zoom brings it closer, --pitch from above).
   camera.distance = 45.f * item().area->tileSize /
                     TerrainOptions::kGameTileSize / std::max(args.zoom, 0.01f);
@@ -107,6 +111,15 @@ void Viewer::updateReplay(float dt) {
   const glm::vec3 p = toGlm(gameToArea(*area, add(r.now.position, r.origin)));
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
   renderer.setActorTransform(aircraftMatrix(p, r.now.axes, k), r.showAircraft);
+  if (r.rig && !r.rig->empty() && r.showAircraft) {
+    // Control surfaces as recorded (the last field is the glider's airbrake
+    // lever, or engine RPM).
+    const std::array<float, 3> c =
+        r.animate ? r.now.controls : std::array<float, 3>{};
+    renderer.setActorPositions(r.rig->posed(
+        r.actorRest,
+        partParameters(r.track.aircraft, c, r.animate ? r.now.rpm : 127.f)));
+  }
   const auto done = std::upper_bound(
       r.track.samples.begin(), r.track.samples.end(), r.time,
       [](float t, const RecordingSample &s) { return t < s.time; });
