@@ -472,7 +472,12 @@ brackets):
     turn), altimeter 3108 ft, tachometer 1770 RPM, g 0.58, and the vertical-speed needle
     pegged at 20 for −37.6 (×100 ft/min). The altimeter's `[0x19E04C]` read −652.9 ft in
     this and the Sukhoi dump, so the altimeter shows z + 199 m. That is the field
-    elevation `[[0x1AA17C] + 0x134]` less the reference ground's height (`0x60F79`). The vertical-speed factor 1.917 is 2.6% short of m/s → 100
+    elevation `[[0x1AA17C] + 0x134]` less the reference ground's height (`0x60F79`).
+  - On the runway at Sugarloaf (Pitts, stopped) `[0x19E04C]` read +303.2 ft and the
+    altimeter 888 ft. Sugarloaf Regional (B21) is at 885 ft. With 885 ft stored, the
+    reference ground is at z = (885 + 303.2) / 3.28 = 362.25 m, and the aircraft at
+    z = 363.2 m stands 0.95 m above it (3.1 ft: 885 + 3.1 = 888). So the altimeter shows
+    true altitude above sea level, referenced to the real field elevation. The vertical-speed factor 1.917 is 2.6% short of m/s → 100
     ft/min (1.9685).
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
