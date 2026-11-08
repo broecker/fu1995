@@ -3,6 +3,7 @@
 // the game (folder or CD image), every model and the first tile of every
 // scenery file are decoded as well.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
@@ -40,6 +42,9 @@ template <typename F> bool throwsFormatError(F &&f) {
 }
 
 bool near(float a, float b) { return std::abs(a - b) < 1e-4f; }
+bool near(float a, float b, float tolerance) {
+  return std::abs(a - b) < tolerance;
+}
 bool near(const Vec3 &a, Vec3 b) {
   return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
 }
@@ -544,6 +549,113 @@ void testAirfield() {
   }
 }
 
+// A course of two hoops: high scores, then 0x44 bytes per hoop.
+Bytes hoopCourse() {
+  Writer w;
+  for (int i = 0; i < 5; ++i) {
+    for (int k = 0; k < 4; ++k)
+      w.u32(static_cast<uint32_t>((10 * (k + 1) + i) << 16));
+    w.u32(static_cast<uint32_t>(i));
+  }
+  for (int i = 0; i < 5; ++i) {
+    const std::string name = "Pilot" + std::to_string(i);
+    for (size_t k = 0; k < 20; ++k)
+      w.b.push_back(k < name.size() ? static_cast<uint8_t>(name[k]) : 0);
+  }
+  for (int i = 0; i < 5; ++i) w.u32(static_cast<uint32_t>(6 + 16 * i));
+  w.b.push_back(2); // hoop count (i16) at 0xDC
+  w.b.push_back(0);
+  w.b.resize(HoopCourse::kHeaderSize, 0);
+  // Hoop 0: kind 1, size 8, colour 21, at texel (100, 200, 300), flying
+  // east (row 0 points west), wrapped once in x. Hoop 1: pulsing, kind 3.
+  const uint8_t head[2][3] = {{1, 8, 21}, {0x43, 16, 51}};
+  const int32_t rows[2][9] = {{-0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000},
+                              {0, 0x10000, 0, -0x10000, 0, 0, 0, 0, 0x10000}};
+  const int16_t wraps[2][2] = {{1, 0}, {0, -1}};
+  for (int k = 0; k < 2; ++k) {
+    w.b.push_back(head[k][0]);
+    w.b.push_back(head[k][1]);
+    w.b.push_back(head[k][2]);
+    w.b.resize(w.b.size() + 13, 0xEE); // in-memory state
+    for (int v : {100, 200, 300}) w.u32(static_cast<uint32_t>((v + k) << 16));
+    for (int32_t v : rows[k]) w.u32(static_cast<uint32_t>(v));
+    for (int16_t v : wraps[k]) {
+      w.b.push_back(static_cast<uint8_t>(v & 0xFF));
+      w.b.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    }
+  }
+  return w.b;
+}
+
+void testHoops() {
+  CHECK(HoopCourse::numberFromName("HOOP013.DAT") == 11);
+  CHECK(HoopCourse::numberFromName("hoop313g.rec") == 203);
+  CHECK(HoopCourse::numberFromName("/x/HOOP100") == 64);
+  CHECK(HoopCourse::numberFromName("HOOP018.DAT") == -1); // not octal
+  CHECK(HoopCourse::numberFromName("DEMO.03") == -1);
+  CHECK(HoopCourse::fileName(11) == "HOOP013.DAT");
+  CHECK(HoopCourse::fileName(203) == "HOOP313.DAT");
+
+  const Bytes data = hoopCourse();
+  HoopCourse c = HoopCourse::parse(data, 5);
+  CHECK(c.number == 5 && c.hoops.size() == 2);
+  CHECK(near(c.scores[0].splits[0], 10.f) && near(c.scores[2].splits[3], 42.f));
+  CHECK(c.scores[3].missed == 3 && c.scores[4].pilot == "Pilot4");
+  CHECK(c.scores[0].aircraft == 0 && c.scores[4].aircraft == 4);
+  if (c.hoops.size() != 2) return;
+  const Hoop &h = c.hoops[0];
+  CHECK(h.kind == 1 && !h.pulsing && h.size == 8 && h.colour == 21);
+  // Texels times 3, y south becomes north, plus 1536 texels per wrap.
+  CHECK(near(h.position, {(100 + 1536) * 3.f, -200 * 3.f, 300 * 3.f}));
+  CHECK(near(h.direction(), {1, 0, 0})); // flying east
+  CHECK(near(h.ringSize(), 9.f) && near(h.pyramidSize(), 1.5f));
+  CHECK(near(h.angles()[0], -45.f) && near(h.angles()[4], 180.f));
+  const Hoop &p = c.hoops[1];
+  CHECK(p.kind == 3 && p.pulsing && p.size == 16 && p.colour == 51);
+  CHECK(near(p.position, {101 * 3.f, -(201 - 1536) * 3.f, 301 * 3.f}));
+  CHECK(near(p.direction(), {0, 1, 0})); // row 0 (0, 1, 0) south: north
+  CHECK(near(p.pyramidSize(), 1.5f) && near(p.angles()[2], 54.f, 0.01f));
+  CHECK(near(hoopPulse(p, 0, 1.f), 1.f) && near(hoopPulse(p, 0, 3.5f), 0.5f));
+  CHECK(near(hoopPulse(p, 0, 0.f), 1.f / 16)); // at least one texel
+  CHECK(near(hoopPulse(h, 0, 3.5f), 1.f));     // not pulsing
+
+  // Shifted by whole 4608 m repeats to the start.
+  HoopCourse moved = c;
+  moved.alignTo({100.f, 0.f, 0.f});
+  CHECK(near(moved.hoops[0].position.x, 300.f) && moved.hoops[0].wrapX == 0);
+  CHECK(near(moved.hoops[1].position.x, 303.f - 4608.f));
+
+  // Six pyramids of four faces; apexes 2s - 2r texels from the centre, bases
+  // s + 2r, in planes through the ring's axis.
+  Palette pal{};
+  for (size_t i = 0; i < pal.size(); ++i)
+    pal[i] = {static_cast<uint8_t>(i), 0, 0, 255};
+  CHECK(hoopColour(h, 0) == 21 && hoopColour(h, 7, 0) == 23 &&
+        hoopColour(h, 40, 0) == 25 && hoopColour(p, 5, 0) == 14);
+  const Mesh m = hoopMesh(h, pal, hoopColour(h, 0), 2);
+  CHECK(m.positions.size() == 24 && m.triangles.size() == 24);
+  if (m.positions.size() != 24) return;
+  auto dist = [&](size_t i) {
+    const Vec3 d{m.positions[i].x - h.position.x,
+                 m.positions[i].y - h.position.y,
+                 m.positions[i].z - h.position.z};
+    return std::sqrt(d.y * d.y + d.z * d.z) / 3.f; // texels, off the axis
+  };
+  CHECK(near(dist(0), 2 * 9.f - 2 * 1.5f, 1e-3f));
+  CHECK(std::abs(m.positions[0].x - h.position.x) < 1e-3f);
+  CHECK(m.triangles[0].color == pal[21] && m.triangles[3].color == pal[24]);
+  CHECK(m.triangles[8].color == pal[51]); // pyramid 2 highlighted
+  // A pulse scales the ring, not the pyramids.
+  const Mesh half = hoopMesh(h, pal, 21, -1, 0.5f);
+  const Vec3 apex = half.positions[0];
+  CHECK(near(std::hypot(apex.y - h.position.y, apex.z - h.position.z) / 3.f,
+             9.f - 3.f, 1e-3f));
+
+  Bytes cut = data;
+  cut.pop_back();
+  CHECK(throwsFormatError([&] { HoopCourse::parse(cut); }));
+}
+
 void testArea() {
   Scenery sc(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
   TerrainOptions o;
@@ -963,6 +1075,44 @@ void testGameData() {
       std::printf("  %s: %.1f m above the mesh at the start\n", name.c_str(),
                   p.y - *ground);
   }
+  // Hoop courses: each lies along its ghost, and the best score is the
+  // ghost's.
+  int courses = 0;
+  size_t hoopCount = 0;
+  std::vector<float> misses;
+  for (const auto &path : files.list("GENPILE")) {
+    const int number = HoopCourse::numberFromName(path);
+    if (number < 0 || path.find(".DAT") == std::string::npos) continue;
+    HoopCourse c = HoopCourse::parse(files.read(path), number);
+    const std::string ghostName = path.substr(0, path.size() - 4) + "G.REC";
+    Recording g = Recording::parse(files.read(ghostName), ghostName);
+    g.unwrap();
+    CHECK(!c.hoops.empty() && c.scores[0].aircraft == g.aircraft);
+    c.alignTo(g.samples.front().position);
+    for (const Hoop &h : c.hoops) {
+      float best = 1e9f;
+      for (const auto &smp : g.samples) {
+        const float dx = smp.position.x - h.position.x,
+                    dy = smp.position.y - h.position.y,
+                    dz = smp.position.z - h.position.z;
+        best = std::min(best, std::sqrt(dx * dx + dy * dy + dz * dz));
+      }
+      misses.push_back(best);
+    }
+    hoopCount += c.hoops.size();
+    ++courses;
+  }
+  CHECK(courses == 48 && hoopCount == 922);
+  if (!misses.empty()) {
+    std::sort(misses.begin(), misses.end());
+    const float median = misses[misses.size() / 2],
+                p90 = misses[misses.size() * 9 / 10];
+    CHECK(median < 15.f && p90 < 30.f);
+    std::printf("  %d hoop courses, %zu hoops: ghost passes %.1f m from the "
+                "centre (median), %.1f m (90%%)\n",
+                courses, hoopCount, median, p90);
+  }
+
   std::printf("game data: %zu models, %zu triangles, 6 sceneries, %d "
               "recordings\n",
               lib.models().size(), triangles, recordings);
@@ -978,6 +1128,7 @@ int main() {
   testScenery();
   testArea();
   testAirfield();
+  testHoops();
   testRecording();
   testGameData();
   if (failures) {

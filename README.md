@@ -115,6 +115,9 @@ build/bin/fu_res recordings FlightU.iso
 build/bin/fu_viewer --data FlightU.iso --replay TOWPLANE.2
 build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chase --mirror
 
+# Hoop courses: replaying a hoop ghost (HOOPnnnG.REC) draws its course.
+build/bin/fu_viewer --data FlightU.iso --replay HOOP012G.REC --chase --mirror
+
 # Control surfaces: elevator, aileron (> 0 rolls left), rudder; the glider's airbrakes.
 build/bin/fu_viewer --data FlightU.iso --model sukhoi --controls 0.6,0.25,0.5
 build/bin/fu_viewer --data FlightU.iso --model grob --airbrakes 1 --g-load 3.5
@@ -213,7 +216,8 @@ build/bin/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
 
 ```
 src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,
-             model and terrain decoders, mesh/image types, PLY/OBJ/PNG I/O
+             model, terrain, recording and hoop-course decoders, mesh/image types,
+             PLY/OBJ/PNG I/O
              (no renderer dependency)
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always

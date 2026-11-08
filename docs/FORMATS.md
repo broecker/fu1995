@@ -469,10 +469,10 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
 
   | offset | what |
   |---|---|
-  | +0 | byte: bits 0–5 the kind (1 in most hoops; 1 sets ±45° and a 1/8 larger ring, anything else ±54°), bit 6 a pulsing hoop |
-  | +1 | byte: radius, in texels (3 m): usually 8 (24 m), up to 32 in the first courses |
-  | +2 | byte: colour |
-  | +3 | the rest of the in-memory header (+4 i16 is used as an index), not meaningful in the file |
+  | +0 | byte: bits 0–5 the kind (1 in most hoops; 1 sets ±45° and a 1/8 larger ring, anything else ±54°; it also sets the colour, below), bit 6 a pulsing hoop |
+  | +1 | byte: size r, in texels: usually 8, up to 32 in the first courses. The pyramids sit about 2r out (below) |
+  | +2 | byte: colour, as the game last set it (`0x4A21F`, below): not data |
+  | +3 | byte: status during a run (0x20 and 0x40 select colours 0x33 and 0x37, other values 0x98: presumably flown and missed); the rest up to +0xF is in-memory state (+4 i16 is used as an index) |
   | +0x10 | position: x east, y **south**, z up (16.16 texels, so × 3 for metres) |
   | +0x1C | 3×3 matrix (16.16): row 0 points back against the direction of flight (the ring's axis); rows 1 and 2 are roughly the aircraft's right and up when the hoop was placed, negated and as is. Some matrices have determinant −1, and many a uniform scale of 0.8–1.0 |
   | +0x40 | i16, i16: how many times x and y wrapped around the 1536-texel world. Position + wraps × 1536 continues the course without jumps |
@@ -480,17 +480,35 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
   In game metres, as the recordings use them: (x + wraps_x × 1536) × 3,
   −(y + wraps_y × 1536) × 3, z × 3.
 - **Against the ghosts:** all 922 hoops lie on their ghost's path, median 7 m to the side
-  and 4 m in height; 94% within the radius (the rest mostly because the ghost is sampled
-  every ~15 m).
-- **Drawing** (`0x47A84`): six triangular pyramids around the ring, pointing inwards
-  (`0x47864` builds one: four triangles). The first loop turns by the kind's three angles
-  about the ring's axis (−54°, 0°, +54°, from the table at `0x4781C`), the second by the same
-  plus 180°. The pyramids' size is 1.5 texels for a pulsing hoop, else radius / 8 + 0.5
-  (`0x47AE7`). `0x49730` gives the radius (+1, and for a pulsing hoop a triangle wave over
-  time, at least 1); `0x497AC` the colour: for the next hoop one pyramid cycles through
-  the six (`5 − (time >> 14) mod 6`), else the hoop's colour. Below about 4 pixels a hoop
-  is drawn as a point (`0x47B55`). The red/green/blue wireframe arrow seen in the game
-  points to the next hoop.
+  and 4 m in height (9 m in 3D after `HoopCourse::alignTo`); 94% within r × 3 m of the
+  centre, well inside the pyramids. The files keep wrap counts from wherever a course was
+  laid out (HOOP012's hoops all carry (3, −2)), so fuview shifts each course by whole
+  4608 m repeats to its ghost's start.
+- **Drawing** (`0x47A84`): six triangular pyramids around the ring, pointing inwards.
+  - `0x47864` builds one (with the System Shock 3D library's point routines: `0xA22EA`
+    transforms, `0xA29DD`, `0xA2B81` and `0xA2CB4` add deltas along x, xy and yz): apex
+    (0, 0, 2s − 2r), base corners (0, 2s), (−1.714s, −s) and (1.714s, −s) at z = −s − 2r,
+    in texels in the ring's frame (x along its axis). So the apexes point at the centre
+    from 2r − 2s and the bases lie 2r + s out: 13 and 17 texels (39 and 51 m) for r = 8.
+  - s is 1.5 for a pulsing hoop, else r / 8 + 0.5 (`0x47AE7`); kind 1 scales r by 9/8
+    after that (`0x47B19`). `0x49730` gives r: byte +1, and for a pulsing hoop times a
+    triangle wave from 0 to 2 and back over 4 s (phased by index / 64 s), at least 1.
+  - The first loop turns the pyramid by the kind's three angles about the ring's axis
+    (−54°, 0°, +54°, the table at `0x4781C`), the second by the same plus 180° (`0x47CCF`):
+    two groups of three, above and below.
+  - The four faces take four consecutive palette colours from the hoop's (`0x47964`). The
+    palette's first 61 entries are ten-shade ramps, the same in every scenery: red 1–10,
+    green 11–20, blue 21–30, yellow 31–40, pink 41–50, grey to white 51–60.
+  - `0x497AC` marks the next hoop: one of its pyramids, `5 − (time >> 14) mod 6`, moving on
+    every quarter second, is drawn in colour 0x33 (white).
+  - Below about 4 pixels a hoop is drawn as a point (`0x47B55`). The red/green/blue
+    wireframe arrow seen in the game points to the next hoop.
+- **Colours** (`0x4A21F`, for every hoop): kind 3 and up green (14); kind 1 blue (21) and
+  others red (1), during a run a shade darker for every three hoops away from the next
+  one (at most four). A status at +3 overrides this (above).
+- **fuview** (`FuHoops.h`) reads the courses, and the viewer draws a ghost's course while
+  replaying it (`--replay HOOP000G.REC`), coloured as the game does, with the next hoop
+  marked; the status colours are left out.
 
 ## Other files
 

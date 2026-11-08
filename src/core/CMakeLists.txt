@@ -11,6 +11,7 @@ add_library(fuview_core STATIC
     FuModel.cpp
     FuTerrain.cpp
     FuRecording.cpp
+    FuHoops.cpp
 )
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)
