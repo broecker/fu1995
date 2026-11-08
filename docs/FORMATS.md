@@ -418,6 +418,10 @@ brackets):
 - `research/le_load.py` maps the objects at their base addresses and applies the fixups, so
   tables such as the opcode dispatch table hold real addresses.
 - The opcode table was located through the embedded `$RCSfile: interp.asm` string.
+- **Running game:** in the DOSBox or DOSBox-X debugger, dump memory from the flat data
+  selector (`MEMDUMPBIN ds:0 2000000`), then run `research/dosbox_map.py MEMDUMP.BIN`. It
+  finds where DOS/4GW loaded the code and data (by the world-scale setup at `0x6021C`),
+  prints the known globals, and with `--breakpoints` the runtime addresses of useful code.
 - `research/flight_exe.py` lists strings, cross-references (code that mentions an address)
   and disassembly (via `ndisasm`) by linear address, with file offsets.
 - Object 1 (code) is based at `0x10000` and object 3 (data) at `0x130000`. Their pages

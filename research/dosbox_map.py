@@ -1,0 +1,181 @@
+"""Find Flight Unlimited in a DOSBox memory dump and read its known globals.
+
+    dosbox_map.py MEMDUMP.BIN [--base LINEAR] [--exe FLIGHT.EXE]
+                  [--read ADDR[:COUNT]]... [--breakpoints]
+
+Make the dump in the DOSBox (or DOSBox-X) debugger while the game is running, from
+a flat selector (check with SELINFO that its base is 0), e.g.
+
+    MEMDUMPBIN ds:0 2000000
+
+The addresses in docs/FORMATS.md are as research/le_load.py maps FLIGHT.EXE (code at
+0x10000, data at 0x130000). DOS/4GW may load the objects elsewhere; this script finds
+where by searching the dump for the world-scale setup (FLIGHT.EXE 0x6021C):
+
+    BA 00 00 03 00     mov edx, 0x30000      (3.0 m per texel)
+    BB 00 40 00 00     mov ebx, 0x4000
+    89 15 <address>    mov [0x1AA12E], edx   (as relocated by the loader)
+
+Its position gives the code shift and its operand the data shift. Every address in
+our notes then maps to runtime as address + shift. (Strictly these are offsets in the
+selector the dump was made from; with DOS/4GW's flat selectors, base 0, they are linear
+addresses. Make the dump big enough to hold both objects: about 2.3 MB past wherever the
+loader put them.)
+
+Options:
+  --base LINEAR     linear address of the dump's first byte (default 0)
+  --exe FLIGHT.EXE  also compare the code in the dump with the exe as relocated by the
+                    found shifts (a check that the shifts are right)
+  --read ADDR[:N]   print N dwords (default 1) at one of our addresses, e.g. 0x18a190:4
+  --breakpoints     print runtime addresses of useful code locations for BP
+"""
+import argparse
+import os
+import struct
+import sys
+
+CODE_BASE, DATA_BASE = 0x10000, 0x130000      # le_load's (the LE file's preferred bases)
+CODE_END, DATA_END = 0x120000, 0x23A530       # object ends (vsize)
+SIGNATURE = bytes.fromhex('BA00000300BB004000008915')
+SIGNATURE_AT = 0x6021C                        # our address of the signature
+SCALE = 0x1AA12E                              # its operand: the world-scale global
+
+# Data globals worth looking at: (our address, count, kind, label).
+#   kind: fix = 16.16, deg = 16.16 shown also as low-16-bit angle in degrees, i32
+GLOBALS = [
+    (0x1AA12E, 1, 'fix', 'world scale (m per texel): 3.0 once a world is loaded'),
+    (0x18A19C, 1, 'fix', 'elevator (> 0 pitches up)'),
+    (0x18A198, 1, 'fix', 'aileron (> 0 rolls left)'),
+    (0x18A190, 1, 'fix', 'rudder (> 0 yaws left)'),
+    (0x18A194, 1, 'fix', 'glider airbrake lever (127 = closed)'),
+    (0x14AA14, 1, 'i32', 'aircraft? (the draw code tests it for 4 = glider)'),
+    (0x1AAA18, 4, 'fix', 'surface struct: aileron, -aileron, elevator, rudder'),
+    (0x1AAA28, 1, 'fix', 'surface struct +0x10: airbrake (glider) / other'),
+    (0x1AAA34, 1, 'fix', 'surface struct +0x1C: wing-bend value'),
+    (0x140094, 10, 'deg', 'model parameters of the last model drawn'),
+]
+
+# Code locations worth a breakpoint: (our address, label).
+CODE = [
+    (0x67850, 'draw aircraft with control-surface parameters'),
+    (0xC2618, 'draw a model with parameters (interpreter entry)'),
+    (0x116F8, 'fill the control-surface struct from the flight model'),
+    (0x602A4, 'terrain height at (x, y)'),
+    (0x783F0, 'Recording::next_recording_sample'),
+    (0x78454, 'Recording::next_recording_status_sample'),
+    (0x76489, 'recorder writes a sample\'s controls'),
+    (0x76E2E, 'playback writes the controls back'),
+    (0x436ED, 'opens towplane.%d'),
+]
+
+
+def find_shifts(dump, base):
+    """(code shift, data shift, position of the signature) or raises."""
+    hits = []
+    i = dump.find(SIGNATURE)
+    while i >= 0:
+        hits.append(i)
+        i = dump.find(SIGNATURE, i + 1)
+    if not hits:
+        raise SystemExit('the world-scale setup (BA 00 00 03 00 BB 00 40 00 00 89 15) is '
+                         'not in the dump: is FLIGHT.EXE running, and does the dump start '
+                         'at linear 0 (or pass --base)?')
+    if len(hits) > 1:
+        print(f'warning: {len(hits)} copies of the signature; using the first', file=sys.stderr)
+    at = hits[0]
+    operand = struct.unpack_from('<I', dump, at + len(SIGNATURE))[0]
+    return base + at - SIGNATURE_AT, operand - SCALE, base + at
+
+
+class Memory:
+    def __init__(self, dump, base, code_shift, data_shift):
+        self.dump, self.base = dump, base
+        self.code_shift, self.data_shift = code_shift, data_shift
+
+    def runtime(self, addr):
+        """Runtime linear address of one of our addresses."""
+        if CODE_BASE <= addr < CODE_END:
+            return addr + self.code_shift
+        if DATA_BASE <= addr < DATA_END:
+            return addr + self.data_shift
+        return addr  # outside the exe's objects: taken as linear
+
+    def dword(self, addr):
+        at = self.runtime(addr) - self.base
+        if not 0 <= at <= len(self.dump) - 4:
+            return None
+        return struct.unpack_from('<i', self.dump, at)[0]
+
+
+def show(value, kind):
+    if value is None:
+        return 'outside the dump'
+    if kind == 'i32':
+        return f'{value} ({value & 0xffffffff:#x})'
+    s = f'{value / 65536:12.4f}   ({value & 0xffffffff:#010x})'
+    if kind == 'deg':
+        low = value & 0xffff  # an angle uses the low 16 bits: 65536 = one turn
+        s += f'   {(low - 0x10000 if low >= 0x8000 else low) * 360 / 65536:+8.2f} deg if an angle'
+    return s
+
+
+def check_code(exe, mem):
+    """Fraction of the code object that matches the exe relocated by the shifts."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
+    from le_load import LEImage
+    img = LEImage(exe, {1: CODE_BASE + mem.code_shift, 3: DATA_BASE + mem.data_shift})
+    code = bytes(img.mem[1])[:CODE_END - CODE_BASE]
+    start = CODE_BASE + mem.code_shift - mem.base
+    if start < 0 or start + len(code) > len(mem.dump):
+        return None
+    got = mem.dump[start:start + len(code)]
+    same = sum(1 for a, b in zip(code, got) if a == b)
+    return same / len(code)
+
+
+def parse_read(s):
+    addr, _, n = s.partition(':')
+    return int(addr, 0), int(n, 0) if n else 1
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('dump')
+    ap.add_argument('--base', type=lambda s: int(s, 0), default=0)
+    ap.add_argument('--exe')
+    ap.add_argument('--read', action='append', default=[], type=parse_read)
+    ap.add_argument('--breakpoints', action='store_true')
+    a = ap.parse_args()
+
+    dump = open(a.dump, 'rb').read()
+    code_shift, data_shift, at = find_shifts(dump, a.base)
+    mem = Memory(dump, a.base, code_shift, data_shift)
+    print(f'world-scale setup found at linear {at:#x} (ours {SIGNATURE_AT:#x})')
+    print(f'code: ours + {code_shift:#x}  (object at {CODE_BASE + code_shift:#x})')
+    print(f'data: ours + {data_shift:#x}  (object at {DATA_BASE + data_shift:#x})')
+    if a.exe:
+        match = check_code(a.exe, mem)
+        if match is None:
+            print('code check: the code object is not wholly inside the dump')
+        else:
+            print(f'code check: {match:.2%} of the code object matches FLIGHT.EXE '
+                  f'({"good" if match > 0.99 else "suspicious: wrong shifts or a different exe"})')
+    print()
+    for addr, n, kind, label in GLOBALS:
+        rt = mem.runtime(addr)
+        print(f'{addr:#08x} -> {rt:#010x}  {label}')
+        for k in range(n):
+            print(f'    [{k}] {show(mem.dword(addr + 4 * k), kind)}')
+    for addr, n in a.read:
+        print(f'{addr:#08x} -> {mem.runtime(addr):#010x}')
+        for k in range(n):
+            print(f'    [{k}] {show(mem.dword(addr + 4 * k), "fix")}')
+    if a.breakpoints:
+        print('\ncode (BP at the runtime address, with the flat code selector):')
+        for addr, label in CODE:
+            print(f'{addr:#08x} -> {mem.runtime(addr):#010x}  {label}')
+
+
+if __name__ == '__main__':
+    main()

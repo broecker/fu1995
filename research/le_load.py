@@ -1,9 +1,10 @@
 """Minimal loader for 32-bit LE executables (DOS/4GW): maps objects at their preferred base
-addresses and applies internal fixups, so data tables hold real addresses."""
+addresses (or at `bases`, {object number: address}, as a loader might place them) and applies
+internal fixups, so data tables hold real addresses."""
 import struct
 
 class LEImage:
-    def __init__(self, path):
+    def __init__(self, path, bases=None):
         d = open(path, 'rb').read()
         self.raw = d
         le = struct.unpack_from('<I', d, 0x3c)[0]
@@ -27,6 +28,7 @@ class LEImage:
         self.objects = []
         for i in range(nobj):
             vsize, base, flags, pidx, pcount, _ = struct.unpack_from('<6I', d, le + obj_tab + 24 * i)
+            if bases and (i + 1) in bases: base = bases[i + 1]
             self.objects.append(dict(vsize=vsize, base=base, flags=flags, pidx=pidx, pcount=pcount))
         def page_file_offset(p):  # p is 1-based logical page
             e = d[le + page_tab + 4 * (p - 1): le + page_tab + 4 * p]
