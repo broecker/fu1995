@@ -173,7 +173,34 @@ def state(mem):
         sub = mem.dword(offset) / 65536 if offset else 0.
         shown = v / 65536 * scale + add - sub
         print(f'  {addr:#08x} {v / 65536:10.3f}  -> {shown:9.2f}  {label}')
+    airspeed_needle(mem)
     print()
+
+
+def airspeed_needle(mem):
+    """The airspeed needle (0x6CFB0..0x6D08D): per aircraft, mph x scale clamped to
+    [min, max], then a piecewise-linear table of needle angles every `step` units."""
+    craft, mph = mem.dword(0x14AA14), mem.dword(0x1AC615)
+    if craft is None or mph is None or not 0 <= craft < 5:
+        return
+    entry = [mem.dword(0x1AC378 + 16 * craft + 4 * k) for k in range(4)]
+    table = [mem.dword(0x1AC3C8 + 56 * craft + 4 * k) for k in range(14)]
+    if None in entry or None in table:
+        return
+    low, high, step, scale = (x / 65536 for x in entry)
+    print(f'  airspeed needle (aircraft {craft}): entry 0x{0x1AC378 + 16 * craft:x} '
+          f'min {low:.2f}, max {high:.2f}, step {step:.2f}, scale {scale:.4f} '
+          f'(mph x scale: 1.609 would be km/h, 0.869 knots)')
+    print('    angles 0x{:x}: '.format(0x1AC3C8 + 56 * craft)
+          + ' '.join(f'{t / 65536:.3f}' for t in table))
+    if step <= 0:
+        return
+    v = min(max(mph / 65536 * 0x23B64 / 65536 * scale, low), high)
+    i = min(int(v / step), 12)
+    t0, t1 = table[i] / 65536, table[i + 1] / 65536
+    angle = t0 + (t1 - t0) * (v - i * step) / step
+    print(f'    dial value {v:.1f}, needle angle {angle:.3f} '
+          f'({math.degrees(angle):.1f} deg if radians)')
 
 
 def find(mem, value, tol):
