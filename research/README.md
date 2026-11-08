@@ -13,6 +13,7 @@ copy of the game files; no data is included.
 | `lg3d.py` | instruction lengths for the 3D interpreter, plus a walker that visits every branch |
 | `fu_model.py` | aircraft extractor: `fu_model.py CDROM/GENPILE/MODELRES.RES OUTDIR [ids…]` → PLY files coloured with vcolors and average texture colours (superseded by `fu_res export-models`) |
 | `le_load.py` | minimal DOS/4GW LE loader with fixups (used to find tables in `FLIGHT.EXE`) |
+| `hoops.py` | hoop courses (`HD/GENPILE/HOOPnnn.DAT`): lists every course with its ghost and how closely the ghost passes the hoops; with a course name, its high scores and hoops in game metres |
 | `dosbox_map.py` | finds `FLIGHT.EXE` in a DOSBox debugger memory dump (`MEMDUMPBIN ds:0 2000000`), works out where DOS/4GW loaded the code and data, and prints the aircraft's state (position, velocity and speed, g-load, speed along the nose) and the instrument inputs (airspeed, load, vertical speed, altitude, RPM) and the known globals (controls, control-surface struct, model parameters, world scale); `--find` searches the dump for a value and runtime addresses for breakpoints; `--exe` checks the result against the exe |
 | `flight_exe.py` | `FLIGHT.EXE` explorer on top of `le_load.py`: strings, cross-references, disassembly (`ndisasm`) and immediates by linear address, with file offsets |
 | `terr4.py` | `terr4.py TERR4.RES OUTDIR` → horizon panoramas as PNG |

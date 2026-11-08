@@ -415,7 +415,8 @@ recorded on.
   `s` was 1.5.
 - The 48 hoop ghosts are all 18 × 18 and wrap at 4608 m (2 × 3 tiles), so they fly an
   SM-sized world. Against today's SM terrain several dip up to 120 m below the ground, so
-  the hoop courses' terrain is still **unknown**.
+  the hoop courses' terrain is still **unknown**. Their courses (`HOOPnnn.DAT`, below)
+  lie along them.
 - fuview flags all of these.
 
 **In FLIGHT.EXE** (addresses as mapped by `research/le_load.py`; file offsets in
@@ -436,12 +437,68 @@ brackets):
 | `0x779D3`, `0x77CCE` | `0xEA277`, `0xEA572` | `record.tst`; "RECORDING::load Could not open lesson" |
 | `0x78E3C`, `0x78E54` | `0xEB6E0`, `0xEB6F8` | debug prints "HEader! Where =" and "REntry!" |
 
+## Hoop courses: `HD/GENPILE/HOOPnnn.DAT` — mostly known
+
+48 courses of hoops to fly through, each with its ghost `HOOPnnnG.REC` (a recording, see
+above). `research/hoops.py` lists them and checks them against their ghosts.
+
+- **Names:** `nnn` is the course number in **octal**: the loader (`0x49143`) writes the
+  number's bits 6–8, 3–5 and 0–2 as three digits into `hoopxxx.dat` (`0x1314D8`, in
+  `genpile\`). The files are courses 0–11, 64–75, 128–139 and 192–203 (HOOP000–013,
+  100–113, 200–213, 300–313): four groups of twelve, generally growing longer (5 to 44 hoops)
+  within a group. The ghost is `x.rec` appended to the same name (`0x1314F4`);
+  `hoopcur.rec` (`0x1314FC`) is presumably the run being flown.
+- **Ground:** like their ghosts, the courses are laid out on an SM-sized world (the 3×3
+  tiles around the airfield, repeating every 2 × 2304 m); the ghosts' areas are
+  Springfield (28), Sugarloaf (11) and Sky Bryce (9).
+- **Layout,** as the loader reads it (`0x491DE`–`0x492B1`; `0xBE32B` reads):
+
+  | offset | size | what |
+  |---|---|---|
+  | 0x00 | 5 × 20 | high scores, best first: four split times (16.16 s, at each quarter of the course; the last is the total) and the number of hoops missed (i32) |
+  | 0x64 | 5 × 20 | the pilots' names (e.g. "Dfan", "Moose", "Steve II", "R'Q'L", "Xemu") |
+  | 0xC8 | 5 × 4 | their aircraft: 6 + 16 × aircraft (0 Extra … 4 Grob) |
+  | 0xDC | 0x24 | course header: +0 hoop count (i16); the rest are pointers, replaced when loaded |
+  | 0x100 | 0x34 | not yet known (small 16.16 values, then e.g. 351.8, −646.9, 785.6, 90, 1) |
+  | 0x134 | count × 0x44 | the hoops |
+
+  The first high score is the ghost's: its aircraft, and split times that match the
+  ghost passing those hoops (e.g. HOOP003's 8.80, 17.36, 25.82, 34.12 s after hoops 4, 7,
+  10 and 13).
+- **A hoop** (0x44 bytes, read as 0x10 + 0xC + 0x24 + 2 + 2):
+
+  | offset | what |
+  |---|---|
+  | +0 | byte: bits 0–5 the kind (1 in most hoops; 1 sets ±45° and a 1/8 larger ring, anything else ±54°), bit 6 a pulsing hoop |
+  | +1 | byte: radius, in texels (3 m): usually 8 (24 m), up to 32 in the first courses |
+  | +2 | byte: colour |
+  | +3 | the rest of the in-memory header (+4 i16 is used as an index), not meaningful in the file |
+  | +0x10 | position: x east, y **south**, z up (16.16 texels, so × 3 for metres) |
+  | +0x1C | 3×3 matrix (16.16): row 0 points back against the direction of flight (the ring's axis); rows 1 and 2 are roughly the aircraft's right and up when the hoop was placed, negated and as is. Some matrices have determinant −1, and many a uniform scale of 0.8–1.0 |
+  | +0x40 | i16, i16: how many times x and y wrapped around the 1536-texel world. Position + wraps × 1536 continues the course without jumps |
+
+  In game metres, as the recordings use them: (x + wraps_x × 1536) × 3,
+  −(y + wraps_y × 1536) × 3, z × 3.
+- **Against the ghosts:** all 922 hoops lie on their ghost's path, median 7 m to the side
+  and 4 m in height; 94% within the radius (the rest mostly because the ghost is sampled
+  every ~15 m).
+- **Drawing** (`0x47A84`): six triangular pyramids around the ring, pointing inwards
+  (`0x47864` builds one: four triangles). The first loop turns by the kind's three angles
+  about the ring's axis (−54°, 0°, +54°, from the table at `0x4781C`), the second by the same
+  plus 180°. The pyramids' size is 1.5 texels for a pulsing hoop, else radius / 8 + 0.5
+  (`0x47AE7`). `0x49730` gives the radius (+1, and for a pulsing hoop a triangle wave over
+  time, at least 1); `0x497AC` the colour: for the next hoop one pyramid cycles through
+  the six (`5 − (time >> 14) mod 6`), else the hoop's colour. Below about 4 pixels a hoop
+  is drawn as a point (`0x47B55`). The red/green/blue wireframe arrow seen in the game
+  points to the next hoop.
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
 - `FBO*.RES` — hangar scenes.
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
+- `GENPILE/HOOP*.DAT` — hoop courses, see above.
 - `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
 ## FLIGHT.EXE
