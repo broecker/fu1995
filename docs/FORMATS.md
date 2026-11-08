@@ -187,6 +187,8 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x76E2E`–`0x76E8B` | playback writes them back |
   | `0x76DE6`–`0x76E23` | playback recomputes the load: `[0x1ACA95]` = (acceleration + (0, 0, 9.8)) · the sample's up axis (its rotation's third row, at +0x28). The acceleration `[0x1ACD44]`… comes from the samples' velocities over time and is zeroed at the start (`0x76BEF`). 0x9CCCC is 9.8 in 16.16 |
   | `0x4FC60` | `[0x1ACA95]` × 0x1A1F (1/9.8): the load in g, probably for the g-meter |
+  | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0` |
+  | `0x55210` | airspeed for the instructor ("PERFECT airspeed", `0x5FAD8`): the integer part of the 16.16 value at `[[obj + 0x63] + 0x58C]`, a structure reached through a pointer, not a fixed address |
 
 
 - To collect all geometry, walk every branch: both sortnorm halves, the jnorm target and

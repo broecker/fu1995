@@ -30,8 +30,13 @@ Options:
   --breakpoints     print runtime addresses of useful code locations for BP
   --diff            with --exe: list the code ranges that differ from the exe (code
                     the game changed at run time, and selector fixups)
+  --find V[:TOL]    search the whole dump for 16.16 values within TOL of V (default
+                    0.5), at any byte offset outside the code; e.g. --find 160:2 for
+                    an airspeed of about 160. Prints our address where it lies in the
+                    exe's data
 """
 import argparse
+import math
 import os
 import struct
 import sys
@@ -112,6 +117,58 @@ class Memory:
         return struct.unpack_from('<i', self.dump, at)[0]
 
 
+def state(mem):
+    """The aircraft's state: what the recorder samples, and the load."""
+    def fix3(addr):
+        v = [mem.dword(addr + 4 * k) for k in range(3)]
+        return None if None in v else [x / 65536 for x in v]
+    pos, vel = fix3(0x156BC8), fix3(0x156BD4)
+    load = mem.dword(0x1ACA95)
+    print('aircraft state (what the recorder samples; metres, x east, y north, z up):')
+    if pos:
+        print(f'  0x156bc8 position   ({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}) m  '
+              f'(the recorder subtracts [0x1acd58] from z)')
+    if vel:
+        speed = math.sqrt(sum(c * c for c in vel))
+        print(f'  0x156bd4 velocity   ({vel[0]:.2f}, {vel[1]:.2f}, {vel[2]:.2f}) m/s')
+        print(f'           speed      {speed:.1f} m/s = {speed * 3.6:.0f} km/h = '
+              f'{speed * 1.94384:.0f} kn (over the ground: airspeed unless there '
+              f'is wind)')
+        print(f'           vertical   {vel[2]:+.1f} m/s = {vel[2] * 196.85:+.0f} ft/min')
+    if load is not None:
+        print(f'  0x1aca95 load       {load / 65536:.2f} m/s^2 along the up axis = '
+              f'{load / 65536 / 9.8:.2f} g')
+    print()
+
+
+def find(mem, value, tol):
+    """Byte offsets (any alignment, outside the code) whose 16.16 dword is within tol
+    of value."""
+    import numpy as np
+    raw = np.frombuffer(mem.dump, dtype=np.uint8)
+    lo, hi = round((value - tol) * 65536), round((value + tol) * 65536)
+    hits = []
+    for align in range(4):
+        n = (len(raw) - align) // 4
+        v = raw[align:align + 4 * n].view('<i4')
+        idx = np.nonzero((v >= lo) & (v <= hi))[0]
+        hits.extend(int(align + 4 * i) for i in idx)
+    # Skip the code object: a variable won't live there, and byte patterns in
+    # instructions match by chance.
+    c0 = CODE_BASE + mem.code_shift - mem.base
+    c1 = CODE_END + mem.code_shift - mem.base
+    return sorted(h for h in hits if not c0 <= h < c1)
+
+
+def ours(mem, linear):
+    """Our address for a runtime one, if it lies in the exe's code or data."""
+    for base, end, shift in ((CODE_BASE, CODE_END, mem.code_shift),
+                             (DATA_BASE, DATA_END, mem.data_shift)):
+        if base <= linear - shift < end:
+            return linear - shift
+    return None
+
+
 def show(value, kind):
     if value is None:
         return 'outside the dump'
@@ -168,6 +225,9 @@ def main():
     ap.add_argument('--read', action='append', default=[], type=parse_read)
     ap.add_argument('--breakpoints', action='store_true')
     ap.add_argument('--diff', action='store_true')
+    ap.add_argument('--find', action='append', default=[],
+                    type=lambda s: (float(s.partition(':')[0]),
+                                    float(s.partition(':')[2] or 0.5)))
     a = ap.parse_args()
 
     dump = open(a.dump, 'rb').read()
@@ -194,11 +254,23 @@ def main():
                 print(f'  {s_:#08x}..{e_:#08x} ({e_ - s_:4d} bytes)  '
                       f'now {mem.dump[at:at + min(e_ - s_, 16)].hex(" ")}')
     print()
+    state(mem)
     for addr, n, kind, label in GLOBALS:
         rt = mem.runtime(addr)
         print(f'{addr:#08x} -> {rt:#010x}  {label}')
         for k in range(n):
             print(f'    [{k}] {show(mem.dword(addr + 4 * k), kind)}')
+    for value, tol in a.find:
+        hits = find(mem, value, tol)
+        print(f'\n16.16 values within {tol} of {value}: {len(hits)}')
+        for h in hits[:200]:
+            lin = mem.base + h
+            o = ours(mem, lin)
+            where = f'ours {o:#08x}' if o is not None else 'heap / outside the exe'
+            v = struct.unpack_from('<i', mem.dump, h)[0] / 65536
+            print(f'  {lin:#010x}  {v:10.4f}   {where}')
+        if len(hits) > 200:
+            print(f'  ... {len(hits) - 200} more; narrow the tolerance')
     for addr, n in a.read:
         print(f'{addr:#08x} -> {mem.runtime(addr):#010x}')
         for k in range(n):
