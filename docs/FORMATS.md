@@ -180,9 +180,9 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0xC2BD8` | op 40: sets up the part's frame (`call 0x9CFB5`), loads the **low 16 bits** of parameter `[ebp+2]` (`mov bx, [idx·4 + 0x140094]`), rotates about x (`call 0x9C9B8`), runs the nested program |
   | `0xC2C11` | op 41: the same frame, then the full 32-bit parameter, subtracted from the viewer's position in object space (`[0x13B11E]`): the part moves by +parameter along its local x |
   | `0xC2B5A`, `0xC2BAE`, `0xC2B84` | ops 16, 17, 18 (System Shock's `icall_p`, `icall_b`, `icall_h`): call a sub-object turned by an angle parameter in pitch, bank or heading (`0x9C9B8`, `0x9CD02`, `0x9C80F`). Op 40 uses the pitch routine, i.e. it turns about x. Not used by the aircraft |
-  | `0x67850` | draw aircraft *n* = id − 0x1A90 (callers `0x19211`, `0x29085`, `0x4B7A6`). If the glider (`[0x14AA14]` = 4): 10 parameters; else 6 |
+  | `0x67850` | draw aircraft *n* = id − 0x1A90 (callers `0x19211`, `0x29085`, `0x4B7A6`). If the glider (`[0x14AA14]`, the current aircraft 0–4, is 4): 10 parameters; else 6 |
   | `0x679C8` | another aircraft draw (one caller, `0x369FF`) that divides every control by 6 |
-  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 the glider's airbrake from `[0x18A194]`, +0x1C the wing-bend value |
+  | `0x116F8` | fills the struct at `0x1AAA18` from the flight model: +0 `[0x18A198]` (aileron), +4 its negative, +8 `[0x18A19C]` (elevator), +0xC `[0x18A190]` (rudder), +0x10 for the glider its airbrake from `[0x18A194]`, else `[0x1896B0]` (where playback stores RPM / 9.51: probably engine speed in rad/s), +0x1C the wing-bend value |
   | `0x76489`–`0x764C9` | the recorder writes `[0x18A19C]`, `[0x18A198]`, `[0x18A190]` to sample offsets 64, 68 and 72, and to 76 the glider's lever `[0x18A194]` or else the engine RPM (`call 0x4FCE4`) |
   | `0x76E2E`–`0x76E8B` | playback writes them back |
 
@@ -362,7 +362,7 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 | 16…48 | 3×3 rotation, row by row: the aircraft's **right**, **forward** and **up** axes in world coordinates (forward agrees with the velocity to cos 0.996). The rows are stored about 1.6% short of unit length |
 | 52, 56, 60 | velocity in m/s (agrees with the change in position) |
 | 64, 68, 72 | elevator, aileron and rudder, as the flight model has them (`[0x18A19C]`, `[0x18A198]`, `[0x18A190]`): > 0 pitches up, rolls left, yaws left. In steps of 1/500; recorded up to about 0.7, 0.26 and 0.9. They drive the control surfaces (Moving parts) |
-| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing. For the glider, the airbrake lever instead: 127 = closed, 0 = fully out |
+| 76 | engine RPM: 0 → about 2400 on the take-off roll, 2600–2900 in aerobatics, back to idle after landing. For the glider, the airbrake lever `[0x18A194]` instead: 127 = closed, 0 = fully out. For powered aircraft the same global held 60.0 in flight, so it is probably the throttle lever, which the glider uses for its airbrakes |
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
@@ -422,6 +422,14 @@ brackets):
   selector (`MEMDUMPBIN ds:0 2000000`), then run `research/dosbox_map.py MEMDUMP.BIN`. It
   finds where DOS/4GW loaded the code and data (by the world-scale setup at `0x6021C`),
   prints the known globals, and with `--breakpoints` the runtime addresses of useful code.
+  - In one DOSBox session (Decathlon, in flight) DOS/4GW put the code at `0x22D000` and
+    the data at `0x331000`: shifts of `0x21D000` and `0x201000`, different for the two
+    objects. The scale read 3.0 and `[0x14AA14]` 1 (the Decathlon); a session with the Pitts
+    read 2. The parameter table
+    held elevator / 6 (`0x300` for `0x1200`).
+  - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
+    fixups (only 13 in the code object), so the game changes some of its code at run time;
+    `--diff` lists where.
 - `research/flight_exe.py` lists strings, cross-references (code that mentions an address)
   and disassembly (via `ndisasm`) by linear address, with file offsets.
 - Object 1 (code) is based at `0x10000` and object 3 (data) at `0x130000`. Their pages
