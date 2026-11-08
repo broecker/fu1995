@@ -424,7 +424,8 @@ brackets):
   prints the known globals, and with `--breakpoints` the runtime addresses of useful code.
   - In one DOSBox session (Decathlon, in flight) DOS/4GW put the code at `0x22D000` and
     the data at `0x331000`: shifts of `0x21D000` and `0x201000`, different for the two
-    objects. The scale read 3.0 and `[0x14AA14]` 1 (the Decathlon). The parameter table
+    objects. The scale read 3.0 and `[0x14AA14]` 1 (the Decathlon); a session with the Pitts
+    read 2. The parameter table
     held elevator / 6 (`0x300` for `0x1200`).
   - 99.91% of the code matched the exe. The ~1000 differing bytes are not the selector
     fixups (only 13 in the code object), so the game changes some of its code at run time;
