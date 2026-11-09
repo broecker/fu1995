@@ -44,6 +44,28 @@ if(FUVIEW_WITH_SDL)
     target_link_libraries(fuview_imgui PUBLIC SDL2::SDL2)
 endif()
 
+# glm for vectors and matrices, in the format readers as well as the viewer. gfx1993 uses
+# the same release and looks for it the same way; declared here first, so both share one
+# copy. fuview_glm carries its headers (as system headers) without gfx1993, so the
+# readers and tools still build without the renderer.
+find_package(glm CONFIG QUIET)
+if(NOT glm_FOUND)
+    FetchContent_Declare(glm
+        GIT_REPOSITORY https://github.com/g-truc/glm.git
+        GIT_TAG        1.0.1
+        GIT_SHALLOW    TRUE)
+    FetchContent_MakeAvailable(glm)
+endif()
+add_library(fuview_glm INTERFACE)
+# The gtx extensions (ray-triangle intersection, vector rotation) need this; gfx1993 sets
+# it too.
+target_compile_definitions(fuview_glm INTERFACE GLM_ENABLE_EXPERIMENTAL)
+if(DEFINED glm_SOURCE_DIR)
+    target_include_directories(fuview_glm SYSTEM INTERFACE ${glm_SOURCE_DIR})
+else()
+    target_link_libraries(fuview_glm INTERFACE glm::glm)
+endif()
+
 # A viewer doesn't need gfx1993's Tracy profiling zones (an always-on Tracy client also
 # buffers every event in memory until a profiler connects).
 set(GFX1993_ENABLE_TRACY OFF CACHE BOOL "" FORCE)

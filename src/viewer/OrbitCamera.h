@@ -36,8 +36,7 @@ struct OrbitCamera {
   // Centres the box and picks the distance at which all its corners stay in
   // view while orbiting at the current pitch (sampled every 15 degrees of yaw).
   void frame(const Bounds &b, float aspect) {
-    const Vec3 c = b.center();
-    target = {c.x, c.y, c.z};
+    target = b.center();
     sceneRadius = std::max(b.radius(), 0.01f);
     const float tanV = std::tan(glm::radians(fovY) * 0.5f),
                 tanH = tanV * aspect;

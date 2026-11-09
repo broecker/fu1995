@@ -485,9 +485,7 @@ void ViewerPanel::recordings(Viewer &v) {
   }
 
   const RecordingSample &s = r.now;
-  const float speed =
-      std::sqrt(s.velocity.x * s.velocity.x + s.velocity.y * s.velocity.y +
-                s.velocity.z * s.velocity.z);
+  const float speed = glm::length(s.velocity);
   ImGui::Text("%s", aircraftName(r.track.aircraft));
   if (r.course) {
     const HoopScore &best = r.course->scores[0];

@@ -1,5 +1,6 @@
 # Format readers, mesh/image types and exporters. Deliberately independent of gfx1993 so
-# the extraction tools build and run without any renderer.
+# the extraction tools build and run without any renderer; glm (header-only) does the
+# vector maths.
 add_library(fuview_core STATIC
     IsoImage.cpp
     Lzw.cpp
@@ -15,4 +16,5 @@ add_library(fuview_core STATIC
     FuCockpit.cpp
 )
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(fuview_core PUBLIC fuview_glm)
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)

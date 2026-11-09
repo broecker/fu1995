@@ -73,7 +73,7 @@ struct Replay {
   bool showTrack = true, showAircraft = true;
   bool animate = true; // move the control surfaces as recorded
   std::shared_ptr<const ModelRig> rig;
-  std::vector<Vec3> actorRest; // the aircraft's vertices, surfaces neutral
+  std::vector<glm::vec3> actorRest; // the aircraft's vertices, surfaces neutral
   Mesh actorMesh;              // the exterior model, to switch back to
 
   // First person: the camera at the pilot's eye, the cockpit model (0x1a95 +
@@ -83,7 +83,8 @@ struct Replay {
   bool trackOutside = true;  // showTrack before entering the cockpit
   Mesh cockpitMesh;
   std::shared_ptr<const ModelRig> cockpitRig;
-  Vec3 eyeOffset; // the cockpit model's origin in the exterior (viewer axes)
+  glm::vec3 eyeOffset{
+      0.f}; // the cockpit model's origin in the exterior (viewer axes)
   float eyeHeight = 0.35f; // the eye above that origin (m); estimated
   // The instrument panel: its texture in the cockpit mesh, repainted with the
   // needles every frame from a clean copy.
@@ -100,7 +101,7 @@ struct Replay {
   std::optional<YawString> yawString;
   bool showString = true;
   int stringSegments = 5;        // 1: a straight line, as in the game
-  std::vector<Vec3> cockpitRest; // the cockpit model's own vertices
+  std::vector<glm::vec3> cockpitRest; // the cockpit model's own vertices
   size_t stringVertex = 0;
   glm::vec3 stringFlow{0, 0, 1}, stringFlowVelocity{0.f};
   float slip = 0; // degrees: the airflow at the string from the right
@@ -119,7 +120,7 @@ struct Replay {
   std::optional<float> clearance; // above the ground under it (m)
   // The area the track's world points were made for.
   const TerrainArea *builtFor = nullptr;
-  Vec3 origin; // of the recording in the area (game metres)
+  glm::vec3 origin{0.f}; // of the recording in the area (game metres)
   std::vector<glm::vec3> world;
 
   // The hoop course a ghost flies (HOOPnnnG.REC), aligned with the track.
@@ -218,7 +219,7 @@ struct Viewer {
     camera.frame(item().bounds(), static_cast<float>(args.width) /
                                       static_cast<float>(args.height));
     if (args.lookAtAirfield && item().area && item().area->airfieldTile >= 0) {
-      const Vec3 c =
+      const glm::vec3 c =
           item().area->tiles[item().area->airfieldTile].bounds.center();
       camera.target = {c.x, groundAt({c.x, 0, c.z}).value_or(c.y), c.z};
     } else if (args.lookAt) {
@@ -309,7 +310,7 @@ struct Viewer {
   // Lays the slip string along the airflow at it (damped over dt) and adds
   // its ribbon, facing the eye (cockpit model coordinates), to positions.
   void appendString(Replay &r, float dt, const glm::vec3 &eye,
-                    std::vector<Vec3> &positions);
+                    std::vector<glm::vec3> &positions);
   // Builds the course's hoops in the area, the next one marked as the game
   // does; only when that changes (or a hoop pulses).
   void updateHoops(Replay &r, const TerrainArea &area);
@@ -355,10 +356,7 @@ struct Viewer {
       std::snprintf(buf, sizeof buf, "; %s at %.1f s: %.0f m up, %.0f km/h",
                     replay->name.c_str(), replay->time,
                     replay->clearance.value_or(replay->now.position.z),
-                    std::sqrt(replay->now.velocity.x * replay->now.velocity.x +
-                              replay->now.velocity.y * replay->now.velocity.y +
-                              replay->now.velocity.z * replay->now.velocity.z) *
-                        3.6f);
+                    glm::length(replay->now.velocity) * 3.6f);
       line += buf;
       if (replay->course) {
         const int n = static_cast<int>(replay->course->hoops.size());

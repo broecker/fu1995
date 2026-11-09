@@ -400,8 +400,8 @@ int cmdExportTrack(const std::string &data, const std::string &file,
     std::fprintf(f, "%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f", s.time, s.position.x,
                  s.position.y, s.position.z, s.velocity.x, s.velocity.y,
                  s.velocity.z);
-    for (const Vec3 &a : s.axes)
-      std::fprintf(f, ",%.5f,%.5f,%.5f", a.x, a.y, a.z);
+    for (int a = 0; a < 3; ++a)
+      std::fprintf(f, ",%.5f,%.5f,%.5f", s.axes[a].x, s.axes[a].y, s.axes[a].z);
     std::fprintf(f, ",%.4f,%.4f,%.4f,%.1f\n", s.controls[0], s.controls[1],
                  s.controls[2], s.rpm);
   }

@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+#include <glm/ext/vector_relational.hpp>
+#include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
+
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
@@ -46,12 +50,8 @@ bool near(float a, float b) { return std::abs(a - b) < 1e-4f; }
 bool near(float a, float b, float tolerance) {
   return std::abs(a - b) < tolerance;
 }
-bool near(const Vec3 &a, Vec3 b) {
-  return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
-}
-bool near(const Vec3 &a, Vec3 b, float tolerance) {
-  return near(a.x, b.x, tolerance) && near(a.y, b.y, tolerance) &&
-         near(a.z, b.z, tolerance);
+bool near(const glm::vec3 &a, glm::vec3 b, float tolerance = 1e-4f) {
+  return glm::all(glm::equal(a, b, tolerance));
 }
 
 // Little-endian byte writer.
@@ -641,10 +641,8 @@ void testHoops() {
   CHECK(m.positions.size() == 24 && m.triangles.size() == 24);
   if (m.positions.size() != 24) return;
   auto dist = [&](size_t i) {
-    const Vec3 d{m.positions[i].x - h.position.x,
-                 m.positions[i].y - h.position.y,
-                 m.positions[i].z - h.position.z};
-    return std::sqrt(d.y * d.y + d.z * d.z) / 3.f; // texels, off the axis
+    const glm::vec3 d = m.positions[i] - h.position;
+    return glm::length(glm::vec2(d.y, d.z)) / 3.f; // texels, off the axis
   };
   CHECK(near(dist(0), 2 * 9.f - 2 * 1.5f, 1e-3f));
   CHECK(std::abs(m.positions[0].x - h.position.x) < 1e-3f);
@@ -652,7 +650,7 @@ void testHoops() {
   CHECK(m.triangles[8].color == pal[51]); // pyramid 2 highlighted
   // A pulse scales the ring, not the pyramids.
   const Mesh half = hoopMesh(h, pal, 21, -1, 0.5f);
-  const Vec3 apex = half.positions[0];
+  const glm::vec3 apex = half.positions[0];
   CHECK(near(std::hypot(apex.y - h.position.y, apex.z - h.position.z) / 3.f,
              9.f - 3.f, 1e-3f));
 
@@ -761,10 +759,12 @@ void testYawString() {
   s.anchor = {0, 0.416f, -0.68f}; // 2 cm above the surface there
   s.length = 0.1f;
   auto top = [](float z) { return 0.6f + 0.3f * z; };
-  s.canopy = {{Vec3{-1, top(-2), -2}, Vec3{1, top(-2), -2}, Vec3{1, top(2), 2}},
-              {Vec3{-1, top(-2), -2}, Vec3{1, top(2), 2}, Vec3{-1, top(2), 2}}};
+  s.canopy = {{glm::vec3{-1, top(-2), -2}, glm::vec3{1, top(-2), -2},
+               glm::vec3{1, top(2), 2}},
+              {glm::vec3{-1, top(-2), -2}, glm::vec3{1, top(2), 2},
+               glm::vec3{-1, top(2), 2}}};
   float h = 0;
-  Vec3 n;
+  glm::vec3 n{0.f};
   CHECK(s.surface(0, -0.68f, h, n) && near(h, top(-0.68f), 1e-5f));
   CHECK(n.y > 0.9f && n.z < 0); // out and forward
   CHECK(!s.surface(3, 0, h, n));
@@ -772,16 +772,13 @@ void testYawString() {
   // Air straight aft: along the centre line, up the slope, 2 cm above it.
   auto points = s.lay({0, 0, 1}, 5);
   CHECK(points.size() == 6);
-  const Vec3 end = points.back();
+  const glm::vec3 end = points.back();
   CHECK(near(points[0], s.anchor));
   CHECK(std::abs(end.x) < 1e-5f && end.z > s.anchor.z + 0.09f);
   CHECK(near(end.y, top(end.z) + 0.02f, 1e-4f));
   float length = 0;
-  for (size_t i = 1; i < points.size(); ++i) {
-    const Vec3 d{points[i].x - points[i - 1].x, points[i].y - points[i - 1].y,
-                 points[i].z - points[i - 1].z};
-    length += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-  }
+  for (size_t i = 1; i < points.size(); ++i)
+    length += glm::distance(points[i], points[i - 1]);
   CHECK(near(length, 0.1f, 2e-3f));
   // Air from the right (x > 0 is right): the string blows to the left.
   points = s.lay({-0.3f, 0, 1}, 5);
@@ -826,9 +823,9 @@ void testArea() {
     const int n = 64 / (1 << lod) + 1;
     bool same = true;
     for (int j = 0; j < n; ++j) {
-      const Vec3 &l =
+      const glm::vec3 &l =
           a.tiles[0].lods[lod].positions[static_cast<size_t>(j) * n + (n - 1)];
-      const Vec3 &r =
+      const glm::vec3 &r =
           a.tiles[1].lods[lod].positions[static_cast<size_t>(j) * n];
       same = same && near(l, r);
     }
@@ -868,8 +865,8 @@ void testArea() {
   // Level selection: full detail inside the distance, one level coarser per
   // doubling.
   Bounds box;
-  box.extend(Vec3{0, 0, 0});
-  box.extend(Vec3{10, 10, 10});
+  box.extend(glm::vec3{0, 0, 0});
+  box.extend(glm::vec3{10, 10, 10});
   CHECK(selectLod(box, {5, 5, 5}, 10.f, 3) == 0);
   CHECK(selectLod(box, {10 + 9.f, 5, 5}, 10.f, 3) == 0);
   CHECK(selectLod(box, {10 + 15.f, 5, 5}, 10.f, 3) == 1);
@@ -959,7 +956,7 @@ void testRecording() {
       RecordingSample smp;
       smp.time = 0.25f * i;
       smp.velocity = {50.f, 0.f, kGameGravity * smp.time};
-      smp.axes = {Vec3{0, -1, 0}, Vec3{1, 0, 0}, Vec3{0, 0, 1}};
+      smp.axes = {glm::vec3{0, -1, 0}, glm::vec3{1, 0, 0}, glm::vec3{0, 0, 1}};
       pull.samples.push_back(smp);
     }
     pull.computeLoads();
@@ -1088,7 +1085,7 @@ void testGameData() {
     if (big.altimeter && copy.altimeter) {
       // Both start positions lie on the same flat runway, in both files.
       const StartPosition &p = info->starts[1];
-      const Vec3 q = gameToArea(big, {p.x, p.y, 0.f});
+      const glm::vec3 q = gameToArea(big, {p.x, p.y, 0.f});
       const auto other = big.heightAt(q.x, q.z);
       CHECK(other && near(*other, big.altimeter->referenceGround));
       CHECK(near(copy.altimeter->referenceGround,
@@ -1157,7 +1154,7 @@ void testGameData() {
               (edge < 0 || m.mesh.positions[i].z > m.mesh.positions[edge].z))
             edge = static_cast<int>(i);
         if (edge < 0) continue;
-        const Vec3 from = m.mesh.positions[edge], to = posed[edge];
+        const glm::vec3 from = m.mesh.positions[edge], to = posed[edge];
         if (control == 0) CHECK(to.y > from.y + 0.01f);
         if (control == 1) // left wing (x < 0) up, right wing down
           CHECK(from.x < 0 ? to.y > from.y + 0.01f : to.y < from.y - 0.01f);
@@ -1193,7 +1190,7 @@ void testGameData() {
       // exterior's canopy, a few centimetres off.
       CHECK(near(slip->anchor, {0.01f, 0.38f, -0.681f}, 0.01f));
       float h = 0;
-      Vec3 n;
+      glm::vec3 n{0.f};
       CHECK(slip->surface(slip->anchor.x, slip->anchor.z, h, n) &&
             std::abs(h - slip->anchor.y) < 0.06f);
       const auto points = slip->lay({0, 0, 1}, 5);
@@ -1259,7 +1256,7 @@ void testGameData() {
                      loads.end());
     const float median = loads[loads.size() / 2] / kGameGravity;
     CHECK(median > 0.9f && median < 1.1f);
-    const Vec3 p = gameToArea(a, r.samples.front().position);
+    const glm::vec3 p = gameToArea(a, r.samples.front().position);
     const auto ground = a.heightAt(p.x, p.z);
     CHECK(ground && std::abs(p.y - *ground) < 2.f);
     if (ground)
@@ -1283,10 +1280,7 @@ void testGameData() {
     for (const Hoop &h : c.hoops) {
       float best = 1e9f;
       for (const auto &smp : g.samples) {
-        const float dx = smp.position.x - h.position.x,
-                    dy = smp.position.y - h.position.y,
-                    dz = smp.position.z - h.position.z;
-        best = std::min(best, std::sqrt(dx * dx + dy * dy + dz * dz));
+        best = std::min(best, glm::distance(smp.position, h.position));
       }
       misses.push_back(best);
     }

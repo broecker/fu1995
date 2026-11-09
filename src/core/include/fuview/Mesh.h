@@ -9,11 +9,10 @@
 #include <string>
 #include <vector>
 
-namespace fu93::fuview {
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
-struct Vec3 {
-  float x = 0, y = 0, z = 0;
-};
+namespace fu93::fuview {
 
 struct Rgba {
   uint8_t r = 255, g = 255, b = 255, a = 255;
@@ -40,7 +39,7 @@ void writePpm(const Image &img, const std::string &path);
 // Writes PNG or PPM depending on the file extension.
 void writeImage(const Image &img, const std::string &path);
 
-using Uv = std::array<float, 2>; // texture coordinates, (0,0) = top-left texel
+using Uv = glm::vec2; // texture coordinates, (0,0) = top-left texel
 
 // A surface: a flat colour, or a texture (whose average colour is stored in
 // `color` so exporters and untextured views still look right).
@@ -63,26 +62,24 @@ struct Line {
 };
 
 struct Bounds {
-  Vec3 min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f};
+  glm::vec3 min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f};
   bool valid() const { return min.x <= max.x; }
-  Vec3 center() const {
-    return {(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2};
-  }
+  glm::vec3 center() const { return (min + max) * 0.5f; }
   float radius() const;
-  void extend(const Vec3 &p);
+  void extend(const glm::vec3 &p);
   void extend(const Bounds &b);
 };
 
 struct Mesh {
   std::string name;
-  std::vector<Vec3> positions;
+  std::vector<glm::vec3> positions;
   std::vector<Rgba> vertexColors; // optional: empty, or one per position
   std::vector<Triangle> triangles;
   std::vector<Line> lines; // wireframe-only models use these
   std::vector<Material> materials;
 
   bool textured() const;
-  uint32_t addVertex(const Vec3 &p);
+  uint32_t addVertex(const glm::vec3 &p);
   // Adds a convex polygon (fan-triangulated) with a flat colour.
   void addPolygon(std::span<const uint32_t> indices, Rgba color);
   void addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color);

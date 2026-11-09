@@ -4,6 +4,14 @@
 #include <cmath>
 #include <cstdio>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtx/intersect.hpp>
+#include <glm/gtx/rotate_vector.hpp>
+#include <glm/mat2x2.hpp>
+#include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
+
 namespace fu93::fuview {
 namespace {
 
@@ -120,46 +128,39 @@ std::array<CockpitPanel, 5> makePanels() {
   return p;
 }
 
-struct Point {
-  float x, y;
-};
+using Point = glm::vec2;
 
 // A point given on the undistorted dial (x right, y up, radius 1), turned
 // clockwise by `degrees`, in texels.
 Point onDial(const Dial &d, float x, float y, float degrees) {
-  const float t = degrees * 3.14159265f / 180.f, c = std::cos(t),
-              s = std::sin(t);
-  const float u = x * c + y * s, v = -x * s + y * c; // clockwise
-  return {d.centre[0] + u * d.three[0] + v * d.twelve[0],
-          d.centre[1] + u * d.three[1] + v * d.twelve[1]};
+  const glm::vec2 turned = glm::rotate(glm::vec2(x, y), -glm::radians(degrees));
+  return d.centre + glm::mat2(d.three, d.twelve) * turned;
 }
 
 // Fills a convex polygon, 4x4 samples per texel for smooth edges.
 void fill(Image &img, std::span<const Point> poly, Rgba colour) {
-  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  Point lo{1e30f}, hi{-1e30f};
   for (const Point &p : poly) {
-    x0 = std::min(x0, p.x), x1 = std::max(x1, p.x);
-    y0 = std::min(y0, p.y), y1 = std::max(y1, p.y);
+    lo = glm::min(lo, p);
+    hi = glm::max(hi, p);
   }
   // The polygon's winding, so inside means the same side of every edge.
   float area = 0;
-  for (size_t i = 0; i < poly.size(); ++i) {
-    const Point &a = poly[i], &b = poly[(i + 1) % poly.size()];
-    area += a.x * b.y - b.x * a.y;
-  }
+  for (size_t i = 0; i < poly.size(); ++i)
+    area += glm::determinant(glm::mat2(poly[i], poly[(i + 1) % poly.size()]));
   const float sign = area < 0 ? -1.f : 1.f;
   auto inside = [&](float x, float y) {
     for (size_t i = 0; i < poly.size(); ++i) {
       const Point &a = poly[i], &b = poly[(i + 1) % poly.size()];
-      if (sign * ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) < 0)
+      if (sign * glm::determinant(glm::mat2(b - a, Point(x, y) - a)) < 0)
         return false;
     }
     return true;
   };
-  const int ix0 = std::max(0, static_cast<int>(std::floor(x0))),
-            iy0 = std::max(0, static_cast<int>(std::floor(y0))),
-            ix1 = std::min(img.width - 1, static_cast<int>(std::ceil(x1))),
-            iy1 = std::min(img.height - 1, static_cast<int>(std::ceil(y1)));
+  const int ix0 = std::max(0, static_cast<int>(std::floor(lo.x))),
+            iy0 = std::max(0, static_cast<int>(std::floor(lo.y))),
+            ix1 = std::min(img.width - 1, static_cast<int>(std::ceil(hi.x))),
+            iy1 = std::min(img.height - 1, static_cast<int>(std::ceil(hi.y)));
   for (int y = iy0; y <= iy1; ++y)
     for (int x = ix0; x <= ix1; ++x) {
       int hits = 0;
@@ -190,8 +191,7 @@ void needle(Image &img, const Dial &d, float degrees, float length, float width,
 void hub(Image &img, const Dial &d, float radius, Rgba colour) {
   Point poly[16];
   for (int i = 0; i < 16; ++i) {
-    const float t = i * 2 * 3.14159265f / 16;
-    poly[i] = onDial(d, radius * std::cos(t), radius * std::sin(t), 0);
+    poly[i] = onDial(d, radius, 0, i * 360.f / 16);
   }
   fill(img, poly, colour);
 }
@@ -290,62 +290,43 @@ void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
   }
 }
 
-namespace {
-
-Vec3 sub(const Vec3 &a, const Vec3 &b) {
-  return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-Vec3 add(const Vec3 &a, const Vec3 &b) {
-  return {a.x + b.x, a.y + b.y, a.z + b.z};
-}
-Vec3 mul(const Vec3 &a, float k) { return {a.x * k, a.y * k, a.z * k}; }
-float dot(const Vec3 &a, const Vec3 &b) {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-Vec3 cross(const Vec3 &a, const Vec3 &b) {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-Vec3 unit(const Vec3 &a) {
-  const float l = std::sqrt(dot(a, a));
-  return l > 0 ? mul(a, 1.f / l) : a;
-}
-
-} // namespace
-
-bool YawString::surface(float x, float z, float &height, Vec3 &normal) const {
-  bool hit = false;
+bool YawString::surface(float x, float z, float &height,
+                        glm::vec3 &normal) const {
+  // Straight down from well above the canopy: the nearest hit is its top.
+  constexpr float kAbove = 10.f, kMiss = 1e30f;
+  const glm::vec3 from{x, kAbove, z}, down{0, -1, 0};
+  float nearest = kMiss;
   for (const auto &t : canopy) {
-    const Vec3 &a = t[0], &b = t[1], &c = t[2];
-    const float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
-    if (std::abs(d) < 1e-12f) continue;
-    const float l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d,
-                l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d,
-                l3 = 1 - l1 - l2;
-    if (l1 < -1e-5f || l2 < -1e-5f || l3 < -1e-5f) continue;
-    const float y = l1 * a.y + l2 * b.y + l3 * c.y;
-    if (hit && y <= height) continue; // the top surface
-    height = y;
-    normal = unit(cross(sub(b, a), sub(c, a)));
-    if (normal.y < 0) normal = mul(normal, -1.f);
-    hit = true;
+    glm::vec2 bary;
+    float distance = 0;
+    if (!glm::intersectRayTriangle(from, down, t[0], t[1], t[2], bary,
+                                   distance) ||
+        distance >= nearest)
+      continue;
+    nearest = distance;
+    normal = glm::normalize(glm::cross(t[1] - t[0], t[2] - t[0]));
+    if (normal.y < 0) normal = -normal;
   }
-  return hit;
+  if (nearest == kMiss) return false;
+  height = kAbove - nearest;
+  return true;
 }
 
-std::vector<Vec3> YawString::lay(const Vec3 &flow, int segments) const {
+std::vector<glm::vec3> YawString::lay(const glm::vec3 &flow,
+                                      int segments) const {
   segments = std::clamp(segments, 1, kMaxSegments);
   float h = 0;
-  Vec3 n{0, 1, 0};
-  Vec3 p = anchor;
+  glm::vec3 n{0, 1, 0};
+  glm::vec3 p = anchor;
   const float above = surface(p.x, p.z, h, n) ? p.y - h : 0.f;
-  std::vector<Vec3> points{p};
+  std::vector<glm::vec3> points{p};
   const float step = length / segments;
   for (int i = 0; i < segments; ++i) {
     surface(p.x, p.z, h, n);
     // Along the airflow within the canopy's surface; aft if there is none.
-    Vec3 d = sub(flow, mul(n, dot(flow, n)));
-    if (dot(d, d) < 1e-8f) d = sub(Vec3{0, 0, 1}, mul(n, n.z));
-    p = add(p, mul(unit(d), step));
+    glm::vec3 d = flow - n * glm::dot(flow, n);
+    if (glm::dot(d, d) < 1e-8f) d = glm::vec3(0, 0, 1) - n * n.z;
+    p += glm::normalize(d) * step;
     if (segments > 1 && surface(p.x, p.z, h, n)) p.y = h + above;
     points.push_back(p);
   }
@@ -356,7 +337,7 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
                                    const ModelRig &exteriorRig,
                                    const Mesh &cockpit,
                                    const ModelRig &cockpitRig,
-                                   const Vec3 &eyeOffset) {
+                                   const glm::vec3 &eyeOffset) {
   const CockpitPanel *panel = cockpitPanel(aircraft);
   if (!panel || !panel->canopyTexture) return std::nullopt;
   const ModelCallback *at = nullptr;
@@ -372,27 +353,25 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
   s.anchor = at->position;
   // The tape: red faces next to the callback; the string starts at their
   // centre.
-  Vec3 sum{0, 0, 0};
+  glm::vec3 sum{0.f};
   int count = 0;
   for (const Triangle &t : cockpit.triangles) {
     if (t.color.r < 150 || t.color.g > 60 || t.color.b > 60) continue;
-    const Vec3 c =
-        mul(add(add(cockpit.positions[t.v[0]], cockpit.positions[t.v[1]]),
-                cockpit.positions[t.v[2]]),
-            1.f / 3);
-    const Vec3 d = sub(c, at->position);
-    if (dot(d, d) > 0.06f * 0.06f) continue;
-    sum = add(sum, c);
+    const glm::vec3 c = (cockpit.positions[t.v[0]] + cockpit.positions[t.v[1]] +
+                         cockpit.positions[t.v[2]]) /
+                        3.f;
+    if (glm::distance(c, at->position) > 0.06f) continue;
+    sum += c;
     ++count;
   }
-  if (count) s.anchor = mul(sum, 1.f / count);
+  if (count) s.anchor = sum / static_cast<float>(count);
   for (const Triangle &t : exterior.triangles) {
     if (t.material < 0 ||
         exterior.materials[static_cast<size_t>(t.material)].name != name)
       continue;
-    std::array<Vec3, 3> tri;
+    std::array<glm::vec3, 3> tri;
     for (size_t k = 0; k < 3; ++k)
-      tri[k] = sub(exterior.positions[t.v[k]], eyeOffset);
+      tri[k] = exterior.positions[t.v[k]] - eyeOffset;
     s.canopy.push_back(tri);
   }
   if (s.canopy.empty()) return std::nullopt;

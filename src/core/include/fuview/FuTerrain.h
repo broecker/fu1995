@@ -123,10 +123,10 @@ struct TerrainArea {
   struct MirrorCell {
     int tile = -1;                     // the area's tile drawn in the cell
     bool flipX = false, flipZ = false; // reflected east-west / north-south
-    Vec3 center;                       // of the cell, at y = 0
+    glm::vec3 center{0.f};             // of the cell, at y = 0
   };
   MirrorCell mirrorCell(int column, int row) const;
-  Vec3 cellCenter(int column, int row) const;
+  glm::vec3 cellCenter(int column, int row) const;
   // The cell containing (x, z), as {column, row}.
   std::pair<int, int> cellAt(float x, float z) const;
   // Ground height at (x, z) anywhere on the mirrored grid.
@@ -136,7 +136,7 @@ struct TerrainArea {
 // Detail level for a tile seen from `eye`: 0 while the eye is within `distance`
 // of the tile's box, one level coarser each time the distance doubles, at most
 // lodCount - 1.
-int selectLod(const Bounds &tile, const Vec3 &eye, float distance,
+int selectLod(const Bounds &tile, const glm::vec3 &eye, float distance,
               int lodCount);
 
 // The six scenery areas, in file order (CAT00 ... CAT05), as named on the
@@ -207,7 +207,8 @@ public:
 private:
   const ResEntry &entry(int tile, int offset) const;
   Mesh buildTile(int tile, const IndexedImage &heights, int lod,
-                 const TerrainOptions &o, Vec3 offset, float skirtDepth) const;
+                 const TerrainOptions &o, glm::vec3 offset,
+                 float skirtDepth) const;
 
   ResFile res_;
   Palette palette_{};

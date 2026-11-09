@@ -23,6 +23,9 @@
 #include <string>
 #include <vector>
 
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+
 #include "fuview/Binary.h"
 #include "fuview/LgImage.h"
 #include "fuview/Mesh.h"
@@ -37,14 +40,15 @@ struct Hoop {
   int colour = 0; // as stored: whatever the game last set (see hoopColour)
   // Game metres, as the recordings use them (x east, y north, z up), with the
   // file's wraps applied.
-  Vec3 position;
-  // The matrix's rows in game axes, as stored (unit length times a scale of
-  // about 0.8-1): rows[0] points back against the direction of flight.
-  std::array<Vec3, 3> rows;
+  glm::vec3 position{0.f};
+  // The ring's axes in game axes: the stored matrix's rows, as columns (unit
+  // length times a scale of about 0.8-1). axes[0] points back against the
+  // direction of flight; game position = position + texels · axes · local.
+  glm::mat3 axes{1.f};
   int wrapX = 0, wrapY = 0;
 
   // The direction of flight through the ring (unit).
-  Vec3 direction() const;
+  glm::vec3 direction() const;
   // Size and offset of the pyramids, in texels (0x47AE7, 0x47B19): s, and the
   // ring's r (times 9/8 for kind 1).
   float pyramidSize() const;
@@ -78,7 +82,7 @@ struct HoopCourse {
   // Moves the whole course by whole world repeats (4608 m) so that its first
   // hoop lies nearest `start`: the files keep wrap counts from wherever the
   // course was laid out, while a ghost starts in the first repeat.
-  void alignTo(const Vec3 &start);
+  void alignTo(const glm::vec3 &start);
 };
 
 // The hoop as the game draws it (0x47864, 0x47A84): six triangular pyramids

@@ -83,12 +83,12 @@ public:
   void setTerrain(std::shared_ptr<const TerrainArea> area);
   // New positions for the mesh's vertices (same count and order as the Mesh
   // it was set from): animated parts.
-  void setMeshPositions(std::span<const Vec3> positions);
+  void setMeshPositions(std::span<const glm::vec3> positions);
 
   // The overlay survives setMesh / setTerrain; clearOverlay() removes it.
   void setActor(const Mesh &mesh); // built once
   void setActorTransform(const glm::mat4 &model, bool visible);
-  void setActorPositions(std::span<const Vec3> positions); // as above
+  void setActorPositions(std::span<const glm::vec3> positions); // as above
   // Track points in world space; the first `done` segments are drawn in the
   // "flown" colour, the rest in the "to come" colour.
   void setTrack(std::vector<glm::vec3> points);
@@ -166,7 +166,8 @@ private:
   void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                bool hazyGround);
   void buildMesh(const Mesh &mesh, MeshBuffers &out);
-  static void movePositions(MeshBuffers &m, std::span<const Vec3> positions);
+  static void movePositions(MeshBuffers &m,
+                            std::span<const glm::vec3> positions);
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
   void drawOverlay(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,

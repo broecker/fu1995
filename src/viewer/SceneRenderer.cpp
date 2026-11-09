@@ -89,8 +89,8 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
   for (const auto &tile : terrain_->tiles) {
     TerrainTileBuffers buffers;
     buffers.bounds = tile.bounds;
-    buffers.box.min = {tile.bounds.min.x, tile.bounds.min.y, tile.bounds.min.z};
-    buffers.box.max = {tile.bounds.max.x, tile.bounds.max.y, tile.bounds.max.z};
+    buffers.box.min = tile.bounds.min;
+    buffers.box.max = tile.bounds.max;
     for (const Mesh &mesh : tile.lods) {
       // Terrain uvs are per vertex, so the grid's vertices can be shared (a
       // quarter of the vertices to transform compared with one copy per
@@ -100,15 +100,15 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
           mesh.materials.empty() ? nullptr : &mesh.materials.front();
       const Rgba c = material ? material->color : Rgba{};
       level.vertices.reserve(mesh.positions.size());
-      for (const Vec3 &p : mesh.positions)
+      for (const glm::vec3 &p : mesh.positions)
         level.vertices.emplace_back(
-            glm::vec4(p.x, p.y, p.z, 1.f), glm::vec3(0.f),
+            glm::vec4(p, 1.f), glm::vec3(0.f),
             glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f),
             glm::vec2(0.f));
       std::set<std::pair<uint32_t, uint32_t>> seen;
       for (const auto &t : mesh.triangles) {
         for (int k = 0; k < 3; ++k) {
-          level.vertices[t.v[k]].texcoord = {t.uv[k][0], t.uv[k][1]};
+          level.vertices[t.v[k]].texcoord = t.uv[k];
           level.triangles.push_back(t.v[k]);
           const uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
           if (seen.insert({std::min(a, b), std::max(a, b)}).second) {
@@ -147,7 +147,8 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
       if (cell.tile < 0 || cell.tile >= static_cast<int>(tiles_.size()))
         continue;
       const TerrainTile &tile = a.tiles[cell.tile];
-      const Vec3 from = a.cellCenter(tile.column, tile.row), to = cell.center;
+      const glm::vec3 from = a.cellCenter(tile.column, tile.row),
+                      to = cell.center;
       TerrainInstance in;
       in.tile = cell.tile;
       in.mirrored = c < 0 || c >= a.columns || r < 0 || r >= a.rows;
@@ -157,12 +158,12 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
                                                cell.flipZ ? -1.f : 1.f)) *
           glm::translate(glm::mat4(1.f), glm::vec3(-from.x, 0.f, -from.z));
       // The box is symmetric about the tile's centre, so it just moves.
-      const Vec3 shift{to.x - from.x, 0.f, to.z - from.z};
+      const glm::vec3 shift{to.x - from.x, 0.f, to.z - from.z};
       const Bounds &b = tiles_[cell.tile].bounds;
-      in.bounds.extend(Vec3{b.min.x + shift.x, b.min.y, b.min.z + shift.z});
-      in.bounds.extend(Vec3{b.max.x + shift.x, b.max.y, b.max.z + shift.z});
-      in.box.min = {in.bounds.min.x, in.bounds.min.y, in.bounds.min.z};
-      in.box.max = {in.bounds.max.x, in.bounds.max.y, in.bounds.max.z};
+      in.bounds.extend(b.min + shift);
+      in.bounds.extend(b.max + shift);
+      in.box.min = in.bounds.min;
+      in.box.max = in.bounds.max;
       window_.push_back(in);
     }
   }
@@ -198,10 +199,9 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
         out.groups[validMaterial ? groupOfMaterial[t.material] : 0];
     for (int k = 0; k < 3; ++k) {
       const uint32_t src = t.v[k];
-      const Vec3 &p = mesh.positions.at(src);
+      const glm::vec3 &p = mesh.positions.at(src);
       const Rgba c = perVertexColor ? mesh.vertexColors[src] : t.color;
-      gfx1993::Vertex v(glm::vec4(p.x, p.y, p.z, 1.f), glm::vec3(0.f), rgba(c),
-                        glm::vec2(t.uv[k][0], t.uv[k][1]));
+      gfx1993::Vertex v(glm::vec4(p, 1.f), glm::vec3(0.f), rgba(c), t.uv[k]);
       group.indices.push_back(static_cast<unsigned int>(out.vertices.size()));
       out.vertices.push_back(v);
       out.source.push_back(src);
@@ -219,33 +219,32 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
 
   for (const auto &l : mesh.lines) {
     for (uint32_t src : l.v) {
-      const Vec3 &p = mesh.positions.at(src);
+      const glm::vec3 &p = mesh.positions.at(src);
       out.lines.push_back(static_cast<unsigned int>(out.lineVertices.size()));
-      out.lineVertices.emplace_back(glm::vec4(p.x, p.y, p.z, 1.f),
-                                    rgba(l.color));
+      out.lineVertices.emplace_back(glm::vec4(p, 1.f), rgba(l.color));
       out.lineSource.push_back(src);
     }
   }
 }
 
 void SceneRenderer::movePositions(MeshBuffers &m,
-                                  std::span<const Vec3> positions) {
+                                  std::span<const glm::vec3> positions) {
   auto move = [&](gfx1993::VertexList &vs, const std::vector<uint32_t> &src) {
     for (size_t i = 0; i < vs.size() && i < src.size(); ++i) {
       if (src[i] >= positions.size()) continue;
-      const Vec3 &p = positions[src[i]];
-      vs[i].position = glm::vec4(p.x, p.y, p.z, 1.f);
+      const glm::vec3 &p = positions[src[i]];
+      vs[i].position = glm::vec4(p, 1.f);
     }
   };
   move(m.vertices, m.source);
   move(m.lineVertices, m.lineSource);
 }
 
-void SceneRenderer::setMeshPositions(std::span<const Vec3> positions) {
+void SceneRenderer::setMeshPositions(std::span<const glm::vec3> positions) {
   if (hasMesh_) movePositions(mesh_, positions);
 }
 
-void SceneRenderer::setActorPositions(std::span<const Vec3> positions) {
+void SceneRenderer::setActorPositions(std::span<const glm::vec3> positions) {
   if (hasActor_) movePositions(actor_, positions);
 }
 
@@ -339,8 +338,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
                                 const glm::mat4 &projection,
                                 const RenderOptions &options) {
   const gfx1993::Frustum frustum(projection, view);
-  const glm::vec3 e = camera.eye();
-  const Vec3 eye{e.x, e.y, e.z};
+  const glm::vec3 eye = camera.eye();
   const int lodCount = static_cast<int>(terrain_->lodCount());
   const float distance = options.lodDistance * terrain_->tileSize;
   const std::vector<TerrainInstance> *instances = &inPlace_;

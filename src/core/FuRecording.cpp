@@ -5,80 +5,17 @@
 #include <algorithm>
 #include <cmath>
 
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 namespace fu93::fuview {
 
 namespace {
 
 float fixed(ByteView b, size_t off) { return readI32(b, off) / 65536.f; }
 
-Vec3 fixed3(ByteView b, size_t off) {
+glm::vec3 fixed3(ByteView b, size_t off) {
   return {fixed(b, off), fixed(b, off + 4), fixed(b, off + 8)};
-}
-
-float length(const Vec3 &v) {
-  return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-}
-
-Vec3 normalized(const Vec3 &v) {
-  const float l = length(v);
-  return l > 0 ? Vec3{v.x / l, v.y / l, v.z / l} : v;
-}
-
-// Orientation as a quaternion (w, x, y, z) of the matrix whose columns are the
-// right, forward and up axes (body to world).
-struct Quat {
-  float w = 1, x = 0, y = 0, z = 0;
-};
-
-Quat toQuat(const std::array<Vec3, 3> &a) {
-  // m[row][col]
-  const float m00 = a[0].x, m01 = a[1].x, m02 = a[2].x;
-  const float m10 = a[0].y, m11 = a[1].y, m12 = a[2].y;
-  const float m20 = a[0].z, m21 = a[1].z, m22 = a[2].z;
-  Quat q;
-  const float trace = m00 + m11 + m22;
-  if (trace > 0) {
-    const float s = std::sqrt(trace + 1.f) * 2.f;
-    q = {0.25f * s, (m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s};
-  } else if (m00 > m11 && m00 > m22) {
-    const float s = std::sqrt(1.f + m00 - m11 - m22) * 2.f;
-    q = {(m21 - m12) / s, 0.25f * s, (m01 + m10) / s, (m02 + m20) / s};
-  } else if (m11 > m22) {
-    const float s = std::sqrt(1.f + m11 - m00 - m22) * 2.f;
-    q = {(m02 - m20) / s, (m01 + m10) / s, 0.25f * s, (m12 + m21) / s};
-  } else {
-    const float s = std::sqrt(1.f + m22 - m00 - m11) * 2.f;
-    q = {(m10 - m01) / s, (m02 + m20) / s, (m12 + m21) / s, 0.25f * s};
-  }
-  return q;
-}
-
-std::array<Vec3, 3> fromQuat(Quat q) {
-  const float n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-  q = {q.w / n, q.x / n, q.y / n, q.z / n};
-  const float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
-  const float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
-  const float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
-  // Columns of the rotation matrix.
-  return {Vec3{1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy)},
-          Vec3{2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx)},
-          Vec3{2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy)}};
-}
-
-Quat slerp(Quat a, Quat b, float t) {
-  float d = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
-  if (d < 0) { // the short way round
-    b = {-b.w, -b.x, -b.y, -b.z};
-    d = -d;
-  }
-  float wa = 1 - t, wb = t;
-  if (d < 0.9995f) {
-    const float theta = std::acos(d), s = std::sin(theta);
-    wa = std::sin((1 - t) * theta) / s;
-    wb = std::sin(t * theta) / s;
-  }
-  return {wa * a.w + wb * b.w, wa * a.x + wb * b.x, wa * a.y + wb * b.y,
-          wa * a.z + wb * b.z};
 }
 
 } // namespace
@@ -117,8 +54,10 @@ Recording Recording::parse(ByteView data, const std::string &name) {
       RecordingSample s;
       s.time = fixed(block, o);
       s.position = fixed3(block, o + 4);
-      for (int a = 0; a < 3; ++a)
-        s.axes[a] = normalized(fixed3(block, o + 16 + 12 * a));
+      for (int a = 0; a < 3; ++a) {
+        const glm::vec3 axis = fixed3(block, o + 16 + 12 * a);
+        s.axes[a] = glm::length(axis) > 0 ? glm::normalize(axis) : axis;
+      }
       s.velocity = fixed3(block, o + 52);
       for (int c = 0; c < 3; ++c) s.controls[c] = fixed(block, o + 64 + 4 * c);
       s.rpm = fixed(block, o + 76);
@@ -148,14 +87,10 @@ void Recording::computeLoads() {
     const RecordingSample &a = samples[i > 0 ? i - 1 : i];
     const RecordingSample &b = samples[i + 1 < n ? i + 1 : i];
     const float dt = b.time - a.time;
-    Vec3 acc{};
-    if (dt > 1e-4f)
-      acc = {(b.velocity.x - a.velocity.x) / dt,
-             (b.velocity.y - a.velocity.y) / dt,
-             (b.velocity.z - a.velocity.z) / dt};
+    const glm::vec3 acc =
+        dt > 1e-4f ? (b.velocity - a.velocity) / dt : glm::vec3(0.f);
     RecordingSample &s = samples[i];
-    const Vec3 &up = s.axes[2];
-    s.load = acc.x * up.x + acc.y * up.y + (acc.z + kGameGravity) * up.z;
+    s.load = glm::dot(acc + glm::vec3(0, 0, kGameGravity), s.axes[2]);
   }
 }
 
@@ -184,22 +119,16 @@ RecordingSample Recording::at(float t) const {
   const float u2 = u * u, u3 = u2 * u;
   const float h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u,
               h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
-  auto hermite = [&](float p0, float v0, float p1, float v1) {
-    return h00 * p0 + h10 * dt * v0 + h01 * p1 + h11 * dt * v1;
-  };
-  s.position = {
-      hermite(a.position.x, a.velocity.x, b.position.x, b.velocity.x),
-      hermite(a.position.y, a.velocity.y, b.position.y, b.velocity.y),
-      hermite(a.position.z, a.velocity.z, b.position.z, b.velocity.z)};
-  auto lerp = [&](float x, float y) { return x + (y - x) * u; };
-  s.velocity = {lerp(a.velocity.x, b.velocity.x),
-                lerp(a.velocity.y, b.velocity.y),
-                lerp(a.velocity.z, b.velocity.z)};
+  s.position = h00 * a.position + h10 * dt * a.velocity + h01 * b.position +
+               h11 * dt * b.velocity;
+  s.velocity = glm::mix(a.velocity, b.velocity, u);
   for (int c = 0; c < 3; ++c)
-    s.controls[c] = lerp(a.controls[c], b.controls[c]);
-  s.rpm = lerp(a.rpm, b.rpm);
-  s.load = lerp(a.load, b.load);
-  s.axes = fromQuat(slerp(toQuat(a.axes), toQuat(b.axes), u));
+    s.controls[c] = std::lerp(a.controls[c], b.controls[c], u);
+  s.rpm = std::lerp(a.rpm, b.rpm, u);
+  s.load = std::lerp(a.load, b.load, u);
+  // Orientation: along the shorter arc between the two.
+  s.axes = glm::mat3_cast(glm::normalize(
+      glm::slerp(glm::quat_cast(a.axes), glm::quat_cast(b.axes), u)));
   return s;
 }
 
@@ -214,9 +143,9 @@ int Recording::unwrap(float areaWidth, float areaDepth) {
   int jumps = 0;
   float shiftX = 0, shiftY = 0;
   for (size_t i = 0; i < samples.size(); ++i) {
-    Vec3 &p = samples[i].position;
+    glm::vec3 &p = samples[i].position;
     if (i > 0) {
-      const Vec3 &prev = samples[i - 1].position; // already shifted
+      const glm::vec3 &prev = samples[i - 1].position; // already shifted
       const float dx = p.x + shiftX - prev.x, dy = p.y + shiftY - prev.y;
       if (px > 0 && std::abs(dx) > px / 2) {
         shiftX -= std::round(dx / px) * px;
@@ -235,7 +164,7 @@ int Recording::unwrap(float areaWidth, float areaDepth) {
 
 int Recording::unwrap() { return unwrap(width * kSizeUnit, depth * kSizeUnit); }
 
-Vec3 Recording::origin(const TerrainArea &area) const {
+glm::vec3 Recording::origin(const TerrainArea &area) const {
   if (!onAirfieldTiles() || area.airfieldTile < 0 || area.columns <= 0)
     return {};
   const int column = area.airfieldTile % area.columns,
@@ -259,7 +188,7 @@ const char *aircraftName(int aircraft) {
              : "unknown aircraft";
 }
 
-Vec3 gameToArea(const TerrainArea &area, const Vec3 &game) {
+glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
   const float k = area.tileSize / TerrainOptions::kGameTileSize;
   // A height step is 3 * heightUnit game metres; the mesh makes it
   // heightStep, so altitudes keep their place relative to the ground.

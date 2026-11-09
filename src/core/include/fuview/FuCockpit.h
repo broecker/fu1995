@@ -23,6 +23,9 @@
 #include <utility>
 #include <vector>
 
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
 #include "fuview/FuModel.h"
 #include "fuview/Mesh.h"
 
@@ -41,9 +44,9 @@ enum class SpeedUnit { Knots, MilesPerHour, KilometresPerHour };
 
 struct Dial {
   Instrument instrument;
-  std::array<float, 2> centre; // texels
-  std::array<float, 2> twelve; // centre to 12 o'clock on the ring
-  std::array<float, 2> three;  // centre to 3 o'clock
+  glm::vec2 centre{0.f}; // texels
+  glm::vec2 twelve{0.f}; // centre to 12 o'clock on the ring
+  glm::vec2 three{0.f};  // centre to 3 o'clock
   std::vector<std::pair<float, float>> scale; // (value, degrees), ascending
 };
 
@@ -100,20 +103,20 @@ void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
 // over the canopy of the exterior model instead, in a few segments.
 struct YawString {
   static constexpr int kMaxSegments = 8;
-  Vec3 anchor;          // where it is taped: cockpit model, viewer axes (m)
+  glm::vec3 anchor{0.f}; // where it is taped: cockpit model, viewer axes (m)
   float length = 0.12f; // m
   // The canopy, in cockpit model coordinates.
-  std::vector<std::array<Vec3, 3>> canopy;
+  std::vector<std::array<glm::vec3, 3>> canopy;
 
   // The canopy's height and normal (pointing out) under (x, z), if any.
-  bool surface(float x, float z, float &height, Vec3 &normal) const;
+  bool surface(float x, float z, float &height, glm::vec3 &normal) const;
   // The string's segments + 1 points (1 segment: a straight line, as in the
   // game), from the anchor along `flow` (the relative airflow at the string,
   // cockpit axes), each step turned into the canopy's surface and, with more
   // than one segment, put back onto it. The two models' canopies differ by a
   // few centimetres, so it follows the canopy's shape from the anchor (its
   // height above or below the surface there is kept).
-  std::vector<Vec3> lay(const Vec3 &flow, int segments) const;
+  std::vector<glm::vec3> lay(const glm::vec3 &flow, int segments) const;
 };
 
 // The slip string of aircraft `aircraft` from its two models: taped where
@@ -125,6 +128,6 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
                                    const ModelRig &exteriorRig,
                                    const Mesh &cockpit,
                                    const ModelRig &cockpitRig,
-                                   const Vec3 &eyeOffset);
+                                   const glm::vec3 &eyeOffset);
 
 } // namespace fu93::fuview

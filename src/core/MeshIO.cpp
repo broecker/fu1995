@@ -126,7 +126,7 @@ void writeObj(const Mesh &mesh, const std::string &path) {
         mesh.materials[static_cast<size_t>(t.material)].texture;
     if (textured)
       for (const Uv &uv : t.uv)
-        obj << "vt " << uv[0] << " " << 1.f - uv[1] << "\n";
+        obj << "vt " << uv.x << " " << 1.f - uv.y << "\n";
     obj << "f";
     for (int k = 0; k < 3; ++k) {
       obj << " " << t.v[k] + 1;
@@ -258,7 +258,7 @@ Mesh readPly(const std::string &path) {
   for (const auto &e : elements) {
     for (size_t i = 0; i < e.count; ++i) {
       if (!f) throw std::runtime_error(path + ": truncated PLY");
-      Vec3 pos;
+      glm::vec3 pos{0.f};
       Rgba col;
       bool hasCol = false;
       std::vector<uint32_t> idx;
@@ -319,7 +319,7 @@ Mesh readObj(const std::string &path) {
     std::string word;
     ss >> word;
     if (word == "v") {
-      Vec3 p;
+      glm::vec3 p{0.f};
       ss >> p.x >> p.y >> p.z;
       mesh.positions.push_back(p);
     } else if (word == "f") {
