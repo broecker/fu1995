@@ -152,8 +152,8 @@ setting 7 (`0x28F37`).
   struts, tail. The same moving
   parts as the exterior, with the same parameters (`ModelRig`; the tests check their
   directions), the same special point (op 44: exhaust, or the glider's wing tips), and
-  one callback (op 42): 0 at the propeller hub, or for the glider 1 at the nose (the tow
-  release, presumably).
+  one callback (op 42): 0 at the propeller hub, or for the glider 1 (also in its
+  exterior) at its **slip string**, below.
 - **Instrument panels:** one 256×256 texture each: `0x1b5d` (Extra), `0x1b6a`
   (Decathlon), `0x1b76` (Pitts), `0x1b85` (Sukhoi), `0x1b8c` (Grob), plus small ones
   for the rest of the cockpit. The dials are **empty**: the game paints the needles
@@ -179,6 +179,19 @@ setting 7 (`0x28F37`).
     highest load so far, held within ±10 g; reset to the load at the time, as
     `0x6CDF8` does): in the viewer when a replay (and so its aircraft) is loaded, when
     it starts over, or from the panel.
+- **Slip string (Grob):** a red strip of tape on the canopy, about 0.68 m ahead of the
+  eye, holds down a string that shows the slip, as on real gliders. The tape is part of
+  the cockpit model (a few red triangles); the string is not: callback 1 sits at the
+  tape, so the game presumably draws it there, as a straight line (two points). fuview
+  draws it as a ribbon (`YawString` in `FuCockpit.h`): anchored at the tape, about
+  12 cm long, laid in 1–8 segments (5 by default) along the canopy's curve (the
+  exterior's canopy triangles, texture `0x1b8b`, moved by `eyeOffset`), at the tape's
+  height above it. It trails along the air passing that point, relative to the
+  fuselage: −(v + ω × r), with v the recording's velocity and ω its rotation rate in
+  body axes, r the tape's position from the exterior's origin, eased by a spring
+  (rate 12/s). With air from the right the string blows to the left. The recordings
+  agree: the hoop ghost HOOP000G flies with no slip, HOOP100G slips up to 7°, and
+  RECB.11 23°.
 - **No head point.** No vertex, hard point or special point marks the eye. The model's
   origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
   fuview puts the eye 15 cm above the panel's top: 0.34 (Extra), 0.48 (Decathlon), 0.43

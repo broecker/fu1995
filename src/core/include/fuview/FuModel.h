@@ -67,8 +67,18 @@ struct ModelJoint {
   Vec3 hinge; // local x (the hinge or slide direction) in viewer axes
 };
 
+// Op 42: the program calls back into the game at a point, to draw something
+// there itself: 0 is the propeller hub of the powered aircraft, 1 the
+// glider's slip string, where it is taped to the canopy.
+struct ModelCallback {
+  int index = 0;  // which function
+  Vec3 position;  // viewer axes, at rest
+  int joint = -1; // the part it moves with, -1 = the body
+};
+
 struct ModelRig {
   std::vector<ModelJoint> joints;
+  std::vector<ModelCallback> callbacks;
   std::vector<int> vertexJoint; // per mesh position: -1 = the body
   int parameterCount = 0;       // from the model header (u16 at 0x4e)
 

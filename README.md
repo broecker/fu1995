@@ -121,7 +121,8 @@ build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chas
 # looks ahead again. The panel adjusts the eye height, head motion and head roll.
 # The instruments' needles are painted into the panel's texture, as the game does;
 # the g-meter's red and green telltales keep the lowest and highest load since the
-# replay started.
+# replay started. The Grob's slip string trails in the air passing its tape on the
+# canopy (the panel sets its segments; 1 is the game's straight line).
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.19 --cockpit --mirror
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.21 --replay-time 8 --cockpit \
     --look 180,0 --headless --out back.png

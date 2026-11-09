@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace fu93::fuview {
 namespace {
@@ -101,6 +102,7 @@ std::array<CockpitPanel, 5> makePanels() {
   // ring), as on many European gliders; a variometer in knots.
   p[4].texture = 0x1b8c;
   p[4].speedUnit = SpeedUnit::Knots;
+  p[4].canopyTexture = 0x1b8b;
   p[4].dials = {dial(I::Airspeed, 62, 56, 0, -23, 27, 0,
                      {{0, -10},
                       {20, 33},
@@ -286,6 +288,115 @@ void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
     }
     hub(panel, d, 0.09f, kHub);
   }
+}
+
+namespace {
+
+Vec3 sub(const Vec3 &a, const Vec3 &b) {
+  return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+Vec3 add(const Vec3 &a, const Vec3 &b) {
+  return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+Vec3 mul(const Vec3 &a, float k) { return {a.x * k, a.y * k, a.z * k}; }
+float dot(const Vec3 &a, const Vec3 &b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+Vec3 cross(const Vec3 &a, const Vec3 &b) {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+Vec3 unit(const Vec3 &a) {
+  const float l = std::sqrt(dot(a, a));
+  return l > 0 ? mul(a, 1.f / l) : a;
+}
+
+} // namespace
+
+bool YawString::surface(float x, float z, float &height, Vec3 &normal) const {
+  bool hit = false;
+  for (const auto &t : canopy) {
+    const Vec3 &a = t[0], &b = t[1], &c = t[2];
+    const float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+    if (std::abs(d) < 1e-12f) continue;
+    const float l1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d,
+                l2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d,
+                l3 = 1 - l1 - l2;
+    if (l1 < -1e-5f || l2 < -1e-5f || l3 < -1e-5f) continue;
+    const float y = l1 * a.y + l2 * b.y + l3 * c.y;
+    if (hit && y <= height) continue; // the top surface
+    height = y;
+    normal = unit(cross(sub(b, a), sub(c, a)));
+    if (normal.y < 0) normal = mul(normal, -1.f);
+    hit = true;
+  }
+  return hit;
+}
+
+std::vector<Vec3> YawString::lay(const Vec3 &flow, int segments) const {
+  segments = std::clamp(segments, 1, kMaxSegments);
+  float h = 0;
+  Vec3 n{0, 1, 0};
+  Vec3 p = anchor;
+  const float above = surface(p.x, p.z, h, n) ? p.y - h : 0.f;
+  std::vector<Vec3> points{p};
+  const float step = length / segments;
+  for (int i = 0; i < segments; ++i) {
+    surface(p.x, p.z, h, n);
+    // Along the airflow within the canopy's surface; aft if there is none.
+    Vec3 d = sub(flow, mul(n, dot(flow, n)));
+    if (dot(d, d) < 1e-8f) d = sub(Vec3{0, 0, 1}, mul(n, n.z));
+    p = add(p, mul(unit(d), step));
+    if (segments > 1 && surface(p.x, p.z, h, n)) p.y = h + above;
+    points.push_back(p);
+  }
+  return points;
+}
+
+std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
+                                   const ModelRig &exteriorRig,
+                                   const Mesh &cockpit,
+                                   const ModelRig &cockpitRig,
+                                   const Vec3 &eyeOffset) {
+  const CockpitPanel *panel = cockpitPanel(aircraft);
+  if (!panel || !panel->canopyTexture) return std::nullopt;
+  const ModelCallback *at = nullptr;
+  for (const ModelCallback &c : cockpitRig.callbacks)
+    if (c.index == 1) at = &c;
+  bool outside = false;
+  for (const ModelCallback &c : exteriorRig.callbacks)
+    outside = outside || c.index == 1;
+  if (!at || !outside) return std::nullopt;
+  char name[16];
+  std::snprintf(name, sizeof name, "tex%04x", panel->canopyTexture);
+  YawString s;
+  s.anchor = at->position;
+  // The tape: red faces next to the callback; the string starts at their
+  // centre.
+  Vec3 sum{0, 0, 0};
+  int count = 0;
+  for (const Triangle &t : cockpit.triangles) {
+    if (t.color.r < 150 || t.color.g > 60 || t.color.b > 60) continue;
+    const Vec3 c =
+        mul(add(add(cockpit.positions[t.v[0]], cockpit.positions[t.v[1]]),
+                cockpit.positions[t.v[2]]),
+            1.f / 3);
+    const Vec3 d = sub(c, at->position);
+    if (dot(d, d) > 0.06f * 0.06f) continue;
+    sum = add(sum, c);
+    ++count;
+  }
+  if (count) s.anchor = mul(sum, 1.f / count);
+  for (const Triangle &t : exterior.triangles) {
+    if (t.material < 0 ||
+        exterior.materials[static_cast<size_t>(t.material)].name != name)
+      continue;
+    std::array<Vec3, 3> tri;
+    for (size_t k = 0; k < 3; ++k)
+      tri[k] = sub(exterior.positions[t.v[k]], eyeOffset);
+    s.canopy.push_back(tri);
+  }
+  if (s.canopy.empty()) return std::nullopt;
+  return s;
 }
 
 } // namespace fu93::fuview

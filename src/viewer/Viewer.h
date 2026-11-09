@@ -95,6 +95,15 @@ struct Replay {
   // reset (to the load then, as the game does at 0x6CDF8), as of telltaleTime
   // (-1: not yet, so from the recording's start).
   float loadMin = 1, loadMax = 1, telltaleTime = -1;
+  // The glider's slip string, drawn as a ribbon at the end of the cockpit
+  // mesh (from stringVertex on), laid along the airflow at it, damped.
+  std::optional<YawString> yawString;
+  bool showString = true;
+  int stringSegments = 5;        // 1: a straight line, as in the game
+  std::vector<Vec3> cockpitRest; // the cockpit model's own vertices
+  size_t stringVertex = 0;
+  glm::vec3 stringFlow{0, 0, 1}, stringFlowVelocity{0.f};
+  float slip = 0; // degrees: the airflow at the string from the right
   // Looking around, in degrees: > 0 right and up; 0, 0 along the nose.
   // Right round to straight back (+-180), and straight up or down (+-90).
   float lookYaw = 0, lookPitch = 0;
@@ -297,6 +306,10 @@ struct Viewer {
   void updateTelltales(Replay &r);
   // Resets the telltales to the current load.
   void resetTelltales();
+  // Lays the slip string along the airflow at it (damped over dt) and adds
+  // its ribbon, facing the eye (cockpit model coordinates), to positions.
+  void appendString(Replay &r, float dt, const glm::vec3 &eye,
+                    std::vector<Vec3> &positions);
   // Builds the course's hoops in the area, the next one marked as the game
   // does; only when that changes (or a hoop pulses).
   void updateHoops(Replay &r, const TerrainArea &area);

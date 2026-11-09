@@ -49,6 +49,10 @@ bool near(float a, float b, float tolerance) {
 bool near(const Vec3 &a, Vec3 b) {
   return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
 }
+bool near(const Vec3 &a, Vec3 b, float tolerance) {
+  return near(a.x, b.x, tolerance) && near(a.y, b.y, tolerance) &&
+         near(a.z, b.z, tolerance);
+}
 
 // Little-endian byte writer.
 struct Writer {
@@ -751,6 +755,43 @@ void testCockpitPanels() {
   CHECK(out.rgba[(static_cast<size_t>(20) * 64 + 32) * 4] < 40);
 }
 
+void testYawString() {
+  // A canopy rising 0.3 m per metre aft (z), flat across.
+  YawString s;
+  s.anchor = {0, 0.416f, -0.68f}; // 2 cm above the surface there
+  s.length = 0.1f;
+  auto top = [](float z) { return 0.6f + 0.3f * z; };
+  s.canopy = {{Vec3{-1, top(-2), -2}, Vec3{1, top(-2), -2}, Vec3{1, top(2), 2}},
+              {Vec3{-1, top(-2), -2}, Vec3{1, top(2), 2}, Vec3{-1, top(2), 2}}};
+  float h = 0;
+  Vec3 n;
+  CHECK(s.surface(0, -0.68f, h, n) && near(h, top(-0.68f), 1e-5f));
+  CHECK(n.y > 0.9f && n.z < 0); // out and forward
+  CHECK(!s.surface(3, 0, h, n));
+
+  // Air straight aft: along the centre line, up the slope, 2 cm above it.
+  auto points = s.lay({0, 0, 1}, 5);
+  CHECK(points.size() == 6);
+  const Vec3 end = points.back();
+  CHECK(near(points[0], s.anchor));
+  CHECK(std::abs(end.x) < 1e-5f && end.z > s.anchor.z + 0.09f);
+  CHECK(near(end.y, top(end.z) + 0.02f, 1e-4f));
+  float length = 0;
+  for (size_t i = 1; i < points.size(); ++i) {
+    const Vec3 d{points[i].x - points[i - 1].x, points[i].y - points[i - 1].y,
+                 points[i].z - points[i - 1].z};
+    length += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+  }
+  CHECK(near(length, 0.1f, 2e-3f));
+  // Air from the right (x > 0 is right): the string blows to the left.
+  points = s.lay({-0.3f, 0, 1}, 5);
+  CHECK(points.back().x < -0.02f);
+  // One segment: the game's straight line.
+  CHECK(s.lay({0, 0, 1}, 1).size() == 2 && s.lay({0, 0, 1}, 99).size() == 9);
+  // Still air: aft.
+  CHECK(s.lay({0, 0, 0}, 3).back().z > s.anchor.z);
+}
+
 void testArea() {
   Scenery sc(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
   TerrainOptions o;
@@ -1139,6 +1180,26 @@ void testGameData() {
           eye->y < b.max.y && eye->z > b.min.z && eye->z < b.max.z);
     CHECK(std::abs(eye->x) < 0.1f);                 // on the centre line
     CHECK(a == 4 ? eye->z < -1.f : eye->z > -0.1f); // viewer z: toward tail
+    // Callbacks: 0 at the propeller hub, ahead; the glider's 1, its slip
+    // string, taped in front of the pilot, which only it has.
+    for (const ModelCallback &c : outside.rig.callbacks)
+      CHECK(c.index == (a == 4 ? 1 : 0) && c.position.z < b.min.z + 1.f);
+    CHECK(inside.rig.callbacks.size() == 1);
+    const auto slip =
+        yawString(a, outside.mesh, outside.rig, inside.mesh, inside.rig, *eye);
+    CHECK(slip.has_value() == (a == 4));
+    if (slip) {
+      // At the tape, about 0.68 m ahead of the eye's origin; under it the
+      // exterior's canopy, a few centimetres off.
+      CHECK(near(slip->anchor, {0.01f, 0.38f, -0.681f}, 0.01f));
+      float h = 0;
+      Vec3 n;
+      CHECK(slip->surface(slip->anchor.x, slip->anchor.z, h, n) &&
+            std::abs(h - slip->anchor.y) < 0.06f);
+      const auto points = slip->lay({0, 0, 1}, 5);
+      CHECK(points.back().z > slip->anchor.z + 0.1f &&
+            points.back().y > slip->anchor.y); // up the canopy
+    }
     // Its instrument panel: a 256 x 256 texture of its own.
     const CockpitPanel *panel = cockpitPanel(a);
     char name[16];
@@ -1260,6 +1321,7 @@ int main() {
   testAirfield();
   testHoops();
   testCockpitPanels();
+  testYawString();
   testRecording();
   testGameData();
   if (failures) {

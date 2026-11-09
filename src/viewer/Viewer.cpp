@@ -124,6 +124,26 @@ void Viewer::startReplay(const std::string &name, float startTime) {
     if (plane.rig && inside.rig)
       replay->eyeOffset = eyeOffset(*plane.rig, *inside.rig).value_or(Vec3{});
     replay->eyeHeight = cockpitEyeHeight(inside.mesh);
+    replay->cockpitRest = replay->cockpitMesh.positions;
+    if (plane.rig && inside.rig)
+      replay->yawString =
+          yawString(replay->track.aircraft, plane.mesh, *plane.rig, inside.mesh,
+                    *inside.rig, replay->eyeOffset);
+    if (replay->yawString) {
+      // A ribbon of the most segments; laid out every frame.
+      Mesh &m = replay->cockpitMesh;
+      replay->stringVertex = m.positions.size();
+      const int n = YawString::kMaxSegments;
+      for (int i = 0; i <= n; ++i) {
+        m.addVertex(replay->yawString->anchor);
+        m.addVertex(replay->yawString->anchor);
+      }
+      const auto first = static_cast<uint32_t>(replay->stringVertex);
+      for (uint32_t i = 0; i < static_cast<uint32_t>(n); ++i) {
+        const uint32_t a = first + 2 * i;
+        m.addQuad(a, a + 1, a + 3, a + 2, Rgba{200, 30, 30, 255});
+      }
+    }
   }
   replay->lookYaw = args.lookYaw;
   replay->lookPitch = args.lookPitch;
@@ -264,6 +284,57 @@ void Viewer::updateInstruments(Replay &r) {
   renderer.refreshTexture(r.panelImage);
 }
 
+void Viewer::appendString(Replay &r, float dt, const glm::vec3 &eye,
+                          std::vector<Vec3> &positions) {
+  // The air at the string, relative to the aircraft: its velocity and its
+  // turning (omega x r, r from the exterior model's origin), in the cockpit
+  // model's axes (x right, y up, z aft).
+  const auto &ax = r.now.axes;
+  auto local = [&](const Vec3 &w) {
+    return glm::vec3(w.x * ax[0].x + w.y * ax[0].y + w.z * ax[0].z,
+                     w.x * ax[2].x + w.y * ax[2].y + w.z * ax[2].z,
+                     -(w.x * ax[1].x + w.y * ax[1].y + w.z * ax[1].z));
+  };
+  const float h = 0.1f;
+  const auto before = r.track.at(r.time - h).axes,
+             after = r.track.at(r.time + h).axes;
+  glm::vec3 omega(0.f); // world: half the sum of axis x d(axis)/dt
+  for (size_t i = 0; i < 3; ++i) {
+    const glm::vec3 a = toGlm(ax[i]),
+                    da = (toGlm(after[i]) - toGlm(before[i])) / (2 * h);
+    omega += 0.5f * glm::cross(a, da);
+  }
+  const glm::vec3 spin = local({omega.x, omega.y, omega.z});
+  const glm::vec3 at = toGlm(r.yawString->anchor) + toGlm(r.eyeOffset);
+  const glm::vec3 air = -(local(r.now.velocity) + glm::cross(spin, at));
+  r.slip = glm::degrees(std::atan2(-air.x, air.z));
+  // Below a walking pace the string just lies aft.
+  const glm::vec3 target =
+      glm::length(air) > 2.f ? glm::normalize(air) : glm::vec3(0, 0, 1);
+  if (dt > 0)
+    spring(r.stringFlow, r.stringFlowVelocity, target, 12.f, dt);
+  else
+    r.stringFlow = target;
+
+  const auto points = r.yawString->lay(
+      {r.stringFlow.x, r.stringFlow.y, r.stringFlow.z}, r.stringSegments);
+  // A ribbon 3 mm wide, turned to face the eye; unused segments collapse
+  // onto the end, and a hidden string onto the anchor.
+  const float half = 0.0015f;
+  for (int i = 0; i <= YawString::kMaxSegments; ++i) {
+    const size_t k = std::min(static_cast<size_t>(i), points.size() - 1);
+    const glm::vec3 p = toGlm(r.showString ? points[k] : points[0]);
+    const glm::vec3 along = toGlm(points[std::min(k + 1, points.size() - 1)]) -
+                            toGlm(points[k > 0 ? k - 1 : 0]);
+    glm::vec3 side = glm::cross(along, eye - p);
+    side = glm::length(side) > 1e-9f ? glm::normalize(side) * half
+                                     : glm::vec3(half, 0, 0);
+    const glm::vec3 a = p - side, b = p + side;
+    positions.push_back({a.x, a.y, a.z});
+    positions.push_back({b.x, b.y, b.z});
+  }
+}
+
 void Viewer::updateCockpit(Replay &r, const glm::mat4 &aircraft, float k,
                            float dt) {
   updateInstruments(r);
@@ -312,13 +383,22 @@ void Viewer::updateCockpit(Replay &r, const glm::mat4 &aircraft, float k,
   const glm::vec3 eyeModel = toGlm(r.eyeOffset);
   renderer.setActorTransform(
       aircraft * glm::translate(glm::mat4(1.f), eyeModel), r.showAircraft);
-  if (r.cockpitRig && !r.cockpitRig->empty() && r.showAircraft) {
-    const std::array<float, 3> ctl =
-        r.animate ? r.now.controls : std::array<float, 3>{};
-    renderer.setActorPositions(r.cockpitRig->posed(
-        r.cockpitMesh.positions,
-        partParameters(r.track.aircraft, ctl, r.animate ? r.now.rpm : 127.f,
-                       r.animate ? r.now.load : 0.f)));
+  if (r.showAircraft) {
+    std::vector<Vec3> positions = r.cockpitRest;
+    if (r.cockpitRig && !r.cockpitRig->empty()) {
+      const std::array<float, 3> ctl =
+          r.animate ? r.now.controls : std::array<float, 3>{};
+      positions = r.cockpitRig->posed(
+          r.cockpitRest,
+          partParameters(r.track.aircraft, ctl, r.animate ? r.now.rpm : 127.f,
+                         r.animate ? r.now.load : 0.f));
+    }
+    if (r.yawString) {
+      const glm::vec3 eye = glm::vec3(0, r.eyeHeight, 0) + r.head;
+      positions.resize(r.stringVertex);
+      appendString(r, dt, eye, positions);
+    }
+    renderer.setActorPositions(positions);
   }
 
   // The camera: at the eye moved by the head, looking along the nose turned

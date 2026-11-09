@@ -18,10 +18,12 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "fuview/FuModel.h"
 #include "fuview/Mesh.h"
 
 namespace fu93::fuview {
@@ -51,6 +53,8 @@ struct CockpitPanel {
   std::vector<Dial> dials;
   // Needles painted into the texture, to cover (dial index, angle).
   std::vector<std::pair<int, float>> paintedNeedles;
+  // The exterior model's canopy texture, if a slip string lies on it.
+  uint16_t canopyTexture = 0;
 };
 
 // The panel of aircraft 0..4, or nullptr.
@@ -88,5 +92,39 @@ float dialValue(const Dial &dial, SpeedUnit unit, const InstrumentReadings &r);
 // panel's painted needles covered in the dial's colour.
 void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
                   const InstrumentReadings &r);
+
+// The glider's slip ("yaw") string: a strip of red tape on the canopy in front
+// of the pilot (in the cockpit model) holds a string that the airflow blows
+// back across the canopy; it shows the slip. The game draws it where its
+// models call back with function 1 (op 42), as a straight line. This lays it
+// over the canopy of the exterior model instead, in a few segments.
+struct YawString {
+  static constexpr int kMaxSegments = 8;
+  Vec3 anchor;          // where it is taped: cockpit model, viewer axes (m)
+  float length = 0.12f; // m
+  // The canopy, in cockpit model coordinates.
+  std::vector<std::array<Vec3, 3>> canopy;
+
+  // The canopy's height and normal (pointing out) under (x, z), if any.
+  bool surface(float x, float z, float &height, Vec3 &normal) const;
+  // The string's segments + 1 points (1 segment: a straight line, as in the
+  // game), from the anchor along `flow` (the relative airflow at the string,
+  // cockpit axes), each step turned into the canopy's surface and, with more
+  // than one segment, put back onto it. The two models' canopies differ by a
+  // few centimetres, so it follows the canopy's shape from the anchor (its
+  // height above or below the surface there is kept).
+  std::vector<Vec3> lay(const Vec3 &flow, int segments) const;
+};
+
+// The slip string of aircraft `aircraft` from its two models: taped where
+// the cockpit model has red faces within 6 cm of its op 42 callback 1 (the
+// tape; else at the callback), lying on the exterior's canopy, moved into
+// the cockpit model by `eyeOffset` (see eyeOffset()). nullopt for aircraft
+// without one.
+std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
+                                   const ModelRig &exteriorRig,
+                                   const Mesh &cockpit,
+                                   const ModelRig &cockpitRig,
+                                   const Vec3 &eyeOffset);
 
 } // namespace fu93::fuview

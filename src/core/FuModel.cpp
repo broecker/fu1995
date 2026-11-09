@@ -160,6 +160,7 @@ public:
     m.rig.parameterCount = h.parameters;
     m.mesh = run(h);
     m.rig.joints = std::move(joints_);
+    m.rig.callbacks = std::move(callbacks_);
     m.rig.vertexJoint = std::move(vertexJoint_);
     return m;
   }
@@ -352,6 +353,10 @@ private:
         joint_ = saved;
         return;
       }
+      case 42: // callback: u16 index, fix point[3]
+        callbacks_.push_back(
+            {readU16(b_, o + 2), toViewer(x.apply(vec(o + 4))), joint_});
+        break;
       case 43: { // polyline: n points, joined in order
         const size_t count = readU16(b_, o + 2);
         for (size_t k = 0; k + 1 < count; ++k)
@@ -394,6 +399,7 @@ private:
   std::vector<uint8_t> defined_;
   std::vector<int> pointJoint_;
   std::vector<ModelJoint> joints_;
+  std::vector<ModelCallback> callbacks_;
   std::vector<int> vertexJoint_;
   int joint_ = -1;
   std::vector<Uv> uvs_;

@@ -424,6 +424,19 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("reset g")) v.resetTelltales();
+    if (r.yawString) {
+      ImGui::Checkbox("slip string", &r.showString);
+      ImGui::SetItemTooltip(
+          "The red string taped to the canopy, blown back by\n"
+          "the air there (the aircraft's motion and its\n"
+          "turning): slip %+.1f°. 1 segment: a straight\n"
+          "line, as the game draws it.",
+          r.slip);
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(140);
+      ImGui::SliderInt("##segments", &r.stringSegments, 1,
+                       YawString::kMaxSegments, "%d segments");
+    }
     ImGui::SetItemTooltip("The g-meter's telltales, red and green, keep the\n"
                           "lowest and highest load: %+.1f to %+.1f g. They\n"
                           "start over with the replay; this resets them now.",
