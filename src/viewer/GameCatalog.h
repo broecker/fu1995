@@ -1,7 +1,6 @@
 #pragma once
 // The game's models, terrain and flight recordings, loaded on demand: what
-// the viewer's panel offers to switch between, and what --model / --tile /
-// --area / --replay load.
+// the viewer's panel offers to switch between.
 
 #include <cstdint>
 #include <map>

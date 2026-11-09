@@ -151,7 +151,7 @@ void ViewerPanel::gameData(Viewer &v) {
         if (ImGui::Selectable(a.name.c_str(), selected) && !selected) {
           const std::string file = a.file;
           v.open(GameCatalog::areaKey(file),
-                 [&] { return cat.area(file, v.args.terrain); });
+                 [&] { return cat.area(file, v.settings.terrain); });
         }
         if (selected) ImGui::SetItemDefaultFocus();
       }
@@ -181,8 +181,8 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
 
   // Tiles per detail level: what the LOD selection and culling did.
   const TerrainArea &area = *v.item().area;
-  if (v.args.render.mirror) {
-    const int side = 2 * v.args.render.mirrorRadius + 1;
+  if (v.settings.render.mirror) {
+    const int side = 2 * v.settings.render.mirrorRadius + 1;
     ImGui::Text("%d of %d cells drawn, %d culled", st.tilesDrawn,
                 st.windowCells, st.tilesCulled);
     ImGui::Text("window %dx%d around cell %d, %d; filled %d times", side, side,
@@ -220,7 +220,7 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
 void ViewerPanel::rendering(Viewer &v) {
   if (!ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen))
     return;
-  RenderOptions &r = v.args.render;
+  RenderOptions &r = v.settings.render;
   ImGui::Checkbox("lighting", &r.lighting);
   ImGui::SameLine();
   ImGui::Checkbox("textures", &r.textures);
@@ -287,7 +287,7 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
   if (!ImGui::CollapsingHeader("Control surfaces",
                                ImGuiTreeNodeFlags_DefaultOpen))
     return;
-  auto &c = v.args.controls;
+  auto &c = v.settings.controls;
   bool changed = false;
   // Ranges: as far as the recordings go.
   ImGui::SetNextItemWidth(220);
@@ -303,19 +303,19 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
   changed |= ImGui::SliderFloat("rudder", &c[2], -0.9f, 0.9f, "%+.2f");
   if (it.aircraft == 4) {
     ImGui::SetNextItemWidth(220);
-    changed |=
-        ImGui::SliderFloat("airbrakes", &v.args.airbrakes, 0.f, 1.f, "%.2f");
+    changed |= ImGui::SliderFloat("airbrakes", &v.settings.airbrakes, 0.f, 1.f,
+                                  "%.2f");
     ImGui::SetNextItemWidth(220);
     changed |=
-        ImGui::SliderFloat("g load", &v.args.gLoad, -2.f, 5.3f, "%+.1f g");
+        ImGui::SliderFloat("g load", &v.settings.gLoad, -2.f, 5.3f, "%+.1f g");
     ImGui::SetItemTooltip("Bends the wings as the game does: about %.2f deg "
                           "per g at each of the four hinges.",
                           kGameGravity * 167.f / 65536.f / 12.f * 360.f);
   }
   if (ImGui::Button("neutral")) {
     c = {};
-    v.args.airbrakes = 0;
-    v.args.gLoad = 0;
+    v.settings.airbrakes = 0;
+    v.settings.gLoad = 0;
     sweep_ = false;
     changed = true;
   }
@@ -328,8 +328,8 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
     c = {0.7f * static_cast<float>(std::sin(t * 1.3)),
          0.26f * static_cast<float>(std::sin(t * 1.9 + 1.0)),
          0.6f * static_cast<float>(std::sin(t * 1.1 + 2.0))};
-    v.args.airbrakes = 0.5f + 0.5f * static_cast<float>(std::sin(t * 0.7));
-    v.args.gLoad = 1.5f + 2.f * static_cast<float>(std::sin(t * 0.9 + 0.5));
+    v.settings.airbrakes = 0.5f + 0.5f * static_cast<float>(std::sin(t * 0.7));
+    v.settings.gLoad = 1.5f + 2.f * static_cast<float>(std::sin(t * 0.9 + 0.5));
     changed = true;
   }
   ImGui::TextDisabled("%zu moving parts", it.rig->joints.size());
@@ -360,7 +360,7 @@ void ViewerPanel::recordings(Viewer &v) {
         try {
           // Recorded tracks leave the defined boundary. Let's mirror the
           // terrain.
-          v.args.render.mirror = true;
+          v.settings.render.mirror = true;
           v.startReplay(r.name);
           status_.clear();
         } catch (const std::exception &e) {
@@ -516,19 +516,19 @@ void ViewerPanel::recordings(Viewer &v) {
                        "recorded on a %gx%g-tile layout of this area:\n"
                        "it does not meet today's ground",
                        r.track.width / 6.0, r.track.depth / 6.0);
-  if (r.leavesArea && !v.args.render.mirror) {
+  if (r.leavesArea && !v.settings.render.mirror) {
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "flies beyond the area's edges");
     ImGui::SameLine();
-    if (ImGui::Button("mirror terrain")) v.args.render.mirror = true;
+    if (ImGui::Button("mirror terrain")) v.settings.render.mirror = true;
   }
 }
 
 void ViewerPanel::terrain(Viewer &v) {
   if (!ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen))
     return;
-  RenderOptions &r = v.args.render;
-  TerrainOptions &t = v.args.terrain;
+  RenderOptions &r = v.settings.render;
+  TerrainOptions &t = v.settings.terrain;
   bool rebuild = false;
 
   if (v.item().area) {
@@ -612,7 +612,7 @@ namespace fuview {
 void ViewerPanel::gameBugs(Viewer &v) {
 #ifdef FUVIEW_HAS_FIXES
   if (!ImGui::CollapsingHeader("Game bugs")) return;
-  ImGui::Checkbox("fix game bugs", &v.args.fixes);
+  ImGui::Checkbox("fix game bugs", &v.settings.fixes);
   ImGui::SetItemTooltip("Off: show the game's data exactly as it ships.");
   for (const fixes::GameBug &b : fixes::knownBugs()) {
     ImGui::BulletText("%s", b.title);
@@ -629,7 +629,7 @@ void ViewerPanel::gameBugs(Viewer &v) {
     ImGui::SameLine();
     if (!b.fix)
       ImGui::TextDisabled("(documented)");
-    else if (v.args.fixes)
+    else if (v.settings.fixes)
       ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.f), "(fixed)");
     else
       ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), "(not fixed)");

@@ -79,7 +79,7 @@ is used if CMake finds one.
 |---|---|---|
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
-| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless run with `--no-fixes` |
+| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
@@ -89,60 +89,17 @@ is used if CMake finds one.
 installed copy alone isn't enough, because the models and most scenery stay on the CD.
 
 ```sh
-# The five aircraft (Tab / arrow keys switch between them).
+# The five aircraft (Tab / arrow keys switch between them); everything else is
+# picked in the window's panel.
 build/bin/fu_viewer --data FlightU.iso
 
-# Particular models, by name or resource id; 'all' for every model.
-build/bin/fu_viewer --data FlightU.iso --model pitts --model 0x1a93
+# Without a window: an image of the first aircraft.
+build/bin/fu_viewer --data FlightU.iso --headless --out extra.png
 
-# The six areas: denali, sugarloaf, sedona, springfield, skybryce, dinan
-# (or 0..5, CAT00LG..CAT05LG, CATnnSM).
-build/bin/fu_res areas FlightU.iso
-
-# A whole area, with per-tile detail levels and frustum culling.
-build/bin/fu_viewer --data FlightU.iso --area sedona
-build/bin/fu_viewer --data FlightU.iso --area springfield --terrain-lods 4 --lod-distance 0.5
-build/bin/fu_viewer --data FlightU.iso --area denali --look-at airfield --zoom 10 \
-    --pitch 20 --headless --out low.png   # prints tiles drawn per level
-
-# Single terrain tiles (tile numbers or 'all').
-build/bin/fu_viewer --data FlightU.iso --scenery dinan --tile 28 --tile 29
-build/bin/fu_viewer --data FlightU.iso --tile 15 --tile-size 768 --height-scale 4 --lod 1
-
-# Endless terrain, mirrored beyond the edges as in the game (8 cells each way).
-build/bin/fu_viewer --data FlightU.iso --area dinan --look-at airfield --mirror 8
-
-# Flight recordings: list them, replay one over its area (Space pauses).
-build/bin/fu_res recordings FlightU.iso
-build/bin/fu_viewer --data FlightU.iso --replay TOWPLANE.2
-build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chase --mirror
-
-# First person: the replay from the pilot's eye, in the cockpit model. In the
-# window, F toggles it; drag, arrows and A/D look around (round to straight back,
-# straight up and down), the wheel sets the field of view, double-click or Home
-# looks ahead again. The panel adjusts the eye height, head motion and head roll.
-# The instruments' needles are painted into the panel's texture, as the game does;
-# the g-meter's red and green telltales keep the lowest and highest load since the
-# replay started. The Grob's slip string trails in the air passing its tape on the
-# canopy (the panel sets its segments; 1 is the game's straight line).
-build/bin/fu_viewer --data FlightU.iso --replay DEMO.19 --cockpit --mirror
-build/bin/fu_viewer --data FlightU.iso --replay DEMO.21 --replay-time 8 --cockpit \
-    --look 180,0 --headless --out back.png
-
-# Hoop courses: replaying a hoop ghost (HOOPnnnG.REC) draws its course.
-build/bin/fu_viewer --data FlightU.iso --replay HOOP012G.REC --chase --mirror
-
-# Control surfaces: elevator, aileron (> 0 rolls left), rudder; the glider's airbrakes.
-build/bin/fu_viewer --data FlightU.iso --model sukhoi --controls 0.6,0.25,0.5
-build/bin/fu_viewer --data FlightU.iso --model grob --airbrakes 1 --g-load 3.5
-
-# The game's bugs (panel: Game bugs). Springfield's airfield is stored at 51 ft
-# instead of 577; --no-fixes shows the game as it ships.
-build/bin/fu_viewer --data FlightU.iso --area springfield --look-at airfield --no-fixes
-
-# Screenshots without a window.
-build/bin/fu_viewer --data FlightU.iso --model sukhoi --headless --out sukhoi.png
-build/bin/fu_viewer --data FlightU.iso --model grob --headless --turntable 12 --out spin.png
+# What the panel offers, from the command line.
+build/bin/fu_res models FlightU.iso       # every model
+build/bin/fu_res areas FlightU.iso        # the six areas
+build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, hoop ghosts
 ```
 
 The window has a control panel (Dear ImGui; F1 hides it):
@@ -159,7 +116,14 @@ The window has a control panel (Dear ImGui; F1 hides it):
   behind), the track (amber: flown, white: to come, with a line down to the ground),
   the aircraft, and its surfaces (moved as recorded). Shows height above ground,
   speed, RPM and the control inputs, and warns when a recording was made on an older
-  terrain layout or leaves the area.
+  terrain layout or leaves the area. A hoop ghost (HOOPnnnG.REC) also draws its
+  course.
+  - *cockpit* (F): first person, from the pilot's eye in the cockpit model. Look
+    around, field of view, eye height, head motion and head roll. The instruments'
+    needles are painted into the panel's texture, as the game does; the g-meter's
+    red and green telltales keep the lowest and highest load since the replay
+    started (*reset g*). The Grob's slip string trails in the air passing its tape
+    on the canopy; its segments (1 is the game's straight line).
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
@@ -175,6 +139,9 @@ The window has a control panel (Dear ImGui; F1 hides it):
   - number of detail levels, skirts, tile size and height step, which rebuild
     the terrain when you release the control; *game scale* goes back to the game's
     768 m tiles and height step.
+- **Game bugs:** the bugs found in the game's data, and *fix game bugs* (with
+  `FUVIEW_WITH_FIXES`). Springfield's airfield, for one, is stored at 51 ft instead
+  of 577.
 
 The mouse and keys still work outside the panel:
 - **Mouse:** drag to orbit, wheel to zoom, right-drag to pan across an area.
@@ -186,12 +153,12 @@ The mouse and keys still work outside the panel:
   to straight back, straight up and down), the wheel sets the field of view,
   double-click or Home looks along the nose again.
 
-`fu_viewer --help` lists all options. Headless runs print the same statistics.
+`fu_viewer --help` lists the options and keys. Headless runs print the same
+statistics.
 
 **Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
 seen from afar takes about 140 ms per frame, and about 80 ms with 4 detail levels
-(`--terrain-lods 4`, or the panel). Lowering the full-detail distance
-(`--lod-distance` below 1) also helps. Mirrored terrain draws more tiles: about
+(set in the panel). Lowering the full-detail distance below 1 also helps. Mirrored terrain draws more tiles: about
 200-300 ms per frame near the ground with the default window of 13 x 13 cells.
 
 ## Tools
@@ -223,10 +190,6 @@ build/bin/fu_res scan /path/to/FLIGHT
 # List / extract the resources of one file.
 build/bin/fu_res list FILE.RES
 build/bin/fu_res extract FILE.RES out/
-
-# View any PLY/OBJ files; with no files or data it shows the demo content.
-build/bin/fu_viewer [mesh.ply ...]
-build/bin/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
 ```
 
 ## Layout

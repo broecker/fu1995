@@ -1,6 +1,6 @@
 #pragma once
-// The viewer's state: command-line arguments, the loaded scene items and the
-// camera, shared by the headless renderer, the window and its control panel.
+// The viewer's state: command-line arguments, settings, the loaded scene items
+// and the camera, shared by the headless renderer, the window and its control panel.
 
 #include <algorithm>
 #include <cmath>
@@ -25,35 +25,24 @@ namespace fuview {
 
 class GameCatalog;
 
+// The command line: fu_viewer [--data DATA] [--headless [--out FILE]].
 struct Args {
-  std::vector<std::string> files;
-  std::string data;                // game folder or CD image
-  std::vector<std::string> models; // ids, names, "aircraft" or "all"
-  std::string scenery = "0";
-  std::vector<std::string> tiles; // tile numbers or "all"
-  std::vector<std::string> areas; // whole scenery areas
-  TerrainOptions terrain;
-  std::optional<glm::vec3> lookAt; // y may be NaN: ground height there
-  bool lookAtAirfield = false;     // --look-at airfield
+  std::string data; // game folder or CD image
   bool headless = false;
-  bool demoPlane = false, demoTerrain = false;
-  std::string out = "fu_viewer.png";
-  std::string exportDir;
-  int width = 640, height = 400, scale = 2;
-  int turntable = 0;
-  int maxFrames = 0;
-  float yaw = 35, pitch = 18, zoom = 1;
+  std::string out = "fu_viewer.png"; // the image --headless writes
+};
+
+// What the window's panel changes.
+struct Settings {
+  int width = 640, height = 400; // render resolution
+  int scale = 2;                 // window pixels per rendered pixel
+  TerrainOptions terrain;
   RenderOptions render;
   // Control surfaces of a model shown on its own: elevator, aileron, rudder
   // (as recorded: aileron > 0 rolls left) and the glider's airbrakes (0..1).
   std::array<float, 3> controls{};
   float airbrakes = 0;
-  float gLoad = 0;       // the glider's wing bend, in g (0: as modelled)
-  std::string replay;    // a recording to replay (DEMO.03, ...)
-  float replayTime = -1; // start there (s); < 0: the beginning
-  bool chase = false;    // camera behind the aircraft
-  bool cockpit = false;  // first person: from the pilot's eye
-  float lookYaw = 0, lookPitch = 0; // first person: where the pilot looks
+  float gLoad = 0; // the glider's wing bend, in g (0: as modelled)
   // Fix the game's known bugs (src/fixes), if fuview was built with them.
   bool fixes = true;
 };
@@ -167,22 +156,27 @@ inline bool sameTerrainOptions(const TerrainOptions &a,
 }
 
 struct Viewer {
+  // The initial view of an item: from front left and a little above.
+  static constexpr float kYaw = 35, kPitch = 18;
+
+  Args args;
+  Settings settings;
   std::vector<SceneItem> items;
   std::optional<Replay> replay;
   std::shared_ptr<GameCatalog> catalog; // set when --data is given
   size_t current = 0;
   SceneRenderer renderer;
   OrbitCamera camera;
-  Args args;
 
-  Viewer(const Args &a) : renderer(a.width, a.height), args(a) {}
+  explicit Viewer(Args a)
+      : args(std::move(a)), renderer(settings.width, settings.height) {}
 
   const SceneItem &item() const { return items[current]; }
 
   void select(size_t index) {
     current = index % items.size();
     SceneItem &it = items[current];
-    if (it.isTerrain() && !sameTerrainOptions(it.builtWith, args.terrain))
+    if (it.isTerrain() && !sameTerrainOptions(it.builtWith, settings.terrain))
       it = rebuilt(it); // terrain options changed meanwhile
     if (item().area)
       renderer.setTerrain(item().area);
@@ -201,48 +195,38 @@ struct Viewer {
                               load);
   }
 
-  // Poses the shown model's control surfaces from args.controls.
+  // Poses the shown model's control surfaces from settings.controls.
   void applyControls() {
     const SceneItem &it = item();
     if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
     // The glider's lever: 127 closed, 0 fully open.
-    const float lever = 127.f * (1.f - std::clamp(args.airbrakes, 0.f, 1.f));
-    const auto p = partParameters(it.aircraft, args.controls, lever,
-                                  args.gLoad * kGameGravity);
+    const float lever =
+        127.f * (1.f - std::clamp(settings.airbrakes, 0.f, 1.f));
+    const auto p = partParameters(it.aircraft, settings.controls, lever,
+                                  settings.gLoad * kGameGravity);
     renderer.setMeshPositions(it.rig->posed(it.mesh.positions, p));
   }
 
   void resetView() {
     camera = OrbitCamera{};
-    camera.yaw = args.yaw;
-    camera.pitch = args.pitch;
-    camera.frame(item().bounds(), static_cast<float>(args.width) /
-                                      static_cast<float>(args.height));
-    if (args.lookAtAirfield && item().area && item().area->airfieldTile >= 0) {
-      const glm::vec3 c =
-          item().area->tiles[item().area->airfieldTile].bounds.center();
-      camera.target = {c.x, groundAt({c.x, 0, c.z}).value_or(c.y), c.z};
-    } else if (args.lookAt) {
-      camera.target = *args.lookAt;
-      if (std::isnan(camera.target.y))
-        camera.target.y =
-            groundAt(camera.target).value_or(item().bounds().center().y);
-    } else if (item().area) {
+    camera.yaw = kYaw;
+    camera.pitch = kPitch;
+    camera.frame(item().bounds(), static_cast<float>(settings.width) /
+                                      static_cast<float>(settings.height));
+    if (item().area)
       camera.target.y = groundAt(camera.target).value_or(camera.target.y);
-    }
-    camera.zoom(1.f / args.zoom);
   }
 
   // The current area's altimeter: the game's, with its bugs fixed if
-  // args.fixes is set and fuview was built with FUVIEW_WITH_FIXES.
+  // settings.fixes is set and fuview was built with FUVIEW_WITH_FIXES.
   std::optional<Altimeter> altimeter() const;
   // True if this build has the fixes library.
   static bool hasFixes();
 
   std::optional<float> groundAt(const glm::vec3 &p) const {
     if (!item().area) return std::nullopt;
-    return args.render.mirror ? item().area->heightAtMirrored(p.x, p.z)
-                              : item().area->heightAt(p.x, p.z);
+    return settings.render.mirror ? item().area->heightAtMirrored(p.x, p.z)
+                                  : item().area->heightAt(p.x, p.z);
   }
 
   // Moves the orbit point across the ground, keeping it on the terrain for
@@ -267,15 +251,15 @@ struct Viewer {
     select(items.size() - 1);
   }
 
-  // The item rebuilt with args.terrain (keeping its rebuild function).
+  // The item rebuilt with settings.terrain (keeping its rebuild function).
   SceneItem rebuilt(const SceneItem &it) const {
-    SceneItem out = it.rebuild(args.terrain);
+    SceneItem out = it.rebuild(settings.terrain);
     out.rebuild = it.rebuild;
     out.key = it.key;
     return out;
   }
 
-  // Rebuilds the current terrain item with args.terrain, keeping the view.
+  // Rebuilds the current terrain item with settings.terrain, keeping the view.
   void rebuildTerrain() {
     SceneItem &it = items[current];
     if (!it.isTerrain()) return;
@@ -323,10 +307,10 @@ struct Viewer {
     // in front of the far plane.
     const SceneItem &it = item();
     camera.viewRange =
-        args.render.mirror && it.area
-            ? (args.render.mirrorRadius + 1) * it.area->tileSize * 1.5f
+        settings.render.mirror && it.area
+            ? (settings.render.mirrorRadius + 1) * it.area->tileSize * 1.5f
             : 0.f;
-    renderer.render(camera, args.render);
+    renderer.render(camera, settings.render);
   }
 
   // Writes the last rendered frame to fu_viewer_shot_NNN.png; returns the name.
