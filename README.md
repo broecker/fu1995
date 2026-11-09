@@ -31,12 +31,16 @@ Status:
   - **Terrain:** all six scenery areas load whole, with their tiles in place (stored row
     by row). Each tile is a heightmap draped with its aerial photo.
   - **Terrain rendering:**
-    - Each tile has 3 detail levels by default, each halving the resolution.
-    - Each tile's level is chosen by its distance from the camera.
+    - Each tile has 5 detail levels by default, each halving the resolution (65x65
+      down to 5x5 samples).
+    - Each tile's level is chosen by its distance from the camera: full detail
+      within 0.9 tile sizes by default, one level coarser each time the distance
+      doubles.
     - Tiles outside the view are culled with gfx1993's frustum test.
     - Skirts hide cracks between neighbours drawn at different levels.
     - Optionally, as in the game, the area continues mirrored beyond its edges.
-      A window of cells around the orbit point follows the camera, each cell
+      A window of cells around the orbit point (by default 10 on each side)
+      follows the camera, each cell
       drawing one of the area's tiles, reflected as needed; haze hides the
       window's edge.
   - **Flight recordings:** the demo flights, tow-plane paths, saved flights and hoop
@@ -157,10 +161,11 @@ The mouse and keys still work outside the panel:
 `fu_viewer --help` lists the options and keys. Headless runs print the same
 statistics.
 
-**Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
-seen from afar takes about 140 ms per frame, and about 80 ms with 4 detail levels
-(set in the panel). Lowering the full-detail distance below 1 also helps. Mirrored terrain draws more tiles: about
-200-300 ms per frame near the ground with the default window of 13 x 13 cells.
+**Speed:** a full-detail terrain tile has 8192 triangles. More detail levels and a shorter
+full-detail distance draw fewer of them; a larger mirror window draws more tiles. Near the
+ground in Springfield, the defaults (5 levels, 0.9 tiles, a 21 x 21 window) draw about
+50,000 triangles, against about 69,000 with 3 levels, 1 tile and 13 x 13, at about the
+same render time (a little more tiles, a little less detail).
 
 ## Tools
 

@@ -41,8 +41,9 @@ struct TerrainOptions {
   // texels) at this tile size.
   float heightScale = 0.f;
   int lod = 0; // single tiles: 0 = 65x65 samples, 1 = 33x33 ... 6 = 2x2
-  int lodCount =
-      4; // areas: detail levels per tile, each halving the resolution
+  // Areas: detail levels per tile, each halving the resolution (65x65 down to
+  // 5x5 samples).
+  int lodCount = 5;
   bool skirts = true; // areas: hang strips below tile edges to hide cracks
                       // between neighbours drawn at different levels
 };

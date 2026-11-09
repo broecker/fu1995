@@ -32,14 +32,14 @@ struct RenderOptions {
   // Terrain areas: full detail within lodDistance tile sizes of the eye, one
   // level coarser each time the distance doubles; tiles outside the view
   // frustum are skipped.
-  float lodDistance = 1.f;
+  float lodDistance = 0.9f;
   bool culling = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
   // refilled as that point moves.
   bool mirror = false;
-  int mirrorRadius = 8;
+  int mirrorRadius = 10;
   bool showMirrors = false; // darken the mirrored copies
   bool haze = true;         // fade mirrored terrain out before the window ends
   glm::vec3 lightDirection =
