@@ -16,7 +16,7 @@
 
 #include "fuview/LgImage.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 
@@ -648,4 +648,4 @@ RiggedModel ModelLibrary::loadRigged(uint16_t id) const {
   return decodeRiggedModel(data, vcolors_, materials);
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

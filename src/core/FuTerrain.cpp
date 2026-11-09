@@ -10,7 +10,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 
@@ -460,4 +460,4 @@ int selectLod(const Bounds &b, const glm::vec3 &eye, float distance,
   return std::min(level, lodCount - 1);
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

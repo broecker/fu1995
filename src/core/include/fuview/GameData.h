@@ -14,7 +14,7 @@
 #include "fuview/IsoImage.h"
 #include "fuview/ResFile.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 class GameFiles {
 public:
@@ -41,4 +41,4 @@ private:
   std::map<std::string, std::string> byName_; // upper-case file name -> path
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

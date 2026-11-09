@@ -12,7 +12,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct Rgba {
   uint8_t r = 255, g = 255, b = 255, a = 255;
@@ -95,4 +95,4 @@ void appendMesh(Mesh &dst, const Mesh &src);
 Mesh makeDemoAircraft();
 Mesh makeDemoTerrain(int cells = 48, float size = 2000.f);
 
-} // namespace fu93::fuview
+} // namespace fuview

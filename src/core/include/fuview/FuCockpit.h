@@ -29,7 +29,7 @@
 #include "fuview/FuModel.h"
 #include "fuview/Mesh.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 enum class Instrument {
   Airspeed,      // in the panel's speed unit
@@ -130,4 +130,4 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
                                    const ModelRig &cockpitRig,
                                    const glm::vec3 &eyeOffset);
 
-} // namespace fu93::fuview
+} // namespace fuview

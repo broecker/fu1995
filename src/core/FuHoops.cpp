@@ -10,7 +10,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/trigonometric.hpp>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 constexpr int kHighlightColour = 0x33; // 0x47D04: the next hoop's marker
@@ -172,4 +172,4 @@ Mesh hoopMesh(const Hoop &hoop, const Palette &palette, int colour,
   return m;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

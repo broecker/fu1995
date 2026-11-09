@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace fs = std::filesystem;
 
 namespace {
@@ -81,4 +81,4 @@ ResFile GameFiles::openRes(const std::string &name) const {
   return ResFile::fromBytes(read(*path), *path);
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

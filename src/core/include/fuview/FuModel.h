@@ -28,7 +28,7 @@
 #include "fuview/Mesh.h"
 #include "fuview/ResFile.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct ModelHeader {
   std::string name;
@@ -175,4 +175,4 @@ private:
   mutable std::map<uint32_t, std::shared_ptr<Image>> textureCache_;
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

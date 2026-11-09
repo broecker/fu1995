@@ -9,7 +9,7 @@
 #include "fuview/GameFixes.h"
 #endif
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 
@@ -41,20 +41,20 @@ std::optional<Altimeter> Viewer::altimeter() const {
   const auto &area = item().area;
   if (!area) return std::nullopt;
 #ifdef FUVIEW_HAS_FIXES
-  if (args.fixes) return fixes::altimeter(*area);
+  if (settings.fixes) return fixes::altimeter(*area);
 #endif
   return area->altimeter;
 }
 
 void Viewer::startReplay(const std::string &name, float startTime) {
-  if (!catalog) throw std::runtime_error("--replay needs --data");
+  if (!catalog) throw std::runtime_error("replays need the game data (--data)");
   auto source = catalog->recording(name);
   if (!source)
     throw std::runtime_error("no recording \"" + name +
                              "\" (fu_res recordings DATA lists them)");
   const std::string file = sceneryFileName(std::to_string(source->area));
   open(GameCatalog::areaKey(file),
-       [&] { return catalog->area(file, args.terrain); });
+       [&] { return catalog->area(file, settings.terrain); });
 
   Replay r;
   r.name = source->name;
@@ -68,7 +68,6 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   r.leavesArea = b.min.x + o.x < 0 || b.max.x + o.x > w || b.max.y + o.y > 0 ||
                  b.min.y + o.y < -d;
   r.time = startTime >= 0 ? startTime : r.track.startTime();
-  r.chase = args.chase;
   if (auto course = catalog->hoopCourse(r.name);
       course && !r.track.samples.empty()) {
     course->alignTo(r.track.samples.front().position);
@@ -140,14 +139,11 @@ void Viewer::startReplay(const std::string &name, float startTime) {
       }
     }
   }
-  replay->lookYaw = args.lookYaw;
-  replay->lookPitch = args.lookPitch;
-  if (args.cockpit) setCockpit(true);
-  // Close to the aircraft (--zoom brings it closer, --pitch from above).
-  camera.distance = 45.f * item().area->tileSize /
-                    TerrainOptions::kGameTileSize / std::max(args.zoom, 0.01f);
-  camera.pitch = args.pitch;
-  camera.yaw = args.yaw;
+  // Close to the aircraft.
+  camera.distance =
+      45.f * item().area->tileSize / TerrainOptions::kGameTileSize;
+  camera.pitch = kPitch;
+  camera.yaw = kYaw;
   updateReplay(0.f);
 }
 
@@ -271,7 +267,7 @@ void Viewer::updateInstruments(Replay &r) {
   in.altitude = alt ? alt->feet(r.now.position.z)
                     : r.now.position.z * Altimeter::kFeetPerMetre;
   // The game's unit slips, unless fixed (fixes library).
-  in.asGame = !(hasFixes() && args.fixes);
+  in.asGame = !(hasFixes() && settings.fixes);
   if (r.needles)
     paintNeedles(*r.panelImage, r.panelClean, *r.panel, in);
   else
@@ -489,4 +485,4 @@ void Viewer::updateReplay(float dt) {
   }
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

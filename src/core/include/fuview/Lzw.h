@@ -7,7 +7,7 @@
 
 #include "fuview/Binary.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 // Decompresses an LG LZW stream. If expectedSize is given, output stops after
 // that many bytes (resources store their uncompressed size); otherwise it runs
@@ -16,4 +16,4 @@ namespace fu93::fuview {
 Bytes lzwExpand(ByteView src,
                 std::optional<size_t> expectedSize = std::nullopt);
 
-} // namespace fu93::fuview
+} // namespace fuview

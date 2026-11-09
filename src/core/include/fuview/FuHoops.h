@@ -30,7 +30,7 @@
 #include "fuview/LgImage.h"
 #include "fuview/Mesh.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct Hoop {
   static constexpr float kMetresPerUnit = 3.f; // a texel
@@ -104,4 +104,4 @@ int hoopColour(const Hoop &hoop, int index, int next = -1);
 // 0 and 2 over 4 s, at least 1/r (0x49730).
 float hoopPulse(const Hoop &hoop, int index, float t);
 
-} // namespace fu93::fuview
+} // namespace fuview

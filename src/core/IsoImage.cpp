@@ -5,7 +5,7 @@
 #include <cstring>
 #include <filesystem>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace fs = std::filesystem;
 
 namespace {
@@ -161,4 +161,4 @@ void IsoImage::extractAll(
   }
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

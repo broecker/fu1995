@@ -7,7 +7,7 @@
 
 #include "fuview/GameFixes.h"
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 int failures = 0;
@@ -57,10 +57,10 @@ void testElevation() {
 }
 
 } // namespace
-} // namespace fu93::fuview
+} // namespace fuview
 
 int main() {
-  using namespace fu93::fuview;
+  using namespace fuview;
   testCatalogue();
   testElevation();
   if (failures) {

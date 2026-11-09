@@ -9,7 +9,7 @@
 
 #include <SDL.h>
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct Viewer;
 
@@ -56,4 +56,4 @@ private:
   double sweepTime_ = 0;
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

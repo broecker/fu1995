@@ -12,7 +12,7 @@
 #include <glm/matrix.hpp>
 #include <glm/trigonometric.hpp>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 using Scale = std::vector<std::pair<float, float>>;
@@ -378,4 +378,4 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
   return s;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

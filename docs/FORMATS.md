@@ -9,7 +9,7 @@ means consistent with everything seen so far but not proven, and **unknown** mea
 
 ## Disc and installation
 
-- The disc is plain ISO 9660 with 2048-byte sectors. `fu93::fuview::IsoImage` reads files from it
+- The disc is plain ISO 9660 with 2048-byte sectors. `fuview::IsoImage` reads files from it
   directly.
 - The game data that matters lives in `CDROM/GENPILE` (models, textures) and `CDROM/CATS`
   (scenery). The installed `FLIGHT` folder holds the executable, configuration, saved
@@ -310,7 +310,7 @@ Every LG and SM file has one, almost identical between the two. Read by
 - +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
   813): perhaps the airfield's position in that file's grid.
 - The fixes library (`src/fixes`, optional) lists Springfield's elevation among the
-  game's bugs, and the viewer uses 577 ft unless run with `--no-fixes`.
+  game's bugs, and the viewer uses 577 ft unless its fixes are switched off.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
 - `ENGPILE/SCRNRES.RES` holds six "Greetings from…" screens, ids `0x5dd`…`0x5e2`. In order
@@ -419,7 +419,7 @@ The game records flights for its demos, the glider tow plane, the pilot's saved 
 and the hoop-course ghosts. They are written and read by the `Recording` class
 (`src\flite\recorder.cc`) through `RecordFile` (`src\flite\recfile.cc`). Implemented
 in `src/core/FuRecording.cpp`. `fu_res recordings DATA` lists them, `fu_res export-track
-DATA FILE OUT.csv` dumps one, and `fu_viewer --replay FILE` (or the panel) flies it over
+DATA FILE OUT.csv` dumps one, and the viewer's panel flies it over
 its area.
 
 | files | count | what | name in FLIGHT.EXE |
@@ -572,7 +572,7 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
   others red (1), during a run a shade darker for every three hoops away from the next
   one (at most four). A status at +3 overrides this (above).
 - **fuview** (`FuHoops.h`) reads the courses, and the viewer draws a ghost's course while
-  replaying it (`--replay HOOP000G.REC`), coloured as the game does, with the next hoop
+  replaying it (HOOP000G.REC), coloured as the game does, with the next hoop
   marked; the status colours are left out.
 
 ## Other files

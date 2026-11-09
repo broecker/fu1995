@@ -11,7 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace fs = std::filesystem;
 
 // -----------------------------------------------------------------------------
@@ -372,4 +372,4 @@ Mesh readMesh(const std::string &path) {
                            ": unsupported mesh format (use .ply or .obj)");
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

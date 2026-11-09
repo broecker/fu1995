@@ -7,7 +7,7 @@
 
 #include "fuview/Lzw.h"
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 constexpr char kSignature[16] = {'L', 'G', ' ', 'R', 'e', 's', ' ',  'F',
@@ -140,4 +140,4 @@ std::vector<Bytes> ResFile::items(const ResEntry &e) const {
   return result;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

@@ -39,7 +39,7 @@
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct RecordingSample {
   float time = 0;                  // seconds since the recording started
@@ -127,4 +127,4 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game);
 // Directions (axes, velocity): (x, y, z) -> (x, z, -y), not scaled.
 inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
 
-} // namespace fu93::fuview
+} // namespace fuview
