@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -19,6 +20,18 @@ struct OrbitCamera {
   float fovY = 45.f;
   float sceneRadius = 5.f;
   float viewRange = 0.f; // if set, see at least this far beyond the target
+
+  // A first-person camera: when set, it replaces the orbit. axes are the
+  // camera's right, up and back (it looks along -back) in world space.
+  struct Pose {
+    glm::vec3 eye{0.f};
+    glm::mat3 axes{1.f};
+    float fovY = 70.f;
+    float nearPlane = 0.5f, farPlane = 1000.f;
+    // The cockpit pass: a separate depth range for the model around the eye.
+    float cockpitNear = 0.02f, cockpitFar = 30.f;
+  };
+  std::optional<Pose> pose;
 
   // Centres the box and picks the distance at which all its corners stay in
   // view while orbiting at the current pitch (sampled every 15 degrees of yaw).
@@ -64,20 +77,36 @@ struct OrbitCamera {
   }
 
   glm::vec3 eye() const {
+    if (pose) return pose->eye;
     const float y = glm::radians(yaw), p = glm::radians(pitch);
     return target + distance * glm::vec3(std::cos(p) * std::sin(y), std::sin(p),
                                          std::cos(p) * std::cos(y));
   }
 
   glm::mat4 view() const {
+    if (pose) {
+      glm::mat4 world(pose->axes);
+      world[3] = glm::vec4(pose->eye, 1.f);
+      return glm::inverse(world);
+    }
     return glm::lookAt(eye(), target, glm::vec3(0, 1, 0));
   }
 
   glm::mat4 projection(float aspect) const {
+    if (pose)
+      return glm::perspective(glm::radians(pose->fovY), aspect, pose->nearPlane,
+                              pose->farPlane);
     const float nearPlane =
         std::max(distance - sceneRadius * 1.5f, distance * 0.01f);
     const float farPlane = distance + std::max(sceneRadius * 3.f, viewRange);
     return glm::perspective(glm::radians(fovY), aspect, nearPlane, farPlane);
+  }
+
+  // The projection for the cockpit pass (only with a pose).
+  glm::mat4 cockpitProjection(float aspect) const {
+    return glm::perspective(glm::radians(pose ? pose->fovY : fovY), aspect,
+                            pose ? pose->cockpitNear : 0.02f,
+                            pose ? pose->cockpitFar : 30.f);
   }
 };
 

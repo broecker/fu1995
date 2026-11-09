@@ -76,6 +76,9 @@ void usage() {
       "                     TOWPLANE.2, ...; fu_res recordings lists them)\n"
       "  --replay-time S    start the replay at S seconds\n"
       "  --chase            camera behind the replayed aircraft\n"
+      "  --cockpit          first person: from the pilot's eye (F)\n"
+      "  --look YAW,PITCH   where the pilot looks, degrees (> 0 right,\n"
+      "                     up); 0,0 along the nose\n"
       "  --controls E,A,R   deflect an aircraft's control surfaces:\n"
       "                     elevator, aileron (> 0 rolls left), rudder, as\n"
       "                     recorded (about -0.7..0.7, -0.25..0.25, "
@@ -113,7 +116,10 @@ void usage() {
       "  = lighting, T = textures, B = sky, C = culling, V = tint tiles by\n"
       "  detail level, M = mirror the terrain beyond its edges, [ ] = terrain\n"
       "  detail distance, Space = pause the replay, R = reset view, S =\n"
-      "  screenshot, Esc/Q = quit\n");
+      "  screenshot, Esc/Q = quit\n"
+      "  replays: F = first person (cockpit view); then drag, arrows and A/D\n"
+      "  look around (straight back, up and down), wheel = field of view,\n"
+      "  double-click or Home = look along the nose\n");
 }
 
 bool parse(int argc, char **argv, Args &a) {
@@ -189,7 +195,15 @@ bool parse(int argc, char **argv, Args &a) {
       a.replayTime = std::stof(next());
     else if (s == "--chase")
       a.chase = true;
-    else if (s == "--no-fixes")
+    else if (s == "--cockpit")
+      a.cockpit = true;
+    else if (s == "--look") {
+      const std::string v = next();
+      const auto comma = v.find(',');
+      a.lookYaw = std::stof(v.substr(0, comma));
+      if (comma != std::string::npos)
+        a.lookPitch = std::stof(v.substr(comma + 1));
+    } else if (s == "--no-fixes")
       a.fixes = false;
     else if (s == "--controls") {
       const char *v = next();
@@ -363,6 +377,9 @@ int runWindow(Viewer &v) {
         running = false;
         break;
       case SDL_MOUSEBUTTONDOWN:
+        if (e.button.button == SDL_BUTTON_LEFT && e.button.clicks == 2 &&
+            v.inCockpit())
+          v.replay->lookYaw = v.replay->lookPitch = 0; // along the nose
         if (e.button.button == SDL_BUTTON_LEFT)
           dragging = true;
         else
@@ -375,7 +392,9 @@ int runWindow(Viewer &v) {
           panning = false;
         break;
       case SDL_MOUSEMOTION:
-        if (dragging)
+        if (dragging && v.inCockpit()) // look: right and up
+          v.look(e.motion.xrel * 0.3f, -e.motion.yrel * 0.3f);
+        else if (dragging)
           v.camera.rotate(-e.motion.xrel * 0.4f, e.motion.yrel * 0.4f);
         else if (panning) {
           if (v.replay) v.replay->follow = false; // the user takes over
@@ -383,7 +402,11 @@ int runWindow(Viewer &v) {
         }
         break;
       case SDL_MOUSEWHEEL:
-        v.camera.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
+        if (v.inCockpit()) // zoom by the field of view
+          v.replay->fov = std::clamp(
+              v.replay->fov * (e.wheel.y > 0 ? 0.9f : 1.f / 0.9f), 20.f, 110.f);
+        else
+          v.camera.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
         break;
       case SDL_KEYDOWN:
         switch (e.key.keysym.sym) {
@@ -399,16 +422,34 @@ int runWindow(Viewer &v) {
           v.select(v.current + v.items.size() - 1);
           break;
         case SDLK_UP:
-          v.camera.rotate(0, 5);
+          if (v.inCockpit())
+            v.look(0, 10);
+          else
+            v.camera.rotate(0, 5);
           break;
         case SDLK_DOWN:
-          v.camera.rotate(0, -5);
+          if (v.inCockpit())
+            v.look(0, -10);
+          else
+            v.camera.rotate(0, -5);
           break;
         case SDLK_a:
-          v.camera.rotate(-10, 0);
+          if (v.inCockpit())
+            v.look(-15, 0);
+          else
+            v.camera.rotate(-10, 0);
           break;
         case SDLK_d:
-          v.camera.rotate(10, 0);
+          if (v.inCockpit())
+            v.look(15, 0);
+          else
+            v.camera.rotate(10, 0);
+          break;
+        case SDLK_f:
+          v.setCockpit(!v.inCockpit());
+          break;
+        case SDLK_HOME:
+          if (v.replay) v.replay->lookYaw = v.replay->lookPitch = 0;
           break;
         case SDLK_w:
           v.args.render.wireframe = !v.args.render.wireframe;

@@ -51,6 +51,8 @@ struct Args {
   std::string replay;    // a recording to replay (DEMO.03, ...)
   float replayTime = -1; // start there (s); < 0: the beginning
   bool chase = false;    // camera behind the aircraft
+  bool cockpit = false;  // first person: from the pilot's eye
+  float lookYaw = 0, lookPitch = 0; // first person: where the pilot looks
   // Fix the game's known bugs (src/fixes), if fuview was built with them.
   bool fixes = true;
 };
@@ -71,6 +73,27 @@ struct Replay {
   bool animate = true; // move the control surfaces as recorded
   std::shared_ptr<const ModelRig> rig;
   std::vector<Vec3> actorRest; // the aircraft's vertices, surfaces neutral
+  Mesh actorMesh;              // the exterior model, to switch back to
+
+  // First person: the camera at the pilot's eye, the cockpit model (0x1a95 +
+  // aircraft) drawn around it instead of the aircraft.
+  bool cockpit = false;
+  bool cockpitShown = false; // which model the renderer has
+  bool trackOutside = true;  // showTrack before entering the cockpit
+  Mesh cockpitMesh;
+  std::shared_ptr<const ModelRig> cockpitRig;
+  Vec3 eyeOffset; // the cockpit model's origin in the exterior (viewer axes)
+  float eyeHeight = 0.35f; // the eye above that origin (m); estimated
+  // Looking around, in degrees: > 0 right and up; 0, 0 along the nose.
+  // Right round to straight back (+-180), and straight up or down (+-90).
+  float lookYaw = 0, lookPitch = 0;
+  float fov = 70.f; // vertical, degrees
+  // Head motion: forces push the head (0 = rigid, 1 = about 4 cm per g),
+  // damped like a spring; and the head rolls back toward level against the
+  // bank (0 = with the aircraft, 1 = fully level, at most 30 degrees).
+  float headMotion = 0.5f, headLevel = 0.3f;
+  glm::vec3 head{0.f}, headVelocity{0.f};   // aircraft axes: right, up, back
+  float headRoll = 0, headRollVelocity = 0; // degrees
   // Updated by Viewer::updateReplay for the panel.
   RecordingSample now;
   std::optional<float> clearance; // above the ground under it (m)
@@ -248,6 +271,14 @@ struct Viewer {
   // aircraft there (Viewer.cpp). Throws if there is no such recording.
   void startReplay(const std::string &name, float startTime = -1);
   void stopReplay();
+  // First person on or off (needs a replay with the cockpit model).
+  void setCockpit(bool on);
+  bool inCockpit() const { return replay && replay->cockpit; }
+  // Turns the head by these degrees (> 0 right, up), within the limits.
+  void look(float dyaw, float dpitch);
+  // Places the cockpit model and the first-person camera for this frame
+  // (dt: seconds of the recording that passed, 0 when paused).
+  void updateCockpit(Replay &r, const glm::mat4 &aircraft, float k, float dt);
   // Builds the course's hoops in the area, the next one marked as the game
   // does; only when that changes (or a hoop pulses).
   void updateHoops(Replay &r, const TerrainArea &area);

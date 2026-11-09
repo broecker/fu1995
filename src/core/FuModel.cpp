@@ -528,6 +528,42 @@ std::vector<Vec3> ModelRig::posed(std::span<const Vec3> restPositions,
   return out;
 }
 
+std::optional<Vec3> eyeOffset(const ModelRig &exterior,
+                              const ModelRig &cockpit) {
+  auto rudder = [](const ModelRig &rig) -> const ModelJoint * {
+    for (const ModelJoint &j : rig.joints)
+      if (j.parameter == 3 && j.parent < 0) return &j;
+    return nullptr;
+  };
+  const ModelJoint *a = rudder(exterior), *b = rudder(cockpit);
+  if (!a || !b) return std::nullopt;
+  return Vec3{a->origin.x - b->origin.x, a->origin.y - b->origin.y,
+              a->origin.z - b->origin.z};
+}
+
+float cockpitEyeHeight(const Mesh &m) {
+  constexpr float kAbovePanel = 0.15f, kFallback = 0.35f;
+  float top = -1e30f;
+  for (const Triangle &t : m.triangles) {
+    if (t.material < 0 || !m.materials[static_cast<size_t>(t.material)].texture)
+      continue;
+    const Vec3 &a = m.positions[t.v[0]], &b = m.positions[t.v[1]],
+               &c = m.positions[t.v[2]];
+    const Vec3 u{b.x - a.x, b.y - a.y, b.z - a.z},
+        w{c.x - a.x, c.y - a.y, c.z - a.z};
+    const Vec3 n{u.y * w.z - u.z * w.y, u.z * w.x - u.x * w.z,
+                 u.x * w.y - u.y * w.x};
+    const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    const float cx = (a.x + b.x + c.x) / 3, cz = (a.z + b.z + c.z) / 3;
+    // Viewer axes: the nose is at -z; the panel faces along z.
+    if (len <= 0 || std::abs(n.z) < 0.7f * len || std::abs(cx) > 0.6f ||
+        cz < -1.2f || cz > -0.3f)
+      continue;
+    top = std::max({top, a.y, b.y, c.y});
+  }
+  return top > -1e29f ? top + kAbovePanel : kFallback;
+}
+
 std::vector<float> aircraftParameters(int aircraft,
                                       std::span<const float, 3> controls,
                                       float lastField, float load) {

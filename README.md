@@ -115,6 +115,14 @@ build/bin/fu_res recordings FlightU.iso
 build/bin/fu_viewer --data FlightU.iso --replay TOWPLANE.2
 build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chase --mirror
 
+# First person: the replay from the pilot's eye, in the cockpit model. In the
+# window, F toggles it; drag, arrows and A/D look around (round to straight back,
+# straight up and down), the wheel sets the field of view, double-click or Home
+# looks ahead again. The panel adjusts the eye height, head motion and head roll.
+build/bin/fu_viewer --data FlightU.iso --replay DEMO.19 --cockpit --mirror
+build/bin/fu_viewer --data FlightU.iso --replay DEMO.21 --replay-time 8 --cockpit \
+    --look 180,0 --headless --out back.png
+
 # Hoop courses: replaying a hoop ghost (HOOPnnnG.REC) draws its course.
 build/bin/fu_viewer --data FlightU.iso --replay HOOP012G.REC --chase --mirror
 
@@ -168,6 +176,9 @@ The mouse and keys still work outside the panel:
 - **Keys:** W wireframe, L lighting, T textures, B sky, C culling, V tint tiles by detail
   level, M mirrored terrain, `[`/`]` terrain detail distance, Space pause the replay,
   R reset view, S screenshot, Esc/Q quit.
+- **Cockpit view (replays):** F toggles it. Drag, Up/Down and A/D look around (round
+  to straight back, straight up and down), the wheel sets the field of view,
+  double-click or Home looks along the nose again.
 
 `fu_viewer --help` lists all options. Headless runs print the same statistics.
 

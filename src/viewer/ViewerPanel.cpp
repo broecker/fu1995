@@ -402,6 +402,42 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SameLine();
   ImGui::Checkbox("chase", &r.chase);
   ImGui::SetItemTooltip("Camera behind the aircraft, along its heading.");
+  ImGui::SameLine();
+  bool cockpit = r.cockpit;
+  ImGui::BeginDisabled(r.cockpitMesh.positions.empty());
+  if (ImGui::Checkbox("cockpit", &cockpit)) v.setCockpit(cockpit);
+  ImGui::EndDisabled();
+  ImGui::SetItemTooltip("First person (F): from the pilot's eye, in the\n"
+                        "cockpit model. Drag to look around, wheel for the\n"
+                        "field of view, double-click to look ahead again.");
+  if (r.cockpit) {
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##lookyaw", &r.lookYaw, -180.f, 180.f, "look %+.0f°");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("##lookpitch", &r.lookPitch, -90.f, 90.f, "%+.0f° up");
+    ImGui::SameLine();
+    if (ImGui::Button("ahead")) r.lookYaw = r.lookPitch = 0;
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##fov", &r.fov, 20.f, 110.f, "field %.0f°");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##eye", &r.eyeHeight, 0.f, 1.f, "eye %.2f m");
+    ImGui::SetItemTooltip("The eye above the cockpit model's origin, which\n"
+                          "sits about halfway down the panel. Estimated: the\n"
+                          "panel's top plus 15 cm.");
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##headmotion", &r.headMotion, 0.f, 1.f,
+                       "head motion %.2f");
+    ImGui::SetItemTooltip("Forces push the pilot's head (about 4 cm per g at\n"
+                          "1), springing back with some damping.");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##headlevel", &r.headLevel, 0.f, 1.f,
+                       "head level %.2f");
+    ImGui::SetItemTooltip("In a bank the head rolls back toward the horizon,\n"
+                          "as pilots' heads do (up to 30 degrees).");
+  }
   ImGui::Checkbox("track", &r.showTrack);
   ImGui::SetItemTooltip("Amber: flown; white: still to come; the vertical\n"
                         "line drops to the ground under the aircraft.");

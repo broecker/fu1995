@@ -110,6 +110,12 @@ const char *aircraftName(int aircraft);
 inline uint16_t aircraftModel(int aircraft) {
   return static_cast<uint16_t>(0x1a90 + aircraft);
 }
+// The aircraft as seen from its cockpit (0x1a95 + i; FLIGHT.EXE loads it with
+// the others at 0x192DB): a simpler model whose origin is the pilot's eye.
+// 0x1aa9 + i are lower-detail versions.
+inline uint16_t cockpitModel(int aircraft) {
+  return static_cast<uint16_t>(0x1a95 + aircraft);
+}
 
 // Game coordinates to the area's mesh coordinates (x east, y up, z south,
 // centred on the grid): positions use the area's tile size and height step,

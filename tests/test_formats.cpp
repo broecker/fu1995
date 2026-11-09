@@ -994,10 +994,13 @@ void testGameData() {
   // Moving parts: each aircraft's control surfaces deflect the way the
   // recordings fly (elevator > 0 pitches up, aileron > 0 rolls left, rudder >
   // 0 yaws left): trailing edges up, left up / right down, and to the left.
+  // The cockpit models (0x1a95 + i) have the same parts.
   const int partCounts[5] = {6, 8, 7, 8, 11};
   const int parameterCounts[5] = {4, 4, 6, 4, 10};
-  for (int a = 0; a < 5; ++a) {
-    const RiggedModel m = lib.loadRigged(static_cast<uint16_t>(0x1a90 + a));
+  for (int model = 0; model < 10; ++model) {
+    const int a = model % 5;
+    const RiggedModel m =
+        lib.loadRigged(model < 5 ? aircraftModel(a) : cockpitModel(a));
     CHECK(static_cast<int>(m.rig.joints.size()) == partCounts[a] &&
           m.rig.parameterCount == parameterCounts[a] &&
           m.rig.vertexJoint.size() == m.mesh.positions.size());
@@ -1025,6 +1028,28 @@ void testGameData() {
         if (control == 2) CHECK(to.x < from.x - 0.01f);
       }
     }
+  }
+
+  // Cockpit models: the origin is the pilot's eye. Lined up by the rudder
+  // hinge, it lies inside the exterior model, in the forward half for the
+  // Grob (front seat) and behind the exterior's origin for the others.
+  for (int a = 0; a < 5; ++a) {
+    const RiggedModel outside = lib.loadRigged(aircraftModel(a)),
+                      inside = lib.loadRigged(cockpitModel(a));
+    const auto eye = eyeOffset(outside.rig, inside.rig);
+    CHECK(eye.has_value());
+    if (!eye) continue;
+    const Bounds b = outside.mesh.bounds();
+    CHECK(eye->x > b.min.x && eye->x < b.max.x && eye->y > b.min.y &&
+          eye->y < b.max.y && eye->z > b.min.z && eye->z < b.max.z);
+    CHECK(std::abs(eye->x) < 0.1f);                 // on the centre line
+    CHECK(a == 4 ? eye->z < -1.f : eye->z > -0.1f); // viewer z: toward tail
+    // Above the origin: the panel's top (0.19-0.35 m) plus 15 cm.
+    const float height = cockpitEyeHeight(inside.mesh);
+    CHECK(height > 0.3f && height < 0.55f);
+    std::printf("  %s: cockpit origin at (%.2f, %.2f, %.2f) m in the "
+                "exterior model, eye %.2f m above it\n",
+                aircraftName(a), eye->x, eye->y, eye->z, height);
   }
 
   // Recordings: everything in RECORD but SUPER.DMO decodes, and each tow
