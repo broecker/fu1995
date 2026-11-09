@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <array>
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 constexpr int kBits = 14;
@@ -118,4 +118,4 @@ Bytes lzwExpand(ByteView src, std::optional<size_t> expectedSize) {
   return out;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

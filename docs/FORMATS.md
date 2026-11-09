@@ -9,7 +9,7 @@ means consistent with everything seen so far but not proven, and **unknown** mea
 
 ## Disc and installation
 
-- The disc is plain ISO 9660 with 2048-byte sectors. `fu93::fuview::IsoImage` reads files from it
+- The disc is plain ISO 9660 with 2048-byte sectors. `fuview::IsoImage` reads files from it
   directly.
 - The game data that matters lives in `CDROM/GENPILE` (models, textures) and `CDROM/CATS`
   (scenery). The installed `FLIGHT` folder holds the executable, configuration, saved

@@ -24,7 +24,7 @@
 #include "fuview/GameData.h"
 #include "fuview/LgImage.h"
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 int failures = 0;
@@ -1304,10 +1304,10 @@ void testGameData() {
 }
 
 } // namespace
-} // namespace fu93::fuview
+} // namespace fuview
 
 int main() {
-  using namespace fu93::fuview;
+  using namespace fuview;
   testBitmap();
   testModel();
   testScenery();

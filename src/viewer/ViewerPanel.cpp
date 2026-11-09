@@ -14,7 +14,7 @@
 #include "fuview/GameFixes.h"
 #endif
 
-namespace fu93::fuview {
+namespace fuview {
 
 ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
     : renderer_(renderer) {
@@ -604,9 +604,9 @@ void ViewerPanel::terrain(Viewer &v) {
   if (rebuild) v.rebuildTerrain();
 }
 
-} // namespace fu93::fuview
+} // namespace fuview
 
-namespace fu93::fuview {
+namespace fuview {
 
 // The bugs found in the game, and whether fuview fixes them.
 void ViewerPanel::gameBugs(Viewer &v) {
@@ -639,4 +639,4 @@ void ViewerPanel::gameBugs(Viewer &v) {
 #endif
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

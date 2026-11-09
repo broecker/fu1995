@@ -31,7 +31,7 @@
 #include "fuview/Mesh.h"
 #include "fuview/ResFile.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct TerrainOptions {
   // Metres per tile edge: 256 texels of 3 m, as in FLIGHT.EXE.
@@ -216,4 +216,4 @@ private:
   float heightUnit_ = 1.f;
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

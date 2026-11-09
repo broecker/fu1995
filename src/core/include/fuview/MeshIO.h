@@ -7,7 +7,7 @@
 
 #include "fuview/Mesh.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 // Binary little-endian PLY with per-face colours (textured faces get their
 // material's average colour; PLY has no textures).
@@ -21,4 +21,4 @@ void writeObj(const Mesh &mesh, const std::string &path);
 // error.
 Mesh readMesh(const std::string &path);
 
-} // namespace fu93::fuview
+} // namespace fuview

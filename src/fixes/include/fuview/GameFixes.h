@@ -14,7 +14,7 @@
 
 #include "fuview/FuTerrain.h"
 
-namespace fu93::fuview::fixes {
+namespace fuview::fixes {
 
 struct GameBug {
   const char *id;      // stable name, e.g. "springfield-elevation"
@@ -39,4 +39,4 @@ std::optional<Altimeter> altimeter(const TerrainArea &area);
 // number of fixes that changed something.
 int apply(TerrainArea &area);
 
-} // namespace fu93::fuview::fixes
+} // namespace fuview::fixes

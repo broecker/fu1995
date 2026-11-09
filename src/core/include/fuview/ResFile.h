@@ -19,7 +19,7 @@
 
 #include "fuview/Binary.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 constexpr uint8_t kResFlagLzw = 0x01;
 constexpr uint8_t kResFlagCompound = 0x02;
@@ -70,4 +70,4 @@ private:
   std::vector<ResEntry> entries_;
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

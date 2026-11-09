@@ -9,7 +9,7 @@
 #include "fuview/GameFixes.h"
 #endif
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 
@@ -489,4 +489,4 @@ void Viewer::updateReplay(float dt) {
   }
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

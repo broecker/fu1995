@@ -21,7 +21,7 @@
 #include "fuview/Mesh.h"
 #include "fuview/MeshIO.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 class GameCatalog;
 
@@ -369,4 +369,4 @@ struct Viewer {
   }
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

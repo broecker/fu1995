@@ -15,7 +15,7 @@
 #include "fuview/Binary.h"
 #include "fuview/Mesh.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 struct IndexedImage {
   int width = 0, height = 0;
@@ -31,4 +31,4 @@ Palette decodePalette(ByteView data);       // throws FormatError
 Image toRgba(const IndexedImage &img, const Palette &palette);
 Rgba averageColor(const Image &img);
 
-} // namespace fu93::fuview
+} // namespace fuview

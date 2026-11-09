@@ -9,7 +9,7 @@
 #include <Frustum.h>
 #include <Viewport.h>
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 const glm::vec4 kBackground(0.55f, 0.65f, 0.80f, 1.f); // without the sky
@@ -535,4 +535,4 @@ Image SceneRenderer::image() const {
   return img;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

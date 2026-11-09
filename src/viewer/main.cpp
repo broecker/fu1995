@@ -34,7 +34,7 @@
 #include "ViewerPanel.h"
 #endif
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 void usage() {
@@ -552,10 +552,10 @@ int runWindow(Viewer &v) {
 #endif
 
 } // namespace
-} // namespace fu93::fuview
+} // namespace fuview
 
 int main(int argc, char **argv) {
-  using namespace fu93::fuview;
+  using namespace fuview;
   Args args;
   try {
     if (!parse(argc, argv, args)) {

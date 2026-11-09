@@ -17,7 +17,7 @@
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 
-namespace fu93::fuview {
+namespace fuview {
 
 class GameCatalog {
 public:
@@ -70,4 +70,4 @@ private:
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
 };
 
-} // namespace fu93::fuview
+} // namespace fuview

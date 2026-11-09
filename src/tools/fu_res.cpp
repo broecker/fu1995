@@ -44,7 +44,7 @@
 
 namespace fs = std::filesystem;
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 std::string identify(ByteView head, uintmax_t size) {
@@ -440,10 +440,10 @@ void usage() {
 }
 
 } // namespace
-} // namespace fu93::fuview
+} // namespace fuview
 
 int main(int argc, char **argv) {
-  using namespace fu93::fuview;
+  using namespace fuview;
   try {
     if (argc >= 3 && std::strcmp(argv[1], "list") == 0) {
       int rc = 0;

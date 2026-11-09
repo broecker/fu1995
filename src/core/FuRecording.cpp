@@ -8,7 +8,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-namespace fu93::fuview {
+namespace fuview {
 
 namespace {
 
@@ -198,4 +198,4 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
           -game.y * k - area.rows * area.tileSize * 0.5f};
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

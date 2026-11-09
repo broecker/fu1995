@@ -8,7 +8,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
-namespace fu93::fuview {
+namespace fuview {
 
 // -----------------------------------------------------------------------------
 // Mesh
@@ -342,4 +342,4 @@ Mesh makeDemoTerrain(int cells, float size) {
   return m;
 }
 
-} // namespace fu93::fuview
+} // namespace fuview

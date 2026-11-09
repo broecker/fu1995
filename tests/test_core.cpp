@@ -17,7 +17,7 @@
 
 namespace fs = std::filesystem;
 
-namespace fu93::fuview {
+namespace fuview {
 namespace {
 
 int failures = 0;
@@ -247,10 +247,10 @@ void testMeshRoundTrip() {
 }
 
 } // namespace
-} // namespace fu93::fuview
+} // namespace fuview
 
 int main() {
-  using namespace fu93::fuview;
+  using namespace fuview;
   testLzw();
   testResFileFromLgWriter();
   testCompound();

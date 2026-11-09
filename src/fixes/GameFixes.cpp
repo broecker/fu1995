@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace fu93::fuview::fixes {
+namespace fuview::fixes {
 namespace {
 
 constexpr int kSpringfield = 3;
@@ -71,4 +71,4 @@ int apply(TerrainArea &area) {
   return changed;
 }
 
-} // namespace fu93::fuview::fixes
+} // namespace fuview::fixes
