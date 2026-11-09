@@ -1,7 +1,7 @@
 #pragma once
-// Dear ImGui control panel for the viewer window: scene selection, flight
-// recordings, performance and level-of-detail statistics, and the render,
-// camera and terrain settings.
+// Dear ImGui control panel for the viewer window: scene selection (objects,
+// terrain areas and flight recordings, one tab each), performance and
+// level-of-detail statistics, and the render, camera and terrain settings.
 
 #include <array>
 #include <cstddef>
@@ -51,7 +51,7 @@ private:
   std::array<float, kHistory> renderHistory_{};
   size_t frames_ = 0;
   std::string status_;
-  int category_ = -1;  // game data: 0 = objects, 1 = terrain areas
+  std::string shownKey_; // what the game data tabs last followed
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

@@ -16,6 +16,16 @@
 
 namespace fuview {
 
+namespace {
+
+// A replay whose area is on screen: the camera can move with it.
+bool replayShown(const Viewer &v) {
+  return v.replay && v.item().area &&
+         v.item().area->index == v.replay->track.area;
+}
+
+} // namespace
+
 ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
     : renderer_(renderer) {
   IMGUI_CHECKVERSION();
@@ -56,8 +66,6 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
     if (ImGui::Begin("fu_viewer  (F1 hides this panel)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize)) {
       scene(v);
-      controlSurfaces(v);
-      recordings(v);
       performance(v, renderMs, frameMs);
       rendering(v);
       camera(v);
@@ -83,9 +91,7 @@ void ViewerPanel::present() {
 }
 
 void ViewerPanel::scene(Viewer &v) {
-  if (v.catalog) gameData(v);
-
-  // Everything loaded so far (game data, files, demo content).
+  // Everything loaded so far (game data, demo content).
   ImGui::SetNextItemWidth(260);
   char label[128];
   std::snprintf(label, sizeof label, "%s  [%zu/%zu]", v.item().name().c_str(),
@@ -108,22 +114,34 @@ void ViewerPanel::scene(Viewer &v) {
   if (ImGui::ArrowButton("##next", ImGuiDir_Right)) v.select(v.current + 1);
   ImGui::SameLine();
   ImGui::TextDisabled("loaded");
+
+  if (v.catalog) gameData(v);
 }
 
-// Pick any model or terrain area from the game; it is loaded on first use.
+// Pick any model, terrain area or flight recording from the game, one tab
+// each; it is loaded on first use. The tab follows what is shown when that
+// changes (a pick, the arrow keys, a replay), and can be switched to browse.
 void ViewerPanel::gameData(Viewer &v) {
   const GameCatalog &cat = *v.catalog;
-  if (category_ < 0) category_ = v.item().area ? 1 : 0;
-  ImGui::RadioButton("objects", &category_, 0);
-  ImGui::SameLine();
-  ImGui::RadioButton("terrain areas", &category_, 1);
-
-  ImGui::SetNextItemWidth(260);
+  enum Tab { kObjects, kAreas, kRecordings };
+  const bool replaying = replayShown(v);
+  const std::string shown = v.item().key + (replaying ? "+replay" : "");
+  int open = -1;
+  if (shown != shownKey_) {
+    shownKey_ = shown;
+    open = replaying ? kRecordings : v.item().area ? kAreas : kObjects;
+  }
+  auto flags = [&](int tab) {
+    return open == tab ? ImGuiTabItemFlags_SetSelected : 0;
+  };
+  if (!ImGui::BeginTabBar("##game")) return;
   const std::string key = v.item().key; // items may grow below
-  if (category_ == 0) {
+
+  if (ImGui::BeginTabItem("Objects", nullptr, flags(kObjects))) {
     std::string preview = "(choose a model)";
     for (const auto &m : cat.models())
       if (key == GameCatalog::modelKey(m.id)) preview = m.name;
+    ImGui::SetNextItemWidth(260);
     if (ImGui::BeginCombo("##models", preview.c_str(),
                           ImGuiComboFlags_HeightLarge)) {
       for (const auto &m : cat.models()) {
@@ -141,10 +159,15 @@ void ViewerPanel::gameData(Viewer &v) {
       }
       ImGui::EndCombo();
     }
-  } else {
+    controlSurfaces(v);
+    ImGui::EndTabItem();
+  }
+
+  if (ImGui::BeginTabItem("Terrain areas", nullptr, flags(kAreas))) {
     std::string preview = "(choose an area)";
     for (const auto &a : cat.areas())
       if (key == GameCatalog::areaKey(a.file)) preview = a.name;
+    ImGui::SetNextItemWidth(260);
     if (ImGui::BeginCombo("##areas", preview.c_str())) {
       for (const auto &a : cat.areas()) {
         const bool selected = key == GameCatalog::areaKey(a.file);
@@ -157,9 +180,14 @@ void ViewerPanel::gameData(Viewer &v) {
       }
       ImGui::EndCombo();
     }
+    ImGui::EndTabItem();
   }
-  ImGui::SameLine();
-  ImGui::TextDisabled("game");
+
+  if (ImGui::BeginTabItem("Flight recordings", nullptr, flags(kRecordings))) {
+    recordings(v);
+    ImGui::EndTabItem();
+  }
+  ImGui::EndTabBar();
 }
 
 void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
@@ -246,16 +274,6 @@ void ViewerPanel::rendering(Viewer &v) {
                         std::cos(el) * std::cos(az)};
   }
 }
-
-namespace {
-
-// A replay whose area is on screen: the camera can move with it.
-bool replayShown(const Viewer &v) {
-  return v.replay && v.item().area &&
-         v.item().area->index == v.replay->track.area;
-}
-
-} // namespace
 
 void ViewerPanel::camera(Viewer &v) {
   if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
@@ -352,9 +370,7 @@ void ViewerPanel::camera(Viewer &v) {
 void ViewerPanel::controlSurfaces(Viewer &v) {
   const SceneItem &it = v.item();
   if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
-  if (!ImGui::CollapsingHeader("Control surfaces",
-                               ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  ImGui::SeparatorText("Control surfaces");
   auto &c = v.settings.controls;
   bool changed = false;
   // Ranges: as far as the recordings go.
@@ -408,10 +424,10 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
 void ViewerPanel::recordings(Viewer &v) {
   if (!v.catalog) return;
   const auto &list = v.catalog->recordings();
-  if (list.empty()) return;
-  if (!ImGui::CollapsingHeader("Flight recordings",
-                               ImGuiTreeNodeFlags_DefaultOpen))
+  if (list.empty()) {
+    ImGui::TextDisabled("no recordings in the game data");
     return;
+  }
 
   const std::string current = v.replay ? v.replay->name : "";
   ImGui::SetNextItemWidth(300);

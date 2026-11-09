@@ -103,25 +103,24 @@ build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, ho
 ```
 
 The window has a control panel (Dear ImGui; F1 hides it):
-- **Scene:**
-  - *objects / terrain areas* switches what the *game* list offers: every model
-    on the CD, or the six areas. Picking one loads it on first use.
-  - *loaded* lists what is in memory; arrows step through it. An item picked
-    again is reused rather than rebuilt.
-- **Control surfaces** (an aircraft shown on its own): elevator, aileron and rudder
-  sliders, the glider's airbrakes and g load (wing flex), *neutral*, and *sweep* to move
-  them all.
-- **Flight recordings:** pick one to replay it over its area (the area opens if
-  needed). Play/pause, time, speed, the track (amber: flown, white: to come, with a
-  line down to the ground), the aircraft, and *animate* (its control surfaces move
-  as recorded). Shows height above ground, speed, RPM and the control inputs, and
-  warns when a recording was made on an older terrain layout or leaves the area. A hoop ghost (HOOPnnnG.REC) also draws its
-  course.
-  - In the cockpit: the instruments' needles, painted into the panel's texture as
-    the game does; the g-meter's red and green telltales keep the lowest and
-    highest load since the replay started (*reset g*); the Grob's slip string,
-    which trails in the air passing its tape on the canopy, and its segments (1 is
-    the game's straight line).
+- **Scene:** *loaded* lists what is in memory; arrows step through it. Below it, one
+  tab each for what the game has; picking something loads it on first use, and an
+  item picked again is reused rather than rebuilt. The tab follows what is shown.
+  - *Objects:* every model on the CD. For an aircraft, its control surfaces:
+    elevator, aileron and rudder sliders, the glider's airbrakes and g load (wing
+    flex), *neutral*, and *sweep* to move them all.
+  - *Terrain areas:* the six areas.
+  - *Flight recordings:* pick one to replay it over its area (the area opens if
+    needed). Play/pause, time, speed, the track (amber: flown, white: to come, with
+    a line down to the ground), the aircraft, and *animate* (its control surfaces
+    move as recorded). Shows height above ground, speed, RPM and the control inputs,
+    and warns when a recording was made on an older terrain layout or leaves the
+    area. A hoop ghost (HOOPnnnG.REC) also draws its course. In the cockpit: the
+    instruments' needles, painted into the panel's texture as the game does; the
+    g-meter's red and green telltales keep the lowest and highest load since the
+    replay started (*reset g*); the Grob's slip string, which trails in the air
+    passing its tape on the canopy, and its segments (1 is the game's straight
+    line).
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
