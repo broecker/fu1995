@@ -137,6 +137,29 @@ int runWindow(Viewer &v) {
                                            SDL_TEXTUREACCESS_STREAMING,
                                            v.settings.width, v.settings.height);
 
+  // Sound, if there is a device; the viewer works without.
+  SDL_AudioDeviceID audio = 0;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+    SDL_AudioSpec want{}, have{};
+    want.freq = 44100;
+    want.format = AUDIO_F32SYS;
+    want.channels = 2;
+    want.samples = 1024; // about 23 ms
+    want.callback = [](void *mixer, Uint8 *stream, int bytes) {
+      static_cast<Mixer *>(mixer)->mix(reinterpret_cast<float *>(stream),
+                                       bytes / (2 * sizeof(float)));
+    };
+    auto mixer = std::make_shared<Mixer>(want.freq);
+    want.userdata = mixer.get();
+    // SDL converts if the device wants another rate; the format stays ours.
+    audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    if (audio) {
+      v.mixer = std::move(mixer);
+      SDL_PauseAudioDevice(audio, 0);
+    }
+  }
+  if (!audio) std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
+
   ViewerPanel panel(window, sdl);
 
   bool running = true, dragging = false, panning = false;
@@ -323,6 +346,8 @@ int runWindow(Viewer &v) {
   }
   std::printf("closed after %d frames (%.1f ms/frame render)\n", frame,
               renderMs);
+  if (audio) SDL_CloseAudioDevice(audio); // before the mixer goes
+  v.mixer.reset();
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(sdl);
   SDL_DestroyWindow(window);

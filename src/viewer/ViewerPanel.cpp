@@ -187,7 +187,106 @@ void ViewerPanel::gameData(Viewer &v) {
     recordings(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Sounds")) {
+    sounds(v);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
+}
+
+// Every sound effect, to listen to: click one to play it.
+void ViewerPanel::sounds(Viewer &v) {
+  const SoundLibrary *lib = v.catalog->sounds();
+  if (!lib) {
+    ImGui::TextDisabled("%s not found", SoundLibrary::kFile);
+    return;
+  }
+  Mixer *mixer = v.mixer.get();
+  const VoiceSettings voice{soundRate_, 1.f, 0.f, soundLoop_};
+  if (!mixer) {
+    ImGui::TextDisabled("no sound device: just the list");
+  } else {
+    float volume = mixer->masterGain();
+    ImGui::SetNextItemWidth(120);
+    if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
+      mixer->setMasterGain(volume);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::SliderFloat("##pitch", &soundRate_, 0.25f, 4.f, "pitch %.2fx",
+                           ImGuiSliderFlags_Logarithmic))
+      mixer->set(soundVoice_, {soundRate_, 1.f, 0.f, soundLoop_});
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+      soundRate_ = 1.f;
+      mixer->set(soundVoice_, {soundRate_, 1.f, 0.f, soundLoop_});
+    }
+    ImGui::SetItemTooltip("Playback speed: 2 is an octave up. Right-click: "
+                          "1x.\nThe game pitches its engine loops by RPM:\n"
+                          "the low loop is recorded at 400 RPM, the high\n"
+                          "loop at 2200.");
+    ImGui::SameLine();
+    if (ImGui::Checkbox("loop", &soundLoop_)) mixer->set(soundVoice_, voice);
+    ImGui::SameLine();
+    if (ImGui::Button("stop")) mixer->stopAll();
+    if (const auto at = mixer->position(soundVoice_)) {
+      const float length = lib->sound(sound_)->seconds();
+      ImGui::Text("0x%04x: %.1f / %.1f s", sound_, *at, length);
+      for (int aircraft = 0; aircraft < 4; ++aircraft) {
+        if (sound_ == engineSound(aircraft, EngineSound::LowLoop))
+          ImGui::SameLine(), ImGui::Text("(as at %.0f RPM)", 400 * soundRate_);
+        if (sound_ == engineSound(aircraft, EngineSound::HighLoop))
+          ImGui::SameLine(), ImGui::Text("(as at %.0f RPM)", 2200 * soundRate_);
+      }
+    } else {
+      ImGui::TextDisabled("click a sound to play it");
+    }
+  }
+
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##sounds", 4, flags, ImVec2(0, 300))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("id", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableSetupColumn("length", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableSetupColumn("kHz", ImGuiTableColumnFlags_WidthFixed);
+  ImGui::TableHeadersRow();
+  for (uint16_t id : lib->ids()) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    char label[16];
+    std::snprintf(label, sizeof label, "%04x", id);
+    std::shared_ptr<const Sound> s;
+    std::string error;
+    try {
+      s = lib->sound(id);
+    } catch (const std::exception &e) {
+      error = e.what();
+    }
+    const bool playing = id == sound_ && mixer && mixer->playing(soundVoice_);
+    if (ImGui::Selectable(label, playing,
+                          ImGuiSelectableFlags_SpanAllColumns) &&
+        s && mixer) {
+      mixer->stop(soundVoice_);
+      sound_ = id;
+      soundVoice_ = mixer->play(s, voice);
+    }
+    ImGui::TableNextColumn();
+    const std::string name = soundName(id);
+    if (!error.empty())
+      ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error.c_str());
+    else if (name.empty())
+      ImGui::TextDisabled("?");
+    else
+      ImGui::TextUnformatted(name.c_str());
+    if (!s) continue;
+    ImGui::TableNextColumn();
+    ImGui::Text("%.2f s", s->seconds());
+    ImGui::TableNextColumn();
+    ImGui::Text("%.1f%s", s->rate / 1000.f, s->channels == 2 ? " st" : "");
+    if (s->channels == 2) ImGui::SetItemTooltip("stereo");
+  }
+  ImGui::EndTable();
 }
 
 void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
