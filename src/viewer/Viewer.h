@@ -155,6 +155,14 @@ inline bool sameTerrainOptions(const TerrainOptions &a,
          a.lod == b.lod && a.lodCount == b.lodCount && a.skirts == b.skirts;
 }
 
+// How the camera moves during a replay.
+enum class CameraMode {
+  Orbit,   // free: the orbit point stays where it is
+  Follow,  // orbit around the aircraft
+  Chase,   // behind the aircraft, along its heading
+  Cockpit, // first person, from the pilot's eye
+};
+
 struct Viewer {
   // The initial view of an item: from front left and a little above.
   static constexpr float kYaw = 35, kPitch = 18;
@@ -279,6 +287,10 @@ struct Viewer {
   // First person on or off (needs a replay with the cockpit model).
   void setCockpit(bool on);
   bool inCockpit() const { return replay && replay->cockpit; }
+  // The replay's camera mode (Orbit without a replay), and switching it.
+  // Leaving the cockpit returns to the mode it was entered from.
+  CameraMode cameraMode() const;
+  void setCameraMode(CameraMode mode);
   // Turns the head by these degrees (> 0 right, up), within the limits.
   void look(float dyaw, float dpitch);
   // Places the cockpit model and the first-person camera for this frame

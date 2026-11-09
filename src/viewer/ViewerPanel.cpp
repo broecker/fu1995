@@ -69,7 +69,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
             "Tab / arrows: next / previous item, orbit\n"
             "W wireframe  L lighting  T textures  B sky\n"
             "C culling  V level tint  M mirror  [ ] detail distance\n"
-            "Space pause replay  R reset view  S screenshot\n"
+            "Space pause replay  F cockpit  R reset view  S screenshot\n"
             "F1 panel  Esc/Q quit");
       }
     }
@@ -247,28 +247,96 @@ void ViewerPanel::rendering(Viewer &v) {
   }
 }
 
+namespace {
+
+// A replay whose area is on screen: the camera can move with it.
+bool replayShown(const Viewer &v) {
+  return v.replay && v.item().area &&
+         v.item().area->index == v.replay->track.area;
+}
+
+} // namespace
+
 void ViewerPanel::camera(Viewer &v) {
   if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
     return;
-  OrbitCamera &c = v.camera;
-  ImGui::SetNextItemWidth(140);
-  ImGui::SliderFloat("##yaw", &c.yaw, -180.f, 540.f, "yaw %.0f");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(140);
-  ImGui::SliderFloat("##pitch", &c.pitch, -89.f, 89.f, "pitch %.0f");
-  ImGui::SetNextItemWidth(288);
-  ImGui::SliderFloat("##distance", &c.distance, c.sceneRadius * 0.002f,
-                     c.sceneRadius * 50.f, "distance %.1f m",
-                     ImGuiSliderFlags_Logarithmic);
-  ImGui::Text("target %.0f, %.0f, %.0f m", c.target.x, c.target.y, c.target.z);
-  if (const auto alt = v.altimeter()) {
-    const float z = c.target.y * v.item().area->gameHeightScale();
-    ImGui::Text("altimeter %.0f ft (%.0f m above sea level)", alt->feet(z),
-                alt->metres(z));
-    ImGui::SetItemTooltip("What the game's altimeter would show at the "
-                          "target:\nthe field elevation (%d ft) on the "
-                          "runway.",
-                          alt->fieldElevationFeet);
+  if (replayShown(v)) {
+    struct Mode {
+      CameraMode mode;
+      const char *name, *tip;
+    };
+    static constexpr Mode kModes[] = {
+        {CameraMode::Orbit, "free orbit",
+         "Orbit where you like; panning switches to this."},
+        {CameraMode::Follow, "follow", "Orbit around the aircraft."},
+        {CameraMode::Chase, "chase", "Behind the aircraft, along its heading."},
+        {CameraMode::Cockpit, "cockpit",
+         "First person (F): from the pilot's eye, in the\n"
+         "cockpit model. Drag to look around, wheel for the\n"
+         "field of view, double-click to look ahead again."},
+    };
+    const CameraMode current = v.cameraMode();
+    const bool cockpitModel = !v.replay->cockpitMesh.positions.empty();
+    ImGui::SetNextItemWidth(140);
+    if (ImGui::BeginCombo("view##cameramode",
+                          kModes[static_cast<int>(current)].name)) {
+      for (const Mode &m : kModes) {
+        const bool off = m.mode == CameraMode::Cockpit && !cockpitModel;
+        if (ImGui::Selectable(m.name, m.mode == current,
+                              off ? ImGuiSelectableFlags_Disabled : 0))
+          v.setCameraMode(m.mode);
+        ImGui::SetItemTooltip("%s", m.tip);
+      }
+      ImGui::EndCombo();
+    } else {
+      ImGui::SetItemTooltip("%s", kModes[static_cast<int>(current)].tip);
+    }
+  }
+
+  if (v.inCockpit()) {
+    Replay &r = *v.replay;
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##lookyaw", &r.lookYaw, -180.f, 180.f, "look %+.0f°");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(120);
+    ImGui::SliderFloat("##lookpitch", &r.lookPitch, -90.f, 90.f, "%+.0f° up");
+    ImGui::SameLine();
+    if (ImGui::Button("ahead")) r.lookYaw = r.lookPitch = 0;
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##fov", &r.fov, 20.f, 110.f, "field %.0f°");
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##headmotion", &r.headMotion, 0.f, 1.f,
+                       "head motion %.2f");
+    ImGui::SetItemTooltip("Forces push the pilot's head (about 4 cm per g at\n"
+                          "1), springing back with some damping.");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##headlevel", &r.headLevel, 0.f, 1.f,
+                       "head level %.2f");
+    ImGui::SetItemTooltip("In a bank the head rolls back toward the horizon,\n"
+                          "as pilots' heads do (up to 30 degrees).");
+  } else {
+    OrbitCamera &c = v.camera;
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##yaw", &c.yaw, -180.f, 540.f, "yaw %.0f");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(140);
+    ImGui::SliderFloat("##pitch", &c.pitch, -89.f, 89.f, "pitch %.0f");
+    ImGui::SetNextItemWidth(288);
+    ImGui::SliderFloat("##distance", &c.distance, c.sceneRadius * 0.002f,
+                       c.sceneRadius * 50.f, "distance %.1f m",
+                       ImGuiSliderFlags_Logarithmic);
+    ImGui::Text("target %.0f, %.0f, %.0f m", c.target.x, c.target.y,
+                c.target.z);
+    if (const auto alt = v.altimeter()) {
+      const float z = c.target.y * v.item().area->gameHeightScale();
+      ImGui::Text("altimeter %.0f ft (%.0f m above sea level)", alt->feet(z),
+                  alt->metres(z));
+      ImGui::SetItemTooltip("What the game's altimeter would show at the "
+                            "target:\nthe field elevation (%d ft) on the "
+                            "runway.",
+                            alt->fieldElevationFeet);
+    }
   }
   if (ImGui::Button("reset view")) v.resetView();
   ImGui::SameLine();
@@ -397,34 +465,25 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SetNextItemWidth(140);
   ImGui::SliderFloat("##speed", &r.speed, 0.1f, 8.f, "speed %.2fx",
                      ImGuiSliderFlags_Logarithmic);
-  ImGui::SameLine();
-  ImGui::Checkbox("follow", &r.follow);
-  ImGui::SameLine();
-  ImGui::Checkbox("chase", &r.chase);
-  ImGui::SetItemTooltip("Camera behind the aircraft, along its heading.");
-  ImGui::SameLine();
-  bool cockpit = r.cockpit;
-  ImGui::BeginDisabled(r.cockpitMesh.positions.empty());
-  if (ImGui::Checkbox("cockpit", &cockpit)) v.setCockpit(cockpit);
-  ImGui::EndDisabled();
-  ImGui::SetItemTooltip("First person (F): from the pilot's eye, in the\n"
-                        "cockpit model. Drag to look around, wheel for the\n"
-                        "field of view, double-click to look ahead again.");
   if (r.cockpit) {
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("##lookyaw", &r.lookYaw, -180.f, 180.f, "look %+.0f°");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(120);
-    ImGui::SliderFloat("##lookpitch", &r.lookPitch, -90.f, 90.f, "%+.0f° up");
-    ImGui::SameLine();
-    if (ImGui::Button("ahead")) r.lookYaw = r.lookPitch = 0;
-    ImGui::SameLine();
+    // The cockpit's instruments; the view itself is under Camera.
     ImGui::BeginDisabled(!r.panel);
     ImGui::Checkbox("needles", &r.needles);
     ImGui::EndDisabled();
+    ImGui::SetItemTooltip("The instruments' needles, painted into the panel's\n"
+                          "texture as the game does, from the recording:\n"
+                          "airspeed along the nose, altimeter, vertical\n"
+                          "speed (and the Grob's variometer), g, RPM. With\n"
+                          "the game bugs fixed, true values; else as the\n"
+                          "game reads them.");
     ImGui::SameLine();
     if (ImGui::Button("reset g")) v.resetTelltales();
+    ImGui::SetItemTooltip("The g-meter's telltales, red and green, keep the\n"
+                          "lowest and highest load: %+.1f to %+.1f g. They\n"
+                          "start over with the replay; this resets them now.",
+                          r.loadMin, r.loadMax);
     if (r.yawString) {
+      ImGui::SameLine();
       ImGui::Checkbox("slip string", &r.showString);
       ImGui::SetItemTooltip(
           "The red string taped to the canopy, blown back by\n"
@@ -433,39 +492,10 @@ void ViewerPanel::recordings(Viewer &v) {
           "line, as the game draws it.",
           r.slip);
       ImGui::SameLine();
-      ImGui::SetNextItemWidth(140);
+      ImGui::SetNextItemWidth(120);
       ImGui::SliderInt("##segments", &r.stringSegments, 1,
                        YawString::kMaxSegments, "%d segments");
     }
-    ImGui::SetItemTooltip("The g-meter's telltales, red and green, keep the\n"
-                          "lowest and highest load: %+.1f to %+.1f g. They\n"
-                          "start over with the replay; this resets them now.",
-                          r.loadMin, r.loadMax);
-    ImGui::SetItemTooltip("The instruments' needles, painted into the panel's\n"
-                          "texture as the game does, from the recording:\n"
-                          "airspeed along the nose, altimeter, vertical\n"
-                          "speed (and the Grob's variometer), g, RPM. With\n"
-                          "the game bugs fixed, true values; else as the\n"
-                          "game reads them.");
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("##fov", &r.fov, 20.f, 110.f, "field %.0f°");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("##eye", &r.eyeHeight, 0.f, 1.f, "eye %.2f m");
-    ImGui::SetItemTooltip("The eye above the cockpit model's origin, which\n"
-                          "sits about halfway down the panel. Estimated: the\n"
-                          "panel's top plus 15 cm.");
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("##headmotion", &r.headMotion, 0.f, 1.f,
-                       "head motion %.2f");
-    ImGui::SetItemTooltip("Forces push the pilot's head (about 4 cm per g at\n"
-                          "1), springing back with some damping.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("##headlevel", &r.headLevel, 0.f, 1.f,
-                       "head level %.2f");
-    ImGui::SetItemTooltip("In a bank the head rolls back toward the horizon,\n"
-                          "as pilots' heads do (up to 30 degrees).");
   }
   ImGui::Checkbox("track", &r.showTrack);
   ImGui::SetItemTooltip("Amber: flown; white: still to come; the vertical\n"
@@ -473,7 +503,7 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SameLine();
   ImGui::Checkbox("aircraft", &r.showAircraft);
   ImGui::SameLine();
-  ImGui::Checkbox("surfaces", &r.animate);
+  ImGui::Checkbox("animate", &r.animate);
   ImGui::SetItemTooltip("Move the control surfaces as recorded.");
   if (r.course) {
     ImGui::SameLine();

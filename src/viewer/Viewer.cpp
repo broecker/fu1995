@@ -204,6 +204,21 @@ void Viewer::setCockpit(bool on) {
   if (!on) camera.pose.reset();
 }
 
+CameraMode Viewer::cameraMode() const {
+  if (!replay) return CameraMode::Orbit;
+  if (replay->cockpit) return CameraMode::Cockpit;
+  if (!replay->follow) return CameraMode::Orbit;
+  return replay->chase ? CameraMode::Chase : CameraMode::Follow;
+}
+
+void Viewer::setCameraMode(CameraMode mode) {
+  if (!replay) return;
+  setCockpit(mode == CameraMode::Cockpit);
+  if (mode == CameraMode::Cockpit) return; // follow and chase kept for later
+  replay->follow = mode != CameraMode::Orbit;
+  replay->chase = mode == CameraMode::Chase;
+}
+
 void Viewer::look(float dyaw, float dpitch) {
   if (!replay) return;
   replay->lookYaw = std::clamp(replay->lookYaw + dyaw, -180.f, 180.f);

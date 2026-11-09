@@ -112,25 +112,27 @@ The window has a control panel (Dear ImGui; F1 hides it):
   sliders, the glider's airbrakes and g load (wing flex), *neutral*, and *sweep* to move
   them all.
 - **Flight recordings:** pick one to replay it over its area (the area opens if
-  needed). Play/pause, time, speed, follow (orbit around the aircraft), chase (from
-  behind), the track (amber: flown, white: to come, with a line down to the ground),
-  the aircraft, and its surfaces (moved as recorded). Shows height above ground,
-  speed, RPM and the control inputs, and warns when a recording was made on an older
-  terrain layout or leaves the area. A hoop ghost (HOOPnnnG.REC) also draws its
+  needed). Play/pause, time, speed, the track (amber: flown, white: to come, with a
+  line down to the ground), the aircraft, and *animate* (its control surfaces move
+  as recorded). Shows height above ground, speed, RPM and the control inputs, and
+  warns when a recording was made on an older terrain layout or leaves the area. A hoop ghost (HOOPnnnG.REC) also draws its
   course.
-  - *cockpit* (F): first person, from the pilot's eye in the cockpit model. Look
-    around, field of view, eye height, head motion and head roll. The instruments'
-    needles are painted into the panel's texture, as the game does; the g-meter's
-    red and green telltales keep the lowest and highest load since the replay
-    started (*reset g*). The Grob's slip string trails in the air passing its tape
-    on the canopy; its segments (1 is the game's straight line).
+  - In the cockpit: the instruments' needles, painted into the panel's texture as
+    the game does; the g-meter's red and green telltales keep the lowest and
+    highest load since the replay started (*reset g*); the Grob's slip string,
+    which trails in the air passing its tape on the canopy, and its segments (1 is
+    the game's straight line).
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
   - for areas, how many tiles were drawn at each detail level and how many were
     culled.
 - **Rendering:** lighting, textures, wireframe, sky and the light direction.
-- **Camera:** yaw, pitch, distance, reset view, screenshot.
+- **Camera:** during a replay, the *view*: free orbit, follow (orbit around the
+  aircraft), chase (from behind, along its heading) or cockpit (F: first person, from
+  the pilot's eye in the cockpit model). Yaw, pitch and distance, or in the cockpit
+  where the pilot looks, the field of view, head motion and head roll. Reset view,
+  screenshot.
 - **Terrain:**
   - culling, level tint and the full-detail distance, which apply immediately;
   - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
