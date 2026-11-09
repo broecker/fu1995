@@ -147,13 +147,35 @@ lower-detail version. FLIGHT.EXE loads both with the exterior model and `0x1a9a`
 when an aircraft is chosen (`0x192D0`), and a menu draws one or the other depending on
 setting 7 (`0x28F37`).
 
-- **Contents:** the full interior: an instrument panel whose gauges are textures (the
-  needles are painted on, so there are no needle points), seat, floor, sides and canopy
-  frame, plus the outside as seen from there: nose, wings, struts, tail. The same moving
+- **Contents:** the full interior: an instrument panel (one texture, below), seat,
+  floor, sides and canopy frame, plus the outside as seen from there: nose, wings,
+  struts, tail. The same moving
   parts as the exterior, with the same parameters (`ModelRig`; the tests check their
   directions), the same special point (op 44: exhaust, or the glider's wing tips), and
   one callback (op 42): 0 at the propeller hub, or for the glider 1 at the nose (the tow
   release, presumably).
+- **Instrument panels:** one 256×256 texture each: `0x1b5d` (Extra), `0x1b6a`
+  (Decathlon), `0x1b76` (Pitts), `0x1b85` (Sukhoi), `0x1b8c` (Grob), plus small ones
+  for the rest of the cockpit. The dials are **empty**: the game paints the needles
+  into the texture, so in the game they distort with the texture as it is mapped onto
+  the panel (as the panel itself does, with its affine texture mapping). The only
+  needle in a texture is a red one on the Sukhoi's airspeed dial, at 450 km/h. No
+  vertex or point in the models marks a dial. The dials are the 2D panel's artwork: the
+  game's airspeed tables (`0x1AC3C8`) for the Extra, Pitts and Sukhoi fit them.
+  - Every panel: vertical speed (×100 ft/min: 0 at 9 o'clock, ±1000 at 12 and 6, ±2000
+    at 3), altimeter (two hands), airspeed, g-meter (0 at 12, 20.25° per g, −4 to 12),
+    tachometer (×100 RPM: 2000 at 12, 8° per 100) except the Grob's, which has a
+    variometer instead (knots: 0 at 9 o'clock, 15° per knot, ±10).
+  - Airspeed: Extra and Decathlon in knots, Pitts in **mph** (its dial says MPH), Sukhoi
+    in km/h, Grob in knots on a scale that goes round more than once (0 at the top, 100
+    near the top again, 120–160 on an inner ring), as on many European gliders.
+  - The Decathlon's and Pitts's dials are drawn about three times as tall as wide, the
+    Grob's wider than tall; the texture's mapping onto the panel stretches them back.
+  - `FuCockpit.h` describes each dial (an ellipse: centre and the vectors to 12 and 3
+    o'clock, so any stretch along x or y; a scale of (value, degrees), past 360 if
+    need be) and paints needles into a copy of the texture, as the game does. The
+    positions and the Decathlon's and Grob's airspeed scales were measured by drawing
+    them over the dials.
 - **No head point.** No vertex, hard point or special point marks the eye. The model's
   origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
   fuview puts the eye 15 cm above the panel's top: 0.34 (Extra), 0.48 (Decathlon), 0.43
@@ -593,8 +615,9 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
     table predicts.
   - So the gauges take the getter's value as knots (scale 1 on the Extra's knots dial,
     1.852 = knots to km/h on the Sukhoi's), but `0x4FC44` multiplies m/s by 2.232, which
-    converts to mph; knots would be 1.944. Every airspeed indicator therefore reads 2.232 /
-    1.944 = 1.148 times the true airspeed, about 15% high. The value in memory,
+    converts to mph; knots would be 1.944. The knots and km/h airspeed indicators
+    therefore read 2.232 / 1.944 = 1.148 times the true airspeed, about 15% high. The
+    Pitts's reads right: its dial (scale 1) is in mph. The value in memory,
     `[0x1AC615]`, is right: the speed along the nose in m/s.
   - A further Extra dump matched every gauge in its screenshot: airspeed 148 (54.6% of a
     turn), altimeter 3108 ft, tachometer 1770 RPM, g 0.58, and the vertical-speed needle

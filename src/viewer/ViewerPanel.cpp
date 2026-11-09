@@ -418,6 +418,16 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::SliderFloat("##lookpitch", &r.lookPitch, -90.f, 90.f, "%+.0f° up");
     ImGui::SameLine();
     if (ImGui::Button("ahead")) r.lookYaw = r.lookPitch = 0;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!r.panel);
+    ImGui::Checkbox("needles", &r.needles);
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("The instruments' needles, painted into the panel's\n"
+                          "texture as the game does, from the recording:\n"
+                          "airspeed along the nose, altimeter, vertical\n"
+                          "speed (and the Grob's variometer), g, RPM. With\n"
+                          "the game bugs fixed, true values; else as the\n"
+                          "game reads them.");
     ImGui::SetNextItemWidth(140);
     ImGui::SliderFloat("##fov", &r.fov, 20.f, 110.f, "field %.0f°");
     ImGui::SameLine();

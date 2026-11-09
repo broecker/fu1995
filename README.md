@@ -119,6 +119,7 @@ build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chas
 # window, F toggles it; drag, arrows and A/D look around (round to straight back,
 # straight up and down), the wheel sets the field of view, double-click or Home
 # looks ahead again. The panel adjusts the eye height, head motion and head roll.
+# The instruments' needles are painted into the panel's texture, as the game does.
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.19 --cockpit --mirror
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.21 --replay-time 8 --cockpit \
     --look 180,0 --headless --out back.png

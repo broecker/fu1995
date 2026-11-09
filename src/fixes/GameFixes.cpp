@@ -21,9 +21,10 @@ constexpr GameBug kBugs[] = {
      "The getter at 0x4FC44 multiplies the speed along the nose (m/s) by "
      "2.232, which gives mph, but the gauges treat the result as knots: the "
      "Extra's knots dial uses it as is, the Sukhoi's km/h dial multiplies by "
-     "1.852 (knots to km/h). Every airspeed indicator reads 2.232 / 1.944 = "
-     "1.148 times the true airspeed.",
-     nullptr},
+     "1.852 (knots to km/h). So the airspeed indicators read 2.232 / 1.944 "
+     "= 1.148 times the true airspeed; only the Pitts's, whose dial is in "
+     "mph, reads right.",
+     "fuview's cockpit needles show the true airspeed."},
     {"g-meter-dial", "The g-meter dial is printed at the wrong scale",
      "The needles turn by 0xC08 / 65536 of a turn per g (16.9 degrees, "
      "0x6CE64), but the dial's numbers are about 20 degrees per g apart, so "
@@ -33,7 +34,7 @@ constexpr GameBug kBugs[] = {
     {"vertical-speed-factor", "The vertical speed indicator reads 2.6% low",
      "The getter at 0x4FC7C converts m/s to hundreds of ft/min with 1.917 "
      "(0x1EAC0) instead of 1.9685.",
-     nullptr},
+     "fuview's cockpit needles use 1.9685."},
 };
 
 } // namespace

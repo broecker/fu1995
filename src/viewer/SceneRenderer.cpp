@@ -184,7 +184,7 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
   for (size_t m = 0; m < mesh.materials.size(); ++m) {
     if (auto tex = toTexture(mesh.materials[m].texture)) {
       groupOfMaterial[m] = static_cast<int>(out.groups.size());
-      out.groups.push_back({tex, {}});
+      out.groups.push_back({tex, {}, mesh.materials[m].texture.get()});
     }
   }
 
@@ -258,6 +258,14 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
 void SceneRenderer::setActor(const Mesh &mesh) {
   buildMesh(mesh, actor_);
   hasActor_ = true;
+}
+
+void SceneRenderer::refreshTexture(const std::shared_ptr<Image> &image) {
+  if (!image) return;
+  textures_.erase(image.get());
+  const auto texture = toTexture(image);
+  for (DrawGroup &g : actor_.groups)
+    if (g.image == image.get()) g.texture = texture;
 }
 
 void SceneRenderer::setProps(const Mesh &mesh) {

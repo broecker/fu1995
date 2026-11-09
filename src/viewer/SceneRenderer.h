@@ -101,6 +101,9 @@ public:
   // buffer cleared and the camera's cockpit projection: for a model around a
   // first-person camera (OrbitCamera::pose).
   void setActorInCockpit(bool cockpit) { actorInCockpit_ = cockpit; }
+  // Makes the actor's texture from `image` again after its pixels changed
+  // (the needles painted into a cockpit panel).
+  void refreshTexture(const std::shared_ptr<Image> &image);
   // Static geometry in world space beside the actor (the hoops of a course);
   // an empty mesh removes it.
   void setProps(const Mesh &mesh);
@@ -119,6 +122,7 @@ private:
   struct DrawGroup {
     std::shared_ptr<gfx1993::Texture> texture;
     gfx1993::IndexList indices;
+    const Image *image = nullptr; // the texture's source
   };
   // A mesh ready to draw: unshared vertices per triangle (flat colours and
   // uvs), its line primitives, and a wireframe overlay.

@@ -13,6 +13,7 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
@@ -84,6 +85,12 @@ struct Replay {
   std::shared_ptr<const ModelRig> cockpitRig;
   Vec3 eyeOffset; // the cockpit model's origin in the exterior (viewer axes)
   float eyeHeight = 0.35f; // the eye above that origin (m); estimated
+  // The instrument panel: its texture in the cockpit mesh, repainted with the
+  // needles every frame from a clean copy.
+  const CockpitPanel *panel = nullptr;
+  std::shared_ptr<Image> panelImage;
+  Image panelClean;
+  bool needles = true;
   // Looking around, in degrees: > 0 right and up; 0, 0 along the nose.
   // Right round to straight back (+-180), and straight up or down (+-90).
   float lookYaw = 0, lookPitch = 0;
@@ -279,6 +286,8 @@ struct Viewer {
   // Places the cockpit model and the first-person camera for this frame
   // (dt: seconds of the recording that passed, 0 when paused).
   void updateCockpit(Replay &r, const glm::mat4 &aircraft, float k, float dt);
+  // Paints the panel's needles for the current sample.
+  void updateInstruments(Replay &r);
   // Builds the course's hoops in the area, the next one marked as the game
   // does; only when that changes (or a hoop pulses).
   void updateHoops(Replay &r, const TerrainArea &area);

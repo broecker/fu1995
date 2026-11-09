@@ -108,6 +108,18 @@ void Viewer::startReplay(const std::string &name, float startTime) {
     const SceneItem inside =
         catalog->model(cockpitModel(replay->track.aircraft));
     replay->cockpitMesh = inside.mesh;
+    // The panel texture gets its own copy, to paint the needles into.
+    if (const CockpitPanel *panel = cockpitPanel(replay->track.aircraft)) {
+      char name[16];
+      std::snprintf(name, sizeof name, "tex%04x", panel->texture);
+      for (Material &m : replay->cockpitMesh.materials)
+        if (m.name == name && m.texture) {
+          replay->panel = panel;
+          replay->panelClean = *m.texture;
+          replay->panelImage = std::make_shared<Image>(*m.texture);
+          m.texture = replay->panelImage;
+        }
+    }
     replay->cockpitRig = inside.rig;
     if (plane.rig && inside.rig)
       replay->eyeOffset = eyeOffset(*plane.rig, *inside.rig).value_or(Vec3{});
@@ -203,8 +215,29 @@ void spring(T &x, T &velocity, const T &target, float omega, float dt) {
 
 } // namespace
 
+void Viewer::updateInstruments(Replay &r) {
+  if (!r.panel || !r.panelImage) return;
+  InstrumentReadings in;
+  const Vec3 &v = r.now.velocity, &nose = r.now.axes[1];
+  in.airspeed = v.x * nose.x + v.y * nose.y + v.z * nose.z;
+  in.verticalSpeed = v.z;
+  in.load = r.now.load / kGameGravity;
+  in.rpm = r.now.rpm;
+  const auto alt = altimeter();
+  in.altitude = alt ? alt->feet(r.now.position.z)
+                    : r.now.position.z * Altimeter::kFeetPerMetre;
+  // The game's unit slips, unless fixed (fixes library).
+  in.asGame = !(hasFixes() && args.fixes);
+  if (r.needles)
+    paintNeedles(*r.panelImage, r.panelClean, *r.panel, in);
+  else
+    *r.panelImage = r.panelClean;
+  renderer.refreshTexture(r.panelImage);
+}
+
 void Viewer::updateCockpit(Replay &r, const glm::mat4 &aircraft, float k,
                            float dt) {
+  updateInstruments(r);
   // Forces on the pilot: the specific force (acceleration less gravity) in
   // the aircraft's axes, from the recorded velocities.
   const float h = 0.1f;
