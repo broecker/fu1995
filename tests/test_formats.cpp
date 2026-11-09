@@ -20,6 +20,7 @@
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuSound.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 #include "fuview/LgImage.h"
@@ -1028,6 +1029,72 @@ void testRecording() {
         aircraftModel(4) == 0x1a94);
 }
 
+// A Creative Voice file from blocks (type, body).
+Bytes voc(const std::vector<std::pair<uint8_t, Bytes>> &blocks) {
+  Bytes b(26, 0);
+  std::memcpy(b.data(), "Creative Voice File\x1a", 20);
+  b[20] = 26;
+  b[22] = 0x0a, b[23] = 0x01; // version 1.10
+  b[24] = 0x29, b[25] = 0x11;
+  for (const auto &[type, body] : blocks) {
+    b.push_back(type);
+    for (int i = 0; i < 3; ++i)
+      b.push_back(static_cast<uint8_t>(body.size() >> (8 * i)));
+    b.insert(b.end(), body.begin(), body.end());
+  }
+  b.push_back(0);
+  return b;
+}
+
+void testVoc() {
+  // 8-bit mono at 1e6 / (256 - 211) = 22222 Hz, continued by block 2.
+  Sound s = decodeVoc(voc({{1, {211, 0, 128, 255, 0}}, {2, {64}}}));
+  CHECK(s.rate == 22222 && s.channels == 1 && s.frames() == 4);
+  CHECK(s.samples ==
+        std::vector<int16_t>({0, 127 * 256, -128 * 256, -64 * 256}));
+  CHECK(near(s.seconds(), 4.f / 22222));
+  // Extended block: stereo at 22050 Hz (the raw rate is per sample).
+  const int tc = 65536 - 256000000 / (22050 * 2);
+  s = decodeVoc(
+      voc({{8, {static_cast<uint8_t>(tc), static_cast<uint8_t>(tc >> 8), 0, 1}},
+           {1, {0, 0, 128, 129, 130, 131}}}));
+  CHECK(s.channels == 2 && std::abs(s.rate - 22050) <= 5 && s.frames() == 2);
+  CHECK(s.samples[3] == 3 * 256);
+  // Silence, text and markers.
+  s = decodeVoc(voc(
+      {{1, {156, 0, 200}}, {5, {'h', 'i', 0}}, {3, {2, 0, 156}}, {4, {1, 0}}}));
+  CHECK(s.rate == 10000 && s.frames() == 4 && s.samples[3] == 0);
+  // New format: 16-bit signed.
+  s = decodeVoc(voc(
+      {{9,
+        {0x44, 0xac, 0, 0, 16, 1, 4, 0, 0, 0, 0, 0, 0x34, 0x12, 0xcc, 0xed}}}));
+  CHECK(s.rate == 44100 &&
+        s.samples == std::vector<int16_t>({0x1234, -0x1234}));
+  // Broken files.
+  CHECK(throwsFormatError([] { decodeVoc(Bytes(40, 0)); }));
+  CHECK(throwsFormatError([] { decodeVoc(voc({})); })); // no sound
+  CHECK(throwsFormatError([] { decodeVoc(voc({{1, {0, 1, 0}}})); })); // ADPCM
+  CHECK(throwsFormatError([] { decodeVoc(voc({{2, {1, 2}}})); })); // no format
+  Bytes cut = voc({{1, {211, 0, 128, 128, 128}}});
+  cut.resize(cut.size() - 3); // a block running past the end
+  CHECK(throwsFormatError([&] { decodeVoc(cut); }));
+  CHECK(throwsFormatError([] {
+    decodeVoc(voc({{8, {0, 0x80, 0, 1}},
+                   {1, {0, 0, 1, 2}},
+                   {9,
+                    {0x44, 0xac, 0, 0, 8, 1, 0, 0, 0, 0, 0, 0,
+                     1}}})); // stereo, then mono
+  }));
+
+  // Names and ids.
+  CHECK(engineSound(0, EngineSound::Start) == 0x4b0 &&
+        engineSound(3, EngineSound::Catch) == 0x4bf);
+  CHECK(soundName(0x4b5) == "Bellanca Decathlon: engine, low loop");
+  CHECK(soundName(kWindSound) == "wind rush" &&
+        soundName(0x4db) == "stall horn");
+  CHECK(soundName(0x4af).empty() && soundName(0x4e7).empty());
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -1301,6 +1368,31 @@ void testGameData() {
   std::printf("game data: %zu models, %zu triangles, 6 sceneries, %d "
               "recordings\n",
               lib.models().size(), triangles, recordings);
+
+  // Sound effects: 55 VOC files, 8-bit, about 22 kHz; four in stereo. Every
+  // one has a name, but for 0x4c4 and 0x4c5.
+  {
+    SoundLibrary sounds(files.openRes(SoundLibrary::kFile));
+    CHECK(sounds.ids().size() == 55 && sounds.ids().front() == 0x4b0 &&
+          sounds.ids().back() == 0x4e6);
+    int stereo = 0, unnamed = 0;
+    float seconds = 0;
+    for (uint16_t id : sounds.ids()) {
+      const auto s = sounds.sound(id);
+      CHECK(s->frames() > 0 && (s->rate == 22222 || s->rate == 11111 ||
+                                std::abs(s->rate - 22050) <= 5));
+      stereo += s->channels == 2;
+      unnamed += soundName(id).empty();
+      seconds += s->seconds();
+    }
+    CHECK(stereo == 4 && unnamed == 2);
+    CHECK(sounds.sound(kWindSound)->channels == 2);
+    CHECK(sounds.sound(0x4c3)->samples == sounds.sound(0x4c7)->samples);
+    CHECK(sounds.sound(0x4b0).get() == sounds.sound(0x4b0).get()); // cached
+    CHECK(throwsFormatError([&] { sounds.sound(0x4af); }));
+    std::printf("  %zu sounds, %.0f s, %d in stereo\n", sounds.ids().size(),
+                seconds, stereo);
+  }
 }
 
 } // namespace
@@ -1317,6 +1409,7 @@ int main() {
   testCockpitPanels();
   testYawString();
   testRecording();
+  testVoc();
   testGameData();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

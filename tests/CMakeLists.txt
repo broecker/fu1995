@@ -10,6 +10,11 @@ target_link_libraries(fuview_format_tests PRIVATE fuview_core)
 target_compile_options(fuview_format_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_formats COMMAND fuview_format_tests)
 
+add_executable(fuview_audio_tests test_audio.cpp)
+target_link_libraries(fuview_audio_tests PRIVATE fuview_audio)
+target_compile_options(fuview_audio_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_audio COMMAND fuview_audio_tests)
+
 if(FUVIEW_WITH_FIXES)
     add_executable(fuview_fixes_tests test_fixes.cpp)
     target_link_libraries(fuview_fixes_tests PRIVATE fuview_fixes)

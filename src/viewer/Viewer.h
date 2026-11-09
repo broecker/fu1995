@@ -13,6 +13,7 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
@@ -172,6 +173,7 @@ struct Viewer {
   std::vector<SceneItem> items;
   std::optional<Replay> replay;
   std::shared_ptr<GameCatalog> catalog; // set when --data is given
+  std::shared_ptr<Mixer> mixer;         // set when sound could be opened
   size_t current = 0;
   SceneRenderer renderer;
   OrbitCamera camera;

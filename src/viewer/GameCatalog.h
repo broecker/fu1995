@@ -13,6 +13,7 @@
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuSound.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 
@@ -57,6 +58,9 @@ public:
   // The hoop course a ghost flies (HOOPnnnG.REC -> HOOPnnn.DAT), if any.
   std::optional<HoopCourse> hoopCourse(const std::string &recording) const;
 
+  // The sound effects (SOUNDFX.RES), opened on first use; null if missing.
+  const SoundLibrary *sounds() const;
+
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
 
@@ -67,6 +71,7 @@ private:
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;
   mutable std::optional<std::vector<RecordingInfo>> recordingList_;
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
+  mutable std::optional<std::unique_ptr<SoundLibrary>> sounds_;
 };
 
 } // namespace fuview

@@ -575,6 +575,47 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
   replaying it (HOOP000G.REC), coloured as the game does, with the next hoop
   marked; the status colours are left out.
 
+## Sound effects: `HD/GENPILE/SOUNDFX.RES` — known
+
+55 resources, `0x4b0`–`0x4e6`, uncompressed, each a **Creative Voice file** (VOC 1.10:
+`Creative Voice File\x1a`, header size 26, then blocks of a type byte and a 24-bit length).
+`fuview::decodeVoc` and `SoundLibrary` (`FuSound.h`) read them.
+
+- 8-bit unsigned PCM (128 = silence) in block 1: time constant, codec 0, samples. The
+  time constant 211 gives 1,000,000 / (256 − 211) = 22,222 Hz; `0x4e6` is at 11,111 Hz.
+- Four sounds are stereo (`0x4c0`, `0x4d2`, `0x4d4`, `0x4dc`): an extended block 8
+  (16-bit time constant, pack 0, mode 1) before block 1 gives 22,053 Hz per channel,
+  samples interleaved.
+- About 140 s in all. `0x4c3` and `0x4c7` are the same click.
+
+FLIGHT.EXE plays them through Miles (AIL) from `0x1c900`–`0x1de80`; `soundfx.res` is
+opened at `0x1c989`. It names its voices by channel. The ones found so far:
+
+| ids | what | how it is used |
+|---|---|---|
+| `0x4b0 + 4a + 0` | engine start (aircraft a = 0..3: Extra, Decathlon, Pitts, Sukhoi) | once, channel 1 |
+| `0x4b0 + 4a + 3` | engine catching | once, after 4.5, 6, 4.5 or 4 s (table `0x138dbc`) |
+| `0x4b0 + 4a + 1` | engine, low loop | channel 2, looped; rate = RPM / 400 |
+| `0x4b0 + 4a + 2` | engine, high loop | channel 3, looped; rate = RPM / 2200, at least 0.75 |
+| `0x4c0` | wind rush | channel 5, looped; volume = airspeed × 127 / 300; for the glider (which has no engine sounds) rate = 0.8 + airspeed / 500 |
+| `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
+| `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
+| `0x4d9` | tire squeal | three times in a table at `0x13a788` |
+
+- **Engine mix:** both loops play together. Their volumes cross-fade with RPM (`0x8696c`,
+  `0x86920`, not decoded yet) between per-aircraft levels at `0x138c90`, 16 bytes each:
+  Extra 50/90/55, Decathlon 100/90/55, Pitts 110/75/55, Sukhoi 65/100/55. The playback
+  rates are also scaled by a factor of 0.5..2 (/1000), probably the time compression.
+  Reference RPMs at `0x138cf0` (8 bytes per aircraft): 400 and 2200 for all.
+- Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4c8` a
+  crash, `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
+  game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
+  and `0x4d8` high RPM?, `0x4da` taxiing (tires rolling?), `0x4db` the stall horn, `0x4dc`
+  a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
+  arcade cabinet, `0x4e5` the glider's wing bending, `0x4e6` high load?. Unknown:
+  `0x4c4`, `0x4c5`.
+- `FBOSOUND.RES` (the hangar) is not yet looked at.
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its

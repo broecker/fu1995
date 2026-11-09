@@ -1,0 +1,202 @@
+#include "fuview/FuSound.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace fuview {
+
+namespace {
+
+constexpr char kSignature[] = "Creative Voice File\x1a";
+constexpr size_t kSignatureSize = sizeof kSignature - 1;
+// One minute of 44.1 kHz stereo: far more than any game sound, and a bound
+// on what a hostile file can make us allocate.
+constexpr size_t kMaxSamples = 60 * 44100 * 2;
+
+void append8(Sound &s, ByteView pcm) { // unsigned, 128 = silence
+  if (s.samples.size() + pcm.size() > kMaxSamples)
+    throw FormatError("VOC: too long");
+  for (uint8_t v : pcm)
+    s.samples.push_back(static_cast<int16_t>((v - 128) * 256));
+}
+
+void append16(Sound &s, ByteView pcm) { // signed little-endian
+  if (s.samples.size() + pcm.size() / 2 > kMaxSamples)
+    throw FormatError("VOC: too long");
+  for (size_t i = 0; i + 1 < pcm.size(); i += 2)
+    s.samples.push_back(readI16(pcm, i));
+}
+
+} // namespace
+
+Sound decodeVoc(ByteView d) {
+  if (d.size() < 26 || std::memcmp(d.data(), kSignature, kSignatureSize) != 0)
+    throw FormatError("not a Creative Voice file");
+  Sound s;
+  int pendingRate = 0, pendingChannels = 0; // from block 8, for block 1
+  int bits = 8;
+  auto setFormat = [&](int rate, int channels) {
+    if (rate <= 0 || channels < 1 || channels > 2)
+      throw FormatError("VOC: bad sample format");
+    if (s.rate == 0) { // the first block decides; later ones must agree
+      s.rate = rate;
+      s.channels = channels;
+    } else if (channels != s.channels) {
+      throw FormatError("VOC: channel count changes");
+    }
+  };
+  for (size_t o = readU16(d, 20);;) {
+    if (o >= d.size()) break; // no terminator: the data just ends
+    const uint8_t type = d[o];
+    if (type == 0) break;
+    if (o + 4 > d.size()) throw FormatError("VOC: block header past the end");
+    const size_t len = d[o + 1] | d[o + 2] << 8 | d[o + 3] << 16;
+    const ByteView body = subspan(d, o + 4, len);
+    switch (type) {
+    case 1: { // sound data: time constant, codec, samples
+      if (len < 2) throw FormatError("VOC: short sound block");
+      if (body[1] != 0) throw FormatError("VOC: compressed sound data");
+      if (pendingRate) {
+        setFormat(pendingRate, pendingChannels);
+        pendingRate = 0;
+      } else {
+        setFormat(1000000 / (256 - body[0]), 1);
+      }
+      bits = 8;
+      append8(s, body.subspan(2));
+      break;
+    }
+    case 2: // continuation, in the last block's format
+      if (s.rate == 0) throw FormatError("VOC: data before its format");
+      if (bits == 8)
+        append8(s, body);
+      else
+        append16(s, body);
+      break;
+    case 3: { // silence: frames - 1, time constant
+      if (len < 3) throw FormatError("VOC: short silence block");
+      if (s.rate == 0) setFormat(1000000 / (256 - body[2]), 1);
+      const size_t n = (readU16(body, 0) + 1u) * s.channels;
+      if (s.samples.size() + n > kMaxSamples) throw FormatError("VOC: too long");
+      s.samples.insert(s.samples.end(), n, 0);
+      break;
+    }
+    case 8: { // extended: 16-bit time constant, pack, mode (0 mono, 1 stereo)
+      if (len < 4) throw FormatError("VOC: short extended block");
+      if (body[2] != 0) throw FormatError("VOC: compressed sound data");
+      const int channels = body[3] + 1;
+      pendingChannels = channels;
+      pendingRate = 256000000 / (65536 - readU16(body, 0)) / channels;
+      break;
+    }
+    case 9: { // new format: rate, bits, channels, codec
+      if (len < 12) throw FormatError("VOC: short sound block");
+      const uint32_t rate = readU32(body, 0);
+      const int b = body[4], channels = body[5], codec = readU16(body, 6);
+      if (!((b == 8 && codec == 0) || (b == 16 && codec == 4)))
+        throw FormatError("VOC: unsupported sample format");
+      setFormat(static_cast<int>(std::min<uint32_t>(rate, 192000)), channels);
+      bits = b;
+      if (bits == 8)
+        append8(s, body.subspan(12));
+      else
+        append16(s, body.subspan(12));
+      break;
+    }
+    default: // 4 marker, 5 text, 6/7 repeat: nothing to play
+      break;
+    }
+    o += 4 + len;
+  }
+  if (s.rate == 0) throw FormatError("VOC: no sound data");
+  return s;
+}
+
+SoundLibrary::SoundLibrary(ResFile res) : res_(std::move(res)) {
+  for (const ResEntry &e : res_.entries()) ids_.push_back(e.id);
+  std::sort(ids_.begin(), ids_.end());
+}
+
+std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
+  if (auto it = cache_.find(id); it != cache_.end()) return it->second;
+  const ResEntry *e = res_.find(id);
+  if (!e)
+    throw FormatError(res_.name() + ": no sound " + std::to_string(id));
+  const Bytes data = res_.load(*e);
+  auto s = std::make_shared<const Sound>(decodeVoc(data));
+  cache_[id] = s;
+  return s;
+}
+
+std::string soundName(uint16_t id) {
+  static const char *const kAircraft[] = {"Extra 300S", "Bellanca Decathlon",
+                                          "Pitts S-2B", "Sukhoi Su-31"};
+  static const char *const kEngine[] = {"engine start", "engine, low loop",
+                                        "engine, high loop", "engine catching"};
+  if (id >= 0x4b0 && id < 0x4c0)
+    return std::string(kAircraft[(id - 0x4b0) / 4]) + ": " +
+           kEngine[(id - 0x4b0) % 4];
+  switch (id) {
+  case kWindSound:
+    return "wind rush";
+  case 0x4c1:
+    return "woof: engine, low loop (the 'woof' setting)";
+  case 0x4c2:
+    return "woof: engine, high loop (the 'woof' setting)";
+  case 0x4c3:
+  case 0x4c7:
+    return "click";
+  case 0x4c8:
+    return "crash";
+  case 0x4c6:
+  case 0x4c9:
+  case 0x4ca:
+  case 0x4cb:
+  case 0x4cc:
+  case 0x4cd:
+  case 0x4ce:
+  case 0x4cf:
+  case 0x4d0:
+  case 0x4d1:
+    return "one of ten played at random (creaks?)";
+  case 0x4d2:
+    return "aircraft flying by";
+  case 0x4d3:
+    return "instructor: \"good\"";
+  case 0x4d4:
+    return "game startup";
+  case 0x4d5:
+    return "Looking Glass logo";
+  case 0x4d6:
+    return "hoop passed";
+  case 0x4d7:
+  case 0x4d8:
+    return "high RPM?";
+  case 0x4d9:
+    return "tire squeal";
+  case 0x4da:
+    return "taxiing, tires rolling?";
+  case 0x4db:
+    return "stall horn";
+  case 0x4dc:
+    return "mission accomplished jingle?";
+  case 0x4dd:
+    return "cracking open a beer";
+  case 0x4de:
+  case 0x4df:
+  case 0x4e0:
+  case 0x4e1:
+  case 0x4e2:
+  case 0x4e3:
+  case 0x4e4:
+    return "FBO arcade cabinet";
+  case 0x4e5:
+    return "glider wing bend";
+  case 0x4e6:
+    return "high load?";
+  default:
+    return "";
+  }
+}
+
+} // namespace fuview

@@ -45,6 +45,8 @@ Status:
     ghosts (`RECORD/*`, `GENPILE/HOOP*.REC`) decode: time, position, orientation,
     velocity, controls and RPM. The viewer replays them with the aircraft flying over
     its area, moving its control surfaces as recorded.
+  - **Sound effects:** the 55 sounds in `SOUNDFX.RES` (Creative Voice files) decode;
+    the viewer lists and plays them through its own small mixer.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
@@ -123,6 +125,9 @@ The window has a control panel (Dear ImGui; F1 hides it):
     replay started (*reset g*); the Grob's slip string, which trails in the air
     passing its tape on the canopy, and its segments (1 is the game's straight
     line).
+  - *Sounds:* every sound effect, with what it is as far as known; click one to play
+    it. Volume, pitch (the game pitches its engine loops by RPM), loop and stop.
+    Needs a sound device; without one the list is still there.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
@@ -203,6 +208,9 @@ src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game fil
              model, terrain, recording and hoop-course decoders, mesh/image types,
              PLY/OBJ/PNG I/O
              (no renderer dependency; glm for vectors and matrices)
+src/core/FuAudio
+             fuview_audio: a small software mixer (voices with loop, pitch, gain and
+             pan, mixed to stereo floats); the viewer feeds SDL's audio from it
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
@@ -248,7 +256,8 @@ Maybe we can use the existing tracks as verification for this game
 - The second biggest item is the virtual flight instructor that monitors how you
 fly and gives suggestions. No idea yet how to even approach this.
 
-- Add sound and controller support.
+- Sound during replays: the engine loops pitched by RPM, the wind, creaks under load
+  (see FORMATS.md). The sounds and a mixer are there; controller support is not.
 
 - Add the FBOs.
 

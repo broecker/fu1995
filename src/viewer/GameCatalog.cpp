@@ -29,6 +29,16 @@ GameCatalog::lookupModel(const std::string &idOrName) const {
   return models_ ? models_->lookup(idOrName) : std::nullopt;
 }
 
+const SoundLibrary *GameCatalog::sounds() const {
+  if (!sounds_) {
+    sounds_.emplace();
+    if (files_.find(SoundLibrary::kFile))
+      *sounds_ =
+          std::make_unique<SoundLibrary>(files_.openRes(SoundLibrary::kFile));
+  }
+  return sounds_->get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }

@@ -9,6 +9,8 @@
 
 #include <SDL.h>
 
+#include "fuview/FuAudio.h"
+
 namespace fuview {
 
 struct Viewer;
@@ -39,6 +41,7 @@ private:
   void scene(Viewer &v);
   void gameData(Viewer &v);
   void recordings(Viewer &v);
+  void sounds(Viewer &v);
   void controlSurfaces(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
@@ -52,6 +55,11 @@ private:
   size_t frames_ = 0;
   std::string status_;
   std::string shownKey_; // what the game data tabs last followed
+  // The Sounds tab: the sound picked and the voice playing it.
+  uint16_t sound_ = 0;
+  Mixer::VoiceId soundVoice_ = Mixer::kNoVoice;
+  float soundRate_ = 1.f;
+  bool soundLoop_ = false;
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };
