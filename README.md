@@ -31,12 +31,16 @@ Status:
   - **Terrain:** all six scenery areas load whole, with their tiles in place (stored row
     by row). Each tile is a heightmap draped with its aerial photo.
   - **Terrain rendering:**
-    - Each tile has 3 detail levels by default, each halving the resolution.
-    - Each tile's level is chosen by its distance from the camera.
+    - Each tile has 5 detail levels by default, each halving the resolution (65x65
+      down to 5x5 samples).
+    - Each tile's level is chosen by its distance from the camera: full detail
+      within 0.9 tile sizes by default, one level coarser each time the distance
+      doubles.
     - Tiles outside the view are culled with gfx1993's frustum test.
     - Skirts hide cracks between neighbours drawn at different levels.
     - Optionally, as in the game, the area continues mirrored beyond its edges.
-      A window of cells around the orbit point follows the camera, each cell
+      A window of cells around the orbit point (by default 10 on each side)
+      follows the camera, each cell
       drawing one of the area's tiles, reflected as needed; haze hides the
       window's edge.
   - **Flight recordings:** the demo flights, tow-plane paths, saved flights and hoop
@@ -103,34 +107,35 @@ build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, ho
 ```
 
 The window has a control panel (Dear ImGui; F1 hides it):
-- **Scene:**
-  - *objects / terrain areas* switches what the *game* list offers: every model
-    on the CD, or the six areas. Picking one loads it on first use.
-  - *loaded* lists what is in memory; arrows step through it. An item picked
-    again is reused rather than rebuilt.
-- **Control surfaces** (an aircraft shown on its own): elevator, aileron and rudder
-  sliders, the glider's airbrakes and g load (wing flex), *neutral*, and *sweep* to move
-  them all.
-- **Flight recordings:** pick one to replay it over its area (the area opens if
-  needed). Play/pause, time, speed, follow (orbit around the aircraft), chase (from
-  behind), the track (amber: flown, white: to come, with a line down to the ground),
-  the aircraft, and its surfaces (moved as recorded). Shows height above ground,
-  speed, RPM and the control inputs, and warns when a recording was made on an older
-  terrain layout or leaves the area. A hoop ghost (HOOPnnnG.REC) also draws its
-  course.
-  - *cockpit* (F): first person, from the pilot's eye in the cockpit model. Look
-    around, field of view, eye height, head motion and head roll. The instruments'
-    needles are painted into the panel's texture, as the game does; the g-meter's
-    red and green telltales keep the lowest and highest load since the replay
-    started (*reset g*). The Grob's slip string trails in the air passing its tape
-    on the canopy; its segments (1 is the game's straight line).
+- **Scene:** *loaded* lists what is in memory; arrows step through it. Below it, one
+  tab each for what the game has; picking something loads it on first use, and an
+  item picked again is reused rather than rebuilt. The tab follows what is shown.
+  - *Objects:* every model on the CD. For an aircraft, its control surfaces:
+    elevator, aileron and rudder sliders, the glider's airbrakes and g load (wing
+    flex), *neutral*, and *sweep* to move them all.
+  - *Terrain areas:* the six areas.
+  - *Flight recordings:* pick one to replay it over its area (the area opens if
+    needed). Play/pause, time, speed, the track (amber: flown, white: to come, with
+    a line down to the ground), the aircraft, and *animate* (its control surfaces
+    move as recorded). Shows height above ground, speed, RPM and the control inputs,
+    and warns when a recording was made on an older terrain layout or leaves the
+    area. A hoop ghost (HOOPnnnG.REC) also draws its course. In the cockpit: the
+    instruments' needles, painted into the panel's texture as the game does; the
+    g-meter's red and green telltales keep the lowest and highest load since the
+    replay started (*reset g*); the Grob's slip string, which trails in the air
+    passing its tape on the canopy, and its segments (1 is the game's straight
+    line).
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
   - for areas, how many tiles were drawn at each detail level and how many were
     culled.
 - **Rendering:** lighting, textures, wireframe, sky and the light direction.
-- **Camera:** yaw, pitch, distance, reset view, screenshot.
+- **Camera:** during a replay, the *view*: free orbit, follow (orbit around the
+  aircraft), chase (from behind, along its heading) or cockpit (F: first person, from
+  the pilot's eye in the cockpit model). Yaw, pitch and distance, or in the cockpit
+  where the pilot looks, the field of view, head motion and head roll. Reset view,
+  screenshot.
 - **Terrain:**
   - culling, level tint and the full-detail distance, which apply immediately;
   - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
@@ -156,10 +161,11 @@ The mouse and keys still work outside the panel:
 `fu_viewer --help` lists the options and keys. Headless runs print the same
 statistics.
 
-**Speed:** a full-detail terrain tile has 8192 triangles. On a 2-core machine, a whole area
-seen from afar takes about 140 ms per frame, and about 80 ms with 4 detail levels
-(set in the panel). Lowering the full-detail distance below 1 also helps. Mirrored terrain draws more tiles: about
-200-300 ms per frame near the ground with the default window of 13 x 13 cells.
+**Speed:** a full-detail terrain tile has 8192 triangles. More detail levels and a shorter
+full-detail distance draw fewer of them; a larger mirror window draws more tiles. Near the
+ground in Springfield, the defaults (5 levels, 0.9 tiles, a 21 x 21 window) draw about
+50,000 triangles, against about 69,000 with 3 levels, 1 tile and 13 x 13, at about the
+same render time (a little more tiles, a little less detail).
 
 ## Tools
 
