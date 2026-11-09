@@ -1,4 +1,4 @@
-# fu1993 C++ style: LLVM base (2-space indent, 80 columns).
+# fu1995 C++ style: LLVM base (2-space indent, 80 columns).
 # Format everything with: clang-format -i $(git ls-files '*.cpp' '*.h')
 BasedOnStyle: LLVM
 ColumnLimit: 80

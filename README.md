@@ -1,11 +1,9 @@
-# Flight Unlimited 1993
+# Flight Unlimited 1995
 
-Flight Unlimited 1993: asset extraction and a software-rendered viewer for **[Flight
+Flight Unlimited 1995: asset extraction and a software-rendered viewer for **[Flight
 Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)** (Looking Glass Technologies, 1995).
 
 ![Playing back demo 26 with a the Pitts over Sedona](docs/playback.png)
-
-> Note: I got the release year wrong. Renaming is on the TODO list but not very high.
 
 The code is organised as the `fuview` project (library, tools and viewer).
 Rendering uses the [gfx1993](https://github.com/broecker/gfx1993) software
