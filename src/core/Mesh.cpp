@@ -5,19 +5,19 @@
 #include <fstream>
 #include <stdexcept>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 namespace fu93::fuview {
 
 // -----------------------------------------------------------------------------
 // Mesh
 
-float Bounds::radius() const {
-  float dx = max.x - min.x, dy = max.y - min.y, dz = max.z - min.z;
-  return 0.5f * std::sqrt(dx * dx + dy * dy + dz * dz);
-}
+float Bounds::radius() const { return 0.5f * glm::distance(min, max); }
 
-void Bounds::extend(const Vec3 &p) {
-  min = {std::min(min.x, p.x), std::min(min.y, p.y), std::min(min.z, p.z)};
-  max = {std::max(max.x, p.x), std::max(max.y, p.y), std::max(max.z, p.z)};
+void Bounds::extend(const glm::vec3 &p) {
+  min = glm::min(min, p);
+  max = glm::max(max, p);
 }
 
 void Bounds::extend(const Bounds &b) {
@@ -57,7 +57,7 @@ bool Mesh::textured() const {
   return false;
 }
 
-uint32_t Mesh::addVertex(const Vec3 &p) {
+uint32_t Mesh::addVertex(const glm::vec3 &p) {
   positions.push_back(p);
   return static_cast<uint32_t>(positions.size() - 1);
 }
@@ -189,7 +189,7 @@ namespace {
 
 // Eight corners: bottom face 0-3, top face 4-7, both counter-clockwise seen
 // from above.
-void addHexahedron(Mesh &m, const std::array<Vec3, 8> &c, Rgba color,
+void addHexahedron(Mesh &m, const std::array<glm::vec3, 8> &c, Rgba color,
                    Rgba topColor) {
   uint32_t i[8];
   for (int k = 0; k < 8; ++k) i[k] = m.addVertex(c[k]);
@@ -201,7 +201,7 @@ void addHexahedron(Mesh &m, const std::array<Vec3, 8> &c, Rgba color,
   }
 }
 
-void addBox(Mesh &m, Vec3 lo, Vec3 hi, Rgba color) {
+void addBox(Mesh &m, glm::vec3 lo, glm::vec3 hi, Rgba color) {
   addHexahedron(m,
                 {{{lo.x, lo.y, lo.z},
                   {hi.x, lo.y, lo.z},

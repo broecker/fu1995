@@ -418,6 +418,35 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::SliderFloat("##lookpitch", &r.lookPitch, -90.f, 90.f, "%+.0f° up");
     ImGui::SameLine();
     if (ImGui::Button("ahead")) r.lookYaw = r.lookPitch = 0;
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!r.panel);
+    ImGui::Checkbox("needles", &r.needles);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("reset g")) v.resetTelltales();
+    if (r.yawString) {
+      ImGui::Checkbox("slip string", &r.showString);
+      ImGui::SetItemTooltip(
+          "The red string taped to the canopy, blown back by\n"
+          "the air there (the aircraft's motion and its\n"
+          "turning): slip %+.1f°. 1 segment: a straight\n"
+          "line, as the game draws it.",
+          r.slip);
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(140);
+      ImGui::SliderInt("##segments", &r.stringSegments, 1,
+                       YawString::kMaxSegments, "%d segments");
+    }
+    ImGui::SetItemTooltip("The g-meter's telltales, red and green, keep the\n"
+                          "lowest and highest load: %+.1f to %+.1f g. They\n"
+                          "start over with the replay; this resets them now.",
+                          r.loadMin, r.loadMax);
+    ImGui::SetItemTooltip("The instruments' needles, painted into the panel's\n"
+                          "texture as the game does, from the recording:\n"
+                          "airspeed along the nose, altimeter, vertical\n"
+                          "speed (and the Grob's variometer), g, RPM. With\n"
+                          "the game bugs fixed, true values; else as the\n"
+                          "game reads them.");
     ImGui::SetNextItemWidth(140);
     ImGui::SliderFloat("##fov", &r.fov, 20.f, 110.f, "field %.0f°");
     ImGui::SameLine();
@@ -456,9 +485,7 @@ void ViewerPanel::recordings(Viewer &v) {
   }
 
   const RecordingSample &s = r.now;
-  const float speed =
-      std::sqrt(s.velocity.x * s.velocity.x + s.velocity.y * s.velocity.y +
-                s.velocity.z * s.velocity.z);
+  const float speed = glm::length(s.velocity);
   ImGui::Text("%s", aircraftName(r.track.aircraft));
   if (r.course) {
     const HoopScore &best = r.course->scores[0];

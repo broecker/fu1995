@@ -72,6 +72,8 @@ The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/b
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
 (glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
+glm (header-only) does the vector maths everywhere, the decoders included; a system copy
+is used if CMake finds one.
 
 | CMake option | Default | |
 |---|---|---|
@@ -119,6 +121,10 @@ build/bin/fu_viewer --data FlightU.iso --replay REC4.11 --replay-time 240 --chas
 # window, F toggles it; drag, arrows and A/D look around (round to straight back,
 # straight up and down), the wheel sets the field of view, double-click or Home
 # looks ahead again. The panel adjusts the eye height, head motion and head roll.
+# The instruments' needles are painted into the panel's texture, as the game does;
+# the g-meter's red and green telltales keep the lowest and highest load since the
+# replay started. The Grob's slip string trails in the air passing its tape on the
+# canopy (the panel sets its segments; 1 is the game's straight line).
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.19 --cockpit --mirror
 build/bin/fu_viewer --data FlightU.iso --replay DEMO.21 --replay-time 8 --cockpit \
     --look 180,0 --headless --out back.png
@@ -229,7 +235,7 @@ build/bin/fu_viewer --headless --out shot.png --yaw 30 --pitch 15 mesh.ply
 src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,
              model, terrain, recording and hoop-course decoders, mesh/image types,
              PLY/OBJ/PNG I/O
-             (no renderer dependency)
+             (no renderer dependency; glm for vectors and matrices)
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
@@ -237,7 +243,7 @@ src/tools    fu_res command-line tool
 src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; FU_DATA=<game> also decodes the real files
-cmake        dependency setup (gfx1993, SDL2)
+cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 docs         FORMATS.md: what is known about the game's data formats
 research     Python prototypes used to work the formats out
 ```

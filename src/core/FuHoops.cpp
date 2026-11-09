@@ -5,24 +5,27 @@
 #include <cmath>
 #include <cstdio>
 
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/geometric.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/trigonometric.hpp>
+
 namespace fu93::fuview {
 namespace {
 
-constexpr float kPi = 3.14159265f;
 constexpr int kHighlightColour = 0x33; // 0x47D04: the next hoop's marker
 constexpr float kBaseFactor = 0x1B5C2 / 65536.f; // 0x47876: about sqrt(3)
 
 float fixed(ByteView d, size_t off) { return readI32(d, off) / 65536.f; }
 
 // The file's axes (x east, y south, z up) to the game's (y north).
-Vec3 toGame(Vec3 v) { return {v.x, -v.y, v.z}; }
+glm::vec3 toGame(glm::vec3 v) { return {v.x, -v.y, v.z}; }
 
 } // namespace
 
-Vec3 Hoop::direction() const {
-  const Vec3 &a = rows[0];
-  const float l = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
-  return l > 0 ? Vec3{-a.x / l, -a.y / l, -a.z / l} : Vec3{};
+glm::vec3 Hoop::direction() const {
+  const float l = glm::length(axes[0]);
+  return l > 0 ? -axes[0] / l : glm::vec3(0.f);
 }
 
 float Hoop::pyramidSize() const { return pulsing ? 1.5f : size / 8.f + 0.5f; }
@@ -71,8 +74,8 @@ HoopCourse HoopCourse::parse(ByteView d, int number) {
     h.position = {(fixed(d, o + 0x10) + h.wrapX * kWorldTexels) * t,
                   -(fixed(d, o + 0x14) + h.wrapY * kWorldTexels) * t,
                   fixed(d, o + 0x18) * t};
-    for (size_t r = 0; r < 3; ++r)
-      h.rows[r] =
+    for (int r = 0; r < 3; ++r)
+      h.axes[r] =
           toGame({fixed(d, o + 0x1C + 12 * r), fixed(d, o + 0x20 + 12 * r),
                   fixed(d, o + 0x24 + 12 * r)});
     c.hoops.push_back(h);
@@ -103,7 +106,7 @@ std::string HoopCourse::fileName(int number) {
   return buf;
 }
 
-void HoopCourse::alignTo(const Vec3 &start) {
+void HoopCourse::alignTo(const glm::vec3 &start) {
   if (hoops.empty()) return;
   const float repeat = kWorldTexels * Hoop::kMetresPerUnit;
   const int kx = static_cast<int>(
@@ -143,26 +146,21 @@ Mesh hoopMesh(const Hoop &hoop, const Palette &palette, int colour,
   // z = -s - c around the axis, with c twice the ring size.
   const float s = hoop.pyramidSize(), c = 2.f * hoop.ringSize() * pulse,
               a = s * kBaseFactor;
-  const Vec3 local[4] = {
+  const glm::vec3 local[4] = {
       {0, 0, 2 * s - c}, {0, 2 * s, -s - c}, {-a, -s, -s - c}, {a, -s, -s - c}};
   // 0x47964: the faces and their shades, in the game's order.
   const int faces[4][3] = {{0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {2, 3, 1}};
   const auto angles = hoop.angles();
   const float t = Hoop::kMetresPerUnit;
   for (int p = 0; p < 6; ++p) {
-    const float th = angles[static_cast<size_t>(p)] * kPi / 180.f;
-    const float cs = std::cos(th), sn = std::sin(th);
+    // Turned about the ring's axis (local x), then into game axes.
+    const glm::mat3 turn = glm::mat3(glm::rotate(
+        glm::mat4(1.f), glm::radians(angles[static_cast<size_t>(p)]),
+        glm::vec3(1, 0, 0)));
+    const glm::mat3 frame = t * hoop.axes * turn;
     uint32_t idx[4];
-    for (int v = 0; v < 4; ++v) {
-      const Vec3 &l = local[v];
-      // Turned about the ring's axis (local x).
-      const Vec3 r{l.x, l.y * cs - l.z * sn, l.y * sn + l.z * cs};
-      const auto &R = hoop.rows;
-      idx[v] = m.addVertex(
-          {hoop.position.x + t * (r.x * R[0].x + r.y * R[1].x + r.z * R[2].x),
-           hoop.position.y + t * (r.x * R[0].y + r.y * R[1].y + r.z * R[2].y),
-           hoop.position.z + t * (r.x * R[0].z + r.y * R[1].z + r.z * R[2].z)});
-    }
+    for (int v = 0; v < 4; ++v)
+      idx[v] = m.addVertex(hoop.position + frame * local[v]);
     const int base = p == highlight ? kHighlightColour : colour;
     for (int f = 0; f < 4; ++f) {
       const uint32_t tri[3] = {idx[faces[f][0]], idx[faces[f][1]],

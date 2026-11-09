@@ -220,7 +220,7 @@ void testMeshRoundTrip() {
         char buf[256];
         std::string s;
         for (uint32_t v : t.v) {
-          const Vec3 &p = mesh.positions[v];
+          const glm::vec3 &p = mesh.positions[v];
           std::snprintf(buf, sizeof buf, "(%.5f,%.5f,%.5f)", p.x, p.y, p.z);
           s += buf;
         }

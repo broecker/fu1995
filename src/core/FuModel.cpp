@@ -6,6 +6,14 @@
 #include <cmath>
 #include <cstdio>
 
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/trigonometric.hpp>
+#include <glm/vec3.hpp>
+
 #include "fuview/LgImage.h"
 
 namespace fu93::fuview {
@@ -27,34 +35,22 @@ constexpr Rgba kMissingTexture{255, 0, 255};
 
 double fix(ByteView b, size_t off) { return readI32(b, off) / 65536.0; }
 
-struct D3 {
-  double x = 0, y = 0, z = 0;
-};
-D3 operator+(D3 a, D3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-
+// A frame of the program: model position = origin + rotation · local.
 struct Transform {
-  D3 origin;
-  std::array<D3, 3> rows{D3{1, 0, 0}, D3{0, 1, 0}, D3{0, 0, 1}};
+  glm::dvec3 origin{0.0};
+  glm::dmat3 rotation{1.0};
 
-  D3 rotate(D3 d) const {
-    auto dot = [&](const D3 &r) { return r.x * d.x + r.y * d.y + r.z * d.z; };
-    return {dot(rows[0]), dot(rows[1]), dot(rows[2])};
-  }
-  D3 apply(D3 p) const { return origin + rotate(p); }
-  // this ∘ (a + R·p) with R given by its rows.
-  Transform compose(D3 a, const std::array<D3, 3> &r) const {
-    Transform t;
-    t.origin = apply(a);
-    // M' = M·R: row i of M' is rows[i] (a row of M) times R.
-    for (int i = 0; i < 3; ++i) {
-      const D3 &m = rows[i];
-      t.rows[i] = {m.x * r[0].x + m.y * r[1].x + m.z * r[2].x,
-                   m.x * r[0].y + m.y * r[1].y + m.z * r[2].y,
-                   m.x * r[0].z + m.y * r[1].z + m.z * r[2].z};
-    }
-    return t;
+  glm::dvec3 apply(const glm::dvec3 &p) const { return origin + rotation * p; }
+  // this ∘ (a + R·p).
+  Transform compose(const glm::dvec3 &a, const glm::dmat3 &r) const {
+    return {apply(a), rotation * r};
   }
 };
+
+// FU's axes (x tail, y right wing, z up) to the viewer's (x right wing, y up,
+// z tail): a rotation (a cyclic permutation), so handedness is preserved.
+// Columns: where FU's x, y and z go.
+constexpr glm::dmat3 kToViewer{0, 0, 1, 1, 0, 0, 0, 1, 0};
 
 // Instruction length in bytes, from FLIGHT.EXE's handlers; 0 = unknown opcode.
 size_t instructionSize(ByteView b, size_t o) {
@@ -160,6 +156,7 @@ public:
     m.rig.parameterCount = h.parameters;
     m.mesh = run(h);
     m.rig.joints = std::move(joints_);
+    m.rig.callbacks = std::move(callbacks_);
     m.rig.vertexJoint = std::move(vertexJoint_);
     return m;
   }
@@ -171,9 +168,11 @@ private:
     throw FormatError("model " + mesh_.name + ": " + what + at);
   }
 
-  D3 vec(size_t at) { return {fix(b_, at), fix(b_, at + 4), fix(b_, at + 8)}; }
+  glm::dvec3 vec(size_t at) {
+    return {fix(b_, at), fix(b_, at + 4), fix(b_, at + 8)};
+  }
 
-  void define(size_t o, size_t index, D3 p) {
+  void define(size_t o, size_t index, const glm::dvec3 &p) {
     if (index >= kMaxPoints) fail(o, "point index out of range");
     points_[index] = p;
     defined_[index] = 1;
@@ -187,18 +186,15 @@ private:
     return v;
   }
 
-  const D3 &point(size_t o, int index) {
+  const glm::dvec3 &point(size_t o, int index) {
     if (index < 0 || static_cast<size_t>(index) >= kMaxPoints ||
         !defined_[index])
       fail(o, "undefined point");
     return points_[index];
   }
 
-  static Vec3 toViewer(const D3 &p) {
-    // FU: x tail, y right wing, z up -> viewer: x right wing, y up, z tail. A
-    // rotation (cyclic permutation of the axes), so handedness is preserved.
-    return {static_cast<float>(p.y), static_cast<float>(p.z),
-            static_cast<float>(p.x)};
+  static glm::vec3 toViewer(const glm::dvec3 &p) {
+    return glm::vec3(kToViewer * p);
   }
 
   Rgba colorOf(int index) const {
@@ -280,8 +276,8 @@ private:
         double d[3] = {0, 0, 0};
         for (int k = 0; k < 2 && kAxes[op - 10][k] >= 0; ++k)
           d[kAxes[op - 10][k]] = fix(b_, o + 6 + 4 * k);
-        const D3 p =
-            point(o, readI16(b_, o + 4)) + x.rotate({d[0], d[1], d[2]});
+        const glm::dvec3 p = point(o, readI16(b_, o + 4)) +
+                             x.rotation * glm::dvec3(d[0], d[1], d[2]);
         const int dst = readI16(b_, o + 2);
         if (dst < 0) fail(o, "point index out of range");
         define(o, static_cast<size_t>(dst), p);
@@ -327,24 +323,19 @@ private:
       case 41: { // sub-object: nested program follows inline, then the parent
                  // ends. A joint: the game turns (40) or slides (41) it along
                  // its local x by parameter @2.
-        const std::array<D3, 3> r{vec(o + 16), vec(o + 28), vec(o + 40)};
+        // The matrix is stored by rows; glm's constructor takes columns.
+        const glm::dmat3 r =
+            glm::transpose(glm::dmat3(vec(o + 16), vec(o + 28), vec(o + 40)));
         const Transform child = x.compose(vec(o + 4), r);
         ModelJoint j;
         j.parent = joint_;
         j.parameter = readU16(b_, o + 2);
         j.slides = op == 41;
         j.origin = toViewer(child.origin);
-        // Viewer axes are (y, z, x) of the model's: the matrix from local to
-        // viewer coordinates is the child's with its rows reordered.
-        const auto &R = child.rows;
-        const D3 viewerRows[3] = {R[1], R[2], R[0]};
-        for (int i = 0; i < 3; ++i)
-          j.rows[i] = {static_cast<float>(viewerRows[i].x),
-                       static_cast<float>(viewerRows[i].y),
-                       static_cast<float>(viewerRows[i].z)};
-        const Vec3 h{j.rows[0].x, j.rows[1].x, j.rows[2].x};
-        const float len = std::sqrt(h.x * h.x + h.y * h.y + h.z * h.z);
-        j.hinge = len > 0 ? Vec3{h.x / len, h.y / len, h.z / len} : h;
+        // From the part's own axes to the viewer's.
+        j.rotation = glm::mat3(kToViewer * child.rotation);
+        const float len = glm::length(j.rotation[0]); // local x
+        j.hinge = len > 0 ? j.rotation[0] / len : j.rotation[0];
         const int saved = joint_;
         joint_ = static_cast<int>(joints_.size());
         joints_.push_back(j);
@@ -352,6 +343,10 @@ private:
         joint_ = saved;
         return;
       }
+      case 42: // callback: u16 index, fix point[3]
+        callbacks_.push_back(
+            {readU16(b_, o + 2), toViewer(x.apply(vec(o + 4))), joint_});
+        break;
       case 43: { // polyline: n points, joined in order
         const size_t count = readU16(b_, o + 2);
         for (size_t k = 0; k + 1 < count; ++k)
@@ -390,10 +385,11 @@ private:
   std::span<const Rgba> vcolors_;
   Mesh mesh_;
   std::vector<uint8_t> visited_;
-  std::vector<D3> points_;
+  std::vector<glm::dvec3> points_;
   std::vector<uint8_t> defined_;
   std::vector<int> pointJoint_;
   std::vector<ModelJoint> joints_;
+  std::vector<ModelCallback> callbacks_;
   std::vector<int> vertexJoint_;
   int joint_ = -1;
   std::vector<Uv> uvs_;
@@ -440,96 +436,57 @@ RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
 
 namespace {
 
-// Affine 3x4 (row-major: 3 rows of [r0 r1 r2 t]) helpers for the rig.
-using Affine = std::array<double, 12>;
-
-Affine affineIdentity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}; }
-
-Affine affineMul(const Affine &a, const Affine &b) {
-  Affine c{};
-  for (int i = 0; i < 3; ++i) {
-    for (int j = 0; j < 4; ++j) {
-      double s = j == 3 ? a[i * 4 + 3] : 0.0;
-      for (int k = 0; k < 3; ++k) s += a[i * 4 + k] * b[k * 4 + j];
-      c[i * 4 + j] = s;
-    }
-  }
-  return c;
-}
-
-// Inverse of a transform whose 3x3 part is orthonormal (a rotation, or a
-// rotation with a reflection).
-Affine affineInverseRigid(const Affine &a) {
-  Affine c{};
-  for (int i = 0; i < 3; ++i)
-    for (int k = 0; k < 3; ++k) c[i * 4 + k] = a[k * 4 + i];
-  for (int i = 0; i < 3; ++i)
-    c[i * 4 + 3] =
-        -(c[i * 4 + 0] * a[3] + c[i * 4 + 1] * a[7] + c[i * 4 + 2] * a[11]);
-  return c;
-}
-
-Affine jointRest(const ModelJoint &j) {
-  return {j.rows[0].x, j.rows[0].y, j.rows[0].z, j.origin.x,
-          j.rows[1].x, j.rows[1].y, j.rows[1].z, j.origin.y,
-          j.rows[2].x, j.rows[2].y, j.rows[2].z, j.origin.z};
+// A joint's absolute rest frame: from its own axes to the viewer's.
+glm::dmat4 jointRest(const ModelJoint &j) {
+  glm::dmat4 m(glm::dmat3(j.rotation));
+  m[3] = glm::dvec4(glm::dvec3(j.origin), 1.0);
+  return m;
 }
 
 } // namespace
 
-std::vector<std::array<float, 12>>
-ModelRig::pose(std::span<const float> params) const {
+std::vector<glm::mat4> ModelRig::pose(std::span<const float> params) const {
   // The change D of each joint from rest: D = D_parent · R · motion · R^-1,
   // with R the joint's absolute rest frame and the motion along its local x.
   // Joints come after their parents.
-  std::vector<Affine> delta(joints.size());
-  std::vector<std::array<float, 12>> out(joints.size());
+  std::vector<glm::dmat4> delta(joints.size());
+  std::vector<glm::mat4> out(joints.size());
   for (size_t i = 0; i < joints.size(); ++i) {
     const ModelJoint &j = joints[i];
-    const Affine rest = jointRest(j);
-    Affine motion = affineIdentity();
-    const float v =
+    const glm::dmat4 rest = jointRest(j);
+    const double v =
         j.parameter >= 0 && static_cast<size_t>(j.parameter) < params.size()
             ? params[j.parameter]
-            : 0.f;
-    if (j.slides) {
-      motion[3] = v;
-    } else {
-      // Right-handed about local x: y' = y cos - z sin, z' = y sin + z cos.
-      const double a = v * 3.14159265358979323846 / 180.0;
-      motion[5] = std::cos(a);
-      motion[6] = -std::sin(a);
-      motion[9] = std::sin(a);
-      motion[10] = std::cos(a);
-    }
+            : 0.0;
+    // Right-handed about local x.
+    const glm::dmat4 motion =
+        j.slides
+            ? glm::translate(glm::dmat4(1.0), {v, 0.0, 0.0})
+            : glm::rotate(glm::dmat4(1.0), glm::radians(v), {1.0, 0.0, 0.0});
+    // The rest frame may include a reflection, so not just a transpose.
+    const glm::dmat4 own = rest * motion * glm::affineInverse(rest);
     const bool root = j.parent < 0 || static_cast<size_t>(j.parent) >= i;
-    const Affine own =
-        affineMul(affineMul(rest, motion), affineInverseRigid(rest));
-    delta[i] = root ? own : affineMul(delta[j.parent], own);
-    for (int k = 0; k < 12; ++k) out[i][k] = static_cast<float>(delta[i][k]);
+    delta[i] = root ? own : delta[j.parent] * own;
+    out[i] = glm::mat4(delta[i]);
   }
   return out;
 }
 
-std::vector<Vec3> ModelRig::posed(std::span<const Vec3> restPositions,
-                                  std::span<const float> params) const {
-  std::vector<Vec3> out(restPositions.begin(), restPositions.end());
+std::vector<glm::vec3> ModelRig::posed(std::span<const glm::vec3> restPositions,
+                                       std::span<const float> params) const {
+  std::vector<glm::vec3> out(restPositions.begin(), restPositions.end());
   if (joints.empty()) return out;
   const auto m = pose(params);
   for (size_t i = 0; i < out.size() && i < vertexJoint.size(); ++i) {
     const int j = vertexJoint[i];
     if (j < 0 || static_cast<size_t>(j) >= m.size()) continue;
-    const auto &a = m[j];
-    const Vec3 p = restPositions[i];
-    out[i] = {a[0] * p.x + a[1] * p.y + a[2] * p.z + a[3],
-              a[4] * p.x + a[5] * p.y + a[6] * p.z + a[7],
-              a[8] * p.x + a[9] * p.y + a[10] * p.z + a[11]};
+    out[i] = glm::vec3(m[j] * glm::vec4(restPositions[i], 1.f));
   }
   return out;
 }
 
-std::optional<Vec3> eyeOffset(const ModelRig &exterior,
-                              const ModelRig &cockpit) {
+std::optional<glm::vec3> eyeOffset(const ModelRig &exterior,
+                                   const ModelRig &cockpit) {
   auto rudder = [](const ModelRig &rig) -> const ModelJoint * {
     for (const ModelJoint &j : rig.joints)
       if (j.parameter == 3 && j.parent < 0) return &j;
@@ -537,8 +494,7 @@ std::optional<Vec3> eyeOffset(const ModelRig &exterior,
   };
   const ModelJoint *a = rudder(exterior), *b = rudder(cockpit);
   if (!a || !b) return std::nullopt;
-  return Vec3{a->origin.x - b->origin.x, a->origin.y - b->origin.y,
-              a->origin.z - b->origin.z};
+  return a->origin - b->origin;
 }
 
 float cockpitEyeHeight(const Mesh &m) {
@@ -547,14 +503,12 @@ float cockpitEyeHeight(const Mesh &m) {
   for (const Triangle &t : m.triangles) {
     if (t.material < 0 || !m.materials[static_cast<size_t>(t.material)].texture)
       continue;
-    const Vec3 &a = m.positions[t.v[0]], &b = m.positions[t.v[1]],
-               &c = m.positions[t.v[2]];
-    const Vec3 u{b.x - a.x, b.y - a.y, b.z - a.z},
-        w{c.x - a.x, c.y - a.y, c.z - a.z};
-    const Vec3 n{u.y * w.z - u.z * w.y, u.z * w.x - u.x * w.z,
-                 u.x * w.y - u.y * w.x};
-    const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    const float cx = (a.x + b.x + c.x) / 3, cz = (a.z + b.z + c.z) / 3;
+    const glm::vec3 &a = m.positions[t.v[0]], &b = m.positions[t.v[1]],
+                    &c = m.positions[t.v[2]];
+    const glm::vec3 n = glm::cross(b - a, c - a);
+    const float len = glm::length(n);
+    const glm::vec3 centre = (a + b + c) / 3.f;
+    const float cx = centre.x, cz = centre.z;
     // Viewer axes: the nose is at -z; the panel faces along z.
     if (len <= 0 || std::abs(n.z) < 0.7f * len || std::abs(cx) > 0.6f ||
         cz < -1.2f || cz > -0.3f)

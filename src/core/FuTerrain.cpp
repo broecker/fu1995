@@ -1,5 +1,8 @@
 #include "fuview/FuTerrain.h"
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -195,7 +198,7 @@ int edgeDeviation(const IndexedImage &h, int lodCount) {
 } // namespace
 
 Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
-                        const TerrainOptions &o, Vec3 offset,
+                        const TerrainOptions &o, glm::vec3 offset,
                         float skirtDepth) const {
   if (h.width != kSamples || h.height != kSamples)
     throw FormatError("tile " + std::to_string(tile) +
@@ -256,7 +259,7 @@ Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
       const uint32_t base = static_cast<uint32_t>(mesh.positions.size());
       for (int k = 0; k < n; ++k) {
         const auto [i, j] = ij(k);
-        Vec3 p = mesh.positions[at(i, j)];
+        glm::vec3 p = mesh.positions[at(i, j)];
         p.y -= skirtDepth;
         mesh.addVertex(p);
       }
@@ -297,8 +300,8 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
     tile.index = t;
     tile.column = t % columns_;
     tile.row = t / columns_;
-    const Vec3 offset{(tile.column - (columns_ - 1) * 0.5f) * o.tileSize, 0.f,
-                      (tile.row - (rows_ - 1) * 0.5f) * o.tileSize};
+    const glm::vec3 offset{(tile.column - (columns_ - 1) * 0.5f) * o.tileSize,
+                           0.f, (tile.row - (rows_ - 1) * 0.5f) * o.tileSize};
     const IndexedImage h = heightmap(t, 0);
     // Deep enough to cover the largest crack, plus a little so it never shows
     // as a slit.
@@ -418,7 +421,7 @@ float mirrorCoordinate(float u, float w) {
 }
 } // namespace
 
-Vec3 TerrainArea::cellCenter(int column, int row) const {
+glm::vec3 TerrainArea::cellCenter(int column, int row) const {
   return {(column - (columns - 1) * 0.5f) * tileSize, 0.f,
           (row - (rows - 1) * 0.5f) * tileSize};
 }
@@ -447,15 +450,11 @@ std::optional<float> TerrainArea::heightAtMirrored(float x, float z) const {
                   mirrorCoordinate(z + d * 0.5f, d) - d * 0.5f);
 }
 
-int selectLod(const Bounds &b, const Vec3 &eye, float distance, int lodCount) {
+int selectLod(const Bounds &b, const glm::vec3 &eye, float distance,
+              int lodCount) {
   if (lodCount <= 1 || distance <= 0) return 0;
-  auto gap = [](float lo, float hi, float v) {
-    return std::max({lo - v, 0.f, v - hi});
-  };
-  const float dx = gap(b.min.x, b.max.x, eye.x),
-              dy = gap(b.min.y, b.max.y, eye.y),
-              dz = gap(b.min.z, b.max.z, eye.z);
-  const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+  // To the nearest point of the box.
+  const float d = glm::distance(eye, glm::clamp(eye, b.min, b.max));
   if (d < distance) return 0;
   const int level = 1 + static_cast<int>(std::floor(std::log2(d / distance)));
   return std::min(level, lodCount - 1);

@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+#include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+
 #include "fuview/Binary.h"
 #include "fuview/Mesh.h"
 #include "fuview/ResFile.h"
@@ -60,26 +64,36 @@ struct ModelJoint {
   int parameter = 0;   // index into the parameter list
   bool slides = false; // op 41: translate instead of rotate
   // Rest transform (all parameters 0), absolute: viewer position = origin +
-  // rows · local, with local in the model's own axes (x toward the tail, y
+  // rotation · local, with local in the model's own axes (x toward the tail, y
   // right, z up) as the program defines the part.
-  Vec3 origin;
-  std::array<Vec3, 3> rows{};
-  Vec3 hinge; // local x (the hinge or slide direction) in viewer axes
+  glm::vec3 origin{0.f};
+  glm::mat3 rotation{1.f};
+  glm::vec3 hinge{0.f}; // local x (the hinge or slide direction) in viewer axes
+};
+
+// Op 42: the program calls back into the game at a point, to draw something
+// there itself: 0 is the propeller hub of the powered aircraft, 1 the
+// glider's slip string, where it is taped to the canopy.
+struct ModelCallback {
+  int index = 0;  // which function
+  glm::vec3 position{0.f}; // viewer axes, at rest
+  int joint = -1; // the part it moves with, -1 = the body
 };
 
 struct ModelRig {
   std::vector<ModelJoint> joints;
+  std::vector<ModelCallback> callbacks;
   std::vector<int> vertexJoint; // per mesh position: -1 = the body
   int parameterCount = 0;       // from the model header (u16 at 0x4e)
 
   bool empty() const { return joints.empty(); }
-  // For each joint, the 3x4 transform (row-major) from the rest pose to the
-  // pose for these parameters: rotations in degrees, slides in metres.
-  // Missing parameters count as 0.
-  std::vector<std::array<float, 12>> pose(std::span<const float> params) const;
+  // For each joint, the affine transform from the rest pose to the pose for
+  // these parameters: rotations in degrees, slides in metres. Missing
+  // parameters count as 0.
+  std::vector<glm::mat4> pose(std::span<const float> params) const;
   // The rest positions moved to that pose.
-  std::vector<Vec3> posed(std::span<const Vec3> rest,
-                          std::span<const float> params) const;
+  std::vector<glm::vec3> posed(std::span<const glm::vec3> rest,
+                               std::span<const float> params) const;
 };
 
 struct RiggedModel {
@@ -94,8 +108,8 @@ RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
 // model, in viewer axes (metres): the two models were built separately, so
 // this lines up their rudder hinges (the first joint driven by parameter 3).
 // nullopt if either has none.
-std::optional<Vec3> eyeOffset(const ModelRig &exterior,
-                              const ModelRig &cockpit);
+std::optional<glm::vec3> eyeOffset(const ModelRig &exterior,
+                                   const ModelRig &cockpit);
 
 // How far above a cockpit model's origin the pilot's eye is, estimated (m):
 // the origin sits about halfway down the instrument panel, so this takes the

@@ -12,6 +12,11 @@
 #include <string>
 #include <vector>
 
+#include <glm/ext/vector_relational.hpp>
+#include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
+
+#include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
@@ -45,8 +50,8 @@ bool near(float a, float b) { return std::abs(a - b) < 1e-4f; }
 bool near(float a, float b, float tolerance) {
   return std::abs(a - b) < tolerance;
 }
-bool near(const Vec3 &a, Vec3 b) {
-  return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+bool near(const glm::vec3 &a, glm::vec3 b, float tolerance = 1e-4f) {
+  return glm::all(glm::equal(a, b, tolerance));
 }
 
 // Little-endian byte writer.
@@ -636,10 +641,8 @@ void testHoops() {
   CHECK(m.positions.size() == 24 && m.triangles.size() == 24);
   if (m.positions.size() != 24) return;
   auto dist = [&](size_t i) {
-    const Vec3 d{m.positions[i].x - h.position.x,
-                 m.positions[i].y - h.position.y,
-                 m.positions[i].z - h.position.z};
-    return std::sqrt(d.y * d.y + d.z * d.z) / 3.f; // texels, off the axis
+    const glm::vec3 d = m.positions[i] - h.position;
+    return glm::length(glm::vec2(d.y, d.z)) / 3.f; // texels, off the axis
   };
   CHECK(near(dist(0), 2 * 9.f - 2 * 1.5f, 1e-3f));
   CHECK(std::abs(m.positions[0].x - h.position.x) < 1e-3f);
@@ -647,13 +650,143 @@ void testHoops() {
   CHECK(m.triangles[8].color == pal[51]); // pyramid 2 highlighted
   // A pulse scales the ring, not the pyramids.
   const Mesh half = hoopMesh(h, pal, 21, -1, 0.5f);
-  const Vec3 apex = half.positions[0];
+  const glm::vec3 apex = half.positions[0];
   CHECK(near(std::hypot(apex.y - h.position.y, apex.z - h.position.z) / 3.f,
              9.f - 3.f, 1e-3f));
 
   Bytes cut = data;
   cut.pop_back();
   CHECK(throwsFormatError([&] { HoopCourse::parse(cut); }));
+}
+
+void testCockpitPanels() {
+  using I = Instrument;
+  for (int a = 0; a < 5; ++a) {
+    const CockpitPanel *p = cockpitPanel(a);
+    CHECK(p && p->texture >= 0x1b58 && p->dials.size() == 5);
+    if (!p) continue;
+    int airspeed = 0, altimeter = 0, g = 0;
+    for (const Dial &d : p->dials) {
+      airspeed += d.instrument == I::Airspeed;
+      altimeter += d.instrument == I::Altimeter;
+      g += d.instrument == I::GMeter;
+      for (size_t k = 1; k < d.scale.size(); ++k) // ascending both ways
+        CHECK(d.scale[k].first > d.scale[k - 1].first &&
+              d.scale[k].second > d.scale[k - 1].second);
+    }
+    CHECK(airspeed == 1 && altimeter == 1 && g == 1);
+  }
+  CHECK(!cockpitPanel(5) && !cockpitPanel(-1));
+
+  // Scales: interpolated, held at the ends; the Grob's goes round past 360.
+  const Dial &grob = cockpitPanel(4)->dials[0];
+  CHECK(grob.instrument == I::Airspeed);
+  CHECK(near(dialAngle(grob, 100), 352.f) && near(dialAngle(grob, 150), 438.f));
+  CHECK(near(dialAngle(grob, 500), 459.f) && near(dialAngle(grob, -5), -10.f));
+  const Dial &vsi = cockpitPanel(0)->dials[0];
+  CHECK(near(dialAngle(vsi, 0), -90.f) && near(dialAngle(vsi, 1000), 0.f) &&
+        near(dialAngle(vsi, -3000), -270.f));
+
+  // Units: true values, or the game's (mph read as knots; x 1.852 for km/h).
+  InstrumentReadings r;
+  r.airspeed = 50; // m/s
+  r.verticalSpeed = 5;
+  r.asGame = false;
+  CHECK(near(dialValue(grob, SpeedUnit::Knots, r), 97.1922f, 1e-3f));
+  CHECK(near(dialValue(grob, SpeedUnit::MilesPerHour, r), 111.8468f, 1e-3f));
+  CHECK(near(dialValue(grob, SpeedUnit::KilometresPerHour, r), 180.f, 1e-3f));
+  CHECK(near(dialValue(vsi, SpeedUnit::Knots, r), 984.252f, 1e-2f));
+  r.asGame = true;
+  CHECK(near(dialValue(grob, SpeedUnit::Knots, r), 111.6f, 1e-2f));
+  CHECK(near(dialValue(grob, SpeedUnit::KilometresPerHour, r), 206.68f, 1e-2f));
+  CHECK(near(dialValue(vsi, SpeedUnit::Knots, r), 958.5f, 0.1f));
+
+  // Painting: a needle at the reading, nothing else changed far from the
+  // dials; on a distorted dial it follows the distortion.
+  CockpitPanel p;
+  p.dials = {
+      {I::GMeter, {32.5f, 32.5f}, {0, -20}, {10, 0}, {{0, 0}, {10, 360}}}};
+  Image clean(64, 64);
+  std::fill(clean.rgba.begin(), clean.rgba.end(), uint8_t(0));
+  Image out;
+  auto bright = [&](float x, float y) {
+    return out.rgba[(static_cast<size_t>(y) * 64 + static_cast<size_t>(x)) *
+                    4] > 128;
+  };
+  r = {};
+  r.load = 2.5f; // a quarter turn: 3 o'clock, 10 texels out
+  paintNeedles(out, clean, p, r);
+  CHECK(bright(32 + 6, 32) && !bright(32, 32 - 12) && !bright(32 - 6, 32));
+  r.load = 0; // 12 o'clock, 20 texels up (the dial is twice as tall)
+  paintNeedles(out, clean, p, r);
+  CHECK(bright(32, 32 - 9) && !bright(32 + 6, 32));
+  CHECK(out.rgba[0] == 0 && out.rgba[(64 * 64 - 1) * 4] == 0);
+  // Telltales: red at the lowest load, green at the highest, under the
+  // needle; only when asked for.
+  auto texelAt = [&](float x, float y) {
+    return out.pixel(static_cast<int>(x), static_cast<int>(y));
+  };
+  r = {};
+  r.load = 0;       // up
+  r.loadMin = 2.5f; // 3 o'clock
+  r.loadMax = 5;    // 6 o'clock
+  paintNeedles(out, clean, p, r);
+  CHECK(texelAt(32 + 5, 32)[0] == 0 && texelAt(32, 32 + 5)[1] == 0);
+  r.telltales = true;
+  paintNeedles(out, clean, p, r);
+  const uint8_t *low = texelAt(32 + 5, 32), *high = texelAt(32, 32 + 5);
+  CHECK(low[0] > 128 && low[1] < 80);   // red
+  CHECK(high[1] > 128 && high[0] < 80); // green
+  CHECK(bright(32, 32 - 9));            // the needle still on top
+  r.loadMin = r.loadMax = 50;           // held at +-10 g: a whole turn
+  paintNeedles(out, clean, p, r);
+  CHECK(texelAt(32, 32 - 5)[1] > 100); // green, under the needle's base
+
+  // A painted needle is covered in the colour beside it.
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x)
+      clean.rgba[(static_cast<size_t>(y) * 64 + x) * 4] =
+          x == 32 && y < 32 ? 255 : 20;
+  p.paintedNeedles = {{0, 0.f}};
+  p.dials[0].scale = {{0, 180}, {10, 181}}; // our needle points down
+  paintNeedles(out, clean, p, r);
+  CHECK(out.rgba[(static_cast<size_t>(20) * 64 + 32) * 4] < 40);
+}
+
+void testYawString() {
+  // A canopy rising 0.3 m per metre aft (z), flat across.
+  YawString s;
+  s.anchor = {0, 0.416f, -0.68f}; // 2 cm above the surface there
+  s.length = 0.1f;
+  auto top = [](float z) { return 0.6f + 0.3f * z; };
+  s.canopy = {{glm::vec3{-1, top(-2), -2}, glm::vec3{1, top(-2), -2},
+               glm::vec3{1, top(2), 2}},
+              {glm::vec3{-1, top(-2), -2}, glm::vec3{1, top(2), 2},
+               glm::vec3{-1, top(2), 2}}};
+  float h = 0;
+  glm::vec3 n{0.f};
+  CHECK(s.surface(0, -0.68f, h, n) && near(h, top(-0.68f), 1e-5f));
+  CHECK(n.y > 0.9f && n.z < 0); // out and forward
+  CHECK(!s.surface(3, 0, h, n));
+
+  // Air straight aft: along the centre line, up the slope, 2 cm above it.
+  auto points = s.lay({0, 0, 1}, 5);
+  CHECK(points.size() == 6);
+  const glm::vec3 end = points.back();
+  CHECK(near(points[0], s.anchor));
+  CHECK(std::abs(end.x) < 1e-5f && end.z > s.anchor.z + 0.09f);
+  CHECK(near(end.y, top(end.z) + 0.02f, 1e-4f));
+  float length = 0;
+  for (size_t i = 1; i < points.size(); ++i)
+    length += glm::distance(points[i], points[i - 1]);
+  CHECK(near(length, 0.1f, 2e-3f));
+  // Air from the right (x > 0 is right): the string blows to the left.
+  points = s.lay({-0.3f, 0, 1}, 5);
+  CHECK(points.back().x < -0.02f);
+  // One segment: the game's straight line.
+  CHECK(s.lay({0, 0, 1}, 1).size() == 2 && s.lay({0, 0, 1}, 99).size() == 9);
+  // Still air: aft.
+  CHECK(s.lay({0, 0, 0}, 3).back().z > s.anchor.z);
 }
 
 void testArea() {
@@ -690,9 +823,9 @@ void testArea() {
     const int n = 64 / (1 << lod) + 1;
     bool same = true;
     for (int j = 0; j < n; ++j) {
-      const Vec3 &l =
+      const glm::vec3 &l =
           a.tiles[0].lods[lod].positions[static_cast<size_t>(j) * n + (n - 1)];
-      const Vec3 &r =
+      const glm::vec3 &r =
           a.tiles[1].lods[lod].positions[static_cast<size_t>(j) * n];
       same = same && near(l, r);
     }
@@ -732,8 +865,8 @@ void testArea() {
   // Level selection: full detail inside the distance, one level coarser per
   // doubling.
   Bounds box;
-  box.extend(Vec3{0, 0, 0});
-  box.extend(Vec3{10, 10, 10});
+  box.extend(glm::vec3{0, 0, 0});
+  box.extend(glm::vec3{10, 10, 10});
   CHECK(selectLod(box, {5, 5, 5}, 10.f, 3) == 0);
   CHECK(selectLod(box, {10 + 9.f, 5, 5}, 10.f, 3) == 0);
   CHECK(selectLod(box, {10 + 15.f, 5, 5}, 10.f, 3) == 1);
@@ -823,7 +956,7 @@ void testRecording() {
       RecordingSample smp;
       smp.time = 0.25f * i;
       smp.velocity = {50.f, 0.f, kGameGravity * smp.time};
-      smp.axes = {Vec3{0, -1, 0}, Vec3{1, 0, 0}, Vec3{0, 0, 1}};
+      smp.axes = {glm::vec3{0, -1, 0}, glm::vec3{1, 0, 0}, glm::vec3{0, 0, 1}};
       pull.samples.push_back(smp);
     }
     pull.computeLoads();
@@ -952,7 +1085,7 @@ void testGameData() {
     if (big.altimeter && copy.altimeter) {
       // Both start positions lie on the same flat runway, in both files.
       const StartPosition &p = info->starts[1];
-      const Vec3 q = gameToArea(big, {p.x, p.y, 0.f});
+      const glm::vec3 q = gameToArea(big, {p.x, p.y, 0.f});
       const auto other = big.heightAt(q.x, q.z);
       CHECK(other && near(*other, big.altimeter->referenceGround));
       CHECK(near(copy.altimeter->referenceGround,
@@ -1021,7 +1154,7 @@ void testGameData() {
               (edge < 0 || m.mesh.positions[i].z > m.mesh.positions[edge].z))
             edge = static_cast<int>(i);
         if (edge < 0) continue;
-        const Vec3 from = m.mesh.positions[edge], to = posed[edge];
+        const glm::vec3 from = m.mesh.positions[edge], to = posed[edge];
         if (control == 0) CHECK(to.y > from.y + 0.01f);
         if (control == 1) // left wing (x < 0) up, right wing down
           CHECK(from.x < 0 ? to.y > from.y + 0.01f : to.y < from.y - 0.01f);
@@ -1044,6 +1177,36 @@ void testGameData() {
           eye->y < b.max.y && eye->z > b.min.z && eye->z < b.max.z);
     CHECK(std::abs(eye->x) < 0.1f);                 // on the centre line
     CHECK(a == 4 ? eye->z < -1.f : eye->z > -0.1f); // viewer z: toward tail
+    // Callbacks: 0 at the propeller hub, ahead; the glider's 1, its slip
+    // string, taped in front of the pilot, which only it has.
+    for (const ModelCallback &c : outside.rig.callbacks)
+      CHECK(c.index == (a == 4 ? 1 : 0) && c.position.z < b.min.z + 1.f);
+    CHECK(inside.rig.callbacks.size() == 1);
+    const auto slip =
+        yawString(a, outside.mesh, outside.rig, inside.mesh, inside.rig, *eye);
+    CHECK(slip.has_value() == (a == 4));
+    if (slip) {
+      // At the tape, about 0.68 m ahead of the eye's origin; under it the
+      // exterior's canopy, a few centimetres off.
+      CHECK(near(slip->anchor, {0.01f, 0.38f, -0.681f}, 0.01f));
+      float h = 0;
+      glm::vec3 n{0.f};
+      CHECK(slip->surface(slip->anchor.x, slip->anchor.z, h, n) &&
+            std::abs(h - slip->anchor.y) < 0.06f);
+      const auto points = slip->lay({0, 0, 1}, 5);
+      CHECK(points.back().z > slip->anchor.z + 0.1f &&
+            points.back().y > slip->anchor.y); // up the canopy
+    }
+    // Its instrument panel: a 256 x 256 texture of its own.
+    const CockpitPanel *panel = cockpitPanel(a);
+    char name[16];
+    std::snprintf(name, sizeof name, "tex%04x", panel->texture);
+    int panels = 0;
+    for (const Material &m : inside.mesh.materials)
+      if (m.name == name && m.texture && m.texture->width == 256 &&
+          m.texture->height == 256)
+        ++panels;
+    CHECK(panels == 1);
     // Above the origin: the panel's top (0.19-0.35 m) plus 15 cm.
     const float height = cockpitEyeHeight(inside.mesh);
     CHECK(height > 0.3f && height < 0.55f);
@@ -1093,7 +1256,7 @@ void testGameData() {
                      loads.end());
     const float median = loads[loads.size() / 2] / kGameGravity;
     CHECK(median > 0.9f && median < 1.1f);
-    const Vec3 p = gameToArea(a, r.samples.front().position);
+    const glm::vec3 p = gameToArea(a, r.samples.front().position);
     const auto ground = a.heightAt(p.x, p.z);
     CHECK(ground && std::abs(p.y - *ground) < 2.f);
     if (ground)
@@ -1117,10 +1280,7 @@ void testGameData() {
     for (const Hoop &h : c.hoops) {
       float best = 1e9f;
       for (const auto &smp : g.samples) {
-        const float dx = smp.position.x - h.position.x,
-                    dy = smp.position.y - h.position.y,
-                    dz = smp.position.z - h.position.z;
-        best = std::min(best, std::sqrt(dx * dx + dy * dy + dz * dz));
+        best = std::min(best, glm::distance(smp.position, h.position));
       }
       misses.push_back(best);
     }
@@ -1154,6 +1314,8 @@ int main() {
   testArea();
   testAirfield();
   testHoops();
+  testCockpitPanels();
+  testYawString();
   testRecording();
   testGameData();
   if (failures) {

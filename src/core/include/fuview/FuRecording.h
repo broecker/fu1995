@@ -32,6 +32,9 @@
 #include <string>
 #include <vector>
 
+#include <glm/mat3x3.hpp>
+#include <glm/vec3.hpp>
+
 #include "fuview/Binary.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
@@ -40,9 +43,9 @@ namespace fu93::fuview {
 
 struct RecordingSample {
   float time = 0;                  // seconds since the recording started
-  Vec3 position;                   // game metres: x east, y north, z up
-  std::array<Vec3, 3> axes{};      // right, forward, up; unit length
-  Vec3 velocity;                   // m/s
+  glm::vec3 position{0.f};         // game metres: x east, y north, z up
+  glm::mat3 axes{1.f};             // columns: right, forward, up; unit length
+  glm::vec3 velocity{0.f};         // m/s
   std::array<float, 3> controls{}; // elevator, aileron, rudder (inferred)
   // Engine RPM; for the glider the airbrake lever (127 = closed).
   float rpm = 0;
@@ -102,7 +105,7 @@ public:
   bool onAirfieldTiles() const { return width == 18 && depth == 18; }
   // Where the recording's origin lies in the area, in game metres: (0, 0)
   // unless it was recorded on the airfield's 3 x 3 tiles.
-  Vec3 origin(const TerrainArea &area) const;
+  glm::vec3 origin(const TerrainArea &area) const;
 };
 
 // "Extra 300S" ... "Grob G103 Twin II" for 0..4; the models are 0x1a90 + i.
@@ -120,8 +123,8 @@ inline uint16_t cockpitModel(int aircraft) {
 // Game coordinates to the area's mesh coordinates (x east, y up, z south,
 // centred on the grid): positions use the area's tile size and height step,
 // so recorded altitudes stay on the ground the mesh shows.
-Vec3 gameToArea(const TerrainArea &area, const Vec3 &game);
+glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game);
 // Directions (axes, velocity): (x, y, z) -> (x, z, -y), not scaled.
-inline Vec3 gameDirection(const Vec3 &v) { return {v.x, v.z, -v.y}; }
+inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
 
 } // namespace fu93::fuview
