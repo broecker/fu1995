@@ -56,7 +56,9 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 | ids | contents |
 |---|---|
 | `0x1a90`–`0x1a94` | the five aircraft: `EXTRAsi`, `decathl`, `pitts`, `sukhoi`, `grob` |
-| `0x1a95`–`0x1ac2` | LOD, body, wire, ghost and propeller variants; furniture. `0x1a9a`–`0x1a9e` use a different (unknown) layout |
+| `0x1a95`–`0x1a99` | the aircraft seen from the cockpit (`BODY`, `body`, `boob02`), see below |
+| `0x1a9a`–`0x1a9e` | per aircraft, a different layout: a count (19 for the Extra), a table of offsets, then named parts (`a0lflap`, …): perhaps the flight model's surfaces — **unknown** |
+| `0x1a9f`–`0x1ac2` | wireframe, ghost and detail variants, lower-detail cockpits (`0x1aa9`–`0x1aad`); hangar furniture |
 | `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list |
 | `0x1b58`… | 134 texture bitmaps (`grs_bitmap`) |
 | texture id + 200 (`0x1c20`…) | the palette for each texture |
@@ -138,6 +140,31 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 50 | lit normal | 28 | |
 
 - UVs are 16.16 fixed values normalised to 0..1, with v = 0 on the bitmap's top row.
+### Cockpit models — mostly known
+
+`0x1a95` + aircraft is the aircraft as seen from its cockpit, and `0x1aa9` + aircraft a
+lower-detail version. FLIGHT.EXE loads both with the exterior model and `0x1a9a` + aircraft
+when an aircraft is chosen (`0x192D0`), and a menu draws one or the other depending on
+setting 7 (`0x28F37`).
+
+- **Contents:** the full interior: an instrument panel whose gauges are textures (the
+  needles are painted on, so there are no needle points), seat, floor, sides and canopy
+  frame, plus the outside as seen from there: nose, wings, struts, tail. The same moving
+  parts as the exterior, with the same parameters (`ModelRig`; the tests check their
+  directions), the same special point (op 44: exhaust, or the glider's wing tips), and
+  one callback (op 42): 0 at the propeller hub, or for the glider 1 at the nose (the tow
+  release, presumably).
+- **No head point.** No vertex, hard point or special point marks the eye. The model's
+  origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
+  fuview puts the eye 15 cm above the panel's top: 0.34 (Extra), 0.48 (Decathlon), 0.43
+  (Pitts), 0.50 (Sukhoi) and 0.43 m (Grob) above the origin (`cockpitEyeHeight`). Where
+  the game puts its camera is still to be found.
+- **Against the exterior:** the two were built separately (fewer polygons, different
+  proportions), so their origins differ. Lining up the rudder hinges (the first joint on
+  parameter 3; `eyeOffset`), the cockpit origin lies 1.35 m behind the exterior's origin
+  in the Extra, 0.01 in the Decathlon, 1.02 in the Pitts, 0.91 in the Sukhoi, and 1.77 m
+  ahead of it in the Grob (its front seat).
+
 ### Moving parts — known
 
 The aircraft's control surfaces are joints (ops 40 and 41). The game passes their values

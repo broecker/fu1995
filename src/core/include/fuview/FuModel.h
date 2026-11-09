@@ -90,6 +90,19 @@ struct RiggedModel {
 RiggedModel decodeRiggedModel(ByteView data, std::span<const Rgba> vcolors,
                               std::span<const Material> textures);
 
+// Where a cockpit model's origin (the pilot's eye) lies in its exterior
+// model, in viewer axes (metres): the two models were built separately, so
+// this lines up their rudder hinges (the first joint driven by parameter 3).
+// nullopt if either has none.
+std::optional<Vec3> eyeOffset(const ModelRig &exterior,
+                              const ModelRig &cockpit);
+
+// How far above a cockpit model's origin the pilot's eye is, estimated (m):
+// the origin sits about halfway down the instrument panel, so this takes the
+// top of the panel (textured faces toward the pilot, near the centre line,
+// 0.3-1.2 m ahead) plus 15 cm. The game's own value is not known.
+float cockpitEyeHeight(const Mesh &cockpit);
+
 // The parameters the game passes when it draws aircraft `aircraft` (0..4),
 // from FLIGHT.EXE at 0x678A0, for the recorded control values (elevator,
 // aileron, rudder; positive aileron rolls left) and the last sample field

@@ -311,6 +311,15 @@ void SceneRenderer::render(const OrbitCamera &camera,
   if (terrain_) {
     drawTerrain(camera, view, projection, options);
     drawOverlay(options);
+    if (actorInCockpit_ && hasActor_ && actorVisible_) {
+      // Around the eye: its own depth range, in front of everything.
+      config_.depthbuffer->clear();
+      transform_->projectionMatrix = camera.cockpitProjection(aspect);
+      transform_->modelMatrix = actorModel_;
+      drawMesh(actor_, options);
+      stats_.triangles += actor_.triangles;
+      transform_->projectionMatrix = projection;
+    }
   } else {
     stats_.triangles = mesh_.triangles;
     if (hasMesh_) drawMesh(mesh_, options);
@@ -447,7 +456,7 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     drawMesh(props_, options);
     stats_.triangles += props_.triangles;
   }
-  if (hasActor_ && actorVisible_) {
+  if (hasActor_ && actorVisible_ && !actorInCockpit_) {
     transform_->modelMatrix = actorModel_;
     drawMesh(actor_, options);
     stats_.triangles += actor_.triangles;
@@ -461,24 +470,49 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
 // ~5x the whole scene.)
 void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                             bool hazyGround) {
+  // Per pixel, from the elevation of its view ray, so the horizon follows a
+  // rolled or pitched camera. Points on the far plane are linear in screen x,
+  // so each row needs only its two ends.
   const glm::mat4 inv = glm::inverse(projection * view);
+  const glm::vec3 eye = glm::vec3(glm::inverse(view)[3]);
   const glm::vec3 zenith(0.30f, 0.45f, 0.75f), horizon = kHorizon,
                                                ground(0.36f, 0.40f, 0.36f);
+  auto far = [&](float ndcX, float ndcY) {
+    const glm::vec4 p = inv * glm::vec4(ndcX, ndcY, 1, 1);
+    return glm::vec3(p) / p.w - eye;
+  };
   auto &fb = *config_.framebuffer;
+  const float halfPixel = 1.f / width_;
   for (int y = 0; y < height_; ++y) {
     const float ndcY = 1.f - 2.f * (y + 0.5f) / height_;
-    glm::vec4 a = inv * glm::vec4(0, ndcY, -1, 1),
-              b = inv * glm::vec4(0, ndcY, 1, 1);
-    const glm::vec3 dir =
-        glm::normalize(glm::vec3(b) / b.w - glm::vec3(a) / a.w);
-    const float e = dir.y;
-    const glm::vec3 c =
-        e >= 0 ? glm::mix(horizon, zenith, std::sqrt(std::min(e, 1.f)))
-        : hazyGround
-            ? horizon
-            : glm::mix(horizon, ground, std::sqrt(std::min(-e * 4.f, 1.f)));
-    const glm::vec4 c4(c, 1.f);
-    for (int x = 0; x < width_; ++x) fb.plot(x, y, c4);
+    const glm::vec3 left = far(-1.f + halfPixel, ndcY),
+                    right = far(1.f - halfPixel, ndcY);
+    const glm::vec3 step =
+        width_ > 1 ? (right - left) / float(width_ - 1) : glm::vec3(0.f);
+    auto colour = [&](int x) {
+      const glm::vec3 dir = left + step * float(x);
+      const float e = dir.y / glm::length(dir);
+      return e >= 0 ? glm::mix(horizon, zenith, std::sqrt(std::min(e, 1.f)))
+             : hazyGround ? horizon
+                          : glm::mix(horizon, ground,
+                                     std::sqrt(std::min(-e * 4.f, 1.f)));
+    };
+    // The colour changes smoothly: exact every kSpan pixels, blended between
+    // (except across the horizon, where the ground's gradient starts).
+    constexpr int kSpan = 8;
+    for (int x0 = 0; x0 < width_; x0 += kSpan) {
+      const int x1 = std::min(x0 + kSpan, width_ - 1);
+      const glm::vec3 c0 = colour(x0), c1 = colour(x1);
+      const bool crosses =
+          (left + step * float(x0)).y * (left + step * float(x1)).y < 0;
+      for (int x = x0; x < std::min(x0 + kSpan, width_); ++x) {
+        const glm::vec3 c =
+            crosses
+                ? colour(x)
+                : glm::mix(c0, c1, x1 > x0 ? float(x - x0) / (x1 - x0) : 0.f);
+        fb.plot(x, y, glm::vec4(c, 1.f));
+      }
+    }
   }
 }
 

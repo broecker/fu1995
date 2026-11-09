@@ -97,6 +97,10 @@ public:
   void setDropLine(std::optional<std::pair<glm::vec3, glm::vec3>> line) {
     dropLine_ = line;
   }
+  // Draws the actor in its own pass after everything else, with the depth
+  // buffer cleared and the camera's cockpit projection: for a model around a
+  // first-person camera (OrbitCamera::pose).
+  void setActorInCockpit(bool cockpit) { actorInCockpit_ = cockpit; }
   // Static geometry in world space beside the actor (the hoops of a course);
   // an empty mesh removes it.
   void setProps(const Mesh &mesh);
@@ -180,6 +184,7 @@ private:
 
   MeshBuffers actor_, props_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
+  bool actorInCockpit_ = false;
   glm::mat4 actorModel_{1.f};
   gfx1993::VertexList trackVertices_;
   gfx1993::IndexList trackDoneIdx_, trackTodoIdx_;

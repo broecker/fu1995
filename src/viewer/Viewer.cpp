@@ -96,13 +96,26 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   replay = std::move(r);
 
   renderer.clearOverlay();
+  renderer.setActorInCockpit(false);
+  camera.pose.reset();
   if (catalog->hasModels()) {
     const SceneItem plane =
         catalog->model(aircraftModel(replay->track.aircraft));
     renderer.setActor(plane.mesh);
     replay->rig = plane.rig;
     replay->actorRest = plane.mesh.positions;
+    replay->actorMesh = plane.mesh;
+    const SceneItem inside =
+        catalog->model(cockpitModel(replay->track.aircraft));
+    replay->cockpitMesh = inside.mesh;
+    replay->cockpitRig = inside.rig;
+    if (plane.rig && inside.rig)
+      replay->eyeOffset = eyeOffset(*plane.rig, *inside.rig).value_or(Vec3{});
+    replay->eyeHeight = cockpitEyeHeight(inside.mesh);
   }
+  replay->lookYaw = args.lookYaw;
+  replay->lookPitch = args.lookPitch;
+  if (args.cockpit) setCockpit(true);
   // Close to the aircraft (--zoom brings it closer, --pitch from above).
   camera.distance = 45.f * item().area->tileSize /
                     TerrainOptions::kGameTileSize / std::max(args.zoom, 0.01f);
@@ -146,6 +159,125 @@ void Viewer::updateHoops(Replay &r, const TerrainArea &area) {
 void Viewer::stopReplay() {
   replay.reset();
   renderer.clearOverlay();
+  renderer.setActorInCockpit(false);
+  camera.pose.reset();
+}
+
+void Viewer::setCockpit(bool on) {
+  if (!replay) return;
+  Replay &r = *replay;
+  if (on && r.cockpitMesh.positions.empty()) on = false;
+  r.cockpit = on;
+  if (r.cockpitShown != on) {
+    // The track runs through the eye: off in the cockpit, back afterwards.
+    if (on) r.trackOutside = r.showTrack;
+    r.showTrack = on ? false : r.trackOutside;
+    renderer.setActor(on ? r.cockpitMesh : r.actorMesh);
+    r.cockpitShown = on;
+    r.head = r.headVelocity = glm::vec3(0.f);
+    r.headRoll = r.headRollVelocity = 0;
+  }
+  renderer.setActorInCockpit(on);
+  if (!on) camera.pose.reset();
+}
+
+void Viewer::look(float dyaw, float dpitch) {
+  if (!replay) return;
+  replay->lookYaw = std::clamp(replay->lookYaw + dyaw, -180.f, 180.f);
+  replay->lookPitch = std::clamp(replay->lookPitch + dpitch, -90.f, 90.f);
+}
+
+namespace {
+
+// A critically damped spring pulling x toward target (rate omega, 1/s).
+template <typename T>
+void spring(T &x, T &velocity, const T &target, float omega, float dt) {
+  if (dt <= 0) return;
+  for (float left = dt; left > 0;) {
+    const float h = std::min(left, 1.f / 240.f);
+    velocity += (omega * omega * (target - x) - 2.f * omega * velocity) * h;
+    x += velocity * h;
+    left -= h;
+  }
+}
+
+} // namespace
+
+void Viewer::updateCockpit(Replay &r, const glm::mat4 &aircraft, float k,
+                           float dt) {
+  // Forces on the pilot: the specific force (acceleration less gravity) in
+  // the aircraft's axes, from the recorded velocities.
+  const float h = 0.1f;
+  const Vec3 v0 = r.track.at(r.time - h).velocity,
+             v1 = r.track.at(r.time + h).velocity;
+  const Vec3 f{(v1.x - v0.x) / (2 * h), (v1.y - v0.y) / (2 * h),
+               (v1.z - v0.z) / (2 * h) + kGameGravity};
+  auto dot = [](const Vec3 &a, const Vec3 &b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+  };
+  const float right = dot(f, r.now.axes[0]), forward = dot(f, r.now.axes[1]),
+              up = dot(f, r.now.axes[2]);
+  // The head is pushed against the force, about 4 cm per g at full motion,
+  // at most 15 cm.
+  const float c = r.headMotion * 0.04f / kGameGravity;
+  const glm::vec3 target =
+      glm::clamp(glm::vec3(-c * right, -c * (up - kGameGravity), c * forward),
+                 -0.15f, 0.15f);
+
+  // The bank, from the aircraft's right wing in the world (y up): the head
+  // rolls back against it, toward level.
+  const glm::vec3 wing = glm::normalize(glm::vec3(aircraft[0])),
+                  top = glm::normalize(glm::vec3(aircraft[1]));
+  // Only near level flight: faded out beyond 60 degrees of bank (inverted,
+  // "level" would be a half turn) and as the nose points up or down (where
+  // the bank is undefined).
+  const float bank = glm::degrees(std::atan2(-wing.y, top.y));
+  const float weight =
+      std::clamp((120.f - std::abs(bank)) / 60.f, 0.f, 1.f) *
+      std::clamp(2.f * std::sqrt(wing.y * wing.y + top.y * top.y), 0.f, 1.f);
+  const float roll = std::clamp(bank * r.headLevel * weight, -30.f, 30.f);
+
+  if (dt > 0) {
+    spring(r.head, r.headVelocity, target, 10.f, dt);
+    spring(r.headRoll, r.headRollVelocity, roll, 4.f, dt);
+  } else {
+    // Paused or a single frame: where the head settles.
+    r.head = target;
+    r.headRoll = roll;
+  }
+
+  // The cockpit model is fixed to the aircraft; the eye is above its origin.
+  const glm::vec3 eyeModel = toGlm(r.eyeOffset);
+  renderer.setActorTransform(
+      aircraft * glm::translate(glm::mat4(1.f), eyeModel), r.showAircraft);
+  if (r.cockpitRig && !r.cockpitRig->empty() && r.showAircraft) {
+    const std::array<float, 3> ctl =
+        r.animate ? r.now.controls : std::array<float, 3>{};
+    renderer.setActorPositions(r.cockpitRig->posed(
+        r.cockpitMesh.positions,
+        partParameters(r.track.aircraft, ctl, r.animate ? r.now.rpm : 127.f,
+                       r.animate ? r.now.load : 0.f)));
+  }
+
+  // The camera: at the eye moved by the head, looking along the nose turned
+  // by the head (yaw about the aircraft's up, then pitch, then roll).
+  const glm::mat3 axes(wing, top, glm::normalize(glm::vec3(aircraft[2])));
+  const glm::mat4 turn =
+      glm::rotate(glm::mat4(1.f), glm::radians(-r.lookYaw), {0, 1, 0}) *
+      glm::rotate(glm::mat4(1.f), glm::radians(r.lookPitch), {1, 0, 0}) *
+      glm::rotate(glm::mat4(1.f), glm::radians(r.headRoll), {0, 0, 1});
+  OrbitCamera::Pose pose;
+  pose.eye = glm::vec3(
+      aircraft *
+      glm::vec4(eyeModel + r.head + glm::vec3(0, r.eyeHeight, 0), 1.f));
+  pose.axes = axes * glm::mat3(turn);
+  pose.fovY = r.fov;
+  pose.nearPlane = 1.f * k;
+  pose.farPlane = std::max(camera.sceneRadius * 3.f, camera.viewRange);
+  pose.cockpitNear = 0.05f * k;
+  pose.cockpitFar = 30.f * k;
+  camera.pose = pose;
+  camera.target = pose.eye;
 }
 
 void Viewer::updateReplay(float dt) {
@@ -181,8 +313,12 @@ void Viewer::updateReplay(float dt) {
 
   const glm::vec3 p = toGlm(gameToArea(*area, add(r.now.position, r.origin)));
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
-  renderer.setActorTransform(aircraftMatrix(p, r.now.axes, k), r.showAircraft);
-  if (r.rig && !r.rig->empty() && r.showAircraft) {
+  const glm::mat4 aircraft = aircraftMatrix(p, r.now.axes, k);
+  if (r.cockpit)
+    updateCockpit(r, aircraft, k, r.playing ? dt * r.speed : 0.f);
+  else
+    renderer.setActorTransform(aircraft, r.showAircraft);
+  if (!r.cockpit && r.rig && !r.rig->empty() && r.showAircraft) {
     // Control surfaces as recorded (the last field is the glider's airbrake
     // lever, or engine RPM).
     const std::array<float, 3> c =
@@ -208,7 +344,7 @@ void Viewer::updateReplay(float dt) {
   else
     renderer.setDropLine(std::nullopt);
 
-  if (r.follow) {
+  if (r.follow && !r.cockpit) {
     camera.target = p;
     if (r.chase) {
       // Behind the aircraft: orbit yaw along its heading, eased.
