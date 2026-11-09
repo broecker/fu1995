@@ -422,6 +422,12 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::BeginDisabled(!r.panel);
     ImGui::Checkbox("needles", &r.needles);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("reset g")) v.resetTelltales();
+    ImGui::SetItemTooltip("The g-meter's telltales, red and green, keep the\n"
+                          "lowest and highest load: %+.1f to %+.1f g. They\n"
+                          "start over with the replay; this resets them now.",
+                          r.loadMin, r.loadMax);
     ImGui::SetItemTooltip("The instruments' needles, painted into the panel's\n"
                           "texture as the game does, from the recording:\n"
                           "airspeed along the nose, altimeter, vertical\n"

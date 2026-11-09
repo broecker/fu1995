@@ -719,6 +719,27 @@ void testCockpitPanels() {
   paintNeedles(out, clean, p, r);
   CHECK(bright(32, 32 - 9) && !bright(32 + 6, 32));
   CHECK(out.rgba[0] == 0 && out.rgba[(64 * 64 - 1) * 4] == 0);
+  // Telltales: red at the lowest load, green at the highest, under the
+  // needle; only when asked for.
+  auto texelAt = [&](float x, float y) {
+    return out.pixel(static_cast<int>(x), static_cast<int>(y));
+  };
+  r = {};
+  r.load = 0;       // up
+  r.loadMin = 2.5f; // 3 o'clock
+  r.loadMax = 5;    // 6 o'clock
+  paintNeedles(out, clean, p, r);
+  CHECK(texelAt(32 + 5, 32)[0] == 0 && texelAt(32, 32 + 5)[1] == 0);
+  r.telltales = true;
+  paintNeedles(out, clean, p, r);
+  const uint8_t *low = texelAt(32 + 5, 32), *high = texelAt(32, 32 + 5);
+  CHECK(low[0] > 128 && low[1] < 80);   // red
+  CHECK(high[1] > 128 && high[0] < 80); // green
+  CHECK(bright(32, 32 - 9));            // the needle still on top
+  r.loadMin = r.loadMax = 50;           // held at +-10 g: a whole turn
+  paintNeedles(out, clean, p, r);
+  CHECK(texelAt(32, 32 - 5)[1] > 100); // green, under the needle's base
+
   // A painted needle is covered in the colour beside it.
   for (int y = 0; y < 64; ++y)
     for (int x = 0; x < 64; ++x)

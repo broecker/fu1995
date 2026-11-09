@@ -91,6 +91,10 @@ struct Replay {
   std::shared_ptr<Image> panelImage;
   Image panelClean;
   bool needles = true;
+  // The g-meter's telltales (g): the lowest and highest load since they were
+  // reset (to the load then, as the game does at 0x6CDF8), as of telltaleTime
+  // (-1: not yet, so from the recording's start).
+  float loadMin = 1, loadMax = 1, telltaleTime = -1;
   // Looking around, in degrees: > 0 right and up; 0, 0 along the nose.
   // Right round to straight back (+-180), and straight up or down (+-90).
   float lookYaw = 0, lookPitch = 0;
@@ -288,6 +292,11 @@ struct Viewer {
   void updateCockpit(Replay &r, const glm::mat4 &aircraft, float k, float dt);
   // Paints the panel's needles for the current sample.
   void updateInstruments(Replay &r);
+  // Follows the g-meter's telltales over the samples flown since the last
+  // frame; reset when the replay starts or starts over (looped or moved back).
+  void updateTelltales(Replay &r);
+  // Resets the telltales to the current load.
+  void resetTelltales();
   // Builds the course's hoops in the area, the next one marked as the game
   // does; only when that changes (or a hoop pulses).
   void updateHoops(Replay &r, const TerrainArea &area);

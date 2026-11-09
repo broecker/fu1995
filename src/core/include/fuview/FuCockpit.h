@@ -66,6 +66,10 @@ struct InstrumentReadings {
   float altitude = 0;      // feet, as the altimeter shows (Altimeter::feet)
   float verticalSpeed = 0; // m/s, up
   float load = 1;          // g
+  // The g-meter's telltales: the lowest and highest load so far (g, held
+  // within +-10 as the game does, 0x6CE64); drawn if set.
+  bool telltales = false;
+  float loadMin = 1, loadMax = 1;
   float rpm = 0;
   // Read as the game does, with its unit slips (see the fixes library's
   // airspeed-indicator and vertical-speed-factor): the airspeed converted to
@@ -79,7 +83,8 @@ float dialValue(const Dial &dial, SpeedUnit unit, const InstrumentReadings &r);
 
 // Paints the needles for these readings into `panel`, a copy of the panel's
 // texture `clean` (same size; it is overwritten from `clean` first): white
-// needles with a dark hub, the altimeter's long and short hands, and the
+// needles with a dark hub, the altimeter's long and short hands, the
+// g-meter's telltales (red: lowest, green: highest) under its needle, and the
 // panel's painted needles covered in the dial's colour.
 void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
                   const InstrumentReadings &r);

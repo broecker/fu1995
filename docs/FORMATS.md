@@ -175,7 +175,10 @@ setting 7 (`0x28F37`).
     o'clock, so any stretch along x or y; a scale of (value, degrees), past 360 if
     need be) and paints needles into a copy of the texture, as the game does. The
     positions and the Decathlon's and Grob's airspeed scales were measured by drawing
-    them over the dials.
+    them over the dials. The g-meter gets the game's telltales too (red: lowest, green:
+    highest load so far, held within ±10 g; reset to the load at the time, as
+    `0x6CDF8` does): in the viewer when a replay (and so its aircraft) is loaded, when
+    it starts over, or from the panel.
 - **No head point.** No vertex, hard point or special point marks the eye. The model's
   origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
   fuview puts the eye 15 cm above the panel's top: 0.34 (Extra), 0.48 (Decathlon), 0.43

@@ -215,6 +215,32 @@ void spring(T &x, T &velocity, const T &target, float omega, float dt) {
 
 } // namespace
 
+void Viewer::updateTelltales(Replay &r) {
+  auto g = [](float load) {
+    return std::clamp(load / kGameGravity, -10.f, 10.f);
+  };
+  if (r.telltaleTime < 0 || r.time < r.telltaleTime) {
+    const float from = r.telltaleTime < 0 ? r.track.startTime() : r.time;
+    r.loadMin = r.loadMax = g(r.track.at(from).load);
+    r.telltaleTime = from;
+  }
+  for (const auto &s : r.track.samples)
+    if (s.time > r.telltaleTime && s.time <= r.time) {
+      r.loadMin = std::min(r.loadMin, g(s.load));
+      r.loadMax = std::max(r.loadMax, g(s.load));
+    }
+  r.loadMin = std::min(r.loadMin, g(r.now.load));
+  r.loadMax = std::max(r.loadMax, g(r.now.load));
+  r.telltaleTime = r.time;
+}
+
+void Viewer::resetTelltales() {
+  if (!replay) return;
+  replay->loadMin = replay->loadMax =
+      std::clamp(replay->now.load / kGameGravity, -10.f, 10.f);
+  replay->telltaleTime = replay->time;
+}
+
 void Viewer::updateInstruments(Replay &r) {
   if (!r.panel || !r.panelImage) return;
   InstrumentReadings in;
@@ -222,6 +248,9 @@ void Viewer::updateInstruments(Replay &r) {
   in.airspeed = v.x * nose.x + v.y * nose.y + v.z * nose.z;
   in.verticalSpeed = v.z;
   in.load = r.now.load / kGameGravity;
+  in.telltales = true;
+  in.loadMin = r.loadMin;
+  in.loadMax = r.loadMax;
   in.rpm = r.now.rpm;
   const auto alt = altimeter();
   in.altitude = alt ? alt->feet(r.now.position.z)
@@ -343,6 +372,7 @@ void Viewer::updateReplay(float dt) {
   }
   r.time = std::clamp(r.time, start, end);
   r.now = r.track.at(r.time);
+  updateTelltales(r);
 
   const glm::vec3 p = toGlm(gameToArea(*area, add(r.now.position, r.origin)));
   const float k = area->tileSize / TerrainOptions::kGameTileSize;

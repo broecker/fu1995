@@ -202,6 +202,7 @@ Rgba texel(const Image &img, Point p) {
 }
 
 constexpr Rgba kNeedle{238, 238, 230, 255}, kHub{40, 40, 40, 255};
+constexpr Rgba kLowest{215, 35, 30, 255}, kHighest{40, 185, 60, 255};
 
 } // namespace
 
@@ -275,6 +276,12 @@ void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
              kNeedle); // short hand: 10000 ft a turn
       needle(panel, d, std::fmod(feet, 1000.f) * 0.36f, 0.82f, 0.05f, kNeedle);
     } else {
+      if (d.instrument == Instrument::GMeter && r.telltales) {
+        needle(panel, d, dialAngle(d, std::clamp(r.loadMin, -10.f, 10.f)),
+               0.74f, 0.05f, kLowest);
+        needle(panel, d, dialAngle(d, std::clamp(r.loadMax, -10.f, 10.f)),
+               0.74f, 0.05f, kHighest);
+      }
       needle(panel, d, dialAngle(d, value), 0.8f, 0.055f, kNeedle);
     }
     hub(panel, d, 0.09f, kHub);
