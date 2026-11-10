@@ -826,6 +826,34 @@ What enters mode 11:
 LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
 `DEMO.nn`.
 
+**Following a demo** (`fuview::followLesson`; the viewer does it while replaying
+`DEMO.nn`). The script runs every frame on the replay. Dumps at the step changes
+(breakpoint `0x546a8`) of five demos give the conditions. The demo's time comes from
+matching the replay's speed and climb to the recording; the lesson object holds the
+game's whole-degree bank (`+0x0a`), flight path (`+0x0e`) and angle round a loop
+(`+0x12`, atan2 of the nose's and the top's heights).
+- Fly level (`0x58b20`, `0x56294`): the flight path and the wings within 7 whole
+  degrees (tolerance 8, the manager's `+0x1b33`), held for `value` seconds; the timer
+  restarts whenever it isn't level. A 45° line (24): the path within 7° of `param`, the
+  wings level (option 1: inverted), held.
+- Loops: the pull (9) is done 16° round from where it began (the hammerhead: −6 → 10,
+  −93 → −77); checkpoint k (10) past 45 k + 29° round (29, 74, 119, 209, 299, 344
+  seen).
+- Rolls: the start (11, 25) after 27° of roll; checkpoint k (13, 26) past 45 k + 38.5°,
+  counted from 180 when the roll starts inverted (the half Cuban's half roll is
+  checkpoints 4–7).
+- Hammerheads: up the line until the speed is down to `param` m/s (22: 20); after the
+  pivot, down the line to `param` mph (23: 150). Guessed from one demo: the pivot (21)
+  ends with the path within 15° of straight down, a vertical line (16, 17) is the path
+  past ±66° held for `value` seconds.
+- Climb passes at once (the game lifts the airplane first), dive for speed waits for
+  `param` mph, and the "say" steps don't wait for the speech.
+- Not yet: the spins (32–36; the checkpoints come at uneven amounts of rotation),
+  snaps, point rolls and the other types.
+Followed at 20 Hz between the samples, the loop's and slow roll's demos change steps
+within 0.07 s of the game, the hammerhead's and half Cuban's within 0.3 s, and 15 of
+the 35 demos run to their debrief.
+
 The demo is not graded. A dump after the slow roll's demo (lesson 9) had the script run
 to its end, every step's panel report in place (start roll, rolling..., level), but the
 three penalty tables empty and the grade unset (−1, −9999): in mode 13 the script only

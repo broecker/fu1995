@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <optional>
 #include <string>
 
@@ -50,6 +51,8 @@ private:
   void instructor(Viewer &v);
   void instructorText(Viewer &v);
   void lessons(Viewer &v);
+  void lessonDemo(Viewer &v);  // a lesson's demo replaying: steps, lines
+  void lessonVoice(Viewer &v); // speaks its lines as the replay passes them
   void lessonScript(Viewer &v);
   // Plays an instructor clip and selects its line.
   void playClip(Viewer &v, uint16_t id);
@@ -81,6 +84,12 @@ private:
   std::optional<TextLine> line_;           // the line selected there
   bool scrollToClip_ = false, scrollToLine_ = false;
   int lesson_ = 0, sayRun_ = 0; // the lesson script shown, and which run
+  // The demo's voice: the replay it follows, up to when its lines were
+  // queued, and the clips still to say (one after another, as the game does).
+  std::string voiceReplay_;
+  float voiceHeard_ = 0;
+  std::deque<uint16_t> sayQueue_;
+  bool demoVoice_ = true;
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

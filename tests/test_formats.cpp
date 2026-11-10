@@ -1602,6 +1602,58 @@ void testGameData() {
               uint8_t(SegmentType::DiveForSpeed) &&
           lessons.lessons()[6].segments[4].param == 160);
     CHECK(segmentName(47) == "say a line" && segmentName(200) == "segment 200");
+    // The demos' scripts, followed along their recordings, against the
+    // times the game's script changed steps (DOSBox breakpoints at 0x546A8,
+    // the demo's time found by matching the replay's velocity).
+    {
+      auto follow = [&](int lesson, const char *demo) {
+        const auto path = files.find("RECORD", demo);
+        CHECK(path.has_value());
+        const Recording r = Recording::parse(files.read(*path), *path);
+        return followLesson(lessons.lessons()[lesson], r.samples);
+      };
+      auto at = [](const LessonTimeline &t, int step, float when) {
+        for (const LessonEvent &e : t.events)
+          if (e.step == step) return std::abs(e.time - when) < 0.1f;
+        return false;
+      };
+      const LessonTimeline loop = follow(6, "DEMO.06");
+      CHECK(loop.ended && loop.stoppedAt < 0);
+      CHECK(at(loop, 7, 1.29f) && at(loop, 10, 9.85f) && at(loop, 17, 18.76f) &&
+            at(loop, 18, 20.13f) && at(loop, 21, 22.62f));
+      CHECK(std::abs(loop.events.back().time - 26.72f) < 0.1f);
+      const LessonTimeline roll = follow(9, "DEMO.09");
+      CHECK(roll.ended && roll.stoppedAt < 0);
+      CHECK(at(roll, 5, 4.91f) && at(roll, 8, 8.98f) && at(roll, 11, 9.58f) &&
+            at(roll, 12, 9.99f) && at(roll, 14, 10.38f) &&
+            at(roll, 17, 11.20f) && at(roll, 18, 11.59f) &&
+            at(roll, 19, 12.01f));
+      // The lines: the loop's demo says its run's lines 0, 0, 2, 3, 4, 5.
+      std::vector<int> lines;
+      for (const LessonEvent &e : loop.events)
+        if (e.line >= 0) lines.push_back(e.line);
+      CHECK((lines == std::vector<int>{0, 0, 2, 3, 4, 5}));
+      // The hammerhead (vertical line, pivot, down line) and the half Cuban
+      // (45-degree line with a half roll), within 0.3 s.
+      auto near = [](const LessonTimeline &t, int step, float when) {
+        for (const LessonEvent &e : t.events)
+          if (e.step == step) return std::abs(e.time - when) < 0.3f;
+        return false;
+      };
+      const LessonTimeline hammer = follow(24, "DEMO.24");
+      CHECK(hammer.ended);
+      CHECK(near(hammer, 8, 5.49f) && near(hammer, 11, 8.33f) &&
+            near(hammer, 12, 15.62f) && near(hammer, 14, 21.08f) &&
+            near(hammer, 16, 24.36f) && near(hammer, 18, 26.21f) &&
+            near(hammer, 20, 30.56f));
+      const LessonTimeline cuban = follow(19, "DEMO.19");
+      CHECK(cuban.ended);
+      CHECK(near(cuban, 11, 12.89f) && near(cuban, 14, 20.81f) &&
+            near(cuban, 16, 21.60f) && near(cuban, 20, 23.95f) &&
+            near(cuban, 23, 26.22f) && near(cuban, 26, 30.23f));
+      // The split-S starts with a type not followed yet.
+      CHECK(follow(8, "DEMO.08").stoppedAt == 4);
+    }
     // A loop flown in DOSBox: the penalties its checks recorded (from a memory
     // dump at the debrief), 515 m low and 1 degree left. The game said "Score
     // 4.0" and "The final quarter of the loop had some problems."
