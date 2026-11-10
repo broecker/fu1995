@@ -597,7 +597,7 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4b0 + 4a + 3` | engine catching | once, after 4.5, 6, 4.5 or 4 s (table `0x138dbc`) |
 | `0x4b0 + 4a + 1` | engine, low loop | channel 2, looped; rate = RPM / 400 |
 | `0x4b0 + 4a + 2` | engine, high loop | channel 3, looped; rate = RPM / 2200, at least 0.75 |
-| `0x4c0` | wind rush | channel 5, looped; volume = airspeed × 127 / 300; for the glider (which has no engine sounds) rate = 0.8 + airspeed / 500 |
+| `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fuview::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
 | `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
 | `0x4d9` | tire squeal | three times in a table at `0x13a788` |

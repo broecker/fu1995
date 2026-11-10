@@ -1113,6 +1113,14 @@ void testVoc() {
   CHECK(near(engineMix(2, 800, 2).lowRate, 4) &&
         near(engineMix(2, 800, 5).lowRate, 4) &&
         near(engineMix(2, 800, 0.1f).lowRate, 1));
+  // The wind: 300 mph is full volume; only the glider's pitch rises.
+  const float mph = 1 / 2.232f; // in m/s
+  CHECK(near(windMix(0, 150 * mph).gain, 0.5f) &&
+        windMix(0, 150 * mph).rate == 1);
+  CHECK(near(windMix(4, -100 * mph).gain, 1 / 3.f) &&
+        near(windMix(4, 100 * mph).rate, 1));
+  CHECK(windMix(1, 400 * mph).gain == 1 && windMix(4, 0).gain == 0 &&
+        near(windMix(4, 0).rate, 0.8f));
 }
 
 // Optional: the real game, if FU_DATA is set.

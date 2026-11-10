@@ -507,34 +507,44 @@ void Viewer::updateReplay(float dt) {
 void Viewer::updateSound() {
   const SoundLibrary *sounds = catalog ? catalog->sounds() : nullptr;
   const Replay *r = replay ? &*replay : nullptr;
-  // The glider has no engine; a recording at 0 RPM has it stopped.
-  if (!mixer || !sounds || !r || !r->sound || !r->playing ||
-      r->track.aircraft > 3 || r->now.rpm <= 0) {
+  if (!mixer || !sounds || !r || !r->sound || !r->playing) {
     stopSound();
     return;
   }
-  const EngineMix m = engineMix(r->track.aircraft, r->now.rpm, r->speed);
-  auto drive = [&](Mixer::VoiceId &voice, EngineSound part, float rate,
-                   float gain) {
+  auto drive = [&](Mixer::VoiceId &voice, uint16_t id, float rate, float gain) {
     const VoiceSettings settings{rate, gain, 0.f, true};
     if (voice && mixer->set(voice, settings)) return;
     try {
-      voice = mixer->play(sounds->sound(engineSound(r->track.aircraft, part)),
-                          settings);
+      voice = mixer->play(sounds->sound(id), settings);
     } catch (const std::exception &) {
       voice = Mixer::kNoVoice; // a sound that doesn't decode: silence
     }
   };
-  drive(engineLow, EngineSound::LowLoop, m.lowRate, m.lowGain);
-  drive(engineHigh, EngineSound::HighLoop, m.highRate, m.highGain);
+  const int a = r->track.aircraft;
+  // The glider has no engine; a recording at 0 RPM has it stopped.
+  if (a <= 3 && r->now.rpm > 0) {
+    const EngineMix m = engineMix(a, r->now.rpm, r->speed);
+    drive(engineLow, engineSound(a, EngineSound::LowLoop), m.lowRate,
+          m.lowGain);
+    drive(engineHigh, engineSound(a, EngineSound::HighLoop), m.highRate,
+          m.highGain);
+  } else {
+    mixer->stop(engineLow);
+    mixer->stop(engineHigh);
+    engineLow = engineHigh = Mixer::kNoVoice;
+  }
+  const WindMix w =
+      windMix(a, glm::dot(r->now.velocity, r->now.axes[1])); // along the nose
+  drive(wind, kWindSound, w.rate, w.gain);
 }
 
 void Viewer::stopSound() {
   if (mixer) {
     mixer->stop(engineLow);
     mixer->stop(engineHigh);
+    mixer->stop(wind);
   }
-  engineLow = engineHigh = Mixer::kNoVoice;
+  engineLow = engineHigh = wind = Mixer::kNoVoice;
 }
 
 } // namespace fuview

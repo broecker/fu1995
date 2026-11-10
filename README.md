@@ -117,8 +117,9 @@ The window has a control panel (Dear ImGui; F1 hides it):
   - *Flight recordings:* pick one to replay it over its area (the area opens if
     needed). Play/pause, time, speed, the track (amber: flown, white: to come, with
     a line down to the ground), the aircraft, *animate* (its control surfaces move
-    as recorded) and *sound*: the engine as the game plays it, two loops pitched by
-    the recorded RPM and cross-faded. Shows height above ground, speed, RPM and the control inputs,
+    as recorded) and *sound*: as the game plays it, the engine (two loops pitched by
+    the recorded RPM and cross-faded) and the wind (louder with airspeed; for the
+    glider, which has no engine, also higher). Shows height above ground, speed, RPM and the control inputs,
     and warns when a recording was made on an older terrain layout or leaves the
     area. A hoop ghost (HOOPnnnG.REC) also draws its course. In the cockpit: the
     instruments' needles, painted into the panel's texture as the game does; the

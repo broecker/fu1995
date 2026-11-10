@@ -153,6 +153,16 @@ EngineMix engineMix(int aircraft, float rpm, float timeScale) {
   return m;
 }
 
+WindMix windMix(int aircraft, float speed) {
+  // The game passes the airspeed getter's whole mph (0x4fc44: m/s × 2.232).
+  const float mph = std::abs(speed) * 2.232f;
+  WindMix w;
+  w.gain = std::min(mph / 300, 1.f); // × 127 / 300, out of 127
+  // A rate of 0 leaves the sample at its own rate (0xa8784).
+  if (aircraft == 4) w.rate = 0.8f + mph / 500;
+  return w;
+}
+
 std::string soundName(uint16_t id) {
   static const char *const kAircraft[] = {"Extra 300S", "Bellanca Decathlon",
                                           "Pitts S-2B", "Sukhoi Su-31"};

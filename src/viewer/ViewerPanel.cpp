@@ -620,22 +620,32 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SameLine();
   ImGui::Checkbox("animate", &r.animate);
   ImGui::SetItemTooltip("Move the control surfaces as recorded.");
-  if (r.track.aircraft <= 3) { // the glider has no engine
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!v.mixer);
-    ImGui::Checkbox("sound", &r.sound);
-    ImGui::EndDisabled();
-    const EngineMix m = engineMix(r.track.aircraft, r.now.rpm, r.speed);
-    ImGui::SetItemTooltip(
-        "%s\n"
-        "The engine as the game plays it: two loops, pitched by\n"
-        "the RPM they were recorded at, fading across a band\n"
-        "around 1300 RPM. Now, at %.0f RPM:\n"
-        "  low loop  %3.0f%% volume, %.2fx speed\n"
-        "  high loop %3.0f%% volume, %.2fx speed\n"
-        "Volume: in the Sounds tab.",
-        v.mixer ? "" : "(no sound device)", r.now.rpm, m.lowGain * 100,
-        m.lowRate, m.highGain * 100, m.highRate);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!v.mixer);
+  ImGui::Checkbox("sound", &r.sound);
+  ImGui::EndDisabled();
+  {
+    const float speed = glm::dot(r.now.velocity, r.now.axes[1]);
+    const WindMix w = windMix(r.track.aircraft, speed);
+    char engine[256] = "The glider has no engine: only the wind, rising in\n"
+                       "pitch with airspeed.\n";
+    if (r.track.aircraft <= 3) {
+      const EngineMix m = engineMix(r.track.aircraft, r.now.rpm, r.speed);
+      std::snprintf(engine, sizeof engine,
+                    "The engine: two loops, pitched by the RPM they were\n"
+                    "recorded at, fading across a band around 1300 RPM.\n"
+                    "At %.0f RPM:\n"
+                    "  low loop  %3.0f%% volume, %.2fx speed\n"
+                    "  high loop %3.0f%% volume, %.2fx speed\n",
+                    r.now.rpm, m.lowGain * 100, m.lowRate, m.highGain * 100,
+                    m.highRate);
+    }
+    ImGui::SetItemTooltip("%sAs the game plays it.\n%s"
+                          "The wind, louder with airspeed (full at 300 mph):\n"
+                          "  %3.0f%% volume, %.2fx speed at %.0f mph\n"
+                          "Volume: in the Sounds tab.",
+                          v.mixer ? "" : "(no sound device)\n", engine,
+                          w.gain * 100, w.rate, std::abs(speed) * 2.232f);
   }
   if (r.course) {
     ImGui::SameLine();

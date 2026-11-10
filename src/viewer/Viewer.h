@@ -287,9 +287,10 @@ struct Viewer {
   // aircraft there (Viewer.cpp). Throws if there is no such recording.
   void startReplay(const std::string &name, float startTime = -1);
   void stopReplay();
-  // The engine's two loops, playing while a replay of a powered aircraft
-  // runs on screen (and there is a sound device).
-  Mixer::VoiceId engineLow = Mixer::kNoVoice, engineHigh = Mixer::kNoVoice;
+  // The engine's two loops and the wind, playing while a replay runs on
+  // screen (and there is a sound device). The glider has only the wind.
+  Mixer::VoiceId engineLow = Mixer::kNoVoice, engineHigh = Mixer::kNoVoice,
+                 wind = Mixer::kNoVoice;
   void updateSound();
   void stopSound();
   // First person on or off (needs a replay with the cockpit model).
