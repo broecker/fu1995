@@ -73,7 +73,9 @@ private:
 // and the weighted mean D over the steps before the debrief gives the
 // maneuver's part, 100 - 3 D - extra. The exit's part takes 2 per degree
 // off the entry heading (up to 25) and 1 per 5 m off the entry altitude (up
-// to 250 m). The score is 3/4 of the one and 1/4 of the other.
+// to 250 m); after a type-45 debrief (the split-S, for one) only the
+// heading counts, 4 per degree. The score is 3/4 of the one and 1/4 of the
+// other.
 struct LessonGrade {
   static constexpr int kItems = 32;
   // The debrief when the exit lost more than the maneuver.
@@ -91,8 +93,8 @@ struct LessonGrade {
 
 // `penalties` per step (the three summed; missing ones count as 0),
 // `extra` the manager's +0xC1F, the altitude off the entry's in metres
-// (+0x1B5B, negative: low) and the heading in degrees (+0x1B4B, positive:
-// left).
+// (+0x1B5B, negative: low; ignored after a type-45 debrief) and the heading
+// in degrees (+0x1B4B, positive: left).
 LessonGrade gradeLesson(const LessonScript &lesson,
                         std::span<const double> penalties, int extra,
                         double altitude, double heading);

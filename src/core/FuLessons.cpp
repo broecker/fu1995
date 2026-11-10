@@ -82,8 +82,13 @@ LessonGrade gradeLesson(const LessonScript &lesson,
       g.debrief = k;
     }
   g.maneuver = std::max(0.0, 100 - 3 * total - extra);
-  const double off = std::min(std::abs(altitude), 250.0) / 5,
-               turn = 2 * std::min(std::abs(heading), 25.0);
+  // Debrief type 45 (0x4F09C) judges the heading alone, twice as hard; the
+  // others (42-44, 0x4F2A8) the altitude too.
+  const bool headingOnly =
+      !lesson.segments.empty() && lesson.segments.back().type == 45;
+  const double off =
+      headingOnly ? 0.0 : std::min(std::abs(altitude), 250.0) / 5;
+  const double turn = (headingOnly ? 4 : 2) * std::min(std::abs(heading), 25.0);
   g.exit = 100 - off - turn;
   const double maneuver = 0.75 * g.maneuver, exit = 0.25 * g.exit;
   if (75 - maneuver < 25 - exit)

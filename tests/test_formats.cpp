@@ -1624,6 +1624,16 @@ void testGameData() {
       const LessonGrade g2 = gradeLesson(lessons.lessons()[6], q, 0, -39, -2);
       CHECK(g2.score == 63 && g2.debrief == 4 &&
             std::abs(g2.items[4] - 4.871) < 0.01);
+      // A split-S (lesson 8, debrief type 45: the heading alone counts), 9
+      // degrees left: "Score 6.4".
+      std::vector<double> r(23, 0.0);
+      r[4] = 1.789, r[7] = 1.471, r[9] = 0.692, r[10] = 1.067 + 5.467 + 7.133,
+      r[11] = 13.444 + 3.778 + 6.222, r[12] = 16.574 + 6.889 + 0.445,
+      r[14] = 6.296, r[15] = 2.885 + 1.346, r[16] = 9.25 + 1.821,
+      r[18] = 16.033 + 3.367, r[19] = 15.5 + 1.923,
+      r[21] = 12.322 + 6.816 + 0.276, r[22] = 15.268 + 3.61;
+      const LessonGrade g3 = gradeLesson(lessons.lessons()[8], r, 0, -9999, 9);
+      CHECK(g3.score == 64 && g3.exit == 64 && g3.debrief == 0);
       // Perfect but far off the entry altitude: the exit is the debrief.
       const LessonGrade h = gradeLesson(lessons.lessons()[6], {}, 0, 300, 3);
       CHECK(h.score == 86 && h.debrief == LessonGrade::kAltitude);

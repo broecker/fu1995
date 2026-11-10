@@ -804,14 +804,18 @@ dumps of the loop lesson (in DOSBox, Decathlon):
 **The grade** (`0x4f2a8`, with `0x4f750`; `fuview::gradeLesson`). The checks record up to
 three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` and
 `+0x1a23` (step · 4). At the debrief:
-1. Each step before the debrief (0 … `0x28f` − 1) counts with its weight (`0x291`; the
-   steps without a score item have 1.0 too): its penalty is the three summed × the
-   weight. D is their sum over the sum of the weights; each score item (`0x292`) gets its
+1. Each step before the debrief (0 … `0x28f` − 1) counts with its weight (`0x291`,
+   which the steps without a score item have too: 1.0 in the loop, mostly 0 in the
+   split-S): its penalty is the three summed × the weight. D is their sum over the sum of the weights; each score item (`0x292`) gets its
    steps' share the same way.
 2. The maneuver: max(0, 100 − 3 D − `[+0xc1f]`).
 3. The exit, against the entry (`0x58368` compares the altitude with the lesson
    object's `+0x1e` and takes the heading from `+0x16`; the differences land at
-   `+0x1b4b`, degrees, positive left, and `+0x1b5b`, metres): 100 − 2 · min(|heading|, 25) − min(|altitude|, 250) / 5.
+   `+0x1b4b`, degrees, positive left, and `+0x1b5b`, metres):
+   100 − 2 · min(|heading|, 25) − min(|altitude|, 250) / 5. Debrief type 45 (`0x530e0`
+   → `0x4f09c`; the split-S, for one) judges the heading alone, 100 − 4 · min(|heading|,
+   25), and leaves the altitude unset (−9999); there the exit's debrief can only be the
+   heading's.
 4. The score (`+0x1b4f`): ¾ of the maneuver + ¼ of the exit, rounded down; shown divided
    by 10 ("Score 4.0", `0x25d` #2).
 5. The debrief (`+0x1b53`): the score item that lost the most (the later of equals; its
@@ -829,7 +833,9 @@ exit, score 40 ("4.0"), and item 5, the last two checkpoints: "The final quarter
 loop had some problems." (0x258 #0x16 + 5). A second loop, 39 m low and 2° right, gave
 63 ("6.3"; "Altitude low by 127 ft", "Heading right by 2") and item 4, the third
 quarter; there the climb and the dive steps, which have no score item, had penalties
-too and counted with weight 1.
+too and counted with weight 1. A split-S (type 45), 9° left: weights 22, D 11.58, the
+maneuver 65.25, the exit 100 − 36 = 64, score 64 ("6.4"), and item 0: "You lost a lot
+of points rolling to inverted." (#0x22 + 0).
 
 **What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
 lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and
