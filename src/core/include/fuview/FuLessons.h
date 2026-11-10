@@ -1,7 +1,7 @@
 #pragma once
 // The lessons' scripts: HD/GENPILE/LESSRES.RES ("Lesson segment data for
 // flite"). Each of the 35 lessons is a list of up to 64 segments that the
-// lesson code (FLIGHT.EXE 0x545F0) steps through, one at a time: climb to the
+// lesson code (FLIGHT.EXE 0x545E0) steps through, one at a time: climb to the
 // lesson's altitude, say a line, dive for speed, fly level, then the checks
 // of the maneuver itself, and the debrief. Every field is a resource of its
 // own, an i32 per lesson and segment (lesson * 64 + segment). See

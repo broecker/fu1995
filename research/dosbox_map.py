@@ -1,7 +1,7 @@
 """Find Flight Unlimited in a DOSBox memory dump and read its known globals.
 
     dosbox_map.py MEMDUMP.BIN [--base LINEAR] [--exe FLIGHT.EXE]
-                  [--read ADDR[:COUNT]]... [--breakpoints]
+                  [--read ADDR[:COUNT]]... [--breakpoints] [--lesson]
 
 Make the dump in the DOSBox (or DOSBox-X) debugger while the game is running, from
 a flat selector (check with SELINFO that its base is 0), e.g.
@@ -28,6 +28,9 @@ Options:
                     found shifts (a check that the shifts are right)
   --read ADDR[:N]   print N dwords (default 1) at one of our addresses, e.g. 0x18a190:4
   --breakpoints     print runtime addresses of useful code locations for BP
+  --lesson          the lesson in progress: its manager (lesson number, mode, the
+                    instructor's six-slot panel, what each step reported) and the
+                    script object (the step it is on, its timers, the lesson's steps)
   --diff            with --exe: list the code ranges that differ from the exe (code
                     the game changed at run time, and selector fixups)
   --find V[:TOL]    search the whole dump for 16.16 values within TOL of V (default
@@ -93,7 +96,41 @@ CODE = [
     (0x76489, 'recorder writes a sample\'s controls'),
     (0x76E2E, 'playback writes the controls back'),
     (0x436ED, 'opens towplane.%d'),
+    # The lessons (see --lesson and docs/FORMATS.md, "Lesson scripts").
+    (0x55A40, 'lesson: load LESSRES.RES into the lesson object'),
+    (0x545E0, 'lesson: run the script, once a frame (eax = the lesson object)'),
+    (0x54D5A, 'lesson: dispatch a step (ebx = type, esi = the lesson object, '
+              '[esi] = step)'),
+    (0x17530, 'lesson: say a line (type 47)'),
+    (0x18AA8, 'lesson: say one of ecx prompts (edx = first clip, ebx = line)'),
+    (0x54DA0, 'lesson: report (edx = slot 0..5, ebx = item) -> 0x4D978'),
+    (0x54D70, 'lesson: report and show (edx = slot, ebx = item) -> 0x4D928'),
+    (0x54DC0, 'lesson: abort the maneuver (edx = reason 0..8)'),
+    (0x2D480, 'lesson: set a panel slot (eax = panel, edx = slot, ebx = item)'),
+    (0x59910, 'lesson: the drift check every maneuver step makes (> 60 deg aborts)'),
+    (0x593D8, 'lesson: a roll checkpoint (edx = checkpoint)'),
+    (0x53260, 'lesson: a snap checkpoint (reads the elevator)'),
 ]
+
+# The lessons. The manager object holds the lesson number and the instructor's
+# method table (FLIGHT.EXE 0x4D306 stores 0x4FBD0 at +0x1B7A), so a dword equal to
+# 0x4FBD0 + the code shift marks it. Offsets as the code uses them.
+LESSON_VTABLE, MGR_VTABLE = 0x4FBD0, 0x1B7A
+MGR_LESSON, MGR_MODE, MGR_RUN = 0x190, 0x1B3F, 0x1B5F
+MGR_SCRIPT = 0xC1B          # pointer to the lesson object (its first dword: the step)
+MGR_PANEL = 0x5A5           # the instructor's panel: six slots (0x2D480)
+PANEL_ITEMS, PANEL_ON, PANEL_SINCE, PANEL_TOTAL, PANEL_NOW = 0x5D0, 0x600, 0x606, 0x61E, 0x63E
+MGR_FAULTS = 0x1223         # item reported, by slot (x 0x100) and step (x 4)
+SLOTS, STEPS = 6, 64
+# The lesson object (esi in the interpreter); per-lesson copies of LESSRES.RES.
+LO_MGR = 0x63
+LO_TYPES, LO_OPTIONS = 0x9F, 0x95F          # bytes, lesson * 64 + step
+LO_VALUES, LO_PARAMS = 0x121F, 0x351F       # dwords, lesson * 0x100 + step * 4
+LO_ALTITUDES, LO_LAST = 0x581F, 0x58AB      # dwords, lesson * 4
+LO_TIMES = [(0x37, 'step started'), (0x3B, 'now'), (0x3F, 'last prompt'),
+            (0x5F, 'waits until'), (0x43, '+0x43'), (0x47, '+0x47'),
+            (0x5B, '+0x5B (a rate)'), (0x0A, '+0x0A (an angle)'),
+            (0x0E, '+0x0E (the reference the drift check uses)')]
 
 
 def find_shifts(dump, base):
@@ -260,6 +297,68 @@ def ours(mem, linear):
     return None
 
 
+def u8(mem, addr):
+    at = addr - mem.base
+    return mem.dump[at] if 0 <= at < len(mem.dump) else None
+
+
+def lesson(mem):
+    """The lesson in progress, found by the instructor's method table."""
+    key = struct.pack('<I', (LESSON_VTABLE + mem.code_shift) & 0xffffffff)
+    hits, i = [], mem.dump.find(key)
+    while i >= 0:
+        hits.append(mem.base + i - MGR_VTABLE)
+        i = mem.dump.find(key, i + 1)
+    print(f'\nlessons: {len(hits)} object(s) with the instructor\'s method table '
+          f'{LESSON_VTABLE + mem.code_shift:#x} at +{MGR_VTABLE:#x}')
+    for mgr in hits:
+        number, mode = mem.linear(mgr + MGR_LESSON), mem.linear(mgr + MGR_MODE)
+        run = u8(mem, mgr + MGR_RUN)
+        script = mem.linear(mgr + MGR_SCRIPT)
+        print(f'manager at {mgr:#x}: lesson {number}, mode {mode} (13: grading a '
+              f'recording), run byte {run} (0/1: a/b; 255: none)')
+        panel = mgr + MGR_PANEL
+        now = mem.linear(panel + PANEL_NOW)
+        print(f'  panel at {panel:#x} (now {now / 65536 if now is not None else "?"}):')
+        for k in range(SLOTS):
+            item = mem.linear(panel + PANEL_ITEMS + 4 * k)
+            on = u8(mem, panel + PANEL_ON + k)
+            since = mem.linear(panel + PANEL_SINCE + 4 * k)
+            total = mem.linear(panel + PANEL_TOTAL + 4 * k)
+            fmt = lambda v: '?' if v is None else f'{v / 65536:.2f}'
+            print(f'    slot {k}: item {item}  shown {on}  since {fmt(since)}  '
+                  f'total {fmt(total)}')
+        print(f'  reports by step (+{MGR_FAULTS:#x}; slot: item):')
+        for step in range(STEPS):
+            got = [(k, mem.linear(mgr + MGR_FAULTS + 0x100 * k + 4 * step))
+                   for k in range(SLOTS)]
+            got = [(k, v) for k, v in got if v]
+            if got:
+                print(f'    step {step:2d}: ' + '  '.join(f'{k}: {v}' for k, v in got))
+        if script is None or mem.linear(script + LO_MGR) != mgr:
+            print(f'  lesson object: [+{MGR_SCRIPT:#x}] = {script} does not point back')
+            continue
+        step = mem.linear(script)
+        print(f'  lesson object at {script:#x}: step {step} (64: ended)')
+        for off, label in LO_TIMES:
+            v = mem.linear(script + off)
+            if v is not None:
+                print(f'    +{off:#04x} {v / 65536:12.4f}  ({v & 0xffffffff:#010x})  {label}')
+        if number is None or not 0 <= number < 35:
+            continue
+        last = mem.linear(script + LO_LAST + 4 * number)
+        alt = mem.linear(script + LO_ALTITUDES + 4 * number)
+        print(f'    lesson {number}: steps 0..{last}, climbs to {alt} ft')
+        for i in range(0, (last if last is not None and 0 <= last < STEPS else 0) + 1):
+            t = u8(mem, script + LO_TYPES + 64 * number + i)
+            o = u8(mem, script + LO_OPTIONS + 64 * number + i)
+            v = mem.linear(script + LO_VALUES + 0x100 * number + 4 * i)
+            p = mem.linear(script + LO_PARAMS + 0x100 * number + 4 * i)
+            mark = '>' if i == step else ' '
+            print(f'   {mark}{i:2d} type {t:2d}  param {p & 0xffffffff:#8x}  '
+                  f'value {v / 65536:9.4f}  option {o}')
+
+
 def show(value, kind):
     if value is None:
         return 'outside the dump'
@@ -315,6 +414,7 @@ def main():
     ap.add_argument('--exe')
     ap.add_argument('--read', action='append', default=[], type=parse_read)
     ap.add_argument('--breakpoints', action='store_true')
+    ap.add_argument('--lesson', action='store_true')
     ap.add_argument('--diff', action='store_true')
     ap.add_argument('--find', action='append', default=[],
                     type=lambda s: (float(s.partition(':')[0]),
@@ -366,6 +466,8 @@ def main():
         print(f'{addr:#08x} -> {mem.runtime(addr):#010x}')
         for k in range(n):
             print(f'    [{k}] {show(mem.dword(addr + 4 * k), "fix")}')
+    if a.lesson:
+        lesson(mem)
     if a.breakpoints:
         print('\ncode (BP at the runtime address, with the flat code selector):')
         for addr, label in CODE:

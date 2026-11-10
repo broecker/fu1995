@@ -738,7 +738,7 @@ The loader at FLIGHT.EXE `0x55a40` copies them into the lesson object (types at 
 options at +0x95f, 64 bytes a lesson; parameters, values, weights and score items 256
 bytes a lesson). The 35 scripts have 947 segments.
 
-**The interpreter** (`0x545f0`): until a time it keeps (`+0x5f`) it waits; otherwise it switches on the type (`jmp [0x54508 + type · 4]`, 54
+**The interpreter** (`0x545e0`): until a time it keeps (`+0x5f`) it waits; otherwise it switches on the type (`jmp [0x54508 + type · 4]`, 54
 entries) and the handler moves on by incrementing the segment index when its condition
 is met. Known types:
 
@@ -763,6 +763,31 @@ hammerheads, 24–26 45° lines (`param` ±45), 27–29 turns, 30–31 snaps, 32
 37–38 the vertical roll, 39–40 the rolling turn. Most come as a start and then
 checkpoints `param` 0–7, each with its score item and weight; their exact tests are not
 decoded yet.
+
+**What the checks watch.** The airplane's state, not the controls, with one exception:
+- The roll checkpoints (type 13, `0x593d8`) take the bank angle from the aircraft's
+  rotation matrix (`0x5561c`) and a rate (`0x551a0`, probably the roll rate).
+- Every maneuver step calls `0x59910`, which compares an angle with a reference kept in
+  the lesson object (`+0x0e`); off by more than 60°, the maneuver is aborted (reason 7,
+  `0x54dc0`).
+- When the manager's mode (`+0x1b3f`) is 13, `0x551a0` reads a recording's samples
+  (`0x55180`) instead of the flight model: the same checks can grade a recorded flight.
+- Only the snap checkpoints (types 30–31, `0x53260`) read a control: the elevator
+  `[0x18a19c]`, to flag pushing in an inside snap and pulling in an outside one (by the
+  option). Nothing in the lesson code reads the aileron or the rudder.
+
+**The instructor object.** The lesson object (`esi`) points to a manager at `+0x63`: the
+lesson number at `+0x190`, the mode at `+0x1b3f`, the run byte at `+0x1b5f`, a pointer
+back to the lesson object at `+0xc1b`, and at `+0x1b7a` a method table (`0x4fbd0`).
+The checks report through it: `0x54da0` (method +4, `0x4d978`) and `0x54d70` (method
++8, `0x4d928`) take a slot 0–5 and an item, set that slot of a six-slot panel at
+`+0x5a5` (`0x2d480`: the item at +0x5d0, whether it is shown at +0x600, when it was set
+and how long it has been shown in all at +0x606 and +0x61e), and write the item to a
+table at `+0x1223` + slot · 0x100 + step · 4. That table is probably what the debrief
+(`0x258`) and the score read. The items are probably the calls of `0x226` ("start
+roll", "nose up a bit", …), but the numbers don't line up yet: the climb step posts item
+0x11, a placeholder there. `research/dosbox_map.py --lesson` reads all of this from a
+memory dump.
 
 **What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
 lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and
@@ -796,6 +821,10 @@ while." (a) or "Begin level flight." (b).
   selector (`MEMDUMPBIN ds:0 2000000`), then run `research/dosbox_map.py MEMDUMP.BIN`. It
   finds where DOS/4GW loaded the code and data (by the world-scale setup at `0x6021C`),
   prints the known globals, and with `--breakpoints` the runtime addresses of useful code.
+  - **In a lesson:** `--lesson` finds the lesson's manager by its method table, and prints
+    the lesson, the instructor's panel, what each step reported and the step the script
+    is on. `--breakpoints` lists the lesson code too (the dispatch at `0x54d5a`, the
+    reports at `0x54da0`/`0x54d70`, the abort at `0x54dc0`, …).
   - In one DOSBox session (Decathlon, in flight) DOS/4GW put the code at `0x22D000` and
     the data at `0x331000`: shifts of `0x21D000` and `0x201000`, different for the two
     objects. The scale read 3.0 and `[0x14AA14]` 1 (the Decathlon); a session with the Pitts
