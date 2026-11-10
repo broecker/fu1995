@@ -826,6 +826,22 @@ What enters mode 11:
 LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
 `DEMO.nn`.
 
+**Following a demo** (`fuview::followLesson`; the viewer does it while replaying
+`DEMO.nn`). The script runs every frame on the replay; dumps at the step changes
+(breakpoint `0x546a8`), with the demo's time found by matching the replay's velocity to
+the recording, give the conditions:
+- fly level (`0x58b20`, `0x56294`): the flight path and the wings within 7 whole
+  degrees (tolerance 8, the manager's `+0x1b33`), held for `value` seconds; the timer
+  restarts whenever it isn't level;
+- the pull into a loop (type 9): the nose 15° round the loop; a loop's checkpoint k: the
+  nose past 45 k + 29° (DEMO.06: 209.3°, 254.4°, 344.2° at k = 4, 5, 7);
+- the start of a roll (type 11): 27° of roll; a roll's checkpoint k: past 45 k + 38.5°
+  (DEMO.09, k = 1…7 within 1°);
+- climb passes at once (the game lifts the airplane first), dive for speed waits for
+  `param` mph, and the "say" steps don't wait for the speech.
+Followed at 20 Hz between the samples, the loop's and slow roll's demos change steps
+within 0.07 s of the game.
+
 The demo is not graded. A dump after the slow roll's demo (lesson 9) had the script run
 to its end, every step's panel report in place (start roll, rolling..., level), but the
 three penalty tables empty and the grade unset (−1, −9999): in mode 13 the script only

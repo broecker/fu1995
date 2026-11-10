@@ -97,6 +97,178 @@ LessonGrade gradeLesson(const LessonScript &lesson,
   return g;
 }
 
+namespace {
+
+constexpr float kDegrees = 57.29578f;
+
+float bankOf(const glm::mat3 &axes) {
+  return std::atan2(-axes[0].z, axes[2].z) * kDegrees;
+}
+
+// The flight path's angle above the horizon.
+float pathOf(const glm::vec3 &v) {
+  const float speed = glm::length(v);
+  return speed > 1e-3f
+             ? std::asin(std::clamp(v.z / speed, -1.f, 1.f)) * kDegrees
+             : 0.f;
+}
+
+// An angle that keeps counting past +-180 as it turns.
+struct Unwrapped {
+  float value = 0;
+  bool started = false;
+  void add(float a) {
+    if (!started) {
+      value = a, started = true;
+      return;
+    }
+    value += std::remainder(a - value, 360.f);
+  }
+};
+
+// The game's tests take whole degrees against a tolerance of 8
+// ([manager + 0x1B33]): |x| / 8 == 0.
+bool within(float degrees) { return std::abs(int(degrees)) < 8; }
+
+} // namespace
+
+LessonTimeline followLesson(const LessonScript &lesson,
+                            std::span<const RecordingSample> samples) {
+  LessonTimeline out;
+  const auto &steps = lesson.segments;
+  if (steps.empty() || samples.empty()) return out;
+  int step = 0;
+  float stepStart = samples.front().time, levelSince = -1;
+  bool guessed = false;
+  // The maneuver's references: the loop's plane, where the roll started.
+  glm::vec3 loopRef{1, 0, 0};
+  bool loopOutside = false;
+  float loopBase = 0, rollStart = 0;
+  Unwrapped loop, roll;
+  out.events.push_back({samples.front().time, 0});
+
+  auto enter = [&](int next, float t) {
+    step = next;
+    stepStart = t;
+    levelSince = -1;
+    LessonEvent e{t, step};
+    e.guessed = guessed;
+    guessed = false;
+    if (step < int(steps.size()) &&
+        steps[step].type == uint8_t(SegmentType::Say))
+      e.line = steps[step].line();
+    out.events.push_back(e);
+  };
+  auto loopAngle = [&](const glm::vec3 &f) {
+    return std::atan2(loopOutside ? -f.z : f.z, glm::dot(f, loopRef)) *
+           kDegrees;
+  };
+
+  // The game runs the script every frame on the replay, between samples:
+  // step at 20 Hz, the attitude and velocity interpolated.
+  constexpr float kFrame = 0.05f;
+  size_t i = 0;
+  for (float t = samples.front().time; t <= samples.back().time; t += kFrame) {
+    while (i + 1 < samples.size() && samples[i + 1].time < t) ++i;
+    const RecordingSample &a = samples[i];
+    const RecordingSample &b = samples[std::min(i + 1, samples.size() - 1)];
+    const float u = b.time > a.time
+                        ? std::clamp((t - a.time) / (b.time - a.time), 0.f, 1.f)
+                        : 0.f;
+    glm::mat3 axes;
+    for (int c = 0; c < 3; ++c)
+      axes[c] = glm::normalize(glm::mix(a.axes[c], b.axes[c], u));
+    const glm::vec3 v = glm::mix(a.velocity, b.velocity, u);
+    const glm::vec3 f = axes[1];
+    loop.add(loopAngle(f));
+    roll.add(bankOf(axes));
+
+    // Instant steps run on in the same frame; a guard against a loop.
+    for (int guard = 0; guard < 4 * LessonLibrary::kSegments; ++guard) {
+      if (step >= int(steps.size())) {
+        out.ended = true;
+        return out;
+      }
+      const LessonSegment &g = steps[step];
+      const bool first = t - stepStart < 1e-4f;
+      bool done = false;
+      switch (g.type) {
+      case 0:
+      case 2:
+      case 3:
+      case 4:  // climb: the game lifts the airplane before the demo
+      case 47: // say: it doesn't wait for the speech
+      case 52:
+      case 53:
+        done = true;
+        break;
+      case 1:
+        if (step > 0) {
+          enter(step - 1, t);
+          continue;
+        }
+        done = true;
+        break;
+      case 41: // dive for speed, in mph
+        done = glm::length(v) * 2.232f >= float(g.param);
+        break;
+      case 7: // fly level for `value` s (0x58B20, 0x56294)
+        if (within(pathOf(v)) && within(bankOf(axes))) {
+          if (levelSince < 0) levelSince = t;
+          done = t - levelSince > g.seconds();
+        } else {
+          levelSince = -1;
+        }
+        break;
+      case 46: // wait
+        done = t - stepStart >= g.seconds();
+        break;
+      case 9: // the pull into a loop
+        if (first) {
+          // The loop's plane: the heading now, flipped if inverted, so the
+          // loop's angle counts from 0 (upright) or 180 (inverted).
+          glm::vec3 h{f.x, f.y, 0};
+          h = glm::length(h) > 1e-3f ? glm::normalize(h) : glm::vec3{1, 0, 0};
+          loopOutside = g.option == 1;
+          loopRef = axes[2].z < 0 ? -h : h;
+          loop = {};
+          loop.add(loopAngle(f));
+          loopBase = std::round(loop.value / 180) * 180;
+        }
+        done = loop.value - loopBase >= 15;
+        break;
+      case 10: // a loop's checkpoint k
+        done = loop.value >= 45.f * g.param + 29;
+        break;
+      case 11: // the start of a roll
+        if (first) rollStart = roll.value;
+        done = std::abs(roll.value - rollStart) >= 27;
+        break;
+      case 13: // a roll's checkpoint k
+        done = std::abs(roll.value - rollStart) >= 45.f * g.param + 38.5f;
+        break;
+      case 14:
+      case 15: // holds (guessed)
+        done = t - stepStart >= g.seconds();
+        guessed = done;
+        break;
+      case 42:
+      case 43:
+      case 44:
+      case 45: // the debrief
+        out.ended = true;
+        return out;
+      default:
+        out.stoppedAt = step;
+        return out;
+      }
+      if (!done) break;
+      enter(step + 1, t);
+    }
+  }
+  return out;
+}
+
 std::string segmentName(uint8_t type) {
   switch (type) {
   case 0:

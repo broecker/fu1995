@@ -1,5 +1,7 @@
 #include "Viewer.h"
 
+#include <cctype>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -86,6 +88,20 @@ void Viewer::startReplay(const std::string &name, float startTime) {
     }
     r.course = std::move(course);
     r.palette = catalog->scenery(file)->palette();
+  }
+  // DEMO.nn: lesson nn's demonstration (FLIGHT.EXE 0x75D54).
+  if (r.name.size() == 7 && r.name.starts_with("DEMO.") &&
+      std::isdigit(static_cast<unsigned char>(r.name[5])) &&
+      std::isdigit(static_cast<unsigned char>(r.name[6]))) {
+    const int n = std::stoi(r.name.substr(5));
+    try {
+      const LessonLibrary *lessons = catalog->lessons();
+      if (lessons && n < LessonLibrary::kLessons) {
+        r.lesson = n;
+        r.lessonTimeline = followLesson(lessons->lessons()[n], r.track.samples);
+      }
+    } catch (const std::exception &) {
+    }
   }
   replay = std::move(r);
 

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "fuview/FuRecording.h"
 #include "fuview/ResFile.h"
 
 namespace fuview {
@@ -98,6 +99,37 @@ struct LessonGrade {
 LessonGrade gradeLesson(const LessonScript &lesson,
                         std::span<const double> penalties, int extra,
                         double altitude, double heading);
+
+// A lesson's script followed along a recording, the way the game runs it
+// while the instructor flies the demonstration (mode 13: it narrates and
+// drives the panel, but grades nothing). It steps at 20 Hz between the
+// samples, as the game does, and each step waits for its condition:
+// - from the code: fly level (flight path and wings within 7 whole degrees
+//   for `value` s), climb (the game lifts the airplane before a demo), dive
+//   for speed, wait, say (it doesn't wait for the speech), begin, the demo's
+//   start and end, and the debrief, which ends it;
+// - measured in dumps of the loop's and the slow roll's demos (DEMO.06,
+//   DEMO.09): the pull into a loop (the nose 15 degrees round), a loop's
+//   checkpoint k (45 k + 29), the start of a roll (27 degrees of roll) and
+//   a roll's checkpoint k (45 k + 38.5);
+// - guessed: the holds (types 14, 15: `value` s).
+// Any other type stops it there: not followed yet.
+struct LessonEvent {
+  float time = 0; // in the recording
+  int step = 0;   // reached
+  // For a Say step, its line (in the demonstration's run); -1 otherwise.
+  int line = -1;
+  bool guessed = false; // the step before it ended by a guessed rule
+};
+
+struct LessonTimeline {
+  std::vector<LessonEvent> events; // in time order
+  int stoppedAt = -1;              // a step whose type isn't followed, or -1
+  bool ended = false;              // it reached the debrief
+};
+
+LessonTimeline followLesson(const LessonScript &lesson,
+                            std::span<const RecordingSample> samples);
 
 // A short description of a segment type, e.g. "say a line" or, for the
 // checks, "check (loops)".
