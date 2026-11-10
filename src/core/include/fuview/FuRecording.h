@@ -37,6 +37,7 @@
 
 #include "fuview/Binary.h"
 #include "fuview/FuTerrain.h"
+#include "fuview/GameData.h"
 #include "fuview/Mesh.h"
 
 namespace fuview {
@@ -126,5 +127,10 @@ inline uint16_t cockpitModel(int aircraft) {
 glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game);
 // Directions (axes, velocity): (x, y, z) -> (x, z, -y), not scaled.
 inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
+
+// Every recording on the CD: RECORD/* (demos, tow planes, saved flights),
+// GENPILE/*.REC (hoop ghosts) and GENPILE/SUPER.0..4, sorted by folder and
+// name. RECORD/SUPER.DMO is among them but in another format: parse rejects it.
+std::vector<std::string> recordingPaths(const GameFiles &files);
 
 } // namespace fuview

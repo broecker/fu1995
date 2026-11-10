@@ -81,6 +81,16 @@ const InstructorScript *GameCatalog::instructorScript() const {
   return script_->get();
 }
 
+const LessonLibrary *GameCatalog::lessons() const {
+  if (!lessons_) {
+    lessons_.emplace();
+    if (const auto path = files_.find(LessonLibrary::kFile))
+      *lessons_ = std::make_unique<LessonLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+  }
+  return lessons_->get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }
@@ -133,12 +143,7 @@ SceneItem GameCatalog::area(const std::string &file,
 const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
   if (recordingList_) return *recordingList_;
   recordingList_.emplace();
-  std::vector<std::string> paths = files_.list("RECORD");
-  for (const std::string &path : files_.list("GENPILE")) // hoop ghosts
-    if (path.size() > 4 && (path.compare(path.size() - 4, 4, ".REC") == 0 ||
-                            path.compare(path.size() - 4, 4, ".rec") == 0))
-      paths.push_back(path);
-  for (const std::string &path : paths) {
+  for (const std::string &path : recordingPaths(files_)) {
     const auto slash = path.find_last_of("/\\");
     const std::string name =
         slash == std::string::npos ? path : path.substr(slash + 1);

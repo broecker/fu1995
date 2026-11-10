@@ -19,6 +19,7 @@
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuInstructor.h"
+#include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
@@ -1384,6 +1385,22 @@ void testGameData() {
       ++hoops;
     }
   CHECK(hoops == 48);
+  // recordingPaths: all of them, plus the five SUPER flights in GENPILE.
+  int supers = 0, listed = 0;
+  for (const std::string &path : recordingPaths(files)) {
+    ++listed;
+    if (path.find("SUPER.") == std::string::npos &&
+        path.find("super.") == std::string::npos)
+      continue;
+    try {
+      const Recording r = Recording::parse(files.read(path), path);
+      CHECK(r.area < 6 && r.aircraft < 4 && r.samples.size() > 300);
+      ++supers;
+    } catch (const FormatError &) {
+      // SUPER.DMO
+    }
+  }
+  CHECK(supers == 5 && listed == 56 + 48 + 5); // with SUPER.DMO
   for (int s = 0; s < 6; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);
@@ -1518,7 +1535,23 @@ void testGameData() {
     CHECK(is(0x23a6, 0x25d, 34) && !script.clip(0x23a6).byEar);
     CHECK(is(0x1fa5, 0x257, 0) && is(0x1fa8, 0x257, 3) &&
           script.clip(0x1fa5).byEar && !script.clip(0x1fa9).text);
-    CHECK(is(0x2397, 0x25d, 19) && is(0x23a5, 0x25d, 33));
+    CHECK(is(0x2397, 0x25d, 19) && is(0x2399, 0x25d, 21) &&
+          script.clip(0x2399).byEar); // the holidays, then the prompts
+    CHECK(is(0x239a, 0x25d, 0x1a) && is(0x239e, 0x25d, 0x1e) &&
+          is(0x23a1, 0x25d, 0x21) && is(0x23a2, 0x25d, 0x16) &&
+          is(0x23a5, 0x25d, 0x19) && !script.clip(0x239a).byEar);
+    // What the lessons' "say" segments speak.
+    auto says = [&](int lesson, int line, int run, uint16_t clip,
+                    uint16_t table, uint16_t text) {
+      const auto s = script.say(lesson, line, run);
+      return s && s->clip == clip && s->text == TextLine{table, text};
+    };
+    CHECK(says(0, 1, 0, 0x1fad, 0x236, 0xf) &&
+          says(0, 1, 1, 0x1faf, 0x236, 0x11) &&
+          says(0, 0, 2, 0x1fb0, 0x236, 0x12));
+    CHECK(says(3, 0, 2, 0x1e30, 0x238, 0) && says(34, 0, 2, 0x1e66, 0x256, 0));
+    CHECK(!script.say(3, 0, 0) && !script.say(2, 0, 2) &&
+          !script.say(35, 0, 0) && !script.say(0, 0, 3));
     CHECK(!script.clip(0x1db0).text && !script.clip(0x1db0).note.empty());
     CHECK(!script.clip(0x1e2f).text && !script.clip(0x1e2f).note.empty());
     CHECK(script.clipOf({0x239, 5}) == 0x1dba && !script.clipOf({0x239, 999}));
@@ -1530,6 +1563,42 @@ void testGameData() {
     Bytes other = code;
     other.pop_back();
     CHECK(throwsFormatError([&] { InstructorScript::fromExe(other); }));
+  }
+
+  // The lessons' scripts: 35 of them, every type in range, the demos framed
+  // by StartDemo/EndDemo, and 219 lines said.
+  {
+    const LessonLibrary lessons(files.openRes(LessonLibrary::kFile));
+    CHECK(lessons.lessons().size() == 35);
+    int say = 0, segments = 0;
+    for (const LessonScript &l : lessons.lessons()) {
+      CHECK(!l.segments.empty() && l.segments.size() <= 64 &&
+            l.minAltitude >= 100);
+      for (const LessonSegment &g : l.segments) {
+        CHECK(g.type <= 53 && g.score >= -1);
+        say += g.type == uint8_t(SegmentType::Say);
+        ++segments;
+      }
+    }
+    CHECK(say == 219 && segments == 947);
+    const LessonScript &level = lessons.lessons()[0];
+    CHECK(level.segments.size() == 12 && level.minAltitude == 500 &&
+          level.segments[0].type == uint8_t(SegmentType::Climb) &&
+          level.segments[1].demoOnly() && level.segments[3].line() == 1 &&
+          level.segments[5].type == uint8_t(SegmentType::FlyLevel) &&
+          level.segments[5].seconds() == 1.0 && level.segments[5].score == 0 &&
+          level.segments[5].weightValue() == 2.0);
+    for (int demo : {3, 34}) {
+      const auto &g = lessons.lessons()[demo].segments;
+      CHECK(g.front().type == uint8_t(SegmentType::StartDemo) ||
+            g[1].type == uint8_t(SegmentType::StartDemo));
+      CHECK(g.back().type == uint8_t(SegmentType::EndDemo));
+    }
+    CHECK(lessons.lessons()[6].segments[4].type ==
+              uint8_t(SegmentType::DiveForSpeed) &&
+          lessons.lessons()[6].segments[4].param == 160);
+    CHECK(segmentName(47) == "say a line" && segmentName(200) == "segment 200");
+    std::printf("  lessons: %d segments, %d lines said\n", segments, say);
   }
 
   // The instructor: 1,571 clips in each language, the same ids, mostly at
