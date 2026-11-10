@@ -826,6 +826,11 @@ What enters mode 11:
 LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
 `DEMO.nn`.
 
+The demo is not graded. A dump after the slow roll's demo (lesson 9) had the script run
+to its end, every step's panel report in place (start roll, rolling..., level), but the
+three penalty tables empty and the grade unset (−1, −9999): in mode 13 the script only
+drives the narration and the panel.
+
 **The grade** (`0x4f2a8`, with `0x4f750`; `fuview::gradeLesson`). The checks record up to
 three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` and
 `+0x1a23` (step · 4). At the debrief:
