@@ -22,6 +22,8 @@
 //                                   GENPILE/HOOP*.REC, GENPILE/SUPER.n)
 //   fu_res export-track DATA FILE OUT.csv
 //                                   one recording's samples as CSV
+//   fu_res lessons DATA [LESSON]    the lessons' scripts (LESSRES.RES), with
+//                                   the lines they say
 
 #include <algorithm>
 #include <cctype>
@@ -30,12 +32,16 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "fuview/FuInstructor.h"
+#include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 #include "fuview/IsoImage.h"
@@ -406,6 +412,50 @@ int cmdExportTrack(const std::string &data, const std::string &file,
   return 0;
 }
 
+int cmdLessons(const std::string &data, int only) {
+  GameFiles files(data);
+  LessonLibrary lessons(files.openRes(LessonLibrary::kFile));
+  std::optional<StringLibrary> strings;
+  if (auto p = files.find("ENGPILE", StringLibrary::kFile))
+    strings.emplace(ResFile::fromBytes(files.read(*p), *p));
+  std::optional<InstructorScript> script;
+  if (auto p = files.find(InstructorScript::kFile)) {
+    try {
+      script = InstructorScript::fromExe(files.read(*p));
+    } catch (const FormatError &) {
+    }
+  }
+  auto text = [&](TextLine t) {
+    return strings ? strings->get(t.table, t.line) : std::string();
+  };
+  for (int l = 0; l < LessonLibrary::kLessons; ++l) {
+    if (only >= 0 && l != only) continue;
+    const LessonScript &ls = lessons.lessons()[l];
+    std::printf("lesson %d: %s (%zu segments, %d ft)\n", l,
+                strings ? text({kLessonNames, uint16_t(l)}).c_str() : "",
+                ls.segments.size(), ls.minAltitude);
+    for (size_t i = 0; i < ls.segments.size(); ++i) {
+      const LessonSegment &g = ls.segments[i];
+      std::printf("  %2zu %2d %-24s param %-8x value %-8.4g", i, g.type,
+                  segmentName(g.type).c_str(), unsigned(g.param), g.seconds());
+      if (g.option) std::printf(" option %d", g.option);
+      if (g.score >= 0)
+        std::printf(" score %d x %.3g", g.score, g.weightValue());
+      std::printf("\n");
+      if (g.type != uint8_t(SegmentType::Say) || !script) continue;
+      for (int r = 0; r < InstructorScript::kSayRuns; ++r) {
+        if (g.demoOnly() && r + 1 < InstructorScript::kSayRuns) continue;
+        if (auto s = script->say(l, g.line(), r))
+          std::printf("       %c %04x %03x #%-3x %s\n", "abd"[r], s -> clip,
+                      s -> text.table, s->text.line, text(s->text).c_str());
+      }
+    }
+  }
+  std::printf("say: a, b = the runs the game picks by the student's scores, "
+              "d = the\ndemonstration's; value: seconds or degrees (16.16)\n");
+  return 0;
+}
+
 void usage() {
   std::fprintf(
       stderr,
@@ -431,6 +481,8 @@ void usage() {
       "  fu_res export-track DATA FILE OUT.csv\n"
       "                                  a recording (DEMO.03, TOWPLANE.2,\n"
       "                                  ...) as CSV in game metres\n"
+      "  fu_res lessons DATA [LESSON]    the lessons' scripts, with what "
+      "they say\n"
       "AREA = 0..5, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
@@ -465,6 +517,8 @@ int main(int argc, char **argv) {
                                      : 0);
     if (argc == 3 && std::strcmp(argv[1], "recordings") == 0)
       return cmdRecordings(argv[2]);
+    if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "lessons") == 0)
+      return cmdLessons(argv[2], argc == 4 ? std::atoi(argv[3]) : -1);
     if (argc == 5 && std::strcmp(argv[1], "export-track") == 0)
       return cmdExportTrack(argv[2], argv[3], argv[4]);
     if (argc >= 5 && std::strcmp(argv[1], "export-tiles") == 0)

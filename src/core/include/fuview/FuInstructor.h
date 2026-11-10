@@ -7,6 +7,7 @@
 // starts from constants in its code, and what was identified by ear. See
 // docs/FORMATS.md.
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -50,10 +51,27 @@ public:
   // Every clip with a line.
   const std::map<uint16_t, TextLine> &lines() const { return lines_; }
 
+  // What a lesson's "say" segment (LESSRES.RES type 47) speaks: line n of one
+  // of the lesson's three runs (FLIGHT.EXE 0x17530). The game takes one of
+  // the first two by a byte it derives from the student's scores in the
+  // lesson, the third when the instructor flies (the demonstrations; lessons
+  // 3 and 34 only have that one). Lessons 2 and 32 say nothing.
+  static constexpr int kSayRuns = 3;
+  struct Spoken {
+    TextLine text;
+    uint16_t clip = 0;
+  };
+  std::optional<Spoken> say(int lesson, int line, int run) const;
+
 private:
   std::map<uint16_t, TextLine> lines_; // clip -> line
   std::map<TextLine, uint16_t> clips_; // line -> clip
   std::map<uint16_t, bool> byEar_;
+  struct Run {
+    TextLine first;
+    uint16_t clip = 0; // 0: none
+  };
+  std::array<std::array<Run, 35>, kSayRuns> sayRuns_{};
   void add(uint16_t clip, TextLine line, bool byEar = false);
 };
 

@@ -193,6 +193,10 @@ build/bin/fu_res export-models FlightU.iso out/ pitts 0x1aa9
 build/bin/fu_res recordings FlightU.iso
 build/bin/fu_res export-track FlightU.iso DEMO.03 demo03.csv
 
+# The lessons' scripts (LESSRES.RES), with the lines they say; all or one.
+build/bin/fu_res lessons FlightU.iso
+build/bin/fu_res lessons FlightU.iso 6
+
 # Terrain tiles of one scenery file (all tiles unless listed).
 build/bin/fu_res export-tiles FlightU.iso denali out/ 15 38
 

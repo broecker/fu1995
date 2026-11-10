@@ -44,6 +44,17 @@ constexpr int kGroups = 9;
 // Runs started by constants in the code (0x175BE, 0x175CD): mov ecx, clip;
 // mov edx, reference. The flight fundamentals demo and the landing demo.
 constexpr uint32_t kCodeRuns[] = {0x175be, 0x175cd};
+// The prompts the lesson code repeats while the student isn't there yet
+// ("You need more altitude", "Okay, dive for your airspeed", "Now level
+// out"): mov edx, clip; mov ebx, reference; mov ecx, 3, then one of the three
+// at random (0x18AA8). Each is the first of four lines and clips.
+constexpr uint32_t kPrompts[] = {0x550f1, 0x56a58, 0x57e07};
+// The runs a lesson's "say" segments speak from (0x17530), the first two by
+// the student's scores, the third in the demonstrations.
+constexpr TablePair kSayTables[] = {
+    {0x138168, 0x1387b2}, {0x1381f4, 0x1387f8}, {0x138280, 0x13883e}};
+// The lessons whose demonstration is a run started in the code instead.
+constexpr int kLandingDemo = 3, kFundamentalsDemo = 34;
 
 uint32_t dataU32(ByteView exe, uint32_t address) {
   return readU32(exe, address + kDataToFile);
@@ -117,6 +128,13 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
       throw FormatError("FLIGHT.EXE: unexpected demo code");
     start(readU32(exe, o + 6), readU32(exe, o + 1));
   }
+  for (uint32_t at : kPrompts) {
+    const size_t o = at + kCodeToFile;
+    if (o + 15 > exe.size() || exe[o] != 0xba || exe[o + 5] != 0xbb ||
+        exe[o + 10] != 0xb9)
+      throw FormatError("FLIGHT.EXE: unexpected prompt code");
+    start(readU32(exe, o + 6), readU32(exe, o + 1), 4);
+  }
   // Identified by ear: the "begin" calls and the run of the score comments'
   // table (0x25d) that starts with "Happy Birthday!".
   start(0x2570000, 0x1fa5, 4, true);
@@ -139,6 +157,19 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
       starts.begin(), starts.end(),
       [](const Start &a, const Start &b) { return a.byEar < b.byEar; });
   InstructorScript script;
+  for (int r = 0; r < kSayRuns; ++r)
+    for (int l = 0; l < kLessons; ++l) {
+      const uint32_t ref = dataU32(exe, kSayTables[r].refs + 4 * l);
+      const uint16_t clip = dataU16(exe, kSayTables[r].clips + 2 * l);
+      if (ref && clip) script.sayRuns_[r][l] = {fromRef(ref), clip};
+    }
+  for (auto [lesson, at] : {std::pair{kFundamentalsDemo, kCodeRuns[0]},
+                            std::pair{kLandingDemo, kCodeRuns[1]}}) {
+    const size_t o = at + kCodeToFile;
+    script.sayRuns_[kSayRuns - 1][lesson] = {
+        fromRef(readU32(exe, o + 6)),
+        static_cast<uint16_t>(readU32(exe, o + 1))};
+  }
   for (const Start &s : starts) {
     const auto nextClip = clipStarts.upper_bound(s.clip);
     const auto &ls = lineStarts[s.line.table];
@@ -176,6 +207,17 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
     break;
   }
   return c;
+}
+
+std::optional<InstructorScript::Spoken>
+InstructorScript::say(int lesson, int line, int run) const {
+  if (run < 0 || run >= kSayRuns || lesson < 0 || lesson >= kLessons ||
+      line < 0)
+    return std::nullopt;
+  const Run &r = sayRuns_[run][lesson];
+  if (!r.clip) return std::nullopt;
+  return Spoken{{r.first.table, static_cast<uint16_t>(r.first.line + line)},
+                static_cast<uint16_t>(r.clip + line)};
 }
 
 std::optional<uint16_t> InstructorScript::clipOf(TextLine line) const {

@@ -679,7 +679,7 @@ address + 0x728A4.
 | `0x138aec` | `0x138aa4` | "now it's your turn" (line 1) |
 | `0x138654` | `0x13899c` | the introduction and its "welcome back"s |
 | `0x13830c`, `0x138398`, `0x138424` | `0x138884`, `0x1388ca`, `0x138910` | tips |
-| `0x138168`, `0x1381f4`, `0x138280` | `0x1387b2`, `0x1387f8`, `0x13883e` | setting up ("Make sure we're at 3,000 feet") |
+| `0x138168`, `0x1381f4`, `0x138280` | `0x1387b2`, `0x1387f8`, `0x13883e` | the lines the lesson scripts say (runs a, b and d, see LESSRES.RES below) |
 | `0x1385c8` | `0x138956` | "review the demo" |
 | `0x1386e0` | `0x138a28` | comments on the score (`0x184ce`: clip + n, reference + n) |
 | `0x138a80` (9) | `0x138a6e` (9) | comments on any maneuver, nine groups of five in `0x25d` |
@@ -693,9 +693,15 @@ address + 0x728A4.
 - **Two runs start from constants in the code** (`mov ecx, clip; mov edx, reference`):
   the flight fundamentals demo (`0x256` from `0x1e66`, at `0x175be`) and the landing demo
   (`0x238` from `0x1e30`, at `0x175cd`).
+- **Three prompts** the lesson code repeats while the student isn't there yet call
+  `0x18aa8` (`mov edx, clip; mov ebx, reference; mov ecx, 3`), which says one of the first
+  three of a group at random: "Now level out." (`0x25d` #0x1a from `0x239a`, at
+  `0x57e07` and `0x58bb6`), "You need more altitude." (#0x1e from `0x239e`, at
+  `0x550f1`) and "Okay, dive for your airspeed." (#0x16 from `0x23a2`, at `0x56a58`).
+  Each group has four lines and four clips; the fourth is never picked.
 - **By ear:** `0x1fa5`–`0x1fa8` are `0x257` #0–3 ("Okay, begin the maneuver.", …), and
-  `0x2397`–`0x23a5` are `0x25d` #19–33 ("Happy Birthday!", "Merry Christmas!", "Have a
-  Happy New Year!", then "dive for your airspeed", "level out", "need more altitude").
+  `0x2397`–`0x2399` are `0x25d` #0x13–0x15 ("Happy Birthday!", "Merry Christmas!", "Have
+  a Happy New Year!").
 - **Coverage:** 1,551 clips have a line. Over those with text, line length and clip
   length correlate at 0.92, at about 19 characters a second.
 - **Without a line:** `0x1db0`, played for lines with no recording; `0x1e2f`, an easter
@@ -706,9 +712,68 @@ address + 0x728A4.
   the empty `0x2380`.
 - **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
   (`0x258`) and the coaching (`0x25c`).
-- `HD/GENPILE/LESSRES.RES` ("Lesson segment data for flite") holds the lessons' scripts:
-  six 8,960-byte tables (35 lessons × 64 segments × u32) and two of 35 u32s, one of which
-  is each lesson's segment count (11, 15, 2, 50, 28, …).
+
+## Lesson scripts: `HD/GENPILE/LESSRES.RES` — mostly known
+
+"Lesson segment data for flite": each of the 35 lessons is a script of up to 64
+segments, which the lesson code steps through one at a time. Read by
+`fuview::LessonLibrary` (`FuLessons.h`); `fu_res lessons DATA [LESSON]` prints them with
+the lines they say.
+
+**Layout.** Eight plain resources (type "image", uncompressed), one field each, an i32 per
+lesson and segment at (lesson · 64 + segment) · 4, or per lesson:
+
+| id | per | field |
+|---|---|---|
+| `0x28a` | segment | type (only the low byte is read) |
+| `0x28b` | segment | parameter: a line, a speed, an angle, a checkpoint 0–7 |
+| `0x28c` | segment | value, 16.16: seconds or degrees |
+| `0x28d` | segment | an option some checks read (only the low byte) |
+| `0x291` | segment | weight, 16.16, in the score item |
+| `0x292` | segment | score item it counts towards, −1 if none |
+| `0x28e` | lesson | the altitude (feet above the ground) to climb to: 500, 100 (level game), 700, 1,000, 1,500 (spins) |
+| `0x28f` | lesson | the last segment's index: the lesson ends when it steps past it |
+
+The loader at FLIGHT.EXE `0x55a40` copies them into the lesson object (types at +0x9f,
+options at +0x95f, 64 bytes a lesson; parameters, values, weights and score items 256
+bytes a lesson). The 35 scripts have 947 segments.
+
+**The interpreter** (`0x545f0`): until a time it keeps (`+0x5f`) it waits; otherwise it switches on the type (`jmp [0x54508 + type · 4]`, 54
+entries) and the handler moves on by incrementing the segment index when its condition
+is met. Known types:
+
+| type | does | uses |
+|---|---|---|
+| 0, 3 | go on | |
+| 1 | go back one | |
+| 2 | begin: reset the maneuver's tracking (`0x564f0`); the scored part starts | |
+| 4 | climb: go on once 100 ft and the lesson's altitude above a base (`[0x1aa17c] + 0x13c`, probably the ground); until then `0x59b94`, and every 10 s "You need more altitude" | `0x28e` |
+| 5, 6 | start and end the level game (lesson 2; 51 starts lesson 32's) | |
+| 7 | fly level for `value` seconds; if not level for 4 s, "Now level out" every 12 s | value |
+| 41 | dive to `param` mph ("Okay, dive for your airspeed") | param, option |
+| 42–45 | debrief: for 5 s, then the lesson ends | |
+| 46 | wait `value` seconds | value |
+| 47 | say line `param & 0xff` of the lesson's run (`0x17530`) | param |
+| 52, 53 | start and end a demo (lessons 3 and 34, which alternate 46 and 47) | |
+
+The other types check the parts of a maneuver, each with a handler of its own, and are
+named here after the lessons that use them: 9–10 loops, 11 and 13–15 rolls, 12 point
+rolls (`param` the bank, 90/180/270), 16–17 vertical lines, 20 tail slide, 21–23
+hammerheads, 24–26 45° lines (`param` ±45), 27–29 turns, 30–31 snaps, 32–36 spins,
+37–38 the vertical roll, 39–40 the rolling turn. Most come as a start and then
+checkpoints `param` 0–7, each with its score item and weight; their exact tests are not
+decoded yet.
+
+**What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
+lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and
+`0x138280`/`0x13883e` (d): clip + n speaks line + n. The game picks d when the object at
+`[0x1aa180]` is in state 1 (`[+0x23]`), which is when the instructor flies the demo;
+otherwise a or b by a byte it derives from the logbook's scores for the lesson (65 and
+80 are the thresholds). Lessons 3 and 34 only have d, from the code (see above). With
+bit 16 set the line is only said in d; bit 18 calls `0x1c1f8` first. In the level
+lesson, for example, the demo says "Level flight is the most basic maneuver…" and "Now
+use your fingertips…", the student hears "OK, now just keep the plane level for a
+while." (a) or "Begin level flight." (b).
 
 ## Other files
 
