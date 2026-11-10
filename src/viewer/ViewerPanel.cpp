@@ -191,6 +191,10 @@ void ViewerPanel::gameData(Viewer &v) {
     sounds(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Instructor")) {
+    instructor(v);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
 }
 
@@ -286,6 +290,120 @@ void ViewerPanel::sounds(Viewer &v) {
     ImGui::Text("%.1f%s", s->rate / 1000.f, s->channels == 2 ? " st" : "");
     if (s->channels == 2) ImGui::SetItemTooltip("stereo");
   }
+  ImGui::EndTable();
+}
+
+// The flight instructor's voice: every clip, in each language. Which line of
+// which lesson a clip speaks is not known yet.
+void ViewerPanel::instructor(Viewer &v) {
+  ImGui::SetNextItemWidth(120);
+  if (ImGui::BeginCombo("##language", kInstructorLanguages[language_].name)) {
+    for (size_t i = 0; i < std::size(kInstructorLanguages); ++i)
+      if (ImGui::Selectable(kInstructorLanguages[i].name, i == language_) &&
+          i != language_) {
+        if (v.mixer) v.mixer->stop(clipVoice_);
+        language_ = i;
+      }
+    ImGui::EndCombo();
+  }
+  const SoundLibrary *lib = nullptr;
+  std::string error;
+  try {
+    lib = v.catalog->instructor(language_);
+  } catch (const std::exception &e) {
+    error = e.what();
+  }
+  if (!lib) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", error.empty() ? "not found" : error.c_str());
+    return;
+  }
+  Mixer *mixer = v.mixer.get();
+  auto play = [&](uint16_t id) {
+    if (!mixer) return;
+    mixer->stop(clipVoice_);
+    clip_ = id;
+    try {
+      clipVoice_ = mixer->play(lib->sound(id));
+    } catch (const std::exception &e) {
+      clipVoice_ = Mixer::kNoVoice;
+      status_ = e.what();
+    }
+  };
+  bool scrollTo = false;
+  if (mixer) {
+    ImGui::SameLine();
+    float volume = mixer->masterGain();
+    ImGui::SetNextItemWidth(120);
+    if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
+      mixer->setMasterGain(volume);
+    ImGui::SameLine();
+    ImGui::Checkbox("play on", &playOn_);
+    ImGui::SetItemTooltip("When a clip ends, play the next one.");
+    ImGui::SameLine();
+    if (ImGui::Button("stop")) {
+      mixer->stop(clipVoice_);
+      playOn_ = false;
+    }
+    const auto &ids = lib->ids();
+    const auto at = mixer->position(clipVoice_);
+    if (!at && playOn_ && clipVoice_ != Mixer::kNoVoice) {
+      // The clip has ended: on to the next.
+      const auto next = std::upper_bound(ids.begin(), ids.end(), clip_);
+      if (next != ids.end()) {
+        play(*next);
+        scrollTo = true;
+      } else {
+        playOn_ = false;
+      }
+    }
+    if (const auto now = mixer->position(clipVoice_))
+      ImGui::Text("0x%04x (clip %d): %.1f / %.1f s", clip_, clip_ - 0x1db0,
+                  *now, lib->seconds(clip_));
+    else
+      ImGui::TextDisabled("click a clip to play it");
+  } else {
+    ImGui::TextDisabled("no sound device: just the list");
+  }
+
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##clips", 3, flags, ImVec2(0, 300))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("id");
+  ImGui::TableSetupColumn("clip");
+  ImGui::TableSetupColumn("length", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  const auto &ids = lib->ids();
+  // Only the rows on screen: their lengths come from each clip's header.
+  ImGuiListClipper clipper;
+  clipper.Begin(static_cast<int>(ids.size()));
+  if (scrollTo) {
+    const auto it = std::lower_bound(ids.begin(), ids.end(), clip_);
+    clipper.IncludeItemByIndex(static_cast<int>(it - ids.begin()));
+  }
+  while (clipper.Step())
+    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+      const uint16_t id = ids[row];
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      char label[16];
+      std::snprintf(label, sizeof label, "%04x", id);
+      const bool playing = id == clip_ && mixer && mixer->playing(clipVoice_);
+      if (ImGui::Selectable(label, playing,
+                            ImGuiSelectableFlags_SpanAllColumns))
+        play(id);
+      if (playing && scrollTo) ImGui::SetScrollHereY(0.3f);
+      ImGui::TableNextColumn();
+      ImGui::Text("%4d", id - 0x1db0);
+      ImGui::TableNextColumn();
+      try {
+        ImGui::Text("%.1f s", lib->seconds(id));
+      } catch (const std::exception &) {
+        ImGui::TextDisabled("?");
+      }
+    }
   ImGui::EndTable();
 }
 

@@ -1,6 +1,8 @@
 #pragma once
-// Flight Unlimited's sound effects (HD/GENPILE/SOUNDFX.RES): Creative Voice
-// (VOC) files, one per resource, 0x4b0..0x4e6. See docs/FORMATS.md.
+// Flight Unlimited's sounds: the effects (HD/GENPILE/SOUNDFX.RES, Creative
+// Voice files) and the flight instructor's voice (CDROM/xxxPILE/AUDINSTR.RES,
+// Looking Glass movies holding only sound), one per resource. See
+// docs/FORMATS.md.
 //
 // The input is untrusted: block lengths are checked against the data and
 // anything this reader can't decode throws FormatError.
@@ -34,7 +36,17 @@ struct Sound {
 // skipped. Throws FormatError for anything else.
 Sound decodeVoc(ByteView data);
 
-// The sounds in SOUNDFX.RES, decoded on first use.
+// Decodes the sound of a Looking Glass movie ("MOVI", as in System Shock):
+// a 0x400-byte header (the sample rate at 0x24, 16.16), an index of 8-byte
+// entries at 0x400 (24-bit time, chunk type, offset) and the chunks. Audio
+// chunks (type 2) hold 8-bit unsigned PCM; other chunks are skipped. Throws
+// FormatError if there is no sound or the index points outside the data.
+Sound decodeMovi(ByteView data);
+// A movie's length in seconds, from its header, without decoding it.
+float moviSeconds(ByteView data);
+
+// The sounds in a resource file (Creative Voice files or movies), decoded on
+// first use.
 class SoundLibrary {
 public:
   static constexpr const char *kFile = "SOUNDFX.RES";
@@ -45,12 +57,25 @@ public:
   const std::vector<uint16_t> &ids() const { return ids_; }
   // Throws FormatError for an id that isn't there or doesn't decode.
   std::shared_ptr<const Sound> sound(uint16_t id) const;
+  // Its length, without decoding a movie; throws like sound().
+  float seconds(uint16_t id) const;
 
 private:
   ResFile res_;
   std::vector<uint16_t> ids_;
   mutable std::map<uint16_t, std::shared_ptr<const Sound>> cache_;
+  mutable std::map<uint16_t, float> seconds_;
 };
+
+// The instructor's voice: 1,571 clips (0x1db0..0x23d2) in each language, in
+// a folder of its own on the CD.
+struct InstructorLanguage {
+  const char *name;
+  const char *folder;
+};
+constexpr const char *kInstructorFile = "AUDINSTR.RES";
+constexpr InstructorLanguage kInstructorLanguages[] = {
+    {"English", "ENGPILE"}, {"French", "FRNPILE"}, {"German", "GERPILE"}};
 
 // The engine sounds of the powered aircraft (0..3; the glider has none):
 // FLIGHT.EXE plays 0x4b0 + 4 * aircraft + part (0x1cd00..0x1d1a0).

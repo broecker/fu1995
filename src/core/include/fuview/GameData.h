@@ -28,6 +28,11 @@ public:
   // Path of the file called `name` (case-insensitive), if present. When several
   // files share the name, the one with the shortest path wins.
   std::optional<std::string> find(const std::string &name) const;
+  // Path of the file called `name` directly inside a folder called `folder`
+  // (both case-insensitive), for names the CD has more than once: e.g.
+  // ("GERPILE", "AUDINSTR.RES").
+  std::optional<std::string> find(const std::string &folder,
+                                  const std::string &name) const;
   Bytes read(const std::string &path) const;
   // Paths of the files directly inside folders called `folder` (case-
   // insensitive, e.g. "RECORD"), sorted by file name.
@@ -39,6 +44,7 @@ private:
   std::string source_;
   std::unique_ptr<IsoImage> iso_;
   std::map<std::string, std::string> byName_; // upper-case file name -> path
+  std::vector<std::string> paths_;            // every file
 };
 
 } // namespace fuview

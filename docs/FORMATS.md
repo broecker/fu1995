@@ -628,6 +628,46 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   `0x4c4`, `0x4c5`.
 - `FBOSOUND.RES` (the hangar) is not yet looked at.
 
+## Instructor's voice: `CDROM/xxxPILE/AUDINSTR.RES` — format known
+
+One file per language, `ENGPILE`, `FRNPILE` and `GERPILE` (51, 64 and 60 MB), each with
+the same 1,571 resources `0x1db0`–`0x23d2`: 73, 95 and 85 minutes of speech. FLIGHT.EXE
+opens the file in `instruct.cc` (`0x4d217`). `fuview::decodeMovi` reads them; the
+viewer's *Instructor* tab plays them.
+
+Every resource is a **Looking Glass movie** (`MOVI`, the container System Shock used)
+holding only sound:
+
+| offset | size | |
+|---|---|---|
+| 0x00 | 4 | `MOVI` |
+| 0x04 | u32 | index entries, the last one marking the end |
+| 0x08 | u32 | index size in bytes (8 per entry) |
+| 0x0C | u32 | data size (the file minus 0x400 minus the index) |
+| 0x10 | fix 16.16 | length in seconds |
+| 0x18 | u16 × 2 | frame width and height: 0, no picture |
+| 0x20 | u16 | sound channels: 1 |
+| 0x22 | u16 | 1 (8-bit samples, presumably) |
+| 0x24 | fix 16.16 | sample rate: 11,127 Hz (two clips at 22,254) |
+| 0x400 | 8 × n | index: u24 time (16.16, so whole seconds in the high byte), u8 chunk type, u32 offset |
+
+The chunks follow the index; each runs to the next entry's offset. All are type 2, sound:
+4,096 bytes (0.37 s) of 8-bit unsigned PCM, but the last; type 0 is the end.
+
+**Transcripts** are in `HD/ENGPILE/STRINGS.RES` (and its French and German twins), as
+string tables: `0x22a` the 35 lesson names (level, rudder turn, level game, landing demo,
+inverted, two point roll, loop, immelman, split s, slow roll, …), `0x236`–`0x255` each
+lesson's lines (25–53 each), `0x256` the flight fundamentals demo, `0x226` short calls
+("good!", "establish knife edge"), `0x258` the debriefs ("The first quarter of the turn
+was rough."), `0x25c` coaching with numbers ("rise %d feet", "PERFECT heading!").
+
+**Which clip speaks which line is not known yet.** The first six clips' lengths match the
+first six lines of `0x236` (at about 18 characters a second), then they drift apart: some
+long lines are probably only shown, not spoken, so the game must map them. Candidates:
+the instructor code around `0x4d180`, and `HD/GENPILE/LESSRES.RES` ("Lesson segment data
+for flite"): six 8,960-byte tables (35 lessons × 64 segments × u32) and two of 35 u32s,
+one of which looks like each lesson's segment count (11, 15, 2, 50, 28, …).
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its

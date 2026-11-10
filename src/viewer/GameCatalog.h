@@ -60,6 +60,9 @@ public:
 
   // The sound effects (SOUNDFX.RES), opened on first use; null if missing.
   const SoundLibrary *sounds() const;
+  // The instructor's voice in one of kInstructorLanguages (0..2), opened on
+  // first use; null if missing.
+  const SoundLibrary *instructor(size_t language) const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
@@ -72,6 +75,7 @@ private:
   mutable std::optional<std::vector<RecordingInfo>> recordingList_;
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
   mutable std::optional<std::unique_ptr<SoundLibrary>> sounds_;
+  mutable std::map<size_t, std::unique_ptr<SoundLibrary>> instructor_;
 };
 
 } // namespace fuview

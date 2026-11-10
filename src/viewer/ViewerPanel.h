@@ -42,6 +42,7 @@ private:
   void gameData(Viewer &v);
   void recordings(Viewer &v);
   void sounds(Viewer &v);
+  void instructor(Viewer &v);
   void controlSurfaces(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
@@ -60,6 +61,12 @@ private:
   Mixer::VoiceId soundVoice_ = Mixer::kNoVoice;
   float soundRate_ = 1.f;
   bool soundLoop_ = false;
+  // The Instructor tab: language, the clip playing, and whether to go on to
+  // the next when it ends.
+  size_t language_ = 0;
+  uint16_t clip_ = 0;
+  Mixer::VoiceId clipVoice_ = Mixer::kNoVoice;
+  bool playOn_ = false;
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

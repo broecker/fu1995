@@ -1046,6 +1046,46 @@ Bytes voc(const std::vector<std::pair<uint8_t, Bytes>> &blocks) {
   return b;
 }
 
+// A Looking Glass movie with these chunks (type, data), at 11127 Hz.
+Bytes movi(const std::vector<std::pair<uint8_t, Bytes>> &chunks,
+           float seconds = 1.5f) {
+  Bytes b(0x400 + 8 * (chunks.size() + 1), 0);
+  std::memcpy(b.data(), "MOVI", 4);
+  auto put32 = [&](size_t at, uint32_t v) {
+    for (int i = 0; i < 4; ++i) b[at + i] = static_cast<uint8_t>(v >> (8 * i));
+  };
+  put32(4, static_cast<uint32_t>(chunks.size() + 1));
+  put32(8, static_cast<uint32_t>(8 * (chunks.size() + 1)));
+  put32(0x10, static_cast<uint32_t>(seconds * 65536));
+  b[0x20] = 1, b[0x22] = 1;
+  put32(0x24, 11127u << 16);
+  size_t e = 0x400;
+  for (const auto &[type, data] : chunks) {
+    put32(e, 0); // time
+    b[e + 3] = type;
+    put32(e + 4, static_cast<uint32_t>(b.size()));
+    b.insert(b.end(), data.begin(), data.end());
+    e += 8;
+  }
+  put32(e + 4, static_cast<uint32_t>(b.size())); // the end
+  return b;
+}
+
+void testMovi() {
+  Sound s = decodeMovi(movi({{2, {128, 255}}, {1, {9, 9, 9}}, {2, {0}}}));
+  CHECK(s.rate == 11127 && s.channels == 1 &&
+        s.samples == std::vector<int16_t>({0, 127 * 256, -128 * 256}));
+  CHECK(near(moviSeconds(movi({{2, {128}}}, 6.68f)), 6.68f));
+  CHECK(throwsFormatError([] { decodeMovi(movi({{1, {1, 2}}})); })); // silent
+  CHECK(throwsFormatError([] { decodeMovi(Bytes(0x500, 0)); }));
+  Bytes bad = movi({{2, {128, 128}}});
+  bad[0x400 + 4] = 0xff, bad[0x400 + 5] = 0xff; // a chunk past the end
+  CHECK(throwsFormatError([&] { decodeMovi(bad); }));
+  bad = movi({{2, {128}}});
+  bad[4] = 0xff; // more entries than fit
+  CHECK(throwsFormatError([&] { decodeMovi(bad); }));
+}
+
 void testVoc() {
   // 8-bit mono at 1e6 / (256 - 211) = 22222 Hz, continued by block 2.
   Sound s = decodeVoc(voc({{1, {211, 0, 128, 255, 0}}, {2, {64}}}));
@@ -1421,6 +1461,26 @@ void testGameData() {
     std::printf("  %zu sounds, %.0f s, %d in stereo\n", sounds.ids().size(),
                 seconds, stereo);
   }
+
+  // The instructor: 1,571 clips in each language, the same ids, mostly at
+  // 11127 Hz. The header's length matches the decoded one.
+  for (const InstructorLanguage &l : kInstructorLanguages) {
+    const auto path = files.find(l.folder, kInstructorFile);
+    CHECK(path.has_value());
+    if (!path) continue;
+    SoundLibrary voice(ResFile::fromBytes(files.read(*path), *path));
+    CHECK(voice.ids().size() == 1571 && voice.ids().front() == 0x1db0 &&
+          voice.ids().back() == 0x23d2);
+    float seconds = 0;
+    for (uint16_t id : voice.ids()) seconds += voice.seconds(id);
+    for (uint16_t id : {0x1db0, 0x1db3, 0x23d2}) {
+      const auto s = voice.sound(id);
+      CHECK(s->rate == 11127 && s->channels == 1 &&
+            std::abs(s->seconds() - voice.seconds(id)) < 0.05f);
+    }
+    std::printf("  instructor (%s): %zu clips, %.0f min\n", l.name,
+                voice.ids().size(), seconds / 60);
+  }
 }
 
 } // namespace
@@ -1438,6 +1498,7 @@ int main() {
   testYawString();
   testRecording();
   testVoc();
+  testMovi();
   testGameData();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
