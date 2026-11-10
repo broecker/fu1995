@@ -195,6 +195,10 @@ void ViewerPanel::gameData(Viewer &v) {
     instructor(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Lessons")) {
+    lessons(v);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
 }
 
@@ -318,7 +322,7 @@ void ViewerPanel::playClip(Viewer &v, uint16_t id) {
 // The flight instructor's voice: every clip, in each language, with the line
 // it speaks (from FLIGHT.EXE's lesson tables, or found by ear). Clicking a
 // clip plays it and selects its line below; clicking a line plays its clip.
-void ViewerPanel::instructor(Viewer &v) {
+void ViewerPanel::language(Viewer &v) {
   ImGui::SetNextItemWidth(120);
   if (ImGui::BeginCombo("##language", kInstructorLanguages[language_].name)) {
     for (size_t i = 0; i < std::size(kInstructorLanguages); ++i)
@@ -329,6 +333,10 @@ void ViewerPanel::instructor(Viewer &v) {
       }
     ImGui::EndCombo();
   }
+}
+
+void ViewerPanel::instructor(Viewer &v) {
+  language(v);
   const SoundLibrary *lib = nullptr;
   std::string error;
   try {
@@ -438,6 +446,154 @@ void ViewerPanel::instructor(Viewer &v) {
   instructorText(v);
 }
 
+// The Lessons tab: the scripts, in the instructor's language.
+void ViewerPanel::lessons(Viewer &v) {
+  language(v);
+  if (v.mixer) {
+    ImGui::SameLine();
+    if (ImGui::Button("stop")) v.mixer->stop(clipVoice_);
+    ImGui::SameLine();
+    if (const auto now = v.mixer->position(clipVoice_))
+      ImGui::Text("0x%04x: %.1f s", clip_, *now);
+    else
+      ImGui::TextDisabled("click a line to hear it");
+  }
+  lessonScript(v);
+}
+
+// A lesson's script (LESSRES.RES): its steps, and for each "say" step the
+// line it speaks in one of the lesson's three runs. Clicking one plays it.
+void ViewerPanel::lessonScript(Viewer &v) {
+  const LessonLibrary *lessons = nullptr;
+  try {
+    lessons = v.catalog->lessons();
+  } catch (const std::exception &e) {
+    ImGui::TextDisabled("%s", e.what());
+    return;
+  }
+  if (!lessons) {
+    ImGui::TextDisabled("%s not found", LessonLibrary::kFile);
+    return;
+  }
+  const InstructorScript *script = v.catalog->instructorScript();
+  const StringLibrary *text = nullptr;
+  try {
+    text = v.catalog->strings(language_);
+  } catch (const std::exception &) {
+  }
+  auto lessonName = [&](int l) {
+    char buf[64];
+    const std::string name = text ? text->get(kLessonNames, l) : "";
+    std::snprintf(buf, sizeof buf, "%2d %.48s", l, name.c_str());
+    return std::string(buf);
+  };
+  // Lessons with only the demonstration's run (the demos) start there.
+  auto pickRun = [&](int l) {
+    if (script && !script->say(l, 0, 0) &&
+        script->say(l, 0, InstructorScript::kSayRuns - 1))
+      sayRun_ = InstructorScript::kSayRuns - 1;
+  };
+  const int count = static_cast<int>(lessons->lessons().size());
+  lesson_ = std::clamp(lesson_, 0, count - 1);
+  ImGui::SetNextItemWidth(200);
+  if (ImGui::BeginCombo("##lesson", lessonName(lesson_).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    for (int l = 0; l < count; ++l)
+      if (ImGui::Selectable(lessonName(l).c_str(), l == lesson_)) {
+        lesson_ = l;
+        pickRun(l);
+      }
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prevlesson", ImGuiDir_Left) && lesson_ > 0)
+    pickRun(--lesson_);
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##nextlesson", ImGuiDir_Right) && lesson_ + 1 < count)
+    pickRun(++lesson_);
+  ImGui::SameLine();
+  ImGui::RadioButton("student a", &sayRun_, 0);
+  ImGui::SetItemTooltip("The lines the student hears: the game picks a or b "
+                        "by the scores in the lesson.");
+  ImGui::SameLine();
+  ImGui::RadioButton("b", &sayRun_, 1);
+  ImGui::SameLine();
+  ImGui::RadioButton("demo", &sayRun_, 2);
+  ImGui::SetItemTooltip("The lines when the instructor flies.");
+  const LessonScript &ls = lessons->lessons()[lesson_];
+  ImGui::TextDisabled("%zu steps; climbs to %d ft first", ls.segments.size(),
+                      ls.minAltitude);
+
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##script", 5, flags, ImVec2(560, 400))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("#");
+  ImGui::TableSetupColumn("step");
+  ImGui::TableSetupColumn("score");
+  ImGui::TableSetupColumn("clip");
+  ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  for (size_t i = 0; i < ls.segments.size(); ++i) {
+    const LessonSegment &g = ls.segments[i];
+    const bool say = g.type == uint8_t(SegmentType::Say);
+    std::optional<InstructorScript::Spoken> spoken;
+    if (say && script && (!g.demoOnly() || sayRun_ == 2))
+      spoken = script->say(lesson_, g.line(), sayRun_);
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    char label[24];
+    std::snprintf(label, sizeof label, "%2zu", i);
+    if (ImGui::Selectable(label, spoken && spoken->clip == clip_,
+                          ImGuiSelectableFlags_SpanAllColumns) &&
+        spoken)
+      playClip(v, spoken->clip);
+    ImGui::TableNextColumn();
+    ImGui::Text("%2d %s", g.type, segmentName(g.type).c_str());
+    ImGui::TableNextColumn();
+    if (g.score >= 0) ImGui::Text("%d x %.2g", g.score, g.weightValue());
+    ImGui::TableNextColumn();
+    if (spoken) ImGui::Text("%04x", spoken->clip);
+    ImGui::TableNextColumn();
+    switch (SegmentType(g.type)) {
+    case SegmentType::Climb:
+      ImGui::Text("to %d ft", ls.minAltitude);
+      break;
+    case SegmentType::FlyLevel:
+    case SegmentType::Wait:
+      ImGui::Text("%.2g s", g.seconds());
+      break;
+    case SegmentType::DiveForSpeed:
+      ImGui::Text("%d mph", g.param);
+      break;
+    case SegmentType::Say:
+      if (spoken) {
+        const std::string line =
+            text ? text->get(spoken->text.table, spoken->text.line) : "";
+        if (line.empty())
+          ImGui::TextDisabled("0x%03x #%d (no text)", spoken->text.table,
+                              spoken->text.line);
+        else
+          ImGui::TextWrapped("%s", line.c_str());
+      } else if (g.demoOnly() && sayRun_ != 2) {
+        ImGui::TextDisabled("line %d, only in the demo", g.line());
+      } else {
+        ImGui::TextDisabled("line %d, not in this run", g.line());
+      }
+      break;
+    default:
+      if (g.param || g.value || g.option)
+        ImGui::TextDisabled("param %d, value %.4g%s", g.param, g.seconds(),
+                            g.option ? ", option" : "");
+      break;
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndTable();
+}
+
 // The game's text in the same language, to read along: one string table at a
 // time, each line with its clip, if it has one.
 void ViewerPanel::instructorText(Viewer &v) {
@@ -545,8 +701,7 @@ void ViewerPanel::instructorText(Viewer &v) {
 }
 
 void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
-  if (!ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Performance")) return;
   const FrameStats &st = v.renderer.stats();
   ImGui::Text("render %.1f ms   frame %.1f ms (%.0f fps)", renderMs, frameMs,
               frameMs > 0 ? 1000.0 / frameMs : 0.0);
@@ -630,8 +785,7 @@ void ViewerPanel::rendering(Viewer &v) {
 }
 
 void ViewerPanel::camera(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Camera")) return;
   if (replayShown(v)) {
     struct Mode {
       CameraMode mode;
@@ -952,8 +1106,7 @@ void ViewerPanel::recordings(Viewer &v) {
 }
 
 void ViewerPanel::terrain(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Terrain")) return;
   RenderOptions &r = v.settings.render;
   TerrainOptions &t = v.settings.terrain;
   bool rebuild = false;

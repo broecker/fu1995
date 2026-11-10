@@ -12,6 +12,7 @@
 #include "Viewer.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuInstructor.h"
+#include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
@@ -70,6 +71,8 @@ public:
   // Which instructor clip speaks which line, from FLIGHT.EXE; null if it is
   // missing or another build.
   const InstructorScript *instructorScript() const;
+  // The lessons' scripts (LESSRES.RES), likewise; null if missing.
+  const LessonLibrary *lessons() const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
@@ -85,6 +88,7 @@ private:
   mutable std::map<size_t, std::unique_ptr<SoundLibrary>> instructor_;
   mutable std::map<size_t, std::unique_ptr<StringLibrary>> strings_;
   mutable std::optional<std::unique_ptr<InstructorScript>> script_;
+  mutable std::optional<std::unique_ptr<LessonLibrary>> lessons_;
 };
 
 } // namespace fuview
