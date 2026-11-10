@@ -128,6 +128,41 @@ std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
   return s;
 }
 
+EngineMix engineMix(int aircraft, float rpm, float timeScale) {
+  // Per aircraft (Extra, Decathlon, Pitts, Sukhoi). The loops' recording
+  // RPMs (0x138cf0) are the same for all; the band is the middle between
+  // them +-45% for the Extra, +-25% for the others (set up at 0x1c858); the
+  // levels (0x138c90) are out of 127.
+  constexpr float kLowRpm = 400, kHighRpm = 2200;
+  constexpr float kBand[] = {0.45f, 0.25f, 0.25f, 0.25f};
+  constexpr float kLow[] = {50, 100, 110, 65}, kHigh[] = {90, 90, 75, 100};
+  const int a = std::clamp(aircraft, 0, 3);
+  rpm = std::max(rpm, 100.f);
+  timeScale = std::clamp(timeScale, 0.5f, 2.f);
+  EngineMix m;
+  m.lowRate = rpm / kLowRpm * timeScale;
+  // The high loop never plays slower than 0.75 (after the time scale).
+  m.highRate = std::max(rpm / kHighRpm * timeScale, 0.75f);
+  // Across the band, u from 0 to 1: the low loop fades out as 1 - u^2
+  // (0x8696c), the high one in as 1 - (1 - u)^2 (0x86920).
+  const float middle = (kLowRpm + kHighRpm) / 2;
+  const float from = middle * (1 - kBand[a]), to = middle * (1 + kBand[a]);
+  const float u = std::clamp((rpm - from) / (to - from), 0.f, 1.f);
+  m.lowGain = kLow[a] * (1 - u * u) / 127;
+  m.highGain = kHigh[a] * (1 - (1 - u) * (1 - u)) / 127;
+  return m;
+}
+
+WindMix windMix(int aircraft, float speed) {
+  // The game passes the airspeed getter's whole mph (0x4fc44: m/s × 2.232).
+  const float mph = std::abs(speed) * 2.232f;
+  WindMix w;
+  w.gain = std::min(mph / 300, 1.f); // × 127 / 300, out of 127
+  // A rate of 0 leaves the sample at its own rate (0xa8784).
+  if (aircraft == 4) w.rate = 0.8f + mph / 500;
+  return w;
+}
+
 std::string soundName(uint16_t id) {
   static const char *const kAircraft[] = {"Extra 300S", "Bellanca Decathlon",
                                           "Pitts S-2B", "Sukhoi Su-31"};

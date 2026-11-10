@@ -1093,6 +1093,34 @@ void testVoc() {
   CHECK(soundName(kWindSound) == "wind rush" &&
         soundName(0x4db) == "stall horn");
   CHECK(soundName(0x4af).empty() && soundName(0x4e7).empty());
+
+  // The engine loops' cross-fade. Extra: across 715..1885 RPM.
+  EngineMix e = engineMix(0, 400);
+  CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
+  CHECK(near(e.lowGain, 50 / 127.f) && e.highGain == 0);
+  e = engineMix(0, 1300); // halfway: both at 3/4 of their level
+  CHECK(near(e.lowGain, 37.5f / 127) && near(e.highGain, 67.5f / 127));
+  e = engineMix(0, 2200);
+  CHECK(near(e.lowRate, 5.5f) && near(e.highRate, 1));
+  CHECK(e.lowGain == 0 && near(e.highGain, 90 / 127.f));
+  // The others fade over a narrower band, 975..1625.
+  CHECK(near(engineMix(1, 975).lowGain, 100 / 127.f) &&
+        engineMix(1, 975).highGain == 0);
+  CHECK(engineMix(3, 1625).lowGain == 0 &&
+        near(engineMix(3, 1625).highGain, 100 / 127.f));
+  // RPM floor, time scale and its clamp.
+  CHECK(near(engineMix(2, 0).lowRate, 0.25f));
+  CHECK(near(engineMix(2, 800, 2).lowRate, 4) &&
+        near(engineMix(2, 800, 5).lowRate, 4) &&
+        near(engineMix(2, 800, 0.1f).lowRate, 1));
+  // The wind: 300 mph is full volume; only the glider's pitch rises.
+  const float mph = 1 / 2.232f; // in m/s
+  CHECK(near(windMix(0, 150 * mph).gain, 0.5f) &&
+        windMix(0, 150 * mph).rate == 1);
+  CHECK(near(windMix(4, -100 * mph).gain, 1 / 3.f) &&
+        near(windMix(4, 100 * mph).rate, 1));
+  CHECK(windMix(1, 400 * mph).gain == 1 && windMix(4, 0).gain == 0 &&
+        near(windMix(4, 0).rate, 0.8f));
 }
 
 // Optional: the real game, if FU_DATA is set.

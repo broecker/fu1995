@@ -65,6 +65,27 @@ constexpr uint16_t engineSound(int aircraft, EngineSound part) {
 }
 constexpr uint16_t kWindSound = 0x4c0; // the rush of the wind, looped
 
+// How FLIGHT.EXE plays the two engine loops at an RPM (0x1d810): both at
+// once, each pitched by the RPM it was recorded at, their volumes
+// cross-fading over a band around 1300 RPM.
+struct EngineMix {
+  float lowRate = 1, highRate = 1; // playback speed of each loop
+  float lowGain = 0, highGain = 0; // 0..1 (the game's volume / 127)
+};
+// aircraft 0..3; timeScale scales both rates (the game's time compression,
+// clamped to 0.5..2 as the game does). RPM below 100 counts as 100.
+EngineMix engineMix(int aircraft, float rpm, float timeScale = 1.f);
+
+// How FLIGHT.EXE plays the wind (kWindSound, 0x1da5a), for every aircraft:
+// louder with airspeed, full at 300 mph. Only the glider's, which has no
+// engine to cover it, also rises in pitch: 0.8 + mph / 500.
+struct WindMix {
+  float rate = 1;
+  float gain = 0; // 0..1
+};
+// speed: along the nose, in m/s (the airspeed indicator's input).
+WindMix windMix(int aircraft, float speed);
+
 // What a sound is, as far as known (from FLIGHT.EXE or by ear); empty if
 // not known.
 std::string soundName(uint16_t id);
