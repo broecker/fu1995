@@ -429,6 +429,7 @@ its area.
 | `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
 | `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
+| `GENPILE/SUPER.0`…`SUPER.4` | 5 | long, low flights (75 s – 5 min, below 1,600 m) over five of the six areas, in all aircraft but the Grob; their use is **unknown** | `superman.cc`? |
 | `RECORD/SUPER.DMO` | 1 | another format (version byte 2, 6424 bytes) — **unknown** | `superman.cc`? |
 
 **Layout.** An 18-byte header, then blocks of 4008 bytes:

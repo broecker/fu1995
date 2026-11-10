@@ -105,7 +105,7 @@ build/bin/fu_viewer --data FlightU.iso --headless --out extra.png
 # What the panel offers, from the command line.
 build/bin/fu_res models FlightU.iso       # every model
 build/bin/fu_res areas FlightU.iso        # the six areas
-build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, hoop ghosts
+build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, ghosts, ...
 ```
 
 The window has a control panel (Dear ImGui; F1 hides it):

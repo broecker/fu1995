@@ -19,7 +19,7 @@
 //                                   a whole area as one OBJ (+MTL, PNG per
 //                                   tile) and PLY
 //   fu_res recordings DATA          list the flight recordings (RECORD/*,
-//                                   GENPILE/HOOP*.REC)
+//                                   GENPILE/HOOP*.REC, GENPILE/SUPER.n)
 //   fu_res export-track DATA FILE OUT.csv
 //                                   one recording's samples as CSV
 
@@ -337,12 +337,7 @@ int cmdRecordings(const std::string &data) {
   }
   std::printf("file        area         aircraft            time  samples  "
               "range (m)                top (m)\n");
-  std::vector<std::string> paths = files.list("RECORD");
-  for (const std::string &path : files.list("GENPILE")) // hoop ghosts
-    if (path.size() > 4 && (path.compare(path.size() - 4, 4, ".REC") == 0 ||
-                            path.compare(path.size() - 4, 4, ".rec") == 0))
-      paths.push_back(path);
-  for (const std::string &path : paths) {
+  for (const std::string &path : recordingPaths(files)) {
     const std::string name = baseName(path);
     try {
       Recording r = Recording::parse(files.read(path), name);

@@ -1384,6 +1384,22 @@ void testGameData() {
       ++hoops;
     }
   CHECK(hoops == 48);
+  // recordingPaths: all of them, plus the five SUPER flights in GENPILE.
+  int supers = 0, listed = 0;
+  for (const std::string &path : recordingPaths(files)) {
+    ++listed;
+    if (path.find("SUPER.") == std::string::npos &&
+        path.find("super.") == std::string::npos)
+      continue;
+    try {
+      const Recording r = Recording::parse(files.read(path), path);
+      CHECK(r.area < 6 && r.aircraft < 4 && r.samples.size() > 300);
+      ++supers;
+    } catch (const FormatError &) {
+      // SUPER.DMO
+    }
+  }
+  CHECK(supers == 5 && listed == 56 + 48 + 5); // with SUPER.DMO
   for (int s = 0; s < 6; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);

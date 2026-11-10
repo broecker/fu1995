@@ -3,6 +3,7 @@
 #include "fuview/FuModel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include <glm/geometric.hpp>
@@ -196,6 +197,21 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
       area.heightUnit > 0 ? area.heightStep / (3.f * area.heightUnit) : k;
   return {game.x * k - area.columns * area.tileSize * 0.5f, game.z * kz,
           -game.y * k - area.rows * area.tileSize * 0.5f};
+}
+
+std::vector<std::string> recordingPaths(const GameFiles &files) {
+  std::vector<std::string> paths = files.list("RECORD");
+  for (const std::string &path : files.list("GENPILE")) {
+    std::string name = path.substr(path.find_last_of("/\\") + 1);
+    for (char &c : name)
+      c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    const bool ghost = name.size() > 4 && name.ends_with(".REC");
+    // SUPER.0..4: five more flights in the same format, of unknown use.
+    const bool super = name.size() == 7 && name.starts_with("SUPER.") &&
+                       std::isdigit(static_cast<unsigned char>(name[6]));
+    if (ghost || super) paths.push_back(path);
+  }
+  return paths;
 }
 
 } // namespace fuview
