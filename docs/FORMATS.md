@@ -665,12 +665,49 @@ lesson's lines (25–53 each), `0x256` the flight fundamentals demo, `0x226` sho
 ("good!", "establish knife edge"), `0x258` the debriefs ("The first quarter of the turn
 was rough."), `0x25c` coaching with numbers ("rise %d feet", "PERFECT heading!").
 
-**Which clip speaks which line is not known yet.** The first six clips' lengths match the
-first six lines of `0x236` (at about 18 characters a second), then they drift apart: some
-long lines are probably only shown, not spoken, so the game must map them. Candidates:
-the instructor code around `0x4d180`, and `HD/GENPILE/LESSRES.RES` ("Lesson segment data
-for flite"): six 8,960-byte tables (35 lessons × 64 segments × u32) and two of 35 u32s,
-one of which looks like each lesson's segment count (11, 15, 2, 50, 28, …).
+**Which clip speaks which line** (`fuview::InstructorScript`, read from FLIGHT.EXE). There
+is no table of all of them: the lesson code plays a group of lines as a run, clip + n
+with line + n, from pairs of per-lesson tables (35 entries each, 0 where a lesson has
+none): string references (u32, table << 16 | line) and the clip of the run's first line
+(u16). The data object is stored in the file at the address + 0x578A4, the code at the
+address + 0x728A4.
+
+| references | clips | the run |
+|---|---|---|
+| `0x1384b0` | `0x13876c` | the demo's narration (line 0) |
+| `0x138aec` | `0x138aa4` | "now it's your turn" (line 1) |
+| `0x138654` | `0x13899c` | the introduction and its "welcome back"s |
+| `0x13830c`, `0x138398`, `0x138424` | `0x138884`, `0x1388ca`, `0x138910` | tips |
+| `0x138168`, `0x1381f4`, `0x138280` | `0x1387b2`, `0x1387f8`, `0x13883e` | setting up ("Make sure we're at 3,000 feet") |
+| `0x1385c8` | `0x138956` | "review the demo" |
+| `0x1386e0` | `0x138a28` | comments on the score (`0x184ce`: clip + n, reference + n) |
+| `0x138a80` (9) | `0x138a6e` (9) | comments on any maneuver, nine groups of five in `0x25d` |
+
+- No run length is stored. A run goes on until the next run starts, in its table's lines
+  or in the clips, which the game allocated in blocks.
+- **Lesson endings** (`0x18700`–`0x187e0`): by the recent average score, one of three
+  lines from the reference at `0x13853c`. The best two are clips 0x2310 + 2 · lesson + 0
+  and + 1 (0x2310 is an operand at `0x1878a`), so two a lesson whether it has text or
+  not; the third is `0x22ee` + … from the table at `0x1389e2`.
+- **Two runs start from constants in the code** (`mov ecx, clip; mov edx, reference`):
+  the flight fundamentals demo (`0x256` from `0x1e66`, at `0x175be`) and the landing demo
+  (`0x238` from `0x1e30`, at `0x175cd`).
+- **By ear:** `0x1fa5`–`0x1fa8` are `0x257` #0–3 ("Okay, begin the maneuver.", …), and
+  `0x2397`–`0x23a5` are `0x25d` #19–33 ("Happy Birthday!", "Merry Christmas!", "Have a
+  Happy New Year!", then "dive for your airspeed", "level out", "need more altitude").
+- **Coverage:** 1,551 clips have a line. Over those with text, line length and clip
+  length correlate at 0.92, at about 19 characters a second.
+- **Without a line:** `0x1db0`, played for lines with no recording; `0x1e2f`, an easter
+  egg from System Shock; the endings of lessons without text (level game, the landing
+  demo, 32, 34): `0x2314`–`0x2317`, `0x2350`–`0x2351`, `0x2354`–`0x2355`. `0x2315` says
+  "this one's looking good, let's do some turns now"; `0x2351` by ear the words of
+  `0x2353`. Also `0x1fa9`–`0x1fab`, `0x22fb`, `0x2301`, `0x2303`, `0x2356`–`0x2358` and
+  the empty `0x2380`.
+- **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
+  (`0x258`) and the coaching (`0x25c`).
+- `HD/GENPILE/LESSRES.RES` ("Lesson segment data for flite") holds the lessons' scripts:
+  six 8,960-byte tables (35 lessons × 64 segments × u32) and two of 35 u32s, one of which
+  is each lesson's segment count (11, 15, 2, 50, 28, …).
 
 ## Other files
 

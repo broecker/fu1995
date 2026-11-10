@@ -134,8 +134,10 @@ The window has a control panel (Dear ImGui; F1 hides it):
     Needs a sound device; without one the list is still there.
   - *Instructor:* the flight instructor's 1,571 voice clips, in English, French or
     German; click one to play it, *play on* to go on through the next ones. Below,
-    the game's text in the same language (`STRINGS.RES`), one table at a time, to
-    read along: which lesson line each clip speaks is not known yet.
+    the game's text in the same language (`STRINGS.RES`), one table at a time. Clips
+    and lines are linked through FLIGHT.EXE's lesson tables: playing a clip selects
+    its line, clicking a line plays its clip. Clips without a line, and lines
+    without a clip, are marked.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;

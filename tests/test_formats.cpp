@@ -18,6 +18,7 @@
 
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
+#include "fuview/FuInstructor.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
@@ -1496,6 +1497,39 @@ void testGameData() {
       CHECK(accents);
     }
     std::printf("  strings (%s): %zu tables\n", l.name, strings.ids().size());
+  }
+
+  // Which clip speaks which line: from FLIGHT.EXE's lesson tables, checked
+  // against what was heard.
+  if (const auto exe = files.find(InstructorScript::kFile)) {
+    const Bytes code = files.read(*exe);
+    const InstructorScript script = InstructorScript::fromExe(code);
+    auto is = [&](uint16_t clip, uint16_t table, uint16_t line) {
+      const auto c = script.clip(clip);
+      return c.text && c.text->table == table && c.text->line == line;
+    };
+    CHECK(is(0x1e49, 0x239, 0)); // the inverted lesson's demo narration
+    CHECK(is(0x1db9, 0x239, 4) &&
+          is(0x1dbc, 0x239, 7)); // intro, "welcome back"
+    CHECK(is(0x22ee, 0x236, 33) && is(0x22ef, 0x237, 41) &&
+          is(0x22f0, 0x239, 46)); // lesson endings
+    CHECK(is(0x2353, 0x255, 46));
+    CHECK(is(0x1e66, 0x256, 0) && is(0x1e30, 0x238, 0)); // the two demos
+    CHECK(is(0x23a6, 0x25d, 34) && !script.clip(0x23a6).byEar);
+    CHECK(is(0x1fa5, 0x257, 0) && is(0x1fa8, 0x257, 3) &&
+          script.clip(0x1fa5).byEar && !script.clip(0x1fa9).text);
+    CHECK(is(0x2397, 0x25d, 19) && is(0x23a5, 0x25d, 33));
+    CHECK(!script.clip(0x1db0).text && !script.clip(0x1db0).note.empty());
+    CHECK(!script.clip(0x1e2f).text && !script.clip(0x1e2f).note.empty());
+    CHECK(script.clipOf({0x239, 5}) == 0x1dba && !script.clipOf({0x239, 999}));
+    // Each clip at most one line and back.
+    for (const auto &[clip, line] : script.lines())
+      CHECK(script.clipOf(line) == clip);
+    std::printf("  instructor script: %zu clips with a line\n",
+                script.lines().size());
+    Bytes other = code;
+    other.pop_back();
+    CHECK(throwsFormatError([&] { InstructorScript::fromExe(other); }));
   }
 
   // The instructor: 1,571 clips in each language, the same ids, mostly at

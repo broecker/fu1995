@@ -11,6 +11,7 @@
 
 #include "Viewer.h"
 #include "fuview/FuHoops.h"
+#include "fuview/FuInstructor.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
@@ -66,6 +67,9 @@ public:
   const SoundLibrary *instructor(size_t language) const;
   // The game's text in that language (STRINGS.RES), likewise.
   const StringLibrary *strings(size_t language) const;
+  // Which instructor clip speaks which line, from FLIGHT.EXE; null if it is
+  // missing or another build.
+  const InstructorScript *instructorScript() const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
@@ -80,6 +84,7 @@ private:
   mutable std::optional<std::unique_ptr<SoundLibrary>> sounds_;
   mutable std::map<size_t, std::unique_ptr<SoundLibrary>> instructor_;
   mutable std::map<size_t, std::unique_ptr<StringLibrary>> strings_;
+  mutable std::optional<std::unique_ptr<InstructorScript>> script_;
 };
 
 } // namespace fuview

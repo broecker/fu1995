@@ -5,11 +5,13 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <SDL.h>
 
 #include "fuview/FuAudio.h"
+#include "fuview/FuInstructor.h"
 #include "fuview/FuStrings.h"
 
 namespace fuview {
@@ -45,6 +47,8 @@ private:
   void sounds(Viewer &v);
   void instructor(Viewer &v);
   void instructorText(Viewer &v);
+  // Plays an instructor clip and selects its line.
+  void playClip(Viewer &v, uint16_t id);
   void controlSurfaces(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
@@ -70,6 +74,8 @@ private:
   Mixer::VoiceId clipVoice_ = Mixer::kNoVoice;
   bool playOn_ = false;
   uint16_t textTable_ = kFirstLessonLines; // the text shown under the clips
+  std::optional<TextLine> line_;           // the line selected there
+  bool scrollToClip_ = false, scrollToLine_ = false;
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

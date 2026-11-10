@@ -67,6 +67,20 @@ const StringLibrary *GameCatalog::strings(size_t language) const {
   return it->second.get();
 }
 
+const InstructorScript *GameCatalog::instructorScript() const {
+  if (!script_) {
+    script_.emplace();
+    try {
+      if (const auto path = files_.find(InstructorScript::kFile))
+        *script_ = std::make_unique<InstructorScript>(
+            InstructorScript::fromExe(files_.read(*path)));
+    } catch (const std::exception &) {
+      // another build: no links between clips and lines
+    }
+  }
+  return script_->get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }
