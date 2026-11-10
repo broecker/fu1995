@@ -826,7 +826,10 @@ three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` a
 Checked with a loop flown in DOSBox: penalties at nine steps (the checkpoints near the
 45 cap), 515 m low and 1° left gave 100 − 3 · 20.47 = 38.6 for the maneuver, 48 for the
 exit, score 40 ("4.0"), and item 5, the last two checkpoints: "The final quarter of the
-loop had some problems." (0x258 #0x16 + 5).
+loop had some problems." (0x258 #0x16 + 5). A second loop, 39 m low and 2° right, gave
+63 ("6.3"; "Altitude low by 127 ft", "Heading right by 2") and item 4, the third
+quarter; there the climb and the dive steps, which have no score item, had penalties
+too and counted with weight 1.
 
 **What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
 lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and

@@ -1613,6 +1613,17 @@ void testGameData() {
       const LessonGrade g = gradeLesson(lessons.lessons()[6], p, 0, -515, 1);
       CHECK(g.score == 40 && g.debrief == 5 && g.exit == 48 &&
             std::abs(g.items[5] - 8.585) < 0.01);
+      // Another, 39 m low and 2 degrees right ("Score 6.3"): here the climb
+      // and the dive (no score item, weight 1) count too, and the debrief
+      // step's own penalty doesn't.
+      std::vector<double> q(23, 0.0);
+      q[0] = 11.826 + 3.255, q[4] = 22.336 + 28.843 + 11.235,
+      q[6] = 26.082 + 5.375 + 3.239, q[10] = 5.167, q[11] = 1.926,
+      q[13] = 8.911, q[15] = 14.826, q[16] = 11.133, q[17] = 41.228,
+      q[18] = 23.778, q[20] = 23.65, q[21] = 20.208, q[22] = 12.437;
+      const LessonGrade g2 = gradeLesson(lessons.lessons()[6], q, 0, -39, -2);
+      CHECK(g2.score == 63 && g2.debrief == 4 &&
+            std::abs(g2.items[4] - 4.871) < 0.01);
       // Perfect but far off the entry altitude: the exit is the debrief.
       const LessonGrade h = gradeLesson(lessons.lessons()[6], {}, 0, 300, 3);
       CHECK(h.score == 86 && h.debrief == LessonGrade::kAltitude);
