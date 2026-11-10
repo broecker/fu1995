@@ -1,6 +1,7 @@
 #pragma once
 // Dear ImGui control panel for the viewer window: scene selection (objects,
-// terrain areas and flight recordings, one tab each), performance and
+// terrain areas and flight recordings, one tab each; sounds, the instructor
+// and the lessons' scripts), performance and
 // level-of-detail statistics, and the render, camera and terrain settings.
 
 #include <array>
@@ -45,8 +46,11 @@ private:
   void gameData(Viewer &v);
   void recordings(Viewer &v);
   void sounds(Viewer &v);
+  void language(Viewer &v); // the instructor's language, for both tabs
   void instructor(Viewer &v);
   void instructorText(Viewer &v);
+  void lessons(Viewer &v);
+  void lessonScript(Viewer &v);
   // Plays an instructor clip and selects its line.
   void playClip(Viewer &v, uint16_t id);
   void controlSurfaces(Viewer &v);
@@ -76,6 +80,7 @@ private:
   uint16_t textTable_ = kFirstLessonLines; // the text shown under the clips
   std::optional<TextLine> line_;           // the line selected there
   bool scrollToClip_ = false, scrollToLine_ = false;
+  int lesson_ = 0, sayRun_ = 0; // the lesson script shown, and which run
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

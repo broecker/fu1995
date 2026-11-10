@@ -81,6 +81,16 @@ const InstructorScript *GameCatalog::instructorScript() const {
   return script_->get();
 }
 
+const LessonLibrary *GameCatalog::lessons() const {
+  if (!lessons_) {
+    lessons_.emplace();
+    if (const auto path = files_.find(LessonLibrary::kFile))
+      *lessons_ = std::make_unique<LessonLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+  }
+  return lessons_->get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }
