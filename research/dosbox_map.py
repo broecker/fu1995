@@ -126,12 +126,21 @@ PANEL_ITEMS, PANEL_ON, PANEL_SINCE, PANEL_TOTAL, PANEL_NOW = 0x5D0, 0x600, 0x606
 # them at 0x2D1xx..0x2D3xx.
 PANEL_TEXTS, PANEL_SLOT, ITEMS, TEXT_PTR = 0x100, 0xA4, 41, 0x18
 MGR_FAULTS = 0x1223         # item reported, by slot (x 0x100) and step (x 4)
+# The grade (0x4F2A8, 0x4F750; fuview::gradeLesson): three penalties a step, 16.16,
+# and what the debrief computed from them.
+MGR_PENALTIES = (0x1823, 0x1923, 0x1A23)
+MGR_GRADE = [(0x1B4F, 'score (shown / 10)', 1), (0x1B53, 'debrief: score item '
+             '(100 heading, 101 altitude)', 1), (0x1B57, 'its penalty', 65536),
+             (0x1B5B, 'altitude off the entry, m', 1),
+             (0x1B4B, 'heading off the entry, deg (+: left)', 1),
+             (0xC1F, 'extra points off', 1)]
 SLOTS, STEPS = 6, 64
 # The lesson object (esi in the interpreter); per-lesson copies of LESSRES.RES.
 LO_MGR = 0x63
 LO_TYPES, LO_OPTIONS = 0x9F, 0x95F          # bytes, lesson * 64 + step
 LO_VALUES, LO_PARAMS = 0x121F, 0x351F       # dwords, lesson * 0x100 + step * 4
 LO_ALTITUDES, LO_LAST = 0x581F, 0x58AB      # dwords, lesson * 4
+LO_WEIGHTS, LO_SCORES = 0x59C3, 0x7CC3      # dwords, lesson * 0x100 + step * 4
 LO_TIMES = [(0x37, 'step started'), (0x3B, 'now'), (0x3F, 'last prompt'),
             (0x5F, 'waits until'), (0x43, '+0x43'), (0x47, '+0x47'),
             (0x5B, '+0x5B (a rate)'), (0x0A, '+0x0A (an angle)'),
@@ -372,6 +381,16 @@ def lesson(mem):
             if got:
                 print(f'    step {step:2d}: ' + '  '.join(
                     f'{k}: {v} {panel_item(mem, panel, k, v)}' for k, v in got))
+        print('  penalties by step (16.16; +0x1823, +0x1923, +0x1a23):')
+        for step in range(STEPS):
+            p = [mem.linear(mgr + t + 4 * step) or 0 for t in MGR_PENALTIES]
+            if any(p):
+                print(f'    step {step:2d}: ' + '  '.join(f'{v / 65536:8.3f}' for v in p))
+        print('  the grade (valid once the debrief ran):')
+        for off, label, scale in MGR_GRADE:
+            v = mem.linear(mgr + off)
+            if v is not None:
+                print(f'    +{off:#06x} {v / scale:10.3f}  {label}')
         if script is None or mem.linear(script + LO_MGR) != mgr:
             print(f'  lesson object: [+{MGR_SCRIPT:#x}] = {script} does not point back')
             continue
@@ -391,9 +410,11 @@ def lesson(mem):
             o = u8(mem, script + LO_OPTIONS + 64 * number + i)
             v = mem.linear(script + LO_VALUES + 0x100 * number + 4 * i)
             p = mem.linear(script + LO_PARAMS + 0x100 * number + 4 * i)
+            w = mem.linear(script + LO_WEIGHTS + 0x100 * number + 4 * i)
+            k = mem.linear(script + LO_SCORES + 0x100 * number + 4 * i)
             mark = '>' if i == step else ' '
             print(f'   {mark}{i:2d} type {t:2d}  param {p & 0xffffffff:#8x}  '
-                  f'value {v / 65536:9.4f}  option {o}')
+                  f'value {v / 65536:9.4f}  option {o}  score {k} x {w / 65536:.3g}')
 
 
 def show(value, kind):
@@ -464,6 +485,10 @@ def main():
     print(f'world-scale setup found at linear {at:#x} (ours {SIGNATURE_AT:#x})')
     print(f'code: ours + {code_shift:#x}  (object at {CODE_BASE + code_shift:#x})')
     print(f'data: ours + {data_shift:#x}  (object at {DATA_BASE + data_shift:#x})')
+    if (CODE_BASE + code_shift) % 0x1000 or (DATA_BASE + data_shift) % 0x1000:
+        print('warning: the objects are not page-aligned, so the dump probably does '
+              'not start at linear 0 (MEMDUMPBIN with a segment or selector whose '
+              'base is not 0): pass that base as --base (SELINFO shows it)')
     ranges = [] if a.diff else None
     if a.diff and not a.exe:
         raise SystemExit('--diff needs --exe FLIGHT.EXE')

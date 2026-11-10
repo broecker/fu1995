@@ -63,6 +63,11 @@ public:
   };
   std::optional<Spoken> say(int lesson, int line, int run) const;
 
+  // The debrief line about a lesson's score item (LessonGrade::debrief):
+  // 0x258, from the lesson's first (0x139734) plus the item; the heading and
+  // altitude ones are #0 and #1.
+  std::optional<TextLine> debrief(int lesson, int item) const;
+
 private:
   std::map<uint16_t, TextLine> lines_; // clip -> line
   std::map<TextLine, uint16_t> clips_; // line -> clip
@@ -72,6 +77,7 @@ private:
     uint16_t clip = 0; // 0: none
   };
   std::array<std::array<Run, 35>, kSayRuns> sayRuns_{};
+  std::array<uint16_t, 35> debriefs_{}; // 0: none
   void add(uint16_t clip, TextLine line, bool byEar = false);
 };
 

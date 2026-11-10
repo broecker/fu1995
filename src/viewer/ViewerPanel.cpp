@@ -553,7 +553,14 @@ void ViewerPanel::lessonScript(Viewer &v) {
     ImGui::TableNextColumn();
     ImGui::Text("%2d %s", g.type, segmentName(g.type).c_str());
     ImGui::TableNextColumn();
-    if (g.score >= 0) ImGui::Text("%d x %.2g", g.score, g.weightValue());
+    if (g.score >= 0) {
+      ImGui::Text("%d x %.2g", g.score, g.weightValue());
+      const auto d = script ? script->debrief(lesson_, g.score) : std::nullopt;
+      if (d && text)
+        ImGui::SetItemTooltip("Score item %d; its debrief, if it loses the "
+                              "most:\n%s",
+                              g.score, text->get(d->table, d->line).c_str());
+    }
     ImGui::TableNextColumn();
     if (spoken) ImGui::Text("%04x", spoken->clip);
     ImGui::TableNextColumn();

@@ -7,7 +7,9 @@
 // own, an i32 per lesson and segment (lesson * 64 + segment). See
 // docs/FORMATS.md.
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -64,6 +66,36 @@ public:
 private:
   std::vector<LessonScript> lessons_;
 };
+
+// How a lesson is graded at its debrief (FLIGHT.EXE 0x4F2A8, 0x4F750). The
+// checks record up to three penalties a step (the manager's tables at
+// +0x1823, +0x1923 and +0x1A23); each step's sum counts with its weight,
+// and the weighted mean D over the steps before the debrief gives the
+// maneuver's part, 100 - 3 D - extra. The exit's part takes 2 per degree
+// off the entry heading (up to 25) and 1 per 5 m off the entry altitude (up
+// to 250 m). The score is 3/4 of the one and 1/4 of the other.
+struct LessonGrade {
+  static constexpr int kItems = 32;
+  // The debrief when the exit lost more than the maneuver.
+  static constexpr int kHeading = 100, kAltitude = 101;
+
+  int score = 0;       // 0..100; the game shows score / 10 ("4.0")
+  double maneuver = 0; // 0..100
+  double exit = 0;     // 0..100
+  // Per score item: its steps' weighted penalties over the weights' sum.
+  std::array<double, kItems> items{};
+  // What the debrief is about: the item that lost the most (the later one
+  // of equals), kHeading or kAltitude, or -1 for none.
+  int debrief = -1;
+};
+
+// `penalties` per step (the three summed; missing ones count as 0),
+// `extra` the manager's +0xC1F, the altitude off the entry's in metres
+// (+0x1B5B, negative: low) and the heading in degrees (+0x1B4B, positive:
+// left).
+LessonGrade gradeLesson(const LessonScript &lesson,
+                        std::span<const double> penalties, int extra,
+                        double altitude, double heading);
 
 // A short description of a segment type, e.g. "say a line" or, for the
 // checks, "check (loops)".

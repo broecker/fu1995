@@ -1,5 +1,8 @@
 #include "fuview/FuLessons.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace fuview {
 
 namespace {
@@ -51,6 +54,42 @@ LessonLibrary::LessonLibrary(const ResFile &res) {
     }
     lessons_.push_back(std::move(s));
   }
+}
+
+LessonGrade gradeLesson(const LessonScript &lesson,
+                        std::span<const double> penalties, int extra,
+                        double altitude, double heading) {
+  LessonGrade g;
+  // Every step before the debrief counts with its weight, scored or not.
+  double weights = 0, total = 0;
+  const size_t steps = lesson.segments.empty() ? 0 : lesson.segments.size() - 1;
+  for (size_t i = 0; i < steps; ++i) {
+    const LessonSegment &s = lesson.segments[i];
+    const double p =
+        (i < penalties.size() ? penalties[i] : 0.0) * s.weightValue();
+    weights += s.weightValue();
+    total += p;
+    if (s.score >= 0 && s.score < LessonGrade::kItems) g.items[s.score] += p;
+  }
+  if (weights > 0) {
+    total /= weights;
+    for (double &v : g.items) v /= weights;
+  }
+  double worst = 0;
+  for (int k = 0; k < LessonGrade::kItems; ++k)
+    if (g.items[k] != 0 && g.items[k] >= worst) {
+      worst = g.items[k];
+      g.debrief = k;
+    }
+  g.maneuver = std::max(0.0, 100 - 3 * total - extra);
+  const double off = std::min(std::abs(altitude), 250.0) / 5,
+               turn = 2 * std::min(std::abs(heading), 25.0);
+  g.exit = 100 - off - turn;
+  const double maneuver = 0.75 * g.maneuver, exit = 0.25 * g.exit;
+  if (75 - maneuver < 25 - exit)
+    g.debrief = off > turn ? LessonGrade::kAltitude : LessonGrade::kHeading;
+  g.score = static_cast<int>(std::floor(maneuver + exit));
+  return g;
 }
 
 std::string segmentName(uint8_t type) {

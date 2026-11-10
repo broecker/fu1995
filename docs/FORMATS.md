@@ -798,8 +798,35 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   turning and rudder, slot 4 airspeed (#0x26–0x2d), slot 5 throttle and turning; slot 1
   had nothing.
 - What the loop's steps reported, with the error at the top of the loop: climb 17, dive
-  26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12. Slots 1–5 stayed
-  empty: the error didn't show there, at least not by step 15.
+  26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12, the debrief 8
+  ("maneuver done"). Slots 1–5 stayed empty: errors are penalties, not panel items.
+
+**The grade** (`0x4f2a8`, with `0x4f750`; `fuview::gradeLesson`). The checks record up to
+three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` and
+`+0x1a23` (step · 4). At the debrief:
+1. Each step before the debrief (0 … `0x28f` − 1) counts with its weight (`0x291`; the
+   steps without a score item have 1.0 too): its penalty is the three summed × the
+   weight. D is their sum over the sum of the weights; each score item (`0x292`) gets its
+   steps' share the same way.
+2. The maneuver: max(0, 100 − 3 D − `[+0xc1f]`).
+3. The exit, against the entry (`0x58368` compares the altitude with the lesson
+   object's `+0x1e` and takes the heading from `+0x16`; the differences land at
+   `+0x1b4b`, degrees, positive left, and `+0x1b5b`, metres): 100 − 2 · min(|heading|, 25) − min(|altitude|, 250) / 5.
+4. The score (`+0x1b4f`): ¾ of the maneuver + ¼ of the exit, rounded down; shown divided
+   by 10 ("Score 4.0", `0x25d` #2).
+5. The debrief (`+0x1b53`): the score item that lost the most (the later of equals; its
+   share at `+0x1b57`), whose line is `0x258` from the lesson's first (the table at
+   `0x139734`) + the item. If the exit lost more than the maneuver (25 − ¼ exit >
+   75 − ¾ maneuver), it is 101, "Your altitude change caused you to lose points." (#1), if
+   the altitude cost more than the heading, else 100, "Your final heading was off…" (#0).
+6. The exit lines, from `0x25c`: "PERFECT heading!"/"PERFECT altitude!" (#1, #2),
+   "Altitude high/low by %d ft" (#0x10, #0x11; metres × 3.28), "Heading left/right by %d"
+   (#0x12, #0x13).
+
+Checked with a loop flown in DOSBox: penalties at nine steps (the checkpoints near the
+45 cap), 515 m low and 1° left gave 100 − 3 · 20.47 = 38.6 for the maneuver, 48 for the
+exit, score 40 ("4.0"), and item 5, the last two checkpoints: "The final quarter of the
+loop had some problems." (0x258 #0x16 + 5).
 
 **What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
 lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and

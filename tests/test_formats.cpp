@@ -1550,6 +1550,10 @@ void testGameData() {
           says(0, 1, 1, 0x1faf, 0x236, 0x11) &&
           says(0, 0, 2, 0x1fb0, 0x236, 0x12));
     CHECK(says(3, 0, 2, 0x1e30, 0x238, 0) && says(34, 0, 2, 0x1e66, 0x256, 0));
+    CHECK((script.debrief(6, 5) == TextLine{0x258, 0x1b} &&
+           script.debrief(0, 0) == TextLine{0x258, 2} &&
+           script.debrief(6, LessonGrade::kAltitude) == TextLine{0x258, 1} &&
+           !script.debrief(34, 0)));
     CHECK(!script.say(3, 0, 0) && !script.say(2, 0, 2) &&
           !script.say(35, 0, 0) && !script.say(0, 0, 3));
     CHECK(!script.clip(0x1db0).text && !script.clip(0x1db0).note.empty());
@@ -1598,6 +1602,21 @@ void testGameData() {
               uint8_t(SegmentType::DiveForSpeed) &&
           lessons.lessons()[6].segments[4].param == 160);
     CHECK(segmentName(47) == "say a line" && segmentName(200) == "segment 200");
+    // A loop flown in DOSBox: the penalties its checks recorded (from a memory
+    // dump at the debrief), 515 m low and 1 degree left. The game said "Score
+    // 4.0" and "The final quarter of the loop had some problems."
+    {
+      std::vector<double> p(23, 0.0);
+      p[6] = 10.762, p[11] = 13.762, p[13] = 10.69, p[15] = 35.3,
+      p[16] = 21.621, p[17] = 33.628 + 4.4, p[18] = 45 + 2.289, p[20] = 45,
+      p[21] = 12;
+      const LessonGrade g = gradeLesson(lessons.lessons()[6], p, 0, -515, 1);
+      CHECK(g.score == 40 && g.debrief == 5 && g.exit == 48 &&
+            std::abs(g.items[5] - 8.585) < 0.01);
+      // Perfect but far off the entry altitude: the exit is the debrief.
+      const LessonGrade h = gradeLesson(lessons.lessons()[6], {}, 0, 300, 3);
+      CHECK(h.score == 86 && h.debrief == LessonGrade::kAltitude);
+    }
     std::printf("  lessons: %d segments, %d lines said\n", segments, say);
   }
 
