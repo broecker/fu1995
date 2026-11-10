@@ -45,8 +45,10 @@ Status:
     ghosts (`RECORD/*`, `GENPILE/HOOP*.REC`) decode: time, position, orientation,
     velocity, controls and RPM. The viewer replays them with the aircraft flying over
     its area, moving its control surfaces as recorded.
-  - **Sound effects:** the 55 sounds in `SOUNDFX.RES` (Creative Voice files) decode;
-    the viewer lists and plays them through its own small mixer.
+  - **Sound:** the 55 effects in `SOUNDFX.RES` (Creative Voice files) and the
+    instructor's 1,571 voice clips in three languages (`AUDINSTR.RES`, Looking Glass
+    movies holding only sound) decode; the viewer plays them through its own small
+    mixer, and replays get the engine and the wind as the game plays them.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
@@ -130,6 +132,12 @@ The window has a control panel (Dear ImGui; F1 hides it):
   - *Sounds:* every sound effect, with what it is as far as known; click one to play
     it. Volume, pitch (the game pitches its engine loops by RPM), loop and stop.
     Needs a sound device; without one the list is still there.
+  - *Instructor:* the flight instructor's 1,571 voice clips, in English, French or
+    German; click one to play it, *play on* to go on through the next ones. Below,
+    the game's text in the same language (`STRINGS.RES`), one table at a time. Clips
+    and lines are linked through FLIGHT.EXE's lesson tables: playing a clip selects
+    its line, clicking a line plays its clip. Clips without a line, and lines
+    without a clip, are marked.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;

@@ -1,0 +1,186 @@
+#include "fuview/FuInstructor.h"
+
+#include <algorithm>
+#include <iterator>
+#include <set>
+
+namespace fuview {
+
+namespace {
+
+// The build on the CD. Its data object is stored at the address + 0x578A4,
+// its code at the address + 0x728A4 (research/le_load.py maps both).
+constexpr size_t kExeSize = 2358231;
+constexpr uint32_t kDataToFile = 0x578a4, kCodeToFile = 0x728a4;
+constexpr int kLessons = 35;
+constexpr uint16_t kFirstClip = 0x1db0, kLastClip = 0x23d2;
+
+// Per-lesson tables used in pairs (0x17b00..0x18900): string references
+// (u32: table << 16 | line) and the clip of each first line (u16), 0 where a
+// lesson has none.
+struct TablePair {
+  uint32_t refs, clips;
+};
+constexpr TablePair kLessonRuns[] = {
+    {0x1384b0, 0x13876c}, // the demo's narration (line 0)
+    {0x138aec, 0x138aa4}, // "now it's your turn" (line 1)
+    {0x138654, 0x13899c}, // the introduction and its "welcome back"s
+    {0x13830c, 0x138884}, // tips
+    {0x138398, 0x1388ca}, {0x138424, 0x138910},
+    {0x138168, 0x1387b2}, // setting up ("Make sure we're at 3,000 feet")
+    {0x1381f4, 0x1387f8}, {0x138280, 0x13883e},
+    {0x1385c8, 0x138956}, // "review the demo"
+    {0x1386e0, 0x138a28}, // comments on the score
+};
+// The end of a lesson (0x18700..0x187e0): by grade, one of three lines from
+// the reference at 0x13853c. The best two are clips base + 2 * lesson + 0
+// and + 1, the base an operand at 0x1878A; the third is in a table of its own.
+constexpr uint32_t kEndRefs = 0x13853c, kEndBase = 0x1878a,
+                   kEndThird = 0x1389e2;
+// Comments on any maneuver (0x18500..0x18580): nine groups of five, the
+// references at 0x138A80, their clips at 0x138A6E.
+constexpr uint32_t kGroupRefs = 0x138a80, kGroupClips = 0x138a6e;
+constexpr int kGroups = 9;
+// Runs started by constants in the code (0x175BE, 0x175CD): mov ecx, clip;
+// mov edx, reference. The flight fundamentals demo and the landing demo.
+constexpr uint32_t kCodeRuns[] = {0x175be, 0x175cd};
+
+uint32_t dataU32(ByteView exe, uint32_t address) {
+  return readU32(exe, address + kDataToFile);
+}
+uint16_t dataU16(ByteView exe, uint32_t address) {
+  return readU16(exe, address + kDataToFile);
+}
+
+struct Start {
+  TextLine line;
+  uint16_t clip = 0;
+  int maxRun = 0x10000; // lines
+  bool byEar = false;
+};
+
+TextLine fromRef(uint32_t ref) {
+  return {static_cast<uint16_t>(ref >> 16), static_cast<uint16_t>(ref)};
+}
+
+bool isText(uint32_t ref) {
+  const uint32_t table = ref >> 16;
+  return table >= 0x200 && table < 0x300; // STRINGS.RES: 0x226..0x25e
+}
+
+} // namespace
+
+void InstructorScript::add(uint16_t clip, TextLine line, bool byEar) {
+  if (lines_.count(clip) || clips_.count(line)) return; // first one wins
+  lines_[clip] = line;
+  clips_[line] = clip;
+  if (byEar) byEar_[clip] = true;
+}
+
+InstructorScript InstructorScript::fromExe(ByteView exe) {
+  if (exe.size() != kExeSize || exe.size() < 2 || exe[0] != 'M' ||
+      exe[1] != 'Z')
+    throw FormatError("FLIGHT.EXE: not the build the lesson tables are for");
+  std::vector<Start> starts;
+  auto clipOk = [](uint32_t c) { return c >= kFirstClip && c <= kLastClip; };
+  auto start = [&](uint32_t ref, uint32_t clip, int maxRun = 0x10000,
+                   bool byEar = false) {
+    if (!ref && !clip) return;
+    if (!isText(ref) || !clipOk(clip))
+      throw FormatError("FLIGHT.EXE: unexpected lesson table entry");
+    starts.push_back(
+        {fromRef(ref), static_cast<uint16_t>(clip), maxRun, byEar});
+  };
+
+  for (const TablePair &p : kLessonRuns)
+    for (int l = 0; l < kLessons; ++l) {
+      const uint32_t ref = dataU32(exe, p.refs + 4 * l);
+      const uint16_t clip = dataU16(exe, p.clips + 2 * l);
+      if (ref && clip) start(ref, clip);
+    }
+  const uint32_t endBase = readU32(exe, kEndBase + kCodeToFile);
+  if (!clipOk(endBase) || !clipOk(endBase + 2 * kLessons - 1))
+    throw FormatError("FLIGHT.EXE: unexpected lesson ending clips");
+  for (int l = 0; l < kLessons; ++l) {
+    const uint32_t ref = dataU32(exe, kEndRefs + 4 * l);
+    if (!ref) continue;
+    start(ref, endBase + 2 * l, 1);
+    start(ref + 1, endBase + 2 * l + 1, 1);
+    if (const uint16_t third = dataU16(exe, kEndThird + 2 * l))
+      start(ref + 2, third, 1);
+  }
+  for (int g = 0; g < kGroups; ++g)
+    start(dataU32(exe, kGroupRefs + 4 * g), dataU16(exe, kGroupClips + 2 * g));
+  for (uint32_t at : kCodeRuns) {
+    const size_t o = at + kCodeToFile;
+    if (o + 10 > exe.size() || exe[o] != 0xb9 || exe[o + 5] != 0xba)
+      throw FormatError("FLIGHT.EXE: unexpected demo code");
+    start(readU32(exe, o + 6), readU32(exe, o + 1));
+  }
+  // Identified by ear: the "begin" calls and the run of the score comments'
+  // table (0x25d) that starts with "Happy Birthday!".
+  start(0x2570000, 0x1fa5, 4, true);
+  start(0x25d0013, 0x2397, 0x10000, true);
+
+  // A run goes on until the next run starts: in its table's lines, or in the
+  // clips (which the game allocated in blocks); the ending's clips are two a
+  // lesson whether or not it has text.
+  std::set<uint16_t> clipStarts;
+  std::map<uint16_t, std::set<uint16_t>> lineStarts; // by table
+  for (const Start &s : starts) {
+    clipStarts.insert(s.clip);
+    lineStarts[s.line.table].insert(s.line.line);
+  }
+  for (int i = 0; i < 2 * kLessons; ++i)
+    clipStarts.insert(static_cast<uint16_t>(endBase + i));
+  clipStarts.insert(kLastClip + 1);
+  // Exe tables first, so they win over what was heard.
+  std::stable_sort(
+      starts.begin(), starts.end(),
+      [](const Start &a, const Start &b) { return a.byEar < b.byEar; });
+  InstructorScript script;
+  for (const Start &s : starts) {
+    const auto nextClip = clipStarts.upper_bound(s.clip);
+    const auto &ls = lineStarts[s.line.table];
+    const auto nextLine = ls.upper_bound(s.line.line);
+    int run = std::min<int>(s.maxRun, *nextClip - s.clip);
+    if (nextLine != ls.end()) run = std::min<int>(run, *nextLine - s.line.line);
+    for (int n = 0; n < run; ++n)
+      script.add(static_cast<uint16_t>(s.clip + n),
+                 {s.line.table, static_cast<uint16_t>(s.line.line + n)},
+                 s.byEar);
+  }
+  return script;
+}
+
+InstructorClip InstructorScript::clip(uint16_t id) const {
+  InstructorClip c;
+  if (auto it = lines_.find(id); it != lines_.end()) c.text = it->second;
+  c.byEar = byEar_.count(id) > 0;
+  switch (id) {
+  case 0x1db0:
+    c.note = "played for lines that have no recording";
+    break;
+  case 0x1e2f:
+    c.note = "an easter egg from System Shock";
+    break;
+  case 0x2351:
+    c.note = "by ear the words of 0x2353";
+    break;
+  default:
+    // The ending clips of lessons without text (level game, the landing
+    // demo, 32, 34): 0x2315 says "this one's looking good, let's do some
+    // turns now".
+    if (id >= 0x2310 && id < 0x2310 + 2 * kLessons && !c.text)
+      c.note = "a lesson ending without text";
+    break;
+  }
+  return c;
+}
+
+std::optional<uint16_t> InstructorScript::clipOf(TextLine line) const {
+  if (auto it = clips_.find(line); it != clips_.end()) return it->second;
+  return std::nullopt;
+}
+
+} // namespace fuview

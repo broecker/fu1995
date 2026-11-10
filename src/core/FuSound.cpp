@@ -112,6 +112,47 @@ Sound decodeVoc(ByteView d) {
   return s;
 }
 
+namespace {
+
+constexpr size_t kMoviIndex = 0x400; // after the header (and its palette)
+
+bool isMovi(ByteView d) {
+  return d.size() >= 4 && std::memcmp(d.data(), "MOVI", 4) == 0;
+}
+
+} // namespace
+
+float moviSeconds(ByteView d) {
+  if (!isMovi(d) || d.size() < kMoviIndex)
+    throw FormatError("not a Looking Glass movie");
+  return readI32(d, 0x10) / 65536.f;
+}
+
+Sound decodeMovi(ByteView d) {
+  if (!isMovi(d) || d.size() < kMoviIndex)
+    throw FormatError("not a Looking Glass movie");
+  const uint32_t entries = readU32(d, 4);
+  const uint32_t rate = readU32(d, 0x24) >> 16;
+  const int channels = readU16(d, 0x20);
+  if (rate < 1000 || rate > 192000 || channels < 1 || channels > 2)
+    throw FormatError("MOVI: bad sound format");
+  if (entries > (d.size() - kMoviIndex) / 8)
+    throw FormatError("MOVI: index past the end");
+  Sound s;
+  s.rate = static_cast<int>(rate);
+  s.channels = channels;
+  for (uint32_t i = 0; i + 1 < entries; ++i) {
+    const size_t e = kMoviIndex + 8 * i;
+    if ((d[e + 3] & 0x7f) != 2) continue; // not sound
+    const uint32_t from = readU32(d, e + 4), to = readU32(d, e + 12);
+    if (to < from) throw FormatError("MOVI: chunks out of order");
+    append8(s, subspan(d, from, to - from));
+  }
+  if (s.samples.empty()) throw FormatError("MOVI: no sound");
+  s.samples.resize(s.samples.size() / channels * channels);
+  return s;
+}
+
 SoundLibrary::SoundLibrary(ResFile res) : res_(std::move(res)) {
   for (const ResEntry &e : res_.entries()) ids_.push_back(e.id);
   std::sort(ids_.begin(), ids_.end());
@@ -123,9 +164,20 @@ std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
   if (!e)
     throw FormatError(res_.name() + ": no sound " + std::to_string(id));
   const Bytes data = res_.load(*e);
-  auto s = std::make_shared<const Sound>(decodeVoc(data));
+  auto s = std::make_shared<const Sound>(isMovi(data) ? decodeMovi(data)
+                                                      : decodeVoc(data));
   cache_[id] = s;
   return s;
+}
+
+float SoundLibrary::seconds(uint16_t id) const {
+  if (auto it = seconds_.find(id); it != seconds_.end()) return it->second;
+  if (auto it = cache_.find(id); it != cache_.end())
+    return seconds_[id] = it->second->seconds();
+  const ResEntry *e = res_.find(id);
+  if (!e) throw FormatError(res_.name() + ": no sound " + std::to_string(id));
+  const Bytes data = res_.load(*e);
+  return seconds_[id] = isMovi(data) ? moviSeconds(data) : sound(id)->seconds();
 }
 
 EngineMix engineMix(int aircraft, float rpm, float timeScale) {

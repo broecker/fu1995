@@ -191,6 +191,10 @@ void ViewerPanel::gameData(Viewer &v) {
     sounds(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Instructor")) {
+    instructor(v);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
 }
 
@@ -285,6 +289,257 @@ void ViewerPanel::sounds(Viewer &v) {
     ImGui::TableNextColumn();
     ImGui::Text("%.1f%s", s->rate / 1000.f, s->channels == 2 ? " st" : "");
     if (s->channels == 2) ImGui::SetItemTooltip("stereo");
+  }
+  ImGui::EndTable();
+}
+
+void ViewerPanel::playClip(Viewer &v, uint16_t id) {
+  clip_ = id;
+  scrollToClip_ = true;
+  line_.reset();
+  if (const InstructorScript *script = v.catalog->instructorScript()) {
+    if (const auto text = script->clip(id).text) {
+      line_ = text;
+      textTable_ = text->table;
+      scrollToLine_ = true;
+    }
+  }
+  if (!v.mixer) return;
+  v.mixer->stop(clipVoice_);
+  clipVoice_ = Mixer::kNoVoice;
+  try {
+    if (const SoundLibrary *lib = v.catalog->instructor(language_))
+      clipVoice_ = v.mixer->play(lib->sound(id));
+  } catch (const std::exception &e) {
+    status_ = e.what();
+  }
+}
+
+// The flight instructor's voice: every clip, in each language, with the line
+// it speaks (from FLIGHT.EXE's lesson tables, or found by ear). Clicking a
+// clip plays it and selects its line below; clicking a line plays its clip.
+void ViewerPanel::instructor(Viewer &v) {
+  ImGui::SetNextItemWidth(120);
+  if (ImGui::BeginCombo("##language", kInstructorLanguages[language_].name)) {
+    for (size_t i = 0; i < std::size(kInstructorLanguages); ++i)
+      if (ImGui::Selectable(kInstructorLanguages[i].name, i == language_) &&
+          i != language_) {
+        if (v.mixer) v.mixer->stop(clipVoice_);
+        language_ = i;
+      }
+    ImGui::EndCombo();
+  }
+  const SoundLibrary *lib = nullptr;
+  std::string error;
+  try {
+    lib = v.catalog->instructor(language_);
+  } catch (const std::exception &e) {
+    error = e.what();
+  }
+  if (!lib) {
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", error.empty() ? "not found" : error.c_str());
+    return;
+  }
+  const InstructorScript *script = v.catalog->instructorScript();
+  Mixer *mixer = v.mixer.get();
+  if (mixer) {
+    ImGui::SameLine();
+    float volume = mixer->masterGain();
+    ImGui::SetNextItemWidth(120);
+    if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
+      mixer->setMasterGain(volume);
+    ImGui::SameLine();
+    ImGui::Checkbox("play on", &playOn_);
+    ImGui::SetItemTooltip("When a clip ends, play the next one.");
+    ImGui::SameLine();
+    if (ImGui::Button("stop")) {
+      mixer->stop(clipVoice_);
+      playOn_ = false;
+    }
+    const auto &ids = lib->ids();
+    if (!mixer->playing(clipVoice_) && playOn_ &&
+        clipVoice_ != Mixer::kNoVoice) {
+      // The clip has ended: on to the next.
+      const auto next = std::upper_bound(ids.begin(), ids.end(), clip_);
+      if (next != ids.end())
+        playClip(v, *next);
+      else
+        playOn_ = false;
+    }
+    if (const auto now = mixer->position(clipVoice_))
+      ImGui::Text("0x%04x (clip %d): %.1f / %.1f s", clip_, clip_ - 0x1db0,
+                  *now, lib->seconds(clip_));
+    else
+      ImGui::TextDisabled("click a clip or a line to play it");
+  } else {
+    ImGui::TextDisabled("no sound device: just the lists");
+  }
+  if (!script)
+    ImGui::TextDisabled("%s not found (or another build): clips and lines "
+                        "are not linked",
+                        InstructorScript::kFile);
+
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##clips", 3, flags, ImVec2(0, 260))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("clip");
+  ImGui::TableSetupColumn("length");
+  ImGui::TableSetupColumn("line", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  const auto &ids = lib->ids();
+  // Only the rows on screen: their lengths come from each clip's header.
+  ImGuiListClipper clipper;
+  clipper.Begin(static_cast<int>(ids.size()));
+  const bool scroll = scrollToClip_;
+  if (scroll) {
+    const auto it = std::lower_bound(ids.begin(), ids.end(), clip_);
+    clipper.IncludeItemByIndex(static_cast<int>(it - ids.begin()));
+    scrollToClip_ = false;
+  }
+  const ImVec4 missing(1.f, 0.6f, 0.3f, 1.f);
+  while (clipper.Step())
+    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+      const uint16_t id = ids[row];
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      char label[32];
+      std::snprintf(label, sizeof label, "%04x %4d", id, id - 0x1db0);
+      if (ImGui::Selectable(label, id == clip_,
+                            ImGuiSelectableFlags_SpanAllColumns))
+        playClip(v, id);
+      if (id == clip_ && scroll) ImGui::SetScrollHereY(0.3f);
+      ImGui::TableNextColumn();
+      float seconds = -1;
+      try {
+        seconds = lib->seconds(id);
+      } catch (const std::exception &) {
+      }
+      if (seconds < 0)
+        ImGui::TextDisabled("?");
+      else
+        ImGui::Text("%.1f s", seconds);
+      ImGui::TableNextColumn();
+      const InstructorClip c = script ? script->clip(id) : InstructorClip{};
+      if (c.text)
+        ImGui::Text("0x%03x #%d%s", c.text->table, c.text->line,
+                    c.byEar ? "  (by ear)" : "");
+      if (!c.note.empty()) {
+        if (c.text) ImGui::SameLine();
+        ImGui::TextDisabled("%s", c.note.c_str());
+      } else if (!c.text && script) {
+        ImGui::TextColored(missing,
+                           seconds == 0 ? "empty, no line" : "no line found");
+      }
+    }
+  ImGui::EndTable();
+  instructorText(v);
+}
+
+// The game's text in the same language, to read along: one string table at a
+// time, each line with its clip, if it has one.
+void ViewerPanel::instructorText(Viewer &v) {
+  const StringLibrary *text = nullptr;
+  try {
+    text = v.catalog->strings(language_);
+  } catch (const std::exception &) {
+  }
+  if (!text || text->ids().empty()) {
+    ImGui::TextDisabled("%s not found", StringLibrary::kFile);
+    return;
+  }
+  const InstructorScript *script = v.catalog->instructorScript();
+  // A table's label: what it is, if known, else its first line.
+  auto label = [&](uint16_t id) {
+    std::string what;
+    if (id >= kFirstLessonLines && id <= kLastLessonLines) {
+      what = "lesson table " + std::to_string(id - kFirstLessonLines + 1);
+    } else if (id == kLessonNames) {
+      what = "lesson names";
+    } else if (id == kFundamentalsDemo) {
+      what = "fundamentals demo";
+    } else if (id == kInstructorCalls) {
+      what = "instructor calls";
+    } else if (id == kDebriefs) {
+      what = "debriefs";
+    } else {
+      try {
+        what = text->table(id).empty() ? "" : text->table(id).front();
+      } catch (const std::exception &) {
+      }
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "0x%04x %.70s", id, what.c_str());
+    return std::string(buf);
+  };
+  ImGui::SeparatorText("Text");
+  if (!std::binary_search(text->ids().begin(), text->ids().end(), textTable_))
+    textTable_ = text->ids().front();
+  ImGui::SetNextItemWidth(280);
+  if (ImGui::BeginCombo("##table", label(textTable_).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    for (uint16_t id : text->ids())
+      if (ImGui::Selectable(label(id).c_str(), id == textTable_))
+        textTable_ = id;
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prevtable", ImGuiDir_Left)) {
+    const auto it =
+        std::lower_bound(text->ids().begin(), text->ids().end(), textTable_);
+    if (it != text->ids().begin()) textTable_ = *(it - 1);
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##nexttable", ImGuiDir_Right)) {
+    const auto it =
+        std::upper_bound(text->ids().begin(), text->ids().end(), textTable_);
+    if (it != text->ids().end()) textTable_ = *it;
+  }
+  std::vector<std::string> lines;
+  try {
+    lines = text->table(textTable_);
+  } catch (const std::exception &e) {
+    ImGui::TextDisabled("%s", e.what());
+    return;
+  }
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##lines", 3, flags, ImVec2(0, 260))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("#");
+  ImGui::TableSetupColumn("clip");
+  ImGui::TableSetupColumn("line", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  const bool scroll = scrollToLine_;
+  scrollToLine_ = false;
+  const ImVec4 missing(1.f, 0.6f, 0.3f, 1.f);
+  for (size_t i = 0; i < lines.size(); ++i) {
+    const TextLine here{textTable_, static_cast<uint16_t>(i)};
+    const auto clip = script ? script->clipOf(here) : std::nullopt;
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    char label[24];
+    std::snprintf(label, sizeof label, "%2zu", i);
+    const bool selected = line_ && *line_ == here;
+    if (ImGui::Selectable(label, selected,
+                          ImGuiSelectableFlags_SpanAllColumns)) {
+      line_ = here;
+      if (clip) playClip(v, *clip);
+    }
+    if (selected && scroll) ImGui::SetScrollHereY(0.3f);
+    ImGui::TableNextColumn();
+    if (clip)
+      ImGui::Text("%04x", *clip);
+    else if (script && !lines[i].empty())
+      ImGui::TextColored(missing, "none");
+    ImGui::TableNextColumn();
+    if (lines[i].empty())
+      ImGui::TextDisabled("(empty)");
+    else
+      ImGui::TextWrapped("%s", lines[i].c_str());
   }
   ImGui::EndTable();
 }

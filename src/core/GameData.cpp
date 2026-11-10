@@ -25,6 +25,7 @@ std::string baseName(const std::string &path) {
 
 GameFiles::GameFiles(const std::string &path) : source_(path) {
   auto add = [&](const std::string &p) {
+    paths_.push_back(p);
     const std::string key = upper(baseName(p));
     auto it = byName_.find(key);
     if (it == byName_.end() || p.size() < it->second.size()) byName_[key] = p;
@@ -52,6 +53,19 @@ std::optional<std::string> GameFiles::find(const std::string &name) const {
   auto it = byName_.find(upper(name));
   if (it == byName_.end()) return std::nullopt;
   return it->second;
+}
+
+std::optional<std::string> GameFiles::find(const std::string &folder,
+                                           const std::string &name) const {
+  const std::string wantDir = upper(folder), wantName = upper(name);
+  for (const std::string &p : paths_) {
+    if (upper(baseName(p)) != wantName) continue;
+    const auto slash = p.find_last_of("/\\");
+    if (slash != std::string::npos &&
+        upper(baseName(p.substr(0, slash))) == wantDir)
+      return p;
+  }
+  return std::nullopt;
 }
 
 Bytes GameFiles::read(const std::string &path) const {

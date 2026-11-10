@@ -39,6 +39,48 @@ const SoundLibrary *GameCatalog::sounds() const {
   return sounds_->get();
 }
 
+const SoundLibrary *GameCatalog::instructor(size_t language) const {
+  if (language >= std::size(kInstructorLanguages)) return nullptr;
+  auto it = instructor_.find(language);
+  if (it == instructor_.end()) {
+    std::unique_ptr<SoundLibrary> lib;
+    if (const auto path =
+            files_.find(kInstructorLanguages[language].folder, kInstructorFile))
+      lib = std::make_unique<SoundLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+    it = instructor_.emplace(language, std::move(lib)).first;
+  }
+  return it->second.get();
+}
+
+const StringLibrary *GameCatalog::strings(size_t language) const {
+  if (language >= std::size(kInstructorLanguages)) return nullptr;
+  auto it = strings_.find(language);
+  if (it == strings_.end()) {
+    std::unique_ptr<StringLibrary> lib;
+    if (const auto path = files_.find(kInstructorLanguages[language].folder,
+                                      StringLibrary::kFile))
+      lib = std::make_unique<StringLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+    it = strings_.emplace(language, std::move(lib)).first;
+  }
+  return it->second.get();
+}
+
+const InstructorScript *GameCatalog::instructorScript() const {
+  if (!script_) {
+    script_.emplace();
+    try {
+      if (const auto path = files_.find(InstructorScript::kFile))
+        *script_ = std::make_unique<InstructorScript>(
+            InstructorScript::fromExe(files_.read(*path)));
+    } catch (const std::exception &) {
+      // another build: no links between clips and lines
+    }
+  }
+  return script_->get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }

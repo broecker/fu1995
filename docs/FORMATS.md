@@ -628,6 +628,87 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   `0x4c4`, `0x4c5`.
 - `FBOSOUND.RES` (the hangar) is not yet looked at.
 
+## Instructor's voice: `CDROM/xxxPILE/AUDINSTR.RES` — format known
+
+One file per language, `ENGPILE`, `FRNPILE` and `GERPILE` (51, 64 and 60 MB), each with
+the same 1,571 resources `0x1db0`–`0x23d2`: 73, 95 and 85 minutes of speech. FLIGHT.EXE
+opens the file in `instruct.cc` (`0x4d217`). `fuview::decodeMovi` reads them; the
+viewer's *Instructor* tab plays them.
+
+Every resource is a **Looking Glass movie** (`MOVI`, the container System Shock used)
+holding only sound:
+
+| offset | size | |
+|---|---|---|
+| 0x00 | 4 | `MOVI` |
+| 0x04 | u32 | index entries, the last one marking the end |
+| 0x08 | u32 | index size in bytes (8 per entry) |
+| 0x0C | u32 | data size (the file minus 0x400 minus the index) |
+| 0x10 | fix 16.16 | length in seconds |
+| 0x18 | u16 × 2 | frame width and height: 0, no picture |
+| 0x20 | u16 | sound channels: 1 |
+| 0x22 | u16 | 1 (8-bit samples, presumably) |
+| 0x24 | fix 16.16 | sample rate: 11,127 Hz (two clips at 22,254) |
+| 0x400 | 8 × n | index: u24 time (16.16, so whole seconds in the high byte), u8 chunk type, u32 offset |
+
+The chunks follow the index; each runs to the next entry's offset. All are type 2, sound:
+4,096 bytes (0.37 s) of 8-bit unsigned PCM, but the last; type 0 is the end.
+
+`0x1db0` is played for a line that has no recording (identified by ear).
+
+**Transcripts** are in `HD/ENGPILE/STRINGS.RES` (and `FRNPILE`, `GERPILE`), read by
+`fuview::StringLibrary` (`FuStrings.h`): 58 string tables, each a compound resource
+(type 1) with one null-terminated string per item, in code page 437 (French `0x82` é,
+German `0x81` ü). Among them: `0x22a` the 35 lesson names (level, rudder turn, level game, landing demo,
+inverted, two point roll, loop, immelman, split s, slow roll, …), `0x236`–`0x255` each
+lesson's lines (25–53 each), `0x256` the flight fundamentals demo, `0x226` short calls
+("good!", "establish knife edge"), `0x258` the debriefs ("The first quarter of the turn
+was rough."), `0x25c` coaching with numbers ("rise %d feet", "PERFECT heading!").
+
+**Which clip speaks which line** (`fuview::InstructorScript`, read from FLIGHT.EXE). There
+is no table of all of them: the lesson code plays a group of lines as a run, clip + n
+with line + n, from pairs of per-lesson tables (35 entries each, 0 where a lesson has
+none): string references (u32, table << 16 | line) and the clip of the run's first line
+(u16). The data object is stored in the file at the address + 0x578A4, the code at the
+address + 0x728A4.
+
+| references | clips | the run |
+|---|---|---|
+| `0x1384b0` | `0x13876c` | the demo's narration (line 0) |
+| `0x138aec` | `0x138aa4` | "now it's your turn" (line 1) |
+| `0x138654` | `0x13899c` | the introduction and its "welcome back"s |
+| `0x13830c`, `0x138398`, `0x138424` | `0x138884`, `0x1388ca`, `0x138910` | tips |
+| `0x138168`, `0x1381f4`, `0x138280` | `0x1387b2`, `0x1387f8`, `0x13883e` | setting up ("Make sure we're at 3,000 feet") |
+| `0x1385c8` | `0x138956` | "review the demo" |
+| `0x1386e0` | `0x138a28` | comments on the score (`0x184ce`: clip + n, reference + n) |
+| `0x138a80` (9) | `0x138a6e` (9) | comments on any maneuver, nine groups of five in `0x25d` |
+
+- No run length is stored. A run goes on until the next run starts, in its table's lines
+  or in the clips, which the game allocated in blocks.
+- **Lesson endings** (`0x18700`–`0x187e0`): by the recent average score, one of three
+  lines from the reference at `0x13853c`. The best two are clips 0x2310 + 2 · lesson + 0
+  and + 1 (0x2310 is an operand at `0x1878a`), so two a lesson whether it has text or
+  not; the third is `0x22ee` + … from the table at `0x1389e2`.
+- **Two runs start from constants in the code** (`mov ecx, clip; mov edx, reference`):
+  the flight fundamentals demo (`0x256` from `0x1e66`, at `0x175be`) and the landing demo
+  (`0x238` from `0x1e30`, at `0x175cd`).
+- **By ear:** `0x1fa5`–`0x1fa8` are `0x257` #0–3 ("Okay, begin the maneuver.", …), and
+  `0x2397`–`0x23a5` are `0x25d` #19–33 ("Happy Birthday!", "Merry Christmas!", "Have a
+  Happy New Year!", then "dive for your airspeed", "level out", "need more altitude").
+- **Coverage:** 1,551 clips have a line. Over those with text, line length and clip
+  length correlate at 0.92, at about 19 characters a second.
+- **Without a line:** `0x1db0`, played for lines with no recording; `0x1e2f`, an easter
+  egg from System Shock; the endings of lessons without text (level game, the landing
+  demo, 32, 34): `0x2314`–`0x2317`, `0x2350`–`0x2351`, `0x2354`–`0x2355`. `0x2315` says
+  "this one's looking good, let's do some turns now"; `0x2351` by ear the words of
+  `0x2353`. Also `0x1fa9`–`0x1fab`, `0x22fb`, `0x2301`, `0x2303`, `0x2356`–`0x2358` and
+  the empty `0x2380`.
+- **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
+  (`0x258`) and the coaching (`0x25c`).
+- `HD/GENPILE/LESSRES.RES` ("Lesson segment data for flite") holds the lessons' scripts:
+  six 8,960-byte tables (35 lessons × 64 segments × u32) and two of 35 u32s, one of which
+  is each lesson's segment count (11, 15, 2, 50, 28, …).
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
