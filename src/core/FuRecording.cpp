@@ -199,6 +199,11 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
           -game.y * k - area.rows * area.tileSize * 0.5f};
 }
 
+float replayHeightOffset(const std::string &name, float highestGround) {
+  if (name != "DEMO.03") return 0.f;
+  return highestGround - 0x273b851 / 65536.f;
+}
+
 std::vector<std::string> recordingPaths(const GameFiles &files) {
   std::vector<std::string> paths = files.list("RECORD");
   for (const std::string &path : files.list("GENPILE")) {

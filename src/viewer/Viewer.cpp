@@ -63,6 +63,10 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   r.name = source->name;
   r.track = *source;
   r.wraps = r.track.unwrap();
+  if (const float dz =
+          replayHeightOffset(r.name, catalog->scenery(file)->highestGround());
+      dz != 0)
+    for (RecordingSample &s : r.track.samples) s.position.z += dz;
   r.matchesArea = r.track.matches(*item().area);
   const Bounds b = r.track.bounds();
   const glm::vec3 o = r.track.origin(*item().area);

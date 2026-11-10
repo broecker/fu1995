@@ -431,8 +431,8 @@ int cmdLessons(const std::string &data, int only) {
   for (int l = 0; l < LessonLibrary::kLessons; ++l) {
     if (only >= 0 && l != only) continue;
     const LessonScript &ls = lessons.lessons()[l];
-    std::printf("lesson %d: %s (%zu segments, %d ft)\n", l,
-                strings ? text({kLessonNames, uint16_t(l)}).c_str() : "",
+    std::printf("lesson %d: %s (%zu segments, %d m above the highest ground)\n",
+                l, strings ? text({kLessonNames, uint16_t(l)}).c_str() : "",
                 ls.segments.size(), ls.minAltitude);
     for (size_t i = 0; i < ls.segments.size(); ++i) {
       const LessonSegment &g = ls.segments[i];

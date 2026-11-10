@@ -50,7 +50,9 @@ struct LessonSegment {
 };
 
 struct LessonScript {
-  int32_t minAltitude = 0; // 0x28E: feet above the ground before it starts
+  // 0x28E: metres above the area's highest ground (Scenery::highestGround)
+  // to climb to before it starts.
+  int32_t minAltitude = 0;
   std::vector<LessonSegment> segments; // 0x28F + 1 of them
 };
 

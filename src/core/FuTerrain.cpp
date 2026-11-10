@@ -130,6 +130,15 @@ std::string Scenery::displayName() const {
   return location.empty() ? shortName() : location + " (" + shortName() + ")";
 }
 
+float Scenery::highestGround() const {
+  int highest = 0;
+  for (int t = 0; t < tiles_; ++t)
+    for (const auto p : heightmap(t, 0).pixels)
+      highest = std::max<int>(highest, p);
+  // A height step is 3 * heightUnit game metres.
+  return std::floor(highest * 3.f * heightUnit_);
+}
+
 int Scenery::airfieldTile() const {
   const std::string stem = shortName();
   for (int i = 0; i < kSceneryCount; ++i) {

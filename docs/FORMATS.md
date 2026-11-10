@@ -257,6 +257,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x6CFB0`–`0x6D08D` | the airspeed needle, per aircraft *a* (0–4): the entry at `0x1AC378` + 16*a* holds (minimum, maximum, step, scale). The needle takes the mph from `0x4FC44`, multiplies by the scale (presumably to the dial's unit), clamps, and interpolates the angle linearly in a 14-entry table at `0x1AC3C8` + 56*a*, one entry per step. The angle is in percent of a turn (`0x6D095`: / 100 × 2π). Both tables are filled at run time. The Sukhoi's (*a* = 3): 0 to 449, step 50, scale 1.85, angles 3.11, 9, 15, 26.62, 37.72, 49.52, 61.31, 72.83, 84.5, 96 |
   | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
   | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0`, transposed: the sample's rows are the matrix's columns. The forward row is −(column 0) (`0x763E6`–`0x76423`), so the game's body x axis points aft; the up row is column 2 |
+  | `0x77A40`–`0x77A67` | replaying, z gets `[0x1ACD58]` back: 0 for the demos, so they fly where the airplane is, except lesson 3's (the landing, `DEMO.03`): the area's highest ground (`[[0x1AA17C] + 0x13C]`, whole metres) − 627.72 m (`0x273B851`), which puts it on the runway (Sedona: 532 − 627.72 = −95.7 m; its z of 577.1 lands 1.4 m above the runway's 480). `fuview::replayHeightOffset` |
   | `0x55210` | airspeed for the instructor ("PERFECT airspeed", `0x5FAD8`): the integer part of the 16.16 value at `[[obj + 0x63] + 0x58C]`, a structure reached through a pointer, not a fixed address |
 
 
@@ -424,7 +425,7 @@ its area.
 
 | files | count | what | name in FLIGHT.EXE |
 |---|---|---|---|
-| `RECORD/DEMO.00`…`DEMO.36` | 37 | the lessons' demonstrations: `DEMO.nn` is lesson nn's (`0x75d54`, "YO! Lesson number"), e.g. the landing (03, 176 s) and flight fundamentals (34, 121 s); 02, 32, 35 and 36 are one 20 s placeholder (02 and 32 are the games) | `demo.0%d` / `demo.%d` |
+| `RECORD/DEMO.00`…`DEMO.36` | 37 | the lessons' demonstrations: `DEMO.nn` is lesson nn's (`0x75d54`, "YO! Lesson number"), e.g. the landing (03, 176 s) and flight fundamentals (34, 121 s); 02, 32, 35 and 36 are one 20 s placeholder (02 and 32 are the games). They fly where the airplane is, except the landing, which starts on the runway (see below) | `demo.0%d` / `demo.%d` |
 | `RECORD/TOWPLANE.0`…`.5` | 6 | one tow-plane flight per area (number = area), 3.5–5.5 min | `towplane.%d` |
 | `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
@@ -731,7 +732,7 @@ lesson and segment at (lesson · 64 + segment) · 4, or per lesson:
 | `0x28d` | segment | an option some checks read (only the low byte) |
 | `0x291` | segment | weight, 16.16, in the score item |
 | `0x292` | segment | score item it counts towards, −1 if none |
-| `0x28e` | lesson | the altitude (feet above the ground) to climb to: 500, 100 (level game), 700, 1,000, 1,500 (spins) |
+| `0x28e` | lesson | the altitude to climb to, in metres above the area's highest ground: 500, 100 (level game), 700, 1,000, 1,500 (spins) |
 | `0x28f` | lesson | the last segment's index: the lesson ends when it steps past it |
 
 The loader at FLIGHT.EXE `0x55a40` copies them into the lesson object (types at +0x9f,
@@ -747,7 +748,7 @@ is met. Known types:
 | 0, 3 | go on | |
 | 1 | go back one | |
 | 2 | begin: reset the maneuver's tracking (`0x564f0`); the scored part starts | |
-| 4 | climb: go on once 100 ft and the lesson's altitude above a base (`[0x1aa17c] + 0x13c`, probably the ground); until then `0x59b94`, and every 10 s "You need more altitude" | `0x28e` |
+| 4 | climb: go on once 100 m and the lesson's altitude above the area's highest ground (`[0x1aa17c] + 0x13c`, whole metres: 606 in CAT04, 276 in CAT05, as the heightmaps' maxima); until then `0x59b94`, and every 10 s "You need more altitude" | `0x28e` |
 | 5, 6 | start and end the level game (lesson 2; 51 starts lesson 32's) | |
 | 7 | fly level for `value` seconds; if not level for 4 s, "Now level out" every 12 s | value |
 | 41 | dive to `param` mph ("Okay, dive for your airspeed") | param, option |
@@ -806,8 +807,8 @@ dumps of the loop lesson (in DOSBox, Decathlon):
 states, `jmp [0x4da2c + mode · 4]` at `0x4e3b5`; set by `0x4f728`). Mode 3 is the
 student flying. The demo goes 11 → 12 → 13:
 - 11 (`0x4e0fe`) goes on to 12.
-- 12 (`0x4e121`) lifts the airplane to the lesson's altitude (`0x28e`) + 100 above the
-  base if it is lower.
+- 12 (`0x4e121`) lifts the airplane to the lesson's altitude (`0x28e`) + 100 m above the
+  area's highest ground if it is lower.
 - 13 (`0x4e1c1` → `0x4edc0`) loads `DEMO.<lesson>` into the recorder (`[0x1aa180]`,
   `0x77cb0`; lesson 3 also `0x77e1c`) and restarts the script at step 0. The same steps
   and checks run against the recording (`0x551a0` reads its samples in mode 13), the
