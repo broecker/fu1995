@@ -101,6 +101,8 @@ CODE = [
     (0x545E0, 'lesson: run the script, once a frame (eax = the lesson object)'),
     (0x54D5A, 'lesson: dispatch a step (ebx = type, esi = the lesson object, '
               '[esi] = step)'),
+    (0x546A8, 'lesson: the step just changed (esi = the lesson object, [esi] = '
+              'the new step); fires once a step'),
     (0x17530, 'lesson: say a line (type 47)'),
     (0x18AA8, 'lesson: say one of ecx prompts (edx = first clip, ebx = line)'),
     (0x54DA0, 'lesson: report (edx = slot 0..5, ebx = item) -> 0x4D978'),
