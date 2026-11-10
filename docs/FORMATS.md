@@ -602,11 +602,23 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
 | `0x4d9` | tire squeal | three times in a table at `0x13a788` |
 
-- **Engine mix:** both loops play together. Their volumes cross-fade with RPM (`0x8696c`,
-  `0x86920`, not decoded yet) between per-aircraft levels at `0x138c90`, 16 bytes each:
-  Extra 50/90/55, Decathlon 100/90/55, Pitts 110/75/55, Sukhoi 65/100/55. The playback
-  rates are also scaled by a factor of 0.5..2 (/1000), probably the time compression.
-  Reference RPMs at `0x138cf0` (8 bytes per aircraft): 400 and 2200 for all.
+- **Engine mix** (`0x1d810`, `fuview::engineMix`): both loops play together, the RPM
+  clamped to at least 100.
+  - Rates: low = RPM / 400, high = RPM / 2200 but at least 0.75. The recording RPMs are
+    at `0x138cf0` (8 bytes per aircraft), the same for all. Both rates are also scaled
+    by a factor of 0.5..2 (/1000), probably the time compression.
+  - Volumes cross-fade over a band around the middle of the two, 1300 RPM: ±45 % for the
+    Extra (715..1885 RPM), ±25 % for the others (975..1625). The widths are set up at
+    `0x1c858` (`0x156d00`), the band's ends kept at `0x156d18` and `0x156d30`.
+  - With u = 0 → 1 across the band: low = L · (1 − u²) (`0x8696c`), high = H · (1 − (1 −
+    u)²) (`0x86920`). Both curves are flat where their loop is alone and steep where it
+    fades, so the sum dips a little in the middle (to ¾ of each level at u = ½).
+  - L and H, out of 127, are the first two of four words per aircraft at `0x138c90`:
+    Extra 50/90, Decathlon 100/90, Pitts 110/75, Sukhoi 65/100. The third, 55 for all,
+    is not used here. The result is then scaled by the master volume (0..100 %).
+  - `0x86920(x0, x1, y0, y1, x)` is a general ease: y0 below x0, y1 above x1, and
+    y1 + (y0 − y1) · ((x1 − x) / (x1 − x0))² between. `0x8696c` calls it with x mirrored
+    (x0 + x1 − x).
 - Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4c8` a
   crash, `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`

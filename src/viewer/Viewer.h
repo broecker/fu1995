@@ -62,6 +62,7 @@ struct Replay {
   bool chase = false; // and look along its heading
   bool showTrack = true, showAircraft = true;
   bool animate = true; // move the control surfaces as recorded
+  bool sound = true;   // the engine, as the game plays it
   std::shared_ptr<const ModelRig> rig;
   std::vector<glm::vec3> actorRest; // the aircraft's vertices, surfaces neutral
   Mesh actorMesh;              // the exterior model, to switch back to
@@ -286,6 +287,11 @@ struct Viewer {
   // aircraft there (Viewer.cpp). Throws if there is no such recording.
   void startReplay(const std::string &name, float startTime = -1);
   void stopReplay();
+  // The engine's two loops, playing while a replay of a powered aircraft
+  // runs on screen (and there is a sound device).
+  Mixer::VoiceId engineLow = Mixer::kNoVoice, engineHigh = Mixer::kNoVoice;
+  void updateSound();
+  void stopSound();
   // First person on or off (needs a replay with the cockpit model).
   void setCockpit(bool on);
   bool inCockpit() const { return replay && replay->cockpit; }

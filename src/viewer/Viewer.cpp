@@ -56,6 +56,7 @@ void Viewer::startReplay(const std::string &name, float startTime) {
   open(GameCatalog::areaKey(file),
        [&] { return catalog->area(file, settings.terrain); });
 
+  stopSound();
   Replay r;
   r.name = source->name;
   r.track = *source;
@@ -180,6 +181,7 @@ void Viewer::updateHoops(Replay &r, const TerrainArea &area) {
 }
 
 void Viewer::stopReplay() {
+  stopSound();
   replay.reset();
   renderer.clearOverlay();
   renderer.setActorInCockpit(false);
@@ -431,6 +433,7 @@ void Viewer::updateReplay(float dt) {
     renderer.setDropLine(std::nullopt);
     renderer.setProps({});
     r.builtFor = r.hoopsFor = nullptr;
+    stopSound();
     return;
   }
   if (r.builtFor != area) { // new area mesh (or other tile size / heights)
@@ -498,6 +501,40 @@ void Viewer::updateReplay(float dt) {
       }
     }
   }
+  updateSound();
+}
+
+void Viewer::updateSound() {
+  const SoundLibrary *sounds = catalog ? catalog->sounds() : nullptr;
+  const Replay *r = replay ? &*replay : nullptr;
+  // The glider has no engine; a recording at 0 RPM has it stopped.
+  if (!mixer || !sounds || !r || !r->sound || !r->playing ||
+      r->track.aircraft > 3 || r->now.rpm <= 0) {
+    stopSound();
+    return;
+  }
+  const EngineMix m = engineMix(r->track.aircraft, r->now.rpm, r->speed);
+  auto drive = [&](Mixer::VoiceId &voice, EngineSound part, float rate,
+                   float gain) {
+    const VoiceSettings settings{rate, gain, 0.f, true};
+    if (voice && mixer->set(voice, settings)) return;
+    try {
+      voice = mixer->play(sounds->sound(engineSound(r->track.aircraft, part)),
+                          settings);
+    } catch (const std::exception &) {
+      voice = Mixer::kNoVoice; // a sound that doesn't decode: silence
+    }
+  };
+  drive(engineLow, EngineSound::LowLoop, m.lowRate, m.lowGain);
+  drive(engineHigh, EngineSound::HighLoop, m.highRate, m.highGain);
+}
+
+void Viewer::stopSound() {
+  if (mixer) {
+    mixer->stop(engineLow);
+    mixer->stop(engineHigh);
+  }
+  engineLow = engineHigh = Mixer::kNoVoice;
 }
 
 } // namespace fuview

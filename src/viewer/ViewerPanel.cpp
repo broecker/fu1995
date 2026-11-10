@@ -620,6 +620,23 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::SameLine();
   ImGui::Checkbox("animate", &r.animate);
   ImGui::SetItemTooltip("Move the control surfaces as recorded.");
+  if (r.track.aircraft <= 3) { // the glider has no engine
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!v.mixer);
+    ImGui::Checkbox("sound", &r.sound);
+    ImGui::EndDisabled();
+    const EngineMix m = engineMix(r.track.aircraft, r.now.rpm, r.speed);
+    ImGui::SetItemTooltip(
+        "%s\n"
+        "The engine as the game plays it: two loops, pitched by\n"
+        "the RPM they were recorded at, fading across a band\n"
+        "around 1300 RPM. Now, at %.0f RPM:\n"
+        "  low loop  %3.0f%% volume, %.2fx speed\n"
+        "  high loop %3.0f%% volume, %.2fx speed\n"
+        "Volume: in the Sounds tab.",
+        v.mixer ? "" : "(no sound device)", r.now.rpm, m.lowGain * 100,
+        m.lowRate, m.highGain * 100, m.highRate);
+  }
   if (r.course) {
     ImGui::SameLine();
     ImGui::Checkbox("hoops", &r.showHoops);
