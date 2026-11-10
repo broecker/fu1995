@@ -16,6 +16,7 @@
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
+#include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
@@ -118,6 +119,10 @@ struct Replay {
   std::optional<HoopCourse> course;
   std::vector<float> hoopTimes; // when the ghost passes each hoop (s)
   Palette palette{};            // the area's: hoop colours
+  // A lesson's demonstration (DEMO.nn is lesson nn's): its script followed
+  // along the recording, for the instructor's lines and the steps.
+  int lesson = -1;
+  LessonTimeline lessonTimeline;
   bool showHoops = true;
   int nextHoop = 0; // the first hoop not yet passed (hoops.size(): done)
   // What the hoops were last built with: highlight, area, shown.

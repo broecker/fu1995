@@ -60,6 +60,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
   ImGui_ImplSDLRenderer2_NewFrame();
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
+  lessonVoice(v);
   if (visible) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.8f);
@@ -553,7 +554,14 @@ void ViewerPanel::lessonScript(Viewer &v) {
     ImGui::TableNextColumn();
     ImGui::Text("%2d %s", g.type, segmentName(g.type).c_str());
     ImGui::TableNextColumn();
-    if (g.score >= 0) ImGui::Text("%d x %.2g", g.score, g.weightValue());
+    if (g.score >= 0) {
+      ImGui::Text("%d x %.2g", g.score, g.weightValue());
+      const auto d = script ? script->debrief(lesson_, g.score) : std::nullopt;
+      if (d && text)
+        ImGui::SetItemTooltip("Score item %d; its debrief, if it loses the "
+                              "most:\n%s",
+                              g.score, text->get(d->table, d->line).c_str());
+    }
     ImGui::TableNextColumn();
     if (spoken) ImGui::Text("%04x", spoken->clip);
     ImGui::TableNextColumn();
@@ -1102,6 +1110,131 @@ void ViewerPanel::recordings(Viewer &v) {
                        "flies beyond the area's edges");
     ImGui::SameLine();
     if (ImGui::Button("mirror terrain")) v.settings.render.mirror = true;
+  }
+  lessonDemo(v);
+}
+
+// Queues the demo's lines as the replay passes their steps, and says them
+// one after another. A jump (seeking) skips the lines in between.
+void ViewerPanel::lessonVoice(Viewer &v) {
+  if (!v.replay || v.replay->lesson < 0 || !v.catalog) {
+    voiceReplay_.clear();
+    sayQueue_.clear();
+    return;
+  }
+  const Replay &r = *v.replay;
+  if (r.name != voiceReplay_) {
+    voiceReplay_ = r.name;
+    voiceHeard_ = r.time - 1e-3f;
+    sayQueue_.clear();
+  }
+  const float from = voiceHeard_;
+  voiceHeard_ = r.time;
+  if (r.time < from || r.time - from > 1.f) {
+    sayQueue_.clear();
+    return;
+  }
+  const InstructorScript *script = v.catalog->instructorScript();
+  if (r.playing && demoVoice_ && script)
+    for (const LessonEvent &e : r.lessonTimeline.events)
+      if (e.line >= 0 && e.time > from && e.time <= r.time)
+        if (const auto s =
+                script->say(r.lesson, e.line, InstructorScript::kSayRuns - 1))
+          sayQueue_.push_back(s->clip);
+  if (!demoVoice_) sayQueue_.clear();
+  if (v.mixer && !sayQueue_.empty() && !v.mixer->playing(clipVoice_)) {
+    playClip(v, sayQueue_.front());
+    sayQueue_.pop_front();
+  }
+}
+
+// A lesson's demonstration replaying (DEMO.nn): the step its script is on
+// and the instructor's lines so far, as the game runs it (in mode 13, which
+// narrates but doesn't grade).
+void ViewerPanel::lessonDemo(Viewer &v) {
+  const Replay &r = *v.replay;
+  if (r.lesson < 0) return;
+  const LessonLibrary *lessons = nullptr;
+  const StringLibrary *text = nullptr;
+  try {
+    lessons = v.catalog->lessons();
+    text = v.catalog->strings(language_);
+  } catch (const std::exception &) {
+  }
+  if (!lessons) return;
+  const LessonScript &ls = lessons->lessons()[r.lesson];
+  const InstructorScript *script = v.catalog->instructorScript();
+  const std::string name = text ? text->get(kLessonNames, r.lesson) : "";
+  ImGui::SeparatorText("The instructor's demo");
+  ImGui::Text("lesson %d: %s", r.lesson, name.c_str());
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!v.mixer);
+  ImGui::Checkbox("voice", &demoVoice_);
+  ImGui::EndDisabled();
+  ImGui::SetItemTooltip("Say the instructor's lines as the replay reaches\n"
+                        "them, one after another (in the Instructor tab's\n"
+                        "language).");
+
+  const auto &events = r.lessonTimeline.events;
+  if (events.empty()) return;
+  size_t now = 0;
+  while (now + 1 < events.size() && events[now + 1].time <= r.time) ++now;
+  const int step = events[now].step;
+  const bool last = now + 1 == events.size();
+  if (step < int(ls.segments.size())) {
+    const LessonSegment &g = ls.segments[step];
+    ImGui::Text("step %d of %zu: %s", step, ls.segments.size(),
+                segmentName(g.type).c_str());
+    if (g.type == 10 || g.type == 13)
+      ImGui::SameLine(), ImGui::TextDisabled("checkpoint %d", g.param);
+  }
+  if (last && r.lessonTimeline.stoppedAt >= 0)
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "it stops here: type %d isn't followed yet",
+                       ls.segments[r.lessonTimeline.stoppedAt].type);
+  else if (last && r.lessonTimeline.ended)
+    ImGui::TextDisabled("the debrief: the game doesn't grade its demos");
+  if (events[now].guessed)
+    ImGui::TextDisabled("(the last step ended by a guessed rule)");
+
+  // The lines so far, the latest last; click to hear one again.
+  std::vector<const LessonEvent *> said;
+  for (size_t i = 0; i <= now; ++i)
+    if (events[i].line >= 0) said.push_back(&events[i]);
+  const size_t first = said.size() > 4 ? said.size() - 4 : 0;
+  for (size_t i = first; i < said.size(); ++i) {
+    const LessonEvent &e = *said[i];
+    const auto s =
+        script ? script->say(r.lesson, e.line, InstructorScript::kSayRuns - 1)
+               : std::nullopt;
+    std::string line = s && text ? text->get(s->text.table, s->text.line) : "";
+    if (line.empty()) line = "(no text)";
+    char label[48];
+    std::snprintf(label, sizeof label, "%5.1f s##said%zu", e.time, i);
+    ImGui::PushID(static_cast<int>(i));
+    if (ImGui::Selectable(label, s && s->clip == clip_,
+                          ImGuiSelectableFlags_None, ImVec2(50, 0)) &&
+        s)
+      playClip(v, s->clip);
+    ImGui::SameLine();
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 440);
+    ImGui::TextUnformatted(line.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopID();
+  }
+
+  if (ImGui::TreeNode("the steps' times")) {
+    for (size_t i = 0; i < events.size(); ++i) {
+      const LessonEvent &e = events[i];
+      const int t =
+          e.step < int(ls.segments.size()) ? ls.segments[e.step].type : -1;
+      ImGui::TextColored(i == now ? ImVec4(1.f, 0.85f, 0.4f, 1.f)
+                                  : ImVec4(0.8f, 0.8f, 0.8f, 1.f),
+                         "%6.2f s  step %2d  %s%s", e.time, e.step,
+                         t >= 0 ? segmentName(uint8_t(t)).c_str() : "end",
+                         e.guessed ? "  (guessed)" : "");
+    }
+    ImGui::TreePop();
   }
 }
 

@@ -53,6 +53,9 @@ constexpr uint32_t kPrompts[] = {0x550f1, 0x56a58, 0x57e07};
 // the student's scores, the third in the demonstrations.
 constexpr TablePair kSayTables[] = {
     {0x138168, 0x1387b2}, {0x1381f4, 0x1387f8}, {0x138280, 0x13883e}};
+// Per lesson, its first debrief line (0x4EF7E).
+constexpr uint32_t kDebriefs = 0x139734;
+constexpr uint16_t kDebriefTable = 0x258;
 // The lessons whose demonstration is a run started in the code instead.
 constexpr int kLandingDemo = 3, kFundamentalsDemo = 34;
 
@@ -163,6 +166,11 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
       const uint16_t clip = dataU16(exe, kSayTables[r].clips + 2 * l);
       if (ref && clip) script.sayRuns_[r][l] = {fromRef(ref), clip};
     }
+  for (int l = 0; l < kLessons; ++l) {
+    const uint32_t ref = dataU32(exe, kDebriefs + 4 * l);
+    if (ref >> 16 == kDebriefTable)
+      script.debriefs_[l] = static_cast<uint16_t>(ref);
+  }
   for (auto [lesson, at] : {std::pair{kFundamentalsDemo, kCodeRuns[0]},
                             std::pair{kLandingDemo, kCodeRuns[1]}}) {
     const size_t o = at + kCodeToFile;
@@ -207,6 +215,15 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
     break;
   }
   return c;
+}
+
+std::optional<TextLine> InstructorScript::debrief(int lesson, int item) const {
+  if (item == 100 || item == 101)
+    return TextLine{kDebriefTable, static_cast<uint16_t>(item - 100)};
+  if (lesson < 0 || lesson >= kLessons || item < 0 || !debriefs_[lesson])
+    return std::nullopt;
+  return TextLine{kDebriefTable,
+                  static_cast<uint16_t>(debriefs_[lesson] + item)};
 }
 
 std::optional<InstructorScript::Spoken>
