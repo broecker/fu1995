@@ -424,7 +424,7 @@ its area.
 
 | files | count | what | name in FLIGHT.EXE |
 |---|---|---|---|
-| `RECORD/DEMO.00`…`DEMO.36` | 37 | attract-mode demo flights, mostly aerobatics; 11 s to 3 min | `demo.0%d` / `demo.%d` |
+| `RECORD/DEMO.00`…`DEMO.36` | 37 | the lessons' demonstrations: `DEMO.nn` is lesson nn's (`0x75d54`, "YO! Lesson number"), e.g. the landing (03, 176 s) and flight fundamentals (34, 121 s); 02, 32, 35 and 36 are one 20 s placeholder (02 and 32 are the games) | `demo.0%d` / `demo.%d` |
 | `RECORD/TOWPLANE.0`…`.5` | 6 | one tow-plane flight per area (number = area), 3.5–5.5 min | `towplane.%d` |
 | `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
@@ -770,8 +770,9 @@ decoded yet.
 - Every maneuver step calls `0x59910`, which compares an angle with a reference kept in
   the lesson object (`+0x0e`); off by more than 60°, the maneuver is aborted (reason 7,
   `0x54dc0`).
-- When the manager's mode (`+0x1b3f`) is 13, `0x551a0` reads a recording's samples
-  (`0x55180`) instead of the flight model: the same checks can grade a recorded flight.
+- When the manager's mode (`+0x1b3f`) is 13, the demo, `0x551a0` reads the recording's
+  samples (`0x55180`) instead of the flight model: the same checks run on a recorded
+  flight (see "The demonstration" below).
 - Only the snap checkpoints (types 30–31, `0x53260`) read a control: the elevator
   `[0x18a19c]`, to flag pushing in an inside snap and pulling in an outside one (by the
   option). Nothing in the lesson code reads the aileron or the rudder.
@@ -800,6 +801,30 @@ dumps of the loop lesson (in DOSBox, Decathlon):
 - What the loop's steps reported, with the error at the top of the loop: climb 17, dive
   26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12, the debrief 8
   ("maneuver done"). Slots 1–5 stayed empty: errors are penalties, not panel items.
+
+**The demonstration.** The manager runs a state machine on its mode (`+0x1b3f`, 27
+states, `jmp [0x4da2c + mode · 4]` at `0x4e3b5`; set by `0x4f728`). Mode 3 is the
+student flying. The demo goes 11 → 12 → 13:
+- 11 (`0x4e0fe`) goes on to 12.
+- 12 (`0x4e121`) lifts the airplane to the lesson's altitude (`0x28e`) + 100 above the
+  base if it is lower.
+- 13 (`0x4e1c1` → `0x4edc0`) loads `DEMO.<lesson>` into the recorder (`[0x1aa180]`,
+  `0x77cb0`; lesson 3 also `0x77e1c`) and restarts the script at step 0. The same steps
+  and checks run against the recording (`0x551a0` reads its samples in mode 13), the
+  recorder's state is 1, so the "say" steps speak the demo's run d, and the lines with
+  bit 16 are spoken.
+
+What enters mode 11:
+- **The first time in a lesson** (`0x18138`): when the run byte (`+0x1b5f`) is still
+  0xff (no score in the logbook for it), the lesson has a demo line (`0x13876c`, the
+  narration's line 0 from `0x1384b0`) and the flag at `0x138ef0` is clear, the
+  instructor says that line and, once it is over, takes the controls; the run byte
+  becomes 0, so the student then hears run a.
+- **On request** (`0x4fadf`; from mode 12 the same handler goes back to mode 1).
+- **Script type 52** (`0x54699`), in lessons 3 and 34, which are only a demo.
+
+LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
+`DEMO.nn`.
 
 **The grade** (`0x4f2a8`, with `0x4f750`; `fuview::gradeLesson`). The checks record up to
 three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` and

@@ -355,8 +355,11 @@ def lesson(mem):
         number, mode = mem.linear(mgr + MGR_LESSON), mem.linear(mgr + MGR_MODE)
         run = u8(mem, mgr + MGR_RUN)
         script = mem.linear(mgr + MGR_SCRIPT)
-        print(f'manager at {mgr:#x}: lesson {number}, mode {mode} (13: grading a '
-              f'recording), run byte {run} (0/1: a/b; 255: none)')
+        modes = {3: 'the student flies', 11: 'demo: starting', 12: 'demo: '
+                 'lifting to altitude', 13: 'demo: the instructor flies DEMO.nn'}
+        print(f'manager at {mgr:#x}: lesson {number}, mode {mode} '
+              f'({modes.get(mode, "?")}), run byte {run} (0/1: a/b; 255: no '
+              f'score yet, so the demo comes first)')
         panel = mgr + MGR_PANEL
         now = mem.linear(panel + PANEL_NOW)
         print(f'  panel at {panel:#x} (now {now / 65536 if now is not None else "?"}):')
