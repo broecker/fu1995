@@ -133,8 +133,9 @@ The window has a control panel (Dear ImGui; F1 hides it):
     it. Volume, pitch (the game pitches its engine loops by RPM), loop and stop.
     Needs a sound device; without one the list is still there.
   - *Instructor:* the flight instructor's 1,571 voice clips, in English, French or
-    German; click one to play it, *play on* to go on through the next ones. Which
-    lesson line each clip speaks is not known yet.
+    German; click one to play it, *play on* to go on through the next ones. Below,
+    the game's text in the same language (`STRINGS.RES`), one table at a time, to
+    read along: which lesson line each clip speaks is not known yet.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;

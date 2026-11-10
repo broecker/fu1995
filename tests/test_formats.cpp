@@ -21,6 +21,7 @@
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
+#include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 #include "fuview/LgImage.h"
@@ -1086,6 +1087,14 @@ void testMovi() {
   CHECK(throwsFormatError([&] { decodeMovi(bad); }));
 }
 
+void testStrings() {
+  CHECK(utf8FromCp437(Bytes{'d', 'e', 'g', 'r', 0x82, 's', 0, 'x'}) ==
+        "degr\xc3\xa9s"); // é, cut at the null
+  CHECK(utf8FromCp437(Bytes{'d', 'r', 0x81, 'c', 'k'}) == "dr\xc3\xbc"
+                                                          "ck");
+  CHECK(utf8FromCp437(Bytes{0xc9, 0xe1}) == "\xe2\x95\x94\xc3\x9f"); // ╔ß
+}
+
 void testVoc() {
   // 8-bit mono at 1e6 / (256 - 211) = 22222 Hz, continued by block 2.
   Sound s = decodeVoc(voc({{1, {211, 0, 128, 255, 0}}, {2, {64}}}));
@@ -1462,6 +1471,33 @@ void testGameData() {
                 seconds, stereo);
   }
 
+  // The text, in each language: the lesson names and lines, accents and all.
+  for (const InstructorLanguage &l : kInstructorLanguages) {
+    const auto path = files.find(l.folder, StringLibrary::kFile);
+    CHECK(path.has_value());
+    if (!path) continue;
+    StringLibrary strings(ResFile::fromBytes(files.read(*path), *path));
+    CHECK(strings.table(kLessonNames).size() == 35);
+    size_t lines = 0;
+    for (uint16_t id = kFirstLessonLines; id <= kLastLessonLines; ++id)
+      lines += strings.table(id).size();
+    CHECK(lines == 1467 && strings.get(kLessonNames, 99).empty() &&
+          strings.get(0x1234, 0).empty());
+    CHECK(throwsFormatError([&] { strings.table(0x1234); }));
+    if (std::string(l.folder) == "ENGPILE") {
+      CHECK(strings.get(kLessonNames, 0) == "level" &&
+            strings.get(kFundamentalsDemo, 0) ==
+                "Hi, and welcome to the world of Flight Unlimited.");
+    }
+    if (std::string(l.folder) == "FRNPILE") {
+      bool accents = false;
+      for (const auto &line : strings.table(kFirstLessonLines))
+        accents |= line.find("\xc3\xa9") != std::string::npos; // é
+      CHECK(accents);
+    }
+    std::printf("  strings (%s): %zu tables\n", l.name, strings.ids().size());
+  }
+
   // The instructor: 1,571 clips in each language, the same ids, mostly at
   // 11127 Hz. The header's length matches the decoded one.
   for (const InstructorLanguage &l : kInstructorLanguages) {
@@ -1498,6 +1534,7 @@ int main() {
   testYawString();
   testRecording();
   testVoc();
+  testStrings();
   testMovi();
   testGameData();
   if (failures) {

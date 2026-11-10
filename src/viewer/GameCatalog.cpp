@@ -53,6 +53,20 @@ const SoundLibrary *GameCatalog::instructor(size_t language) const {
   return it->second.get();
 }
 
+const StringLibrary *GameCatalog::strings(size_t language) const {
+  if (language >= std::size(kInstructorLanguages)) return nullptr;
+  auto it = strings_.find(language);
+  if (it == strings_.end()) {
+    std::unique_ptr<StringLibrary> lib;
+    if (const auto path = files_.find(kInstructorLanguages[language].folder,
+                                      StringLibrary::kFile))
+      lib = std::make_unique<StringLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+    it = strings_.emplace(language, std::move(lib)).first;
+  }
+  return it->second.get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }

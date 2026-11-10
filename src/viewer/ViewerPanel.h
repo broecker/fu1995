@@ -10,6 +10,7 @@
 #include <SDL.h>
 
 #include "fuview/FuAudio.h"
+#include "fuview/FuStrings.h"
 
 namespace fuview {
 
@@ -43,6 +44,7 @@ private:
   void recordings(Viewer &v);
   void sounds(Viewer &v);
   void instructor(Viewer &v);
+  void instructorText(Viewer &v);
   void controlSurfaces(Viewer &v);
   void performance(Viewer &v, double renderMs, double frameMs);
   void rendering(Viewer &v);
@@ -67,6 +69,7 @@ private:
   uint16_t clip_ = 0;
   Mixer::VoiceId clipVoice_ = Mixer::kNoVoice;
   bool playOn_ = false;
+  uint16_t textTable_ = kFirstLessonLines; // the text shown under the clips
   bool sweep_ = false; // move the control surfaces by themselves
   double sweepTime_ = 0;
 };

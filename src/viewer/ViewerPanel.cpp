@@ -403,7 +403,98 @@ void ViewerPanel::instructor(Viewer &v) {
       } catch (const std::exception &) {
         ImGui::TextDisabled("?");
       }
+      if (id == kInstructorFallback) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("for lines with no recording");
+      }
     }
+  ImGui::EndTable();
+  instructorText(v);
+}
+
+// The game's text in the same language, to read along: one string table at a
+// time. Which clip speaks which line is not known yet.
+void ViewerPanel::instructorText(Viewer &v) {
+  const StringLibrary *text = nullptr;
+  try {
+    text = v.catalog->strings(language_);
+  } catch (const std::exception &) {
+  }
+  if (!text || text->ids().empty()) {
+    ImGui::TextDisabled("%s not found", StringLibrary::kFile);
+    return;
+  }
+  // A table's label: what it is, if known, else its first line.
+  auto label = [&](uint16_t id) {
+    std::string what;
+    if (id >= kFirstLessonLines && id <= kLastLessonLines) {
+      what = "lesson lines " + std::to_string(id - kFirstLessonLines + 1);
+    } else if (id == kLessonNames) {
+      what = "lesson names";
+    } else if (id == kFundamentalsDemo) {
+      what = "fundamentals demo";
+    } else if (id == kInstructorCalls) {
+      what = "instructor calls";
+    } else if (id == kDebriefs) {
+      what = "debriefs";
+    } else {
+      try {
+        what = text->table(id).empty() ? "" : text->table(id).front();
+      } catch (const std::exception &) {
+      }
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "0x%04x %.70s", id, what.c_str());
+    return std::string(buf);
+  };
+  ImGui::SeparatorText("Text");
+  if (!std::binary_search(text->ids().begin(), text->ids().end(), textTable_))
+    textTable_ = text->ids().front();
+  ImGui::SetNextItemWidth(280);
+  if (ImGui::BeginCombo("##table", label(textTable_).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    for (uint16_t id : text->ids())
+      if (ImGui::Selectable(label(id).c_str(), id == textTable_))
+        textTable_ = id;
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prevtable", ImGuiDir_Left)) {
+    const auto it =
+        std::lower_bound(text->ids().begin(), text->ids().end(), textTable_);
+    if (it != text->ids().begin()) textTable_ = *(it - 1);
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##nexttable", ImGuiDir_Right)) {
+    const auto it =
+        std::upper_bound(text->ids().begin(), text->ids().end(), textTable_);
+    if (it != text->ids().end()) textTable_ = *it;
+  }
+  std::vector<std::string> lines;
+  try {
+    lines = text->table(textTable_);
+  } catch (const std::exception &e) {
+    ImGui::TextDisabled("%s", e.what());
+    return;
+  }
+  const ImGuiTableFlags flags =
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+  if (!ImGui::BeginTable("##lines", 2, flags, ImVec2(0, 260))) return;
+  ImGui::TableSetupScrollFreeze(0, 1);
+  ImGui::TableSetupColumn("#");
+  ImGui::TableSetupColumn("line", ImGuiTableColumnFlags_WidthStretch);
+  ImGui::TableHeadersRow();
+  for (size_t i = 0; i < lines.size(); ++i) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::Text("%2zu", i);
+    ImGui::TableNextColumn();
+    if (lines[i].empty())
+      ImGui::TextDisabled("(empty)");
+    else
+      ImGui::TextWrapped("%s", lines[i].c_str());
+  }
   ImGui::EndTable();
 }
 

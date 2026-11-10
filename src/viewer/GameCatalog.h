@@ -14,6 +14,7 @@
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
+#include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
 
@@ -63,6 +64,8 @@ public:
   // The instructor's voice in one of kInstructorLanguages (0..2), opened on
   // first use; null if missing.
   const SoundLibrary *instructor(size_t language) const;
+  // The game's text in that language (STRINGS.RES), likewise.
+  const StringLibrary *strings(size_t language) const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
@@ -76,6 +79,7 @@ private:
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
   mutable std::optional<std::unique_ptr<SoundLibrary>> sounds_;
   mutable std::map<size_t, std::unique_ptr<SoundLibrary>> instructor_;
+  mutable std::map<size_t, std::unique_ptr<StringLibrary>> strings_;
 };
 
 } // namespace fuview

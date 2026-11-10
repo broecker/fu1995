@@ -74,6 +74,8 @@ struct InstructorLanguage {
   const char *folder;
 };
 constexpr const char *kInstructorFile = "AUDINSTR.RES";
+// Played for a line that has no recording (identified by ear).
+constexpr uint16_t kInstructorFallback = 0x1db0;
 constexpr InstructorLanguage kInstructorLanguages[] = {
     {"English", "ENGPILE"}, {"French", "FRNPILE"}, {"German", "GERPILE"}};
 

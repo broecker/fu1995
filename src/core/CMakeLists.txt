@@ -15,6 +15,7 @@ add_library(fuview_core STATIC
     FuHoops.cpp
     FuCockpit.cpp
     FuSound.cpp
+    FuStrings.cpp
 )
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_core PUBLIC fuview_glm)

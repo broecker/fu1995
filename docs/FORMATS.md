@@ -654,8 +654,12 @@ holding only sound:
 The chunks follow the index; each runs to the next entry's offset. All are type 2, sound:
 4,096 bytes (0.37 s) of 8-bit unsigned PCM, but the last; type 0 is the end.
 
-**Transcripts** are in `HD/ENGPILE/STRINGS.RES` (and its French and German twins), as
-string tables: `0x22a` the 35 lesson names (level, rudder turn, level game, landing demo,
+`0x1db0` is played for a line that has no recording (identified by ear).
+
+**Transcripts** are in `HD/ENGPILE/STRINGS.RES` (and `FRNPILE`, `GERPILE`), read by
+`fuview::StringLibrary` (`FuStrings.h`): 58 string tables, each a compound resource
+(type 1) with one null-terminated string per item, in code page 437 (French `0x82` é,
+German `0x81` ü). Among them: `0x22a` the 35 lesson names (level, rudder turn, level game, landing demo,
 inverted, two point roll, loop, immelman, split s, slow roll, …), `0x236`–`0x255` each
 lesson's lines (25–53 each), `0x256` the flight fundamentals demo, `0x226` short calls
 ("good!", "establish knife edge"), `0x258` the debriefs ("The first quarter of the turn
