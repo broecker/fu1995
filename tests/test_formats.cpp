@@ -1633,6 +1633,24 @@ void testGameData() {
       for (const LessonEvent &e : loop.events)
         if (e.line >= 0) lines.push_back(e.line);
       CHECK((lines == std::vector<int>{0, 0, 2, 3, 4, 5}));
+      // The hammerhead (vertical line, pivot, down line) and the half Cuban
+      // (45-degree line with a half roll), within 0.3 s.
+      auto near = [](const LessonTimeline &t, int step, float when) {
+        for (const LessonEvent &e : t.events)
+          if (e.step == step) return std::abs(e.time - when) < 0.3f;
+        return false;
+      };
+      const LessonTimeline hammer = follow(24, "DEMO.24");
+      CHECK(hammer.ended);
+      CHECK(near(hammer, 8, 5.49f) && near(hammer, 11, 8.33f) &&
+            near(hammer, 12, 15.62f) && near(hammer, 14, 21.08f) &&
+            near(hammer, 16, 24.36f) && near(hammer, 18, 26.21f) &&
+            near(hammer, 20, 30.56f));
+      const LessonTimeline cuban = follow(19, "DEMO.19");
+      CHECK(cuban.ended);
+      CHECK(near(cuban, 11, 12.89f) && near(cuban, 14, 20.81f) &&
+            near(cuban, 16, 21.60f) && near(cuban, 20, 23.95f) &&
+            near(cuban, 23, 26.22f) && near(cuban, 26, 30.23f));
       // The split-S starts with a type not followed yet.
       CHECK(follow(8, "DEMO.08").stoppedAt == 4);
     }

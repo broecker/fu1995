@@ -138,19 +138,18 @@ LessonTimeline followLesson(const LessonScript &lesson,
   const auto &steps = lesson.segments;
   if (steps.empty() || samples.empty()) return out;
   int step = 0;
-  float stepStart = samples.front().time, levelSince = -1;
+  float stepStart = samples.front().time, holdSince = -1;
   bool guessed = false;
-  // The maneuver's references: the loop's plane, where the roll started.
-  glm::vec3 loopRef{1, 0, 0};
-  bool loopOutside = false;
-  float loopBase = 0, rollStart = 0;
-  Unwrapped loop, roll;
+  // The references: the loop's angle when the pull began, where the roll
+  // started and from which half (0 upright, 180 inverted).
+  float loopStart = 0, rollStart = 0, rollBase = 0;
+  Unwrapped roll;
   out.events.push_back({samples.front().time, 0});
 
   auto enter = [&](int next, float t) {
     step = next;
     stepStart = t;
-    levelSince = -1;
+    holdSince = -1;
     LessonEvent e{t, step};
     e.guessed = guessed;
     guessed = false;
@@ -159,9 +158,14 @@ LessonTimeline followLesson(const LessonScript &lesson,
       e.line = steps[step].line();
     out.events.push_back(e);
   };
-  auto loopAngle = [&](const glm::vec3 &f) {
-    return std::atan2(loopOutside ? -f.z : f.z, glm::dot(f, loopRef)) *
-           kDegrees;
+  // Held for `seconds` while `ok`; the timer restarts when it isn't.
+  auto hold = [&](bool ok, float t, float seconds) {
+    if (!ok) {
+      holdSince = -1;
+      return false;
+    }
+    if (holdSince < 0) holdSince = t;
+    return t - holdSince > seconds;
   };
 
   // The game runs the script every frame on the replay, between samples:
@@ -179,9 +183,11 @@ LessonTimeline followLesson(const LessonScript &lesson,
     for (int c = 0; c < 3; ++c)
       axes[c] = glm::normalize(glm::mix(a.axes[c], b.axes[c], u));
     const glm::vec3 v = glm::mix(a.velocity, b.velocity, u);
-    const glm::vec3 f = axes[1];
-    loop.add(loopAngle(f));
-    roll.add(bankOf(axes));
+    const float speed = glm::length(v), path = pathOf(v), bank = bankOf(axes);
+    // The angle round a loop (the lesson object's +0x12): 0 level, 90 nose
+    // up, 180 inverted level, -90 nose down.
+    const float loop = std::atan2(axes[1].z, axes[2].z) * kDegrees;
+    roll.add(bank);
 
     // Instant steps run on in the same frame; a guard against a loop.
     for (int guard = 0; guard < 4 * LessonLibrary::kSegments; ++guard) {
@@ -191,6 +197,7 @@ LessonTimeline followLesson(const LessonScript &lesson,
       }
       const LessonSegment &g = steps[step];
       const bool first = t - stepStart < 1e-4f;
+      const float sign = g.option == 1 ? -1.f : 1.f; // outside: pushed
       bool done = false;
       switch (g.type) {
       case 0:
@@ -210,42 +217,57 @@ LessonTimeline followLesson(const LessonScript &lesson,
         done = true;
         break;
       case 41: // dive for speed, in mph
-        done = glm::length(v) * 2.232f >= float(g.param);
+        done = speed * 2.232f >= float(g.param);
+        break;
+      case 23: // after a hammerhead's pivot: down to `param` mph
+        done = speed * 2.232f >= float(g.param);
+        break;
+      case 22: // up a hammerhead's line until the speed is down to `param` m/s
+        done = speed <= float(g.param);
+        break;
+      case 21: // the pivot: until the path is within 15 of straight down
+        done = path <= -75;
+        guessed = done;
         break;
       case 7: // fly level for `value` s (0x58B20, 0x56294)
-        if (within(pathOf(v)) && within(bankOf(axes))) {
-          if (levelSince < 0) levelSince = t;
-          done = t - levelSince > g.seconds();
-        } else {
-          levelSince = -1;
-        }
+        done = hold(within(path) && within(bank), t, g.seconds());
+        break;
+      case 16: // up a vertical line for `value` s
+      case 17: // down one
+        done = hold(g.type == 16 ? path >= 66 : path <= -66, t, g.seconds());
+        guessed = done;
+        break;
+      case 24: // along a line at `param` degrees for `value` s, wings level
+               // (option 1: inverted)
+        done = hold(within(path - float(g.param)) &&
+                        within(std::remainder(
+                            bank - (g.option == 1 ? 180.f : 0.f), 360.f)),
+                    t, g.seconds());
         break;
       case 46: // wait
         done = t - stepStart >= g.seconds();
         break;
-      case 9: // the pull into a loop
+      case 9: // the pull into a loop: 16 degrees round from where it began
+        if (first) loopStart = loop;
+        done = sign * std::remainder(loop - loopStart, 360.f) >= 16;
+        break;
+      case 10: // a loop's checkpoint k: past 45 k + 29 degrees round
+        done =
+            sign * std::remainder(loop - sign * (45.f * g.param + 29), 360.f) >=
+            0;
+        break;
+      case 11: // the start of a roll: 27 degrees
+      case 25: // on a 45-degree line
         if (first) {
-          // The loop's plane: the heading now, flipped if inverted, so the
-          // loop's angle counts from 0 (upright) or 180 (inverted).
-          glm::vec3 h{f.x, f.y, 0};
-          h = glm::length(h) > 1e-3f ? glm::normalize(h) : glm::vec3{1, 0, 0};
-          loopOutside = g.option == 1;
-          loopRef = axes[2].z < 0 ? -h : h;
-          loop = {};
-          loop.add(loopAngle(f));
-          loopBase = std::round(loop.value / 180) * 180;
+          rollStart = roll.value;
+          rollBase = std::abs(bank) > 90 ? 180.f : 0.f;
         }
-        done = loop.value - loopBase >= 15;
-        break;
-      case 10: // a loop's checkpoint k
-        done = loop.value >= 45.f * g.param + 29;
-        break;
-      case 11: // the start of a roll
-        if (first) rollStart = roll.value;
         done = std::abs(roll.value - rollStart) >= 27;
         break;
-      case 13: // a roll's checkpoint k
-        done = std::abs(roll.value - rollStart) >= 45.f * g.param + 38.5f;
+      case 13: // a roll's checkpoint k: past 45 k + 38.5 degrees
+      case 26: // on a 45-degree line
+        done = rollBase + std::abs(roll.value - rollStart) >=
+               45.f * g.param + 38.5f;
         break;
       case 14:
       case 15: // holds (guessed)
