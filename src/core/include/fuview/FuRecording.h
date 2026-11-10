@@ -133,4 +133,11 @@ inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
 // name. RECORD/SUPER.DMO is among them but in another format: parse rejects it.
 std::vector<std::string> recordingPaths(const GameFiles &files);
 
+// The height the game adds to a recording's z when it replays it (the
+// recorder took [0x1ACD58] off when it recorded): 0, so that a demo flies
+// where the airplane is, except for the landing demo, DEMO.03, which it puts
+// on the runway (0x77A46): the area's highest ground (Scenery::
+// highestGround) less 627.72 m.
+float replayHeightOffset(const std::string &name, float highestGround);
+
 } // namespace fuview

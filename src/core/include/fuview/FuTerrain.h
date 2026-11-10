@@ -180,6 +180,10 @@ public:
   int index() const;
   // 0..5 for CATnnLG and CATnnSM, else -1.
   int location() const;
+  // The highest ground in game metres, whole, as the game keeps it for the
+  // area it flies ([[0x1AA17C] + 0x13C]): the lessons climb above it, and the
+  // landing demo is replayed by it (replayHeightOffset).
+  float highestGround() const;
   // The start positions and field elevation, in this file's own grid; nullopt
   // if the file has no resource 0x0807.
   std::optional<AirfieldInfo> airfield() const;

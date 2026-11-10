@@ -522,8 +522,9 @@ void ViewerPanel::lessonScript(Viewer &v) {
   ImGui::RadioButton("demo", &sayRun_, 2);
   ImGui::SetItemTooltip("The lines when the instructor flies.");
   const LessonScript &ls = lessons->lessons()[lesson_];
-  ImGui::TextDisabled("%zu steps; climbs to %d ft first", ls.segments.size(),
-                      ls.minAltitude);
+  ImGui::TextDisabled(
+      "%zu steps; climbs to %d m above the highest ground first",
+      ls.segments.size(), ls.minAltitude);
 
   const ImGuiTableFlags flags =
       ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
@@ -567,7 +568,7 @@ void ViewerPanel::lessonScript(Viewer &v) {
     ImGui::TableNextColumn();
     switch (SegmentType(g.type)) {
     case SegmentType::Climb:
-      ImGui::Text("to %d ft", ls.minAltitude);
+      ImGui::Text("to %d m above the highest ground", ls.minAltitude);
       break;
     case SegmentType::FlyLevel:
     case SegmentType::Wait:

@@ -1651,6 +1651,17 @@ void testGameData() {
       CHECK(near(cuban, 11, 12.89f) && near(cuban, 14, 20.81f) &&
             near(cuban, 16, 21.60f) && near(cuban, 20, 23.95f) &&
             near(cuban, 23, 26.22f) && near(cuban, 26, 30.23f));
+      // The landing demo starts on Sedona's runway (the game moves it down by
+      // the area's highest ground less 627.72 m); the others stay put.
+      {
+        const auto path = files.find("RECORD", "DEMO.03");
+        const Recording r = Recording::parse(files.read(*path), *path);
+        const Scenery sedona(files.openRes(sceneryFileName("2")));
+        CHECK(sedona.highestGround() == 532.f);
+        const float dz = replayHeightOffset("DEMO.03", 532.f);
+        CHECK(std::abs(r.samples.front().position.z + dz - 481.4f) < 0.5f);
+        CHECK(replayHeightOffset("DEMO.06", 532.f) == 0.f);
+      }
       // The split-S starts with a type not followed yet.
       CHECK(follow(8, "DEMO.08").stoppedAt == 4);
     }
