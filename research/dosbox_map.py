@@ -120,6 +120,11 @@ MGR_LESSON, MGR_MODE, MGR_RUN = 0x190, 0x1B3F, 0x1B5F
 MGR_SCRIPT = 0xC1B          # pointer to the lesson object (its first dword: the step)
 MGR_PANEL = 0x5A5           # the instructor's panel: six slots (0x2D480)
 PANEL_ITEMS, PANEL_ON, PANEL_SINCE, PANEL_TOTAL, PANEL_NOW = 0x5D0, 0x600, 0x606, 0x61E, 0x63E
+# Each slot's items are text objects, 41 a slot (0x2DC28 draws them): pointers at
+# panel + 0x100 + slot * 0xA4 + item * 4. An object starts with its string (u16 line,
+# u16 table: all in 0x226) and holds a pointer to the text at +0x18. The game builds
+# them at 0x2D1xx..0x2D3xx.
+PANEL_TEXTS, PANEL_SLOT, ITEMS, TEXT_PTR = 0x100, 0xA4, 41, 0x18
 MGR_FAULTS = 0x1223         # item reported, by slot (x 0x100) and step (x 4)
 SLOTS, STEPS = 6, 64
 # The lesson object (esi in the interpreter); per-lesson copies of LESSRES.RES.
@@ -302,12 +307,38 @@ def u8(mem, addr):
     return mem.dump[at] if 0 <= at < len(mem.dump) else None
 
 
+def c_string(mem, addr, limit=60):
+    at = addr - mem.base
+    if not 0 <= at < len(mem.dump):
+        return None
+    end = mem.dump.find(b'\0', at, at + limit)
+    return mem.dump[at:end if end >= 0 else at + limit].decode('cp437')
+
+
+def panel_item(mem, panel, slot, item):
+    """'0x226 #n "text"' for a slot's item, from its text object, or ''."""
+    if item is None or not 0 <= item < ITEMS:
+        return ''
+    obj = mem.linear(panel + PANEL_TEXTS + PANEL_SLOT * slot + 4 * item)
+    if not obj:
+        return ''
+    at = (obj & 0xffffffff) - mem.base
+    if not 0 <= at < len(mem.dump) - 4:
+        return ''
+    line, table = struct.unpack_from('<HH', mem.dump, at)
+    text = c_string(mem, mem.linear(obj + TEXT_PTR) or 0)
+    return f'{table:#x} #{line:#x}' + (f' "{text}"' if text else '')
+
+
 def lesson(mem):
     """The lesson in progress, found by the instructor's method table."""
     key = struct.pack('<I', (LESSON_VTABLE + mem.code_shift) & 0xffffffff)
     hits, i = [], mem.dump.find(key)
+    c0 = CODE_BASE + mem.code_shift - mem.base
+    c1 = CODE_END + mem.code_shift - mem.base
     while i >= 0:
-        hits.append(mem.base + i - MGR_VTABLE)
+        if not c0 <= i < c1:  # not the code that stores it (0x4D306, ...)
+            hits.append(mem.base + i - MGR_VTABLE)
         i = mem.dump.find(key, i + 1)
     print(f'\nlessons: {len(hits)} object(s) with the instructor\'s method table '
           f'{LESSON_VTABLE + mem.code_shift:#x} at +{MGR_VTABLE:#x}')
@@ -326,15 +357,21 @@ def lesson(mem):
             since = mem.linear(panel + PANEL_SINCE + 4 * k)
             total = mem.linear(panel + PANEL_TOTAL + 4 * k)
             fmt = lambda v: '?' if v is None else f'{v / 65536:.2f}'
-            print(f'    slot {k}: item {item}  shown {on}  since {fmt(since)}  '
-                  f'total {fmt(total)}')
-        print(f'  reports by step (+{MGR_FAULTS:#x}; slot: item):')
+            print(f'    slot {k}: item {item:3}  shown {on}  since {fmt(since)}  '
+                  f'total {fmt(total)}  {panel_item(mem, panel, k, item)}')
+        print('    the items each slot can show (item: string):')
+        for k in range(SLOTS):
+            items = [(i, panel_item(mem, panel, k, i)) for i in range(ITEMS)]
+            items = [f'{i}: {t.split(" ", 2)[1]}' for i, t in items if t]
+            print(f'      slot {k}: ' + (', '.join(items) or '-'))
+        print(f'  reports by step (+{MGR_FAULTS:#x}; slot: item; -1 = none):')
         for step in range(STEPS):
             got = [(k, mem.linear(mgr + MGR_FAULTS + 0x100 * k + 4 * step))
                    for k in range(SLOTS)]
-            got = [(k, v) for k, v in got if v]
+            got = [(k, v) for k, v in got if v is not None and v != -1]
             if got:
-                print(f'    step {step:2d}: ' + '  '.join(f'{k}: {v}' for k, v in got))
+                print(f'    step {step:2d}: ' + '  '.join(
+                    f'{k}: {v} {panel_item(mem, panel, k, v)}' for k, v in got))
         if script is None or mem.linear(script + LO_MGR) != mgr:
             print(f'  lesson object: [+{MGR_SCRIPT:#x}] = {script} does not point back')
             continue

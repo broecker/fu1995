@@ -784,10 +784,22 @@ The checks report through it: `0x54da0` (method +4, `0x4d978`) and `0x54d70` (me
 `+0x5a5` (`0x2d480`: the item at +0x5d0, whether it is shown at +0x600, when it was set
 and how long it has been shown in all at +0x606 and +0x61e), and write the item to a
 table at `+0x1223` + slot · 0x100 + step · 4. That table is probably what the debrief
-(`0x258`) and the score read. The items are probably the calls of `0x226` ("start
-roll", "nose up a bit", …), but the numbers don't line up yet: the climb step posts item
-0x11, a placeholder there. `research/dosbox_map.py --lesson` reads all of this from a
+(`0x258`) and the score read. `research/dosbox_map.py --lesson` reads all of this from a
 memory dump.
+
+The items are text objects, 41 a slot (`0x2dc28` draws them; pointers at the panel +
+0x100 + slot · 0xa4 + item · 4), each starting with its string (u16 line, u16 table)
+and holding a pointer to the text at +0x18. The game builds them in code
+(`0x2d1xx`–`0x2d3xx`), all from `0x226`, so an item is not a line number. From two
+dumps of the loop lesson (in DOSBox, Decathlon):
+- slot 0, the phase: 4 → #5 "level", 12 → #0xe "looping...", 17 → #0x12 "need more
+  altitude", 26 → #0x1d "dive for airspeed", 36 → #0x31 "begin pull", … (36 items);
+- slot 2 the stick (8 → #0x35 "push forward more", 9 → #0x36 "pull back more"), slot 3
+  turning and rudder, slot 4 airspeed (#0x26–0x2d), slot 5 throttle and turning; slot 1
+  had nothing.
+- What the loop's steps reported, with the error at the top of the loop: climb 17, dive
+  26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12. Slots 1–5 stayed
+  empty: the error didn't show there, at least not by step 15.
 
 **What type 47 says.** The low byte of `param` is n, the line in one of three runs of the
 lesson, from the tables at `0x138168`/`0x1387b2` (a), `0x1381f4`/`0x1387f8` (b) and
