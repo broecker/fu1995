@@ -14,6 +14,7 @@ add_library(fuview_core STATIC
     FuRecording.cpp
     FuHoops.cpp
     FuCockpit.cpp
+    FuAudio.cpp
     FuSound.cpp
     FuStrings.cpp
     FuInstructor.cpp
@@ -24,6 +25,3 @@ add_library(fuview_core STATIC
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_core PUBLIC fuview_glm)
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)
-
-# The audio mixer: a library of its own, as the format readers above don't need it.
-add_subdirectory(FuAudio)

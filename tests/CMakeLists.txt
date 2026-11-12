@@ -11,7 +11,7 @@ target_compile_options(fuview_format_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_formats COMMAND fuview_format_tests)
 
 add_executable(fuview_audio_tests test_audio.cpp)
-target_link_libraries(fuview_audio_tests PRIVATE fuview_audio)
+target_link_libraries(fuview_audio_tests PRIVATE fuview_core)
 target_compile_options(fuview_audio_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_audio COMMAND fuview_audio_tests)
 

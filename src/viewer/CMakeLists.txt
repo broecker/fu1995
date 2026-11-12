@@ -4,7 +4,7 @@ add_executable(fu_viewer
     GameCatalog.cpp
     SceneRenderer.cpp
 )
-target_link_libraries(fu_viewer PRIVATE fuview_core fuview_audio gfx1993)
+target_link_libraries(fu_viewer PRIVATE fuview_core gfx1993)
 target_compile_options(fu_viewer PRIVATE -Wall -Wextra)
 
 if(FUVIEW_WITH_FIXES)
