@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=fu_viewer
+GenericName=Flight Unlimited data viewer
+Comment=Views the models, terrain, flights and lessons of Flight Unlimited (1995) from the game's CD
+Exec=fu_viewer
+Icon=fu_viewer
+Terminal=false
+Categories=Graphics;Viewer;

@@ -89,3 +89,7 @@ __pycache__/
 
 # ...except the synthetic test fixtures
 !tests/fixtures/*
+
+# Release packages
+dist/
+*.AppImage

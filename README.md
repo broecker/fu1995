@@ -89,6 +89,27 @@ is used if CMake finds one.
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
+### A portable release (AppImage)
+
+`packaging/linux/build-appimage.sh` builds `fu_viewer` and `fu_res` and packs them into
+one file, `dist/fu_viewer-<version>-x86_64.AppImage`, which runs without installing
+anything:
+
+```sh
+chmod +x fu_viewer-*.AppImage
+./fu_viewer-*.AppImage --data FlightU.iso          # the viewer
+./fu_viewer-*.AppImage fu_res models FlightU.iso   # fu_res: "fu_res" as the first argument
+ln -s fu_viewer-*.AppImage fu_res                  # ...or through a link named fu_res
+```
+
+It holds the two programs, SDL2 (built from source) and libgomp; libstdc++ is linked in.
+SDL loads the display and sound libraries from the system it runs on. The one thing it
+needs from that system is a glibc at least as new as the build machine's, so the script
+is meant to run on an old distribution: the `release` workflow
+(`.github/workflows/release.yml`) builds it on Ubuntu 22.04 (glibc 2.35), tests it in a
+bare container and attaches it to a GitHub release when a tag `v*` is pushed. No game
+data is included.
+
 ## Viewing the game
 
 `DATA` below is the game: the CD image (`FlightU.iso`) or a folder with the CD's files. An
@@ -244,6 +265,7 @@ src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; FU_DATA=<game> also decodes the real files
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
+packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats
 research     Python prototypes used to work the formats out
 ```

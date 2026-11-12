@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f6fb5"/>
+      <stop offset="1" stop-color="#9cc8ee"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#sky)"/>
+  <path d="M8 196 L72 168 L120 190 L176 160 L248 192 V204 A44 44 0 0 1 204 248 H52 A44 44 0 0 1 8 204 Z" fill="#c9a36a"/>
+  <!-- a loop, entered from the left -->
+  <path d="M28 150 H104 A46 46 0 1 0 150 104" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-dasharray="1 17"/>
+  <!-- the airplane, at the top of the loop's last quarter -->
+  <g transform="translate(150 104) rotate(180)">
+    <path d="M-26 0 L18 -5 L26 0 L18 5 Z" fill="#f4c430" stroke="#3a3a3a" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M2 -26 L10 -26 L12 26 L2 26 Z" fill="#f4c430" stroke="#3a3a3a" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M-24 -10 L-18 -10 L-17 10 L-24 10 Z" fill="#f4c430" stroke="#3a3a3a" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
+</svg>

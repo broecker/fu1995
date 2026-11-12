@@ -1,0 +1,83 @@
+# Builds the Linux AppImage (packaging/linux/build-appimage.sh).
+# - A tag v* publishes it as a GitHub release.
+# - A pull request that touches the packaging or the build builds it too, and
+#   keeps it as an artifact of the run; so does a manual run.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - '.github/workflows/release.yml'
+      - 'cmake/**'
+      - '**/CMakeLists.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    # The oldest runner: the AppImage needs a glibc at least as new as the
+    # machine it was built on (22.04: glibc 2.35).
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write # to publish the release on a tag
+    env:
+      CC: gcc-12
+      CXX: g++-12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version comes from git describe
+
+      # SDL is built from source and only gets the backends whose headers are
+      # here; it loads the libraries themselves from the user's system.
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++-12 file desktop-file-utils \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev libdrm-dev \
+            libgbm-dev libdbus-1-dev libudev-dev libibus-1.0-dev
+
+      - name: Build, test and pack
+        env:
+          REQUIRE_BACKENDS: 1
+          RUN_TESTS: 1
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: packaging/linux/build-appimage.sh
+
+      # In a bare container of the same release: nothing but glibc may be
+      # missing from the AppImage.
+      - name: Run it on a bare system
+        run: |
+          app="$(basename dist/*.AppImage)"
+          docker run --rm -v "$PWD:/w" -w /w ubuntu:22.04 sh -ec "
+            dist/$app --appimage-extract-and-run fu_res list tests/fixtures/lgwriter.res
+            SDL_VIDEODRIVER=offscreen dist/$app --appimage-extract-and-run --headless --out /tmp/smoke.png
+          "
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fu_viewer-AppImage
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.AppImage --clobber
+          else
+            gh release create "$tag" dist/*.AppImage --title "$tag" --generate-notes
+          fi
