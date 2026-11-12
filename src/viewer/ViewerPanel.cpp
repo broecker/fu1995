@@ -68,9 +68,9 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
     if (ImGui::Begin("fu_viewer  (F1 hides this panel)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize)) {
       scene(v);
+      camera(v);
       performance(v, renderMs, frameMs);
       rendering(v);
-      camera(v);
       if (v.item().isTerrain()) terrain(v);
       gameBugs(v);
       if (ImGui::CollapsingHeader("Mouse and keys")) {
@@ -931,7 +931,7 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
 }
 
 void ViewerPanel::rendering(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Rendering", ImGuiTreeNodeFlags_DefaultOpen))
+  if (!ImGui::CollapsingHeader("Rendering"))
     return;
   RenderOptions &r = v.settings.render;
   ImGui::Checkbox("lighting", &r.lighting);
@@ -961,7 +961,8 @@ void ViewerPanel::rendering(Viewer &v) {
 }
 
 void ViewerPanel::camera(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Camera")) return;
+  if (!ImGui::CollapsingHeader("Camera",
+    ImGuiTreeNodeFlags_DefaultOpen)) return;
   if (replayShown(v)) {
     struct Mode {
       CameraMode mode;
