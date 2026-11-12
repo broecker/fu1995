@@ -82,5 +82,10 @@ __pycache__/
 *.res
 *.iso
 
+# Recordings and memory dumps
+*.bin
+*.BIN
+*.zip
+
 # ...except the synthetic test fixtures
 !tests/fixtures/*
