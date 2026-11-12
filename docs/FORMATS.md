@@ -651,7 +651,7 @@ holding only sound:
 | 0x20 | u16 | sound channels: 1 |
 | 0x22 | u16 | 1 (8-bit samples, presumably) |
 | 0x24 | fix 16.16 | sample rate: 11,127 Hz (two clips at 22,254) |
-| 0x400 | 8 × n | index: u24 time (16.16, so whole seconds in the high byte), u8 chunk type, u32 offset |
+| 0x400 | 8 × n | index: u24 time (16.16, so whole seconds in the high byte), u8 chunk type (bits 0–2) and flags (bits 3–6), u32 offset |
 
 The chunks follow the index; each runs to the next entry's offset. All are type 2, sound:
 4,096 bytes (0.37 s) of 8-bit unsigned PCM, but the last; type 0 is the end.
@@ -907,11 +907,68 @@ lesson, for example, the demo says "Level flight is the most basic maneuver…" 
 use your fingertips…", the student hears "OK, now just keep the plane level for a
 while." (a) or "Begin level flight." (b).
 
+## Lesson briefings: `CDROM/xxxPILE/GRSCHOOL.RES` — known
+
+"Ground school" (FLIGHT.EXE: "Not enough memory for ground school movie."): the
+whiteboard the game shows before a lesson loads. One file a language (`ENGPILE`,
+`FRNPILE`, `GERPILE`), read by `fuview::BriefingLibrary` and `decodeMovie`
+(`FuMovie.h`); the viewer's *Briefings* tab shows them, `fu_res briefing` writes them
+as PNGs.
+
+| id | type | |
+|---|---|---|
+| `0x640` + lesson | movie | the briefing: a `MOVI` (see the instructor's voice above) with a picture, 640 × 480, 8 bits, no sound |
+| `0x663` + lesson | — | u16s: the frames that start a second board, then `0x20`. Only the two-point roll (5), the spin (14) and the square loop (25) have one, reached by a "Click here to go on" on the first |
+| `0x686` | compound, 35 rects | a lesson: where that link is on the board (x0, y0, x1, y1; lesson 5: 173, 372, 302, 396); (7, 2, 8, 3) for the lessons without |
+
+The whiteboard isn't a resource of its own: each movie's first frame is the whole
+picture (the wooden wall, the board with the lesson's title and introduction, the FBO
+and FLY signs), and every further frame draws one step on top: a sketch of the
+airplane at that point of the maneuver and its numbered text. The English movies have
+1 to 12 frames (234 in all), 1.714 s apart (the header's frame rate, `0x14`, is
+0.583/s); the French and German ones mostly have a single frame with the whole
+translated board (48 and 47 frames).
+
+**The movie.** As above, with a picture: the header has the frame rate at `0x14`
+(16.16), the size at `0x18` (640, 480), the depth at `0x1c` (8) and a palette flag at
+`0x1e`; the palette, 256 × RGB, is at `0x100`. Chunk types: 1 video (flags `0xf`: the
+"4x4" codec), 2 sound, 4 palette, 5 table (flags 0: the colour set; 1: the token
+table), 0 the end. A briefing is a colour set, a token table and then its frames.
+
+**The 4x4 codec** (FLIGHT.EXE `0xd517c`; System Shock's cutscenes use it too). The
+picture is drawn in 4 × 4 tiles, left to right, top to bottom, on top of the frame
+before.
+- *Token table* (`0xd49f4` reads from it): 24-bit tokens, stored as runs (a u32 size
+  in bytes, then dwords of a token and, in the top byte, how often it comes). A token
+  has a parameter (bits 0–16), a type (17–19) and the length of its code in bits
+  (20–23). The first 4,096 are looked up by the stream's next 12 bits; a length of 0
+  means: take those 12 bits and look on in the 16 tokens at the parameter by the next
+  4 (`0xd495c`).
+- *A frame:* a u16 offset to its masks, then the token stream, read from each byte's
+  top bit down. A row's 160 tokens are read first, then drawn (`0xd4c6c`), taking
+  each tile's mask from the mask stream.
+
+| type | tile | mask |
+|---|---|---|
+| 0 | solid: the parameter's two bytes alternate across it (they are equal) | none |
+| 1 | two colours, the parameter's bytes | u16, 1 bit a pixel |
+| 2 | four colours, at the parameter in the colour set | u32, 2 bits |
+| 3 | eight colours, likewise | 6 bytes, 3 bits |
+| 4 | sixteen colours, likewise | 8 bytes, 4 bits |
+| 5 | skip: this tile and as many more as the stream's next 5 bits say stay as they were; 31 means the rest of the row | none |
+| 6 | repeat: the token before again, with a mask of its own | as that one |
+
+  A mask holds the 16 pixels' colour indices, the first pixel in the lowest bits, row
+  by row. When a tile's first colour is 0, index 0 is see-through: those pixels stay
+  as they were, which is how a step's sketch is laid over the board.
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
 - `FBO*.RES` — hangar scenes.
+- `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language; not yet looked at (the game's
+  screens, by the name).
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
 - `GENPILE/FBOREC0*.RAW` — not yet looked at.

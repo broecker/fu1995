@@ -14,6 +14,7 @@
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
+#include "fuview/FuMovie.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
 #include "fuview/FuStrings.h"
@@ -73,6 +74,8 @@ public:
   const InstructorScript *instructorScript() const;
   // The lessons' scripts (LESSRES.RES), likewise; null if missing.
   const LessonLibrary *lessons() const;
+  // The lessons' briefings in a language (GRSCHOOL.RES); null if missing.
+  const BriefingLibrary *briefings(size_t language) const;
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
@@ -89,6 +92,7 @@ private:
   mutable std::map<size_t, std::unique_ptr<StringLibrary>> strings_;
   mutable std::optional<std::unique_ptr<InstructorScript>> script_;
   mutable std::optional<std::unique_ptr<LessonLibrary>> lessons_;
+  mutable std::map<size_t, std::unique_ptr<BriefingLibrary>> briefings_;
 };
 
 } // namespace fuview

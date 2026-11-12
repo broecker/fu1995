@@ -24,6 +24,9 @@
 //                                   one recording's samples as CSV
 //   fu_res lessons DATA [LESSON]    the lessons' scripts (LESSRES.RES), with
 //                                   the lines they say
+//   fu_res briefing DATA LESSON OUT [eng|frn|ger]
+//                                   a lesson's briefing (GRSCHOOL.RES), one
+//                                   PNG a step, into the folder OUT
 
 #include <algorithm>
 #include <cctype>
@@ -40,7 +43,9 @@
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
+#include "fuview/FuMovie.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuSound.h"
 #include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
@@ -456,6 +461,36 @@ int cmdLessons(const std::string &data, int only) {
   return 0;
 }
 
+int cmdBriefing(const std::string &data, int lesson, const std::string &out,
+                const std::string &language) {
+  GameFiles files(data);
+  const char *folder = nullptr;
+  std::string want = language;
+  for (char &c : want) c = static_cast<char>(std::toupper(c));
+  for (const auto &l : kInstructorLanguages)
+    if (want.empty() || want == std::string(l.folder, 3)) {
+      folder = l.folder;
+      break;
+    }
+  if (!folder) throw std::runtime_error("no language " + language);
+  const auto path = files.find(folder, BriefingLibrary::kFile);
+  if (!path)
+    throw std::runtime_error(std::string("no ") + folder + "/" +
+                             BriefingLibrary::kFile);
+  const BriefingLibrary lib(ResFile::fromBytes(files.read(*path), *path));
+  const Movie movie = lib.briefing(lesson);
+  fs::create_directories(out);
+  for (size_t i = 0; i < movie.frames.size(); ++i) {
+    char name[64];
+    std::snprintf(name, sizeof name, "lesson%02d_step%zu.png", lesson, i);
+    writePng(toRgba(movie.frames[i].image, movie.palette),
+             (fs::path(out) / name).string());
+  }
+  std::printf("lesson %d: %zu steps, %d x %d, written to %s\n", lesson,
+              movie.frames.size(), movie.width, movie.height, out.c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(
       stderr,
@@ -483,6 +518,8 @@ void usage() {
       "                                  ...) as CSV in game metres\n"
       "  fu_res lessons DATA [LESSON]    the lessons' scripts, with what "
       "they say\n"
+      "  fu_res briefing DATA LESSON OUT [eng|frn|ger]\n"
+      "                                  a lesson's briefing, one PNG a step\n"
       "AREA = 0..5, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
@@ -517,6 +554,9 @@ int main(int argc, char **argv) {
                                      : 0);
     if (argc == 3 && std::strcmp(argv[1], "recordings") == 0)
       return cmdRecordings(argv[2]);
+    if ((argc == 5 || argc == 6) && std::strcmp(argv[1], "briefing") == 0)
+      return cmdBriefing(argv[2], std::atoi(argv[3]), argv[4],
+                         argc == 6 ? argv[5] : "");
     if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "lessons") == 0)
       return cmdLessons(argv[2], argc == 4 ? std::atoi(argv[3]) : -1);
     if (argc == 5 && std::strcmp(argv[1], "export-track") == 0)

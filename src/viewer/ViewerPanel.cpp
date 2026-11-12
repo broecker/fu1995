@@ -37,6 +37,7 @@ ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 ViewerPanel::~ViewerPanel() {
+  if (briefingTexture_) SDL_DestroyTexture(briefingTexture_);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -200,7 +201,173 @@ void ViewerPanel::gameData(Viewer &v) {
     lessons(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Briefings")) {
+    briefings(v);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
+}
+
+// The Briefings tab: a lesson's whiteboard (GRSCHOOL.RES), which the game
+// shows before the lesson loads, built up a step at a time. The board itself
+// is drawn over the scene, beside the panel.
+void ViewerPanel::briefings(Viewer &v) {
+  language(v);
+  const BriefingLibrary *lib = nullptr;
+  const StringLibrary *text = nullptr;
+  try {
+    lib = v.catalog->briefings(language_);
+    text = v.catalog->strings(language_);
+  } catch (const std::exception &e) {
+    ImGui::TextDisabled("%s", e.what());
+  }
+  if (!lib) {
+    ImGui::TextDisabled("%s/%s not found",
+                        kInstructorLanguages[language_].folder,
+                        BriefingLibrary::kFile);
+    return;
+  }
+  auto lessonName = [&](int l) {
+    char buf[64];
+    const std::string name = text ? text->get(kLessonNames, l) : "";
+    std::snprintf(buf, sizeof buf, "%2d %.48s", l, name.c_str());
+    return std::string(buf);
+  };
+  const int count = BriefingLibrary::kLessons;
+  lesson_ = std::clamp(lesson_, 0, count - 1);
+  ImGui::SetNextItemWidth(260);
+  if (ImGui::BeginCombo("##briefing", lessonName(lesson_).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    for (int l = 0; l < count; ++l)
+      if (ImGui::Selectable(lessonName(l).c_str(), l == lesson_)) lesson_ = l;
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prevbriefing", ImGuiDir_Left) && lesson_ > 0)
+    --lesson_;
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##nextbriefing", ImGuiDir_Right) &&
+      lesson_ + 1 < count)
+    ++lesson_;
+
+  // Decode on a new pick.
+  const std::string key =
+      std::to_string(language_) + ":" + std::to_string(lesson_);
+  if (key != briefingKey_) {
+    briefingKey_ = key;
+    briefing_.reset();
+    briefingError_.clear();
+    briefingStep_ = 0;
+    briefingDrawn_ = -1;
+    briefingPlaying_ = false;
+    try {
+      briefing_ = lib->briefing(lesson_);
+      briefingPages_ = lib->pageStarts(lesson_);
+    } catch (const std::exception &e) {
+      briefingError_ = e.what();
+    }
+  }
+  if (!briefing_) {
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f), "%s",
+                       briefingError_.c_str());
+    return;
+  }
+  const Movie &m = *briefing_;
+  const int steps = static_cast<int>(m.frames.size());
+
+  // The steps: the title's board first, then one added at a time.
+  if (briefingPlaying_) {
+    briefingTime_ += ImGui::GetIO().DeltaTime;
+    while (briefingStep_ + 1 < steps &&
+           m.frames[briefingStep_ + 1].time <= briefingTime_)
+      ++briefingStep_;
+    if (briefingStep_ + 1 >= steps) briefingPlaying_ = false;
+  }
+  ImGui::BeginDisabled(steps < 2);
+  if (ImGui::Button(briefingPlaying_ ? "pause" : "play")) {
+    briefingPlaying_ = !briefingPlaying_;
+    if (briefingPlaying_) {
+      if (briefingStep_ + 1 >= steps) briefingStep_ = 0;
+      briefingTime_ = m.frames[briefingStep_].time;
+    }
+  }
+  ImGui::SetItemTooltip("Runs through the steps at the movie's own pace,\n"
+                        "one every %.1f s.",
+                        steps > 1 ? m.frames[1].time - m.frames[0].time : 0.f);
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##prevstep", ImGuiDir_Left) && briefingStep_ > 0) {
+    --briefingStep_;
+    briefingPlaying_ = false;
+  }
+  ImGui::SameLine();
+  if (ImGui::ArrowButton("##nextstep", ImGuiDir_Right) &&
+      briefingStep_ + 1 < steps) {
+    ++briefingStep_;
+    briefingPlaying_ = false;
+  }
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(200);
+  int shown = briefingStep_ + 1;
+  char format[32];
+  std::snprintf(format, sizeof format, "step %%d of %d", steps);
+  if (ImGui::SliderInt("##step", &shown, 1, std::max(steps, 1), format)) {
+    briefingStep_ = std::clamp(shown, 1, steps) - 1;
+    briefingPlaying_ = false;
+  }
+  ImGui::EndDisabled();
+  int page = 1;
+  for (const int start : briefingPages_)
+    if (start > 0 && start < steps && briefingStep_ >= start) ++page;
+  int pages = 1;
+  for (const int start : briefingPages_)
+    if (start > 0 && start < steps) ++pages;
+  if (pages > 1)
+    ImGui::Text("board %d of %d", page, pages);
+  else if (steps == 1)
+    ImGui::TextDisabled("one frame: this board isn't built up in steps");
+  ImGui::TextDisabled("%d x %d, 256 colours; drawn beside the panel", m.width,
+                      m.height);
+
+  // The step's picture, as a texture.
+  if (!briefingTexture_) {
+    briefingTexture_ =
+        SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
+                          SDL_TEXTUREACCESS_STREAMING, m.width, m.height);
+    if (briefingTexture_)
+      SDL_SetTextureScaleMode(briefingTexture_, SDL_ScaleModeLinear);
+    briefingDrawn_ = -1;
+  }
+  if (!briefingTexture_) return;
+  int tw = 0, th = 0;
+  SDL_QueryTexture(briefingTexture_, nullptr, nullptr, &tw, &th);
+  if (tw != m.width || th != m.height) {
+    SDL_DestroyTexture(briefingTexture_);
+    briefingTexture_ = nullptr; // made anew next frame
+    return;
+  }
+  if (briefingDrawn_ != briefingStep_) {
+    const Image rgba = toRgba(m.frames[briefingStep_].image, m.palette);
+    SDL_UpdateTexture(briefingTexture_, nullptr, rgba.rgba.data(),
+                      rgba.width * 4);
+    briefingDrawn_ = briefingStep_;
+  }
+
+  // Over the scene, in the room beside the panel (or the whole window if
+  // that is too narrow), as large as fits.
+  const ImVec2 view = ImGui::GetMainViewport()->Size;
+  const float margin = 12;
+  float left = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x + margin;
+  if (view.x - left < 240) left = margin;
+  const float w = view.x - left - margin, h = view.y - 2 * margin;
+  if (w <= 0 || h <= 0) return;
+  const float scale = std::min(w / m.width, h / m.height);
+  const ImVec2 size{m.width * scale, m.height * scale};
+  const ImVec2 at{left + (w - size.x) / 2, margin + (h - size.y) / 2};
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  draw->AddRectFilled({0, 0}, view, IM_COL32(0, 0, 0, 190));
+  draw->AddImage(
+      static_cast<ImTextureID>(reinterpret_cast<intptr_t>(briefingTexture_)),
+      at, {at.x + size.x, at.y + size.y});
 }
 
 // Every sound effect, to listen to: click one to play it.
