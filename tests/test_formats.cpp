@@ -16,12 +16,12 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include "fuview/FuBriefing.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
-#include "fuview/FuMovie.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuSound.h"
 #include "fuview/FuStrings.h"

@@ -14,8 +14,8 @@
 #include <SDL.h>
 
 #include "fuview/FuAudio.h"
+#include "fuview/FuBriefing.h"
 #include "fuview/FuInstructor.h"
-#include "fuview/FuMovie.h"
 #include "fuview/FuStrings.h"
 
 namespace fuview {

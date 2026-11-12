@@ -911,8 +911,8 @@ while." (a) or "Begin level flight." (b).
 
 "Ground school" (FLIGHT.EXE: "Not enough memory for ground school movie."): the
 whiteboard the game shows before a lesson loads. One file a language (`ENGPILE`,
-`FRNPILE`, `GERPILE`), read by `fuview::BriefingLibrary` and `decodeMovie`
-(`FuMovie.h`); the viewer's *Briefings* tab shows them, `fu_res briefing` writes them
+`FRNPILE`, `GERPILE`), read by `fuview::BriefingLibrary` (`FuBriefing.h`), which
+decodes the movies with `decodeMovie` (`FuMovie.h`); the viewer's *Briefings* tab shows them, `fu_res briefing` writes them
 as PNGs.
 
 | id | type | |
