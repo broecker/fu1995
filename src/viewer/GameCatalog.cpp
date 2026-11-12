@@ -91,6 +91,20 @@ const LessonLibrary *GameCatalog::lessons() const {
   return lessons_->get();
 }
 
+const BriefingLibrary *GameCatalog::briefings(size_t language) const {
+  if (language >= std::size(kInstructorLanguages)) return nullptr;
+  auto it = briefings_.find(language);
+  if (it == briefings_.end()) {
+    std::unique_ptr<BriefingLibrary> lib;
+    if (const auto path = files_.find(kInstructorLanguages[language].folder,
+                                      BriefingLibrary::kFile))
+      lib = std::make_unique<BriefingLibrary>(
+          ResFile::fromBytes(files_.read(*path), *path));
+    it = briefings_.emplace(language, std::move(lib)).first;
+  }
+  return it->second.get();
+}
+
 std::string GameCatalog::modelKey(uint16_t id) {
   return "model:" + std::to_string(id);
 }

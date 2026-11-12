@@ -1,7 +1,7 @@
 #pragma once
 // Dear ImGui control panel for the viewer window: scene selection (objects,
-// terrain areas and flight recordings, one tab each; sounds, the instructor
-// and the lessons' scripts), performance and
+// terrain areas and flight recordings, one tab each; sounds, the instructor,
+// the lessons' scripts and their briefings), performance and
 // level-of-detail statistics, and the render, camera and terrain settings.
 
 #include <array>
@@ -9,10 +9,12 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <SDL.h>
 
 #include "fuview/FuAudio.h"
+#include "fuview/FuBriefing.h"
 #include "fuview/FuInstructor.h"
 #include "fuview/FuStrings.h"
 
@@ -54,6 +56,7 @@ private:
   void lessonDemo(Viewer &v);  // a lesson's demo replaying: steps, lines
   void lessonVoice(Viewer &v); // speaks its lines as the replay passes them
   void lessonScript(Viewer &v);
+  void briefings(Viewer &v); // the lessons' whiteboards, drawn beside the panel
   // Plays an instructor clip and selects its line.
   void playClip(Viewer &v, uint16_t id);
   void controlSurfaces(Viewer &v);
@@ -84,6 +87,15 @@ private:
   std::optional<TextLine> line_;           // the line selected there
   bool scrollToClip_ = false, scrollToLine_ = false;
   int lesson_ = 0, sayRun_ = 0; // the lesson script shown, and which run
+  // The Briefings tab: the movie decoded (for which language and lesson),
+  // the step shown, and the texture holding it.
+  std::optional<Movie> briefing_;
+  std::string briefingKey_, briefingError_;
+  std::vector<int> briefingPages_;
+  int briefingStep_ = 0, briefingDrawn_ = -1;
+  bool briefingPlaying_ = false;
+  float briefingTime_ = 0;
+  SDL_Texture *briefingTexture_ = nullptr;
   // The demo's voice: the replay it follows, up to when its lines were
   // queued, and the clips still to say (one after another, as the game does).
   std::string voiceReplay_;

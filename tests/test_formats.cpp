@@ -16,6 +16,7 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include "fuview/FuBriefing.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuInstructor.h"
@@ -1702,6 +1703,63 @@ void testGameData() {
       CHECK(h.score == 86 && h.debrief == LessonGrade::kAltitude);
     }
     std::printf("  lessons: %d segments, %d lines said\n", segments, say);
+  }
+
+  // The lessons' briefings (GRSCHOOL.RES): a 640 x 480 movie a lesson in each
+  // language; the English ones add a step a frame, the others show the whole
+  // board at once.
+  {
+    const int expect[] = {234, 48, 47};
+    int language = 0;
+    for (const InstructorLanguage &l : kInstructorLanguages) {
+      const auto path = files.find(l.folder, BriefingLibrary::kFile);
+      CHECK(path.has_value());
+      if (!path) continue;
+      const BriefingLibrary lib(ResFile::fromBytes(files.read(*path), *path));
+      int frames = 0;
+      for (int lesson = 0; lesson < BriefingLibrary::kLessons; ++lesson) {
+        CHECK(lib.has(lesson));
+        const Movie m = lib.briefing(lesson);
+        CHECK(m.width == 640 && m.height == 480 && !m.frames.empty());
+        frames += static_cast<int>(m.frames.size());
+      }
+      CHECK(frames == expect[language]);
+      std::printf("  briefings, %s: %d frames\n", l.name, frames);
+      ++language;
+    }
+    const auto path = files.find("ENGPILE", BriefingLibrary::kFile);
+    const BriefingLibrary lib(ResFile::fromBytes(files.read(*path), *path));
+    const Movie level = lib.briefing(0);
+    CHECK(level.frames.size() == 5 && lib.briefing(20).frames.size() == 12);
+    auto rgb = [&](const MovieFrame &f, int x, int y) {
+      return level.palette[f.image.pixels[static_cast<size_t>(y) * 640 + x]];
+    };
+    // The first frame is the whole board: wood at the edge, white inside.
+    const Rgba wood = rgb(level.frames[0], 8, 240),
+               board = rgb(level.frames[0], 320, 300);
+    CHECK(wood.r > wood.b + 30 && wood.r < 200);
+    CHECK(board.r > 180 && board.g > 180 && board.b > 180);
+    // Each step draws on top of the one before: a part of the picture changes.
+    for (size_t i = 1; i < level.frames.size(); ++i) {
+      const auto &a = level.frames[i - 1].image.pixels,
+                 &b = level.frames[i].image.pixels;
+      size_t changed = 0;
+      for (size_t p = 0; p < a.size(); ++p) changed += a[p] != b[p];
+      CHECK(changed > 1000 && changed < a.size() / 4);
+    }
+    CHECK(level.frames[1].time > 1.7f && level.frames[1].time < 1.72f);
+    // The second boards: the two-point roll's from frame 6, the spin's from 1.
+    CHECK(lib.pageStarts(0).empty());
+    CHECK((lib.pageStarts(5) == std::vector<int>{6}));
+    CHECK((lib.pageStarts(14) == std::vector<int>{1}));
+    // A movie that is only sound has no picture.
+    bool threw = false;
+    try {
+      decodeMovie(Bytes(0x400, 0));
+    } catch (const FormatError &) {
+      threw = true;
+    }
+    CHECK(threw);
   }
 
   // The instructor: 1,571 clips in each language, the same ids, mostly at

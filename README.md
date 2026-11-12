@@ -138,6 +138,13 @@ The window has a control panel (Dear ImGui; F1 hides it):
     and lines are linked through FLIGHT.EXE's lesson tables: playing a clip selects
     its line, clicking a line plays its clip. Clips without a line, and lines
     without a clip, are marked.
+  - *Lessons:* a lesson's script (`LESSRES.RES`) step by step, with the lines the
+    instructor says; click a line to hear it.
+  - *Briefings:* the whiteboard the game shows before a lesson (`GRSCHOOL.RES`,
+    "ground school"), in English, French or German. Pick a lesson and step through
+    it: the English boards add a sketch and its text a step at a time, the French
+    and German ones show the whole board at once. The board is drawn over the scene,
+    beside the panel.
 - **Performance:**
   - render and frame time, with a graph of recent render times;
   - triangles drawn;
@@ -196,6 +203,10 @@ build/bin/fu_res export-track FlightU.iso DEMO.03 demo03.csv
 # The lessons' scripts (LESSRES.RES), with the lines they say; all or one.
 build/bin/fu_res lessons FlightU.iso
 build/bin/fu_res lessons FlightU.iso 6
+
+# A lesson's briefing (GRSCHOOL.RES): one PNG a step; eng (default), frn or ger.
+build/bin/fu_res briefing FlightU.iso 6 out/briefing
+build/bin/fu_res briefing FlightU.iso 6 out/briefing ger
 
 # Terrain tiles of one scenery file (all tiles unless listed).
 build/bin/fu_res export-tiles FlightU.iso denali out/ 15 38
