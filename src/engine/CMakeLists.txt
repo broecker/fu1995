@@ -1,0 +1,21 @@
+# Flight engines: the pilot's controls and their input mapping, the interface any
+# flight model implements, the host that switches models in flight (also on a thread
+# of its own), the built-in engines and the harness that scores an engine against the
+# game's recordings. No renderer and no window or device code: fuview_core and glm
+# only (include/fuengine/SdlInput.h is a header for programs that have SDL).
+find_package(Threads REQUIRED)
+add_library(fuview_engine STATIC
+    Controls.cpp
+    Input.cpp
+    AircraftState.cpp
+    EngineRegistry.cpp
+    Simulation.cpp
+    SimulationThread.cpp
+    BallisticEngine.cpp
+    ReplayEngine.cpp
+    SimpleEngine.cpp
+    Validation.cpp
+)
+target_include_directories(fuview_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(fuview_engine PUBLIC fuview_core Threads::Threads)
+target_compile_options(fuview_engine PRIVATE -Wall -Wextra)

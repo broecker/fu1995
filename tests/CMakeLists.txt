@@ -15,6 +15,14 @@ target_link_libraries(fuview_audio_tests PRIVATE fuview_core)
 target_compile_options(fuview_audio_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_audio COMMAND fuview_audio_tests)
 
+# The flight engines on made-up flights: controls and input, switching engines, the
+# textbook model's manoeuvres, playback, validation, the threaded host and the
+# fixed-point numbers.
+add_executable(fuview_engine_tests test_engine.cpp)
+target_link_libraries(fuview_engine_tests PRIVATE fuview_engine)
+target_compile_options(fuview_engine_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_engine COMMAND fuview_engine_tests)
+
 if(FUVIEW_WITH_FIXES)
     add_executable(fuview_fixes_tests test_fixes.cpp)
     target_link_libraries(fuview_fixes_tests PRIVATE fuview_fixes)
@@ -24,5 +32,8 @@ endif()
 
 # Smoke tests for the command-line programs.
 add_test(NAME fuview_res_list COMMAND fu_res list ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lgwriter.res)
+add_test(NAME fuview_engine_cli_engines COMMAND fu_engine_cli engines)
+add_test(NAME fuview_engine_cli_fly
+         COMMAND fu_engine_cli fly --engine simple --seconds 20 --switch 10:ballistic)
 add_test(NAME fuview_viewer_headless
          COMMAND fu_viewer --headless --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
