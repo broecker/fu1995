@@ -234,7 +234,7 @@ int runWindow(Flight &f) {
         case SDLK_p:
           f.physics->paused = !f.physics->paused;
           break;
-        case SDLK_s:
+        case SDLK_PRINTSCREEN:
           f.screenshot();
           break;
         case SDLK_m:
