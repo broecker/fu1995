@@ -1,0 +1,600 @@
+#include "Flight.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <stdexcept>
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "fuview/FuRecording.h"
+#include "fuview/GameData.h"
+#ifdef FUVIEW_HAS_FIXES
+#include "fuview/GameFixes.h"
+#endif
+
+namespace fuview {
+namespace {
+
+// The speeds the textbook engine rigs the aircraft for, hands off (m/s),
+// and the throttle it rigs them at (SimpleEngine.cpp).
+constexpr float kCruise[fuengine::kAircraftCount] = {75, 55, 70, 80, 28};
+constexpr float kCruiseThrottle = 0.6f;
+
+#ifdef FUVIEW_HAS_FIXES
+constexpr bool kFixes = true;
+#else
+constexpr bool kFixes = false;
+#endif
+
+// Model space of a decoded aircraft (x right wing, y up, z towards the tail)
+// to the area, for a position and axes (columns: right, forward, up).
+glm::mat4 aircraftMatrix(const glm::vec3 &position, const glm::mat3 &axes,
+                         float scale) {
+  glm::mat4 m(1.f);
+  m[0] = glm::vec4(gameDirection(axes[0]) * scale, 0.f);
+  m[1] = glm::vec4(gameDirection(axes[2]) * scale, 0.f);
+  m[2] = glm::vec4(-gameDirection(axes[1]) * scale, 0.f);
+  m[3] = glm::vec4(position, 1.f);
+  return m;
+}
+
+std::string lower(std::string s) {
+  for (char &c : s)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// 0..4, or a word of the aircraft's name ("pitts", "sukhoi").
+int parseAircraft(const std::string &arg) {
+  const bool number =
+      !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c));
+      });
+  if (number && arg.size() < 3) {
+    const int i = std::stoi(arg);
+    if (i < fuengine::kAircraftCount) return i;
+  } else if (!arg.empty()) {
+    for (int i = 0; i < fuengine::kAircraftCount; ++i)
+      if (lower(aircraftName(i)).find(lower(arg)) != std::string::npos)
+        return i;
+  }
+  throw std::runtime_error("no aircraft \"" + arg +
+                           "\" (0..4, or extra, decathlon, pitts, sukhoi, "
+                           "grob)");
+}
+
+View parseView(const std::string &arg) {
+  for (View v : {View::Chase, View::Orbit, View::Cockpit})
+    if (lower(arg) == viewName(v)) return v;
+  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
+}
+
+// Placeholder terrain, plainly not the game's: 6 x 6 tiles of rolling hills
+// in a checker pattern, built the way Scenery::area() builds an area, so the
+// renderer, the mirroring and TerrainArea::heightAt take it as one.
+std::shared_ptr<TerrainArea> makeDemoArea() {
+  auto a = std::make_shared<TerrainArea>();
+  a->name = "placeholder hills (no game data)";
+  a->columns = a->rows = 6;
+  a->tileSize = TerrainOptions::kGameTileSize;
+  a->heightUnit = 1.f;
+  a->heightStep = 3.f; // one game metre per unit of height
+  const float tile = a->tileSize, half = tile * a->columns * 0.5f;
+  const auto hills = [](float x, float z) {
+    return 160.f + 110.f * std::sin(x / 900.f) * std::cos(z / 1100.f) +
+           45.f * std::sin((x + 2.f * z) / 430.f);
+  };
+  // 8 x 8 squares per tile, in two greens.
+  auto texture = std::make_shared<Image>(64, 64);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x) {
+      const bool dark = (x / 8 + y / 8) % 2 != 0;
+      uint8_t *p = texture->pixel(x, y);
+      p[0] = dark ? 86 : 118;
+      p[1] = dark ? 120 : 150;
+      p[2] = dark ? 64 : 82;
+      p[3] = 255;
+    }
+  const Material ground{"placeholder", Rgba{102, 135, 73}, texture};
+  for (int row = 0; row < a->rows; ++row)
+    for (int column = 0; column < a->columns; ++column) {
+      TerrainTile t;
+      t.index = row * a->columns + column;
+      t.column = column;
+      t.row = row;
+      for (int lod = 0; lod < 5; ++lod) { // 65, 33, 17, 9, 5 samples
+        const int n = 64 / (1 << lod) + 1;
+        const float step = 1.f / static_cast<float>(n - 1);
+        Mesh m;
+        m.name = a->name;
+        m.materials.push_back(ground);
+        for (int j = 0; j < n; ++j)
+          for (int i = 0; i < n; ++i) {
+            const float x = -half + (column + i * step) * tile,
+                        z = -half + (row + j * step) * tile;
+            m.addVertex({x, hills(x, z), z});
+          }
+        const auto uv = [&](int i, int j) { return Uv(i * step, j * step); };
+        for (int j = 0; j + 1 < n; ++j)
+          for (int i = 0; i + 1 < n; ++i) {
+            const auto v = static_cast<uint32_t>(j * n + i), right = v + 1,
+                       below = v + static_cast<uint32_t>(n);
+            Triangle tri;
+            tri.material = 0;
+            tri.v = {v, below, right};
+            tri.uv = {uv(i, j), uv(i, j + 1), uv(i + 1, j)};
+            m.triangles.push_back(tri);
+            tri.v = {right, below, below + 1};
+            tri.uv = {uv(i + 1, j), uv(i, j + 1), uv(i + 1, j + 1)};
+            m.triangles.push_back(tri);
+          }
+        t.bounds.extend(m.bounds());
+        t.lods.push_back(std::move(m));
+      }
+      a->tiles.push_back(std::move(t));
+    }
+  return a;
+}
+
+// The placeholder aircraft, turned to fly nose first in the game's model
+// axes (it is built nose towards +z).
+Mesh demoAircraft() {
+  Mesh m = makeDemoAircraft();
+  for (glm::vec3 &p : m.positions) p = {-p.x, p.y, -p.z};
+  return m;
+}
+
+} // namespace
+
+const char *viewName(View v) {
+  switch (v) {
+  case View::Chase:
+    return "chase";
+  case View::Orbit:
+    return "orbit";
+  case View::Cockpit:
+    break;
+  }
+  return "cockpit";
+}
+
+Physics::Physics(const fuengine::EngineRegistry &engines,
+                 fuengine::AircraftSetup setup)
+    : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {}
+
+void Physics::start(const std::string &engine,
+                    const fuengine::AircraftState &s) {
+  if (thread_)
+    thread_->start(engine, s);
+  else
+    sim_.start(engine, s);
+}
+
+void Physics::switchEngine(const std::string &engine) {
+  if (thread_)
+    thread_->switchEngine(engine);
+  else
+    sim_.switchEngine(engine);
+}
+
+void Physics::setThreaded(bool on) {
+  if (on == threaded()) return;
+  const std::string id = engine().id;
+  const fuengine::AircraftState s = state();
+  if (on) {
+    thread_ = std::make_unique<fuengine::SimulationThread>(engines_, setup_);
+    thread_->setPaused(paused);
+    thread_->setTimeScale(timeScale);
+    thread_->start(id, s);
+  } else {
+    thread_.reset();
+    sim_.start(id, s);
+  }
+}
+
+int Physics::update(const fuengine::Controls &controls, double seconds) {
+  timeScale = std::clamp(timeScale, 0.0, 8.0);
+  if (thread_) {
+    thread_->setControls(controls);
+    thread_->setPaused(paused);
+    thread_->setTimeScale(timeScale);
+    return 0;
+  }
+  return paused ? 0 : sim_.advance(controls, seconds * timeScale);
+}
+
+fuengine::AircraftState Physics::state() const {
+  return thread_ ? thread_->state() : sim_.state();
+}
+
+fuengine::EngineInfo Physics::engine() const {
+  return thread_ ? thread_->engine() : sim_.engine();
+}
+
+Flight::Flight(FlightArgs a) : args(std::move(a)), renderer(width, height) {
+  render.mirror = true; // the ground goes on, as in the game
+  render.mirrorRadius = 8;
+  fuengine::registerBuiltinEngines(engines);
+}
+
+void Flight::load() {
+  aircraft = parseAircraft(args.aircraft);
+  const View startView = parseView(args.view);
+  glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
+  bool overRunway = false;
+  const auto t0 = std::chrono::steady_clock::now();
+  if (args.data.empty()) {
+    demo = true;
+    area = makeDemoArea();
+    exterior = demoAircraft();
+  } else {
+    const GameFiles files(args.data);
+    const std::string file = sceneryFileName(args.area);
+    if (!files.find(file))
+      throw std::runtime_error(
+          "no area \"" + args.area + "\" (" + file +
+          " is not in the data; areas: denali, sugarloaf, sedona, "
+          "springfield, skybryce, dinan or 0..5)");
+    const Scenery scenery(files.openRes(file));
+    area = std::make_shared<const TerrainArea>(scenery.area());
+    // Over the first start position on the runway, along the runway: towards
+    // the second, which is at its other end.
+    if (const auto info = scenery.airfield()) {
+      const StartPosition &a = info->starts[0], &b = info->starts[1];
+      startPoint = {a.x, a.y};
+      overRunway = true;
+      const glm::vec2 along(b.x - a.x, b.y - a.y);
+      if (glm::length(along) > 1.f) heading = glm::normalize(along);
+    }
+
+    const ModelLibrary models(files.openRes("MODELRES.RES"));
+    RiggedModel outside = models.loadRigged(aircraftModel(aircraft));
+    exterior = std::move(outside.mesh);
+    rig = std::make_shared<const ModelRig>(std::move(outside.rig));
+    try {
+      RiggedModel inside = models.loadRigged(cockpitModel(aircraft));
+      cockpit = std::move(inside.mesh);
+      cockpitRig = std::make_shared<const ModelRig>(std::move(inside.rig));
+      eyeOffset = fuview::eyeOffset(*rig, *cockpitRig).value_or(glm::vec3(0.f));
+      eyeHeight = cockpitEyeHeight(cockpit);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no cockpit model: %s\n", e.what());
+      cockpit = {};
+      cockpitRig.reset();
+    }
+    // The panel's texture gets a copy of its own to paint the needles into.
+    if ((panel = cockpitPanel(aircraft))) {
+      char name[16];
+      std::snprintf(name, sizeof name, "tex%04x", panel->texture);
+      bool found = false;
+      for (Material &m : cockpit.materials)
+        if (m.name == name && m.texture) {
+          panelClean = *m.texture;
+          panelImage = std::make_shared<Image>(*m.texture);
+          m.texture = panelImage;
+          found = true;
+        }
+      if (!found) panel = nullptr;
+    }
+    // The sounds; the flight goes on without them.
+    try {
+      if (files.find(SoundLibrary::kFile))
+        sounds =
+            std::make_unique<SoundLibrary>(files.openRes(SoundLibrary::kFile));
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no sounds: %s\n", e.what());
+    }
+  }
+  exteriorRest = exterior.positions;
+  cockpitRest = cockpit.positions;
+#ifdef FUVIEW_HAS_FIXES
+  altimeter = fixes::altimeter(*area);
+#else
+  altimeter = area->altimeter;
+#endif
+  if (!overRunway)
+    startPoint = {area->columns * TerrainOptions::kGameTileSize * 0.5f,
+                  -area->rows * TerrainOptions::kGameTileSize * 0.5f};
+
+  // Well above the terrain: over the highest ground of the whole area.
+  float highest = -1e30f;
+  for (const TerrainTile &t : area->tiles)
+    if (!t.lods.empty())
+      for (const glm::vec3 &p : t.lods.front().positions)
+        highest = std::max(highest, p.y);
+  highest *= area->gameHeightScale();
+
+  const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
+  const float speed = args.speed > 0 ? args.speed : kCruise[aircraft];
+  startThrottle = aircraft == fuengine::kGlider ? 1.f : kCruiseThrottle;
+  const fuengine::ControlScaling &scaling = fuengine::controlScaling(aircraft);
+  start = {};
+  start.position = glm::dvec3(startPoint, highest + args.height);
+  start.axes = glm::mat3(glm::cross(forward, up), forward, up);
+  start.velocity = forward * speed;
+  start.airspeed = speed;
+  start.rpm = aircraft == fuengine::kGlider
+                  ? startThrottle * fuengine::ControlScaling::kLeverMax
+                  : scaling.idleRpm +
+                        (scaling.fullRpm - scaling.idleRpm) * startThrottle;
+
+  world = fuengine::worldFromArea(area);
+  physics = std::make_unique<Physics>(engines,
+                                      fuengine::AircraftSetup{aircraft, world});
+  physics->start(args.engine, start); // throws for an unknown engine
+
+  renderer.setTerrain(area);
+  renderer.setActor(exterior);
+  cockpitShown_ = false;
+  camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
+  setView(startView);
+  restart();
+  std::printf("%s: %d x %d tiles; %s, %.0f m above the highest ground "
+              "(%.0f m); loaded in %.0f ms\n",
+              title().c_str(), area->columns, area->rows,
+              overRunway ? "over the runway" : "over the middle", args.height,
+              highest,
+              std::chrono::duration<double, std::milli>(
+                  std::chrono::steady_clock::now() - t0)
+                  .count());
+}
+
+void Flight::restart() {
+  physics->start(physics->engine().id, start);
+  input.releaseAll();
+  using fuengine::ControlAxis;
+  for (ControlAxis a :
+       {ControlAxis::Roll, ControlAxis::Pitch, ControlAxis::Rudder,
+        ControlAxis::ViewYaw, ControlAxis::ViewPitch})
+    input.set(a, 0.f);
+  input.set(ControlAxis::Throttle, startThrottle);
+  controls = input.update(0.f);
+  now = physics->state();
+  steps = 0;
+  loadMin = loadMax = 1;
+  snap_ = true;
+  place(0.f);
+}
+
+void Flight::update(float dt) {
+  controls = input.update(dt);
+  steps = physics->update(controls, dt);
+  now = physics->state();
+  if (!physics->paused) {
+    const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
+    loadMin = std::min(loadMin, g);
+    loadMax = std::max(loadMax, g);
+  }
+  place(dt);
+  updateSound();
+}
+
+void Flight::updateSound() {
+  if (!mixer || !sounds || !sound || physics->paused) {
+    stopSound();
+    return;
+  }
+  // Keeps a looped voice going with these settings, starting it if needed.
+  auto drive = [&](Mixer::VoiceId &voice, uint16_t id, float rate, float gain) {
+    const VoiceSettings settings{rate, gain, 0.f, true};
+    if (voice && mixer->set(voice, settings)) return;
+    try {
+      voice = mixer->play(sounds->sound(id), settings);
+    } catch (const std::exception &) {
+      voice = Mixer::kNoVoice; // a sound that doesn't decode: silence
+    }
+  };
+  // The glider has no engine; a wreck's has stopped (0 RPM).
+  if (aircraft != fuengine::kGlider && now.rpm > 0) {
+    // Time compression pitches the engine, as in the game.
+    engineLoops =
+        engineMix(aircraft, now.rpm, static_cast<float>(physics->timeScale));
+    drive(engineLow_, engineSound(aircraft, EngineSound::LowLoop),
+          engineLoops.lowRate, engineLoops.lowGain);
+    drive(engineHigh_, engineSound(aircraft, EngineSound::HighLoop),
+          engineLoops.highRate, engineLoops.highGain);
+  } else {
+    mixer->stop(engineLow_);
+    mixer->stop(engineHigh_);
+    engineLow_ = engineHigh_ = Mixer::kNoVoice;
+    engineLoops = {};
+  }
+  wind = windMix(aircraft, now.airspeed); // along the nose
+  drive(wind_, kWindSound, wind.rate, wind.gain);
+}
+
+void Flight::stopSound() {
+  if (mixer) {
+    mixer->stop(engineLow_);
+    mixer->stop(engineHigh_);
+    mixer->stop(wind_);
+  }
+  engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
+}
+
+void Flight::place(float dt) {
+  const float k = area->tileSize / TerrainOptions::kGameTileSize;
+  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
+  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+  // The control surfaces as the game draws them for these values.
+  const std::array<float, 3> surfaces{now.elevator, now.aileron, now.rudder};
+  const std::vector<float> parts = aircraftParameters(
+      aircraft, std::span<const float, 3>(surfaces), now.rpm, now.load);
+  // Mirrored terrain reaches past the area: keep the window in view.
+  camera.viewRange =
+      render.mirror ? (render.mirrorRadius + 1) * area->tileSize * 1.5f : 0.f;
+  // The look keys (I, J, K, L) turn the view while they are held.
+  const float keyYaw = controls.viewYaw * 135.f,
+              keyPitch = controls.viewPitch * 60.f;
+
+  if (view == View::Cockpit) {
+    const bool model = !cockpit.positions.empty();
+    renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
+                               model);
+    if (model)
+      renderer.setActorPositions(cockpitRig && !cockpitRig->empty()
+                                     ? cockpitRig->posed(cockpitRest, parts)
+                                     : cockpitRest);
+    if (model && panel && panelImage) {
+      InstrumentReadings in;
+      in.airspeed = now.airspeed;
+      in.verticalSpeed = now.velocity.z;
+      in.load = now.load / kGameGravity;
+      in.telltales = true;
+      in.loadMin = loadMin;
+      in.loadMax = loadMax;
+      in.rpm = now.rpm;
+      const auto z = static_cast<float>(now.position.z);
+      in.altitude =
+          altimeter ? altimeter->feet(z) : z * Altimeter::kFeetPerMetre;
+      in.asGame = !kFixes; // the game's unit slips, unless fixed
+      if (needles)
+        paintNeedles(*panelImage, panelClean, *panel, in);
+      else
+        *panelImage = panelClean;
+      renderer.refreshTexture(panelImage);
+    }
+    // The eye, looking along the nose turned by the head.
+    const glm::vec3 wing = glm::normalize(glm::vec3(m[0])),
+                    top = glm::normalize(glm::vec3(m[1])),
+                    back = glm::normalize(glm::vec3(m[2]));
+    const float yaw = std::clamp(lookYaw + keyYaw, -180.f, 180.f),
+                pitch = std::clamp(lookPitch + keyPitch, -90.f, 90.f);
+    const glm::mat4 head =
+        glm::rotate(glm::mat4(1.f), glm::radians(-yaw), {0, 1, 0}) *
+        glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0});
+    OrbitCamera::Pose pose;
+    pose.eye =
+        glm::vec3(m * glm::vec4(eyeOffset + glm::vec3(0, eyeHeight, 0), 1.f));
+    pose.axes = glm::mat3(wing, top, back) * glm::mat3(head);
+    pose.fovY = fov;
+    pose.nearPlane = 1.f * k;
+    pose.farPlane = std::max(camera.sceneRadius * 3.f, camera.viewRange);
+    pose.cockpitNear = 0.05f * k;
+    pose.cockpitFar = 30.f * k;
+    camera.pose = pose;
+    camera.target = pose.eye; // the mirrored window follows the eye
+    snap_ = true;
+    return;
+  }
+
+  renderer.setActorTransform(m, true);
+  if (rig && !rig->empty())
+    renderer.setActorPositions(rig->posed(exteriorRest, parts));
+  camera.pose.reset();
+  camera.target = p;
+  if (view == View::Chase) {
+    // Behind the aircraft: along its heading, eased (kept while it points
+    // straight up or down).
+    const glm::vec3 f = gameDirection(now.axes[1]);
+    if (f.x * f.x + f.z * f.z > 1e-4f) {
+      const float want = glm::degrees(std::atan2(-f.x, -f.z));
+      const float diff = std::fmod(want - chaseYaw + 540.f, 360.f) - 180.f;
+      chaseYaw += snap_ || dt <= 0 ? diff : diff * std::min(1.f, dt * 3.f);
+      chaseYaw = std::fmod(chaseYaw, 360.f);
+    }
+    camera.yaw = chaseYaw + chaseLook - keyYaw;
+    camera.pitch = std::clamp(chasePitch - keyPitch, -89.f, 89.f);
+    camera.distance = chaseDistance * k;
+  } else {
+    camera.yaw = orbitYaw - keyYaw;
+    camera.pitch = std::clamp(orbitPitch - keyPitch, -89.f, 89.f);
+    camera.distance = orbitDistance * k;
+  }
+  snap_ = false;
+}
+
+void Flight::setView(View v) {
+  view = v;
+  const bool inside = v == View::Cockpit;
+  if (inside != cockpitShown_) {
+    renderer.setActor(inside && !cockpit.positions.empty() ? cockpit
+                                                           : exterior);
+    cockpitShown_ = inside;
+  }
+  renderer.setActorInCockpit(inside);
+  if (!inside) camera.pose.reset();
+  snap_ = true;
+}
+
+void Flight::turn(float dx, float dy) {
+  switch (view) {
+  case View::Cockpit: // drag right: look right; down: look down
+    lookYaw = std::clamp(lookYaw + dx * 0.3f, -180.f, 180.f);
+    lookPitch = std::clamp(lookPitch - dy * 0.3f, -90.f, 90.f);
+    break;
+  case View::Chase:
+    chaseLook = std::fmod(chaseLook - dx * 0.4f, 360.f);
+    chasePitch = std::clamp(chasePitch + dy * 0.4f, -89.f, 89.f);
+    break;
+  case View::Orbit:
+    orbitYaw = std::fmod(orbitYaw - dx * 0.4f, 360.f);
+    orbitPitch = std::clamp(orbitPitch + dy * 0.4f, -89.f, 89.f);
+    break;
+  }
+}
+
+void Flight::zoom(float factor) {
+  switch (view) {
+  case View::Cockpit:
+    fov = std::clamp(fov * factor, 20.f, 110.f);
+    break;
+  case View::Chase:
+    chaseDistance = std::clamp(chaseDistance * factor, 6.f, 500.f);
+    break;
+  case View::Orbit:
+    orbitDistance = std::clamp(orbitDistance * factor, 6.f, 5000.f);
+    break;
+  }
+}
+
+void Flight::lookAhead() {
+  lookYaw = lookPitch = 0;
+  chaseLook = 0;
+  chasePitch = 12.f;
+}
+
+Readout Flight::readout() const {
+  Readout r;
+  const glm::mat3 &ax = now.axes;
+  const glm::vec3 air = glm::transpose(ax) * (now.velocity - world->wind);
+  const float speed = glm::length(air);
+  const auto z = static_cast<float>(now.position.z);
+  r.aboveGround = z - world->ground(now.position.x, now.position.y);
+  if (altimeter) r.altimeterFeet = altimeter->feet(z);
+  r.airspeed = speed;
+  r.groundSpeed = glm::length(glm::vec2(now.velocity));
+  r.climb = now.velocity.z;
+  r.heading = glm::degrees(std::atan2(ax[1].x, ax[1].y));
+  if (r.heading < 0) r.heading += 360.f;
+  if (r.heading >= 359.5f) r.heading = 0; // shown as 000, not 360
+  r.pitch = glm::degrees(std::asin(std::clamp(ax[1].z, -1.f, 1.f)));
+  r.bank = glm::degrees(std::atan2(-ax[0].z, ax[2].z));
+  if (speed > 0.5f) {
+    r.alpha = glm::degrees(std::atan2(-air.z, air.y));
+    r.beta = glm::degrees(std::asin(std::clamp(air.x / speed, -1.f, 1.f)));
+  }
+  r.load = now.load / kGameGravity;
+  r.rates = glm::degrees(now.angularVelocity);
+  return r;
+}
+
+std::string Flight::title() const {
+  std::string plane = aircraftName(aircraft);
+  if (demo) plane = "placeholder aircraft (flies as the " + plane + ")";
+  return plane + " over " + (area ? area->name : std::string("nothing"));
+}
+
+std::string Flight::screenshot() {
+  char name[64];
+  std::snprintf(name, sizeof name, "fu_flight_shot_%03d.png", shots++);
+  writePng(renderer.image(), name);
+  std::printf("wrote %s\n", name);
+  return name;
+}
+
+} // namespace fuview

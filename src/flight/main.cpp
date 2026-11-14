@@ -1,0 +1,342 @@
+// fu_flight: flies an aircraft over one of Flight Unlimited's areas with one
+// of the flight engines (src/engine), drawn with gfx1993 as fu_viewer draws.
+//
+//   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
+//             [--height M] [--speed M/S] [--view VIEW]
+//             [--headless [--seconds S] [--out FILE]]
+//
+// The aircraft starts well above the terrain (over the area's highest
+// ground), over the runway and along it, in level flight at its cruise speed
+// and power; the keyboard flies it (fuengine's default layout). Without
+// --data a placeholder flies over placeholder hills.
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+
+#include "Flight.h"
+#include "fuview/Mesh.h"
+
+#ifdef FUVIEW_HAS_SDL
+#include <SDL.h>
+
+#include "FlightPanel.h"
+#include "fuengine/SdlInput.h"
+#endif
+
+namespace fuview {
+namespace {
+
+void usage() {
+  std::printf(
+      "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
+      "                 [--engine ID] [--height M] [--speed M/S] [--view V]\n"
+      "                 [--headless [--seconds S] [--out FILE]]\n"
+      "\n"
+      "  --data DATA    the game: its CD image or a folder with the CD's "
+      "files;\n"
+      "                 without it, a placeholder over placeholder hills\n"
+      "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
+      "                 skybryce, dinan, or 0..5\n"
+      "  --aircraft A   extra (default), decathlon, pitts, sukhoi, grob, or "
+      "0..4\n"
+      "  --engine ID    the flight engine: simple (default) or ballistic\n"
+      "  --height M     start this high above the area's highest ground\n"
+      "                 (default 300), over the runway and along it\n"
+      "  --speed M/S    the speed to start at (default: the aircraft's "
+      "cruise)\n"
+      "  --view V       chase (default), orbit or cockpit\n"
+      "  --headless     fly without a window, hands off, then render one "
+      "image\n"
+      "  --seconds S    for this long (default 3)\n"
+      "  --out FILE     that image (.png or .ppm; default fu_flight.png)\n"
+      "\n"
+      "Keys: arrows = stick (up pushes forward), Z / X = rudder, = / - or\n"
+      "PgUp / PgDn = throttle (the glider's airbrakes), 1 ... 9, 0 = "
+      "throttle\n"
+      "10 ... 100 %%, I J K L = look while held, C = view, R = restart,\n"
+      "P = pause, M = sound, S = screenshot, F1 = panel, Esc = quit. Mouse:\n"
+      "drag to look or turn the camera, wheel to zoom, double-click to look\n"
+      "ahead. With the game's data and a sound device: the engine and the\n"
+      "wind, as the game plays them.\n");
+}
+
+bool parse(int argc, char **argv, FlightArgs &a) {
+  for (int i = 1; i < argc; ++i) {
+    const std::string s = argv[i];
+    auto next = [&]() -> std::string {
+      if (i + 1 >= argc) throw std::runtime_error("missing value for " + s);
+      return argv[++i];
+    };
+    auto number = [&]() {
+      const std::string v = next();
+      char *end = nullptr;
+      const float f = std::strtof(v.c_str(), &end);
+      if (end == v.c_str() || *end || !std::isfinite(f))
+        throw std::runtime_error(s + ": not a number: " + v);
+      return f;
+    };
+    if (s == "--help" || s == "-h")
+      return false;
+    else if (s == "--data")
+      a.data = next();
+    else if (s == "--area")
+      a.area = next();
+    else if (s == "--aircraft")
+      a.aircraft = next();
+    else if (s == "--engine")
+      a.engine = next();
+    else if (s == "--height")
+      a.height = number();
+    else if (s == "--speed")
+      a.speed = number();
+    else if (s == "--view")
+      a.view = next();
+    else if (s == "--headless")
+      a.headless = true;
+    else if (s == "--seconds")
+      a.seconds = std::clamp(number(), 0.f, 3600.f);
+    else if (s == "--out")
+      a.out = next();
+    else
+      throw std::runtime_error("unknown argument " + s);
+  }
+  return true;
+}
+
+int runHeadless(Flight &f) {
+  const float frame = 1.f / 60.f; // as a window's frames would come
+  const long frames = std::lround(f.args.seconds / frame);
+  for (long i = 0; i < frames; ++i) f.update(frame);
+  const auto t0 = std::chrono::steady_clock::now();
+  f.draw();
+  const double ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - t0)
+                        .count();
+  writeImage(f.renderer.image(), f.args.out);
+  std::printf("wrote %s (%s view, %dx%d, %zu triangles, %.1f ms)\n",
+              f.args.out.c_str(), viewName(f.view), f.renderer.width(),
+              f.renderer.height(), f.renderer.stats().triangles, ms);
+  const Readout r = f.readout();
+  std::printf("after %.1f s, %s: %.0f m above the ground, %.1f m/s, "
+              "heading %03.0f, pitch %+.0f, bank %+.0f, %.2f g%s\n",
+              f.now.time, f.physics->engine().name.c_str(), r.aboveGround,
+              r.airspeed, r.heading, r.pitch, r.bank, r.load,
+              f.now.crashed ? ", crashed" : "");
+  return 0;
+}
+
+#ifdef FUVIEW_HAS_SDL
+int runWindow(Flight &f) {
+  if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    std::fprintf(
+        stderr,
+        "SDL_Init failed: %s\n(use --headless to fly without a display)\n",
+        SDL_GetError());
+    return 1;
+  }
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
+  SDL_Window *window = SDL_CreateWindow(
+      ("fu_flight - " + f.title()).c_str(), SDL_WINDOWPOS_CENTERED,
+      SDL_WINDOWPOS_CENTERED, f.width * f.scale, f.height * f.scale,
+      SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+  SDL_Renderer *sdl = window ? SDL_CreateRenderer(window, -1,
+                                                  SDL_RENDERER_ACCELERATED |
+                                                      SDL_RENDERER_PRESENTVSYNC)
+                             : nullptr;
+  if (window && !sdl)
+    sdl = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+  if (!window || !sdl) {
+    std::fprintf(stderr, "could not open a window: %s\n", SDL_GetError());
+    SDL_Quit();
+    return 1;
+  }
+  SDL_Texture *texture =
+      SDL_CreateTexture(sdl, SDL_PIXELFORMAT_RGBA32,
+                        SDL_TEXTUREACCESS_STREAMING, f.width, f.height);
+
+  // Sound, if there is a device and the game's sounds; it flies without.
+  SDL_AudioDeviceID audio = 0;
+  if (f.sounds && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+    SDL_AudioSpec want{}, have{};
+    want.freq = 44100;
+    want.format = AUDIO_F32SYS;
+    want.channels = 2;
+    want.samples = 1024; // about 23 ms
+    want.callback = [](void *mixer, Uint8 *stream, int bytes) {
+      static_cast<Mixer *>(mixer)->mix(reinterpret_cast<float *>(stream),
+                                       bytes / (2 * sizeof(float)));
+    };
+    auto mixer = std::make_shared<Mixer>(want.freq);
+    want.userdata = mixer.get();
+    // SDL converts if the device wants another rate; the format stays ours.
+    audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+    if (audio) {
+      f.mixer = std::move(mixer);
+      SDL_PauseAudioDevice(audio, 0);
+    }
+  }
+  if (f.sounds && !audio)
+    std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
+
+  FlightPanel panel(window, sdl);
+
+  bool running = true, dragging = false;
+  long frames = 0;
+  double renderMs = 0, frameMs = 0;
+  // FU_FLIGHT_FRAMES=n closes the window after n frames (for testing).
+  const char *limit = std::getenv("FU_FLIGHT_FRAMES");
+  const long maxFrames = limit ? std::atol(limit) : 0;
+  auto lastFrame = std::chrono::steady_clock::now();
+  auto lastUpdate = lastFrame;
+  while (running) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      panel.processEvent(e);
+      switch (e.type) {
+      case SDL_QUIT:
+        running = false;
+        break;
+      case SDL_WINDOWEVENT: // focus lost: every key let go
+      case SDL_KEYUP:       // always, so that no key sticks
+        fuengine::handleSdlEvent(f.input, e);
+        break;
+      case SDL_KEYDOWN:
+        if (panel.wantsKeyboard()) break;
+        fuengine::handleSdlEvent(f.input, e); // the flight controls
+        if (e.key.repeat) break;
+        switch (e.key.keysym.sym) {
+        case SDLK_ESCAPE:
+        case SDLK_q:
+          running = false;
+          break;
+        case SDLK_F1:
+          panel.visible = !panel.visible;
+          break;
+        case SDLK_c:
+          f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));
+          break;
+        case SDLK_r:
+          f.restart();
+          break;
+        case SDLK_p:
+          f.physics->paused = !f.physics->paused;
+          break;
+        case SDLK_s:
+          f.screenshot();
+          break;
+        case SDLK_m:
+          f.sound = !f.sound;
+          break;
+        case SDLK_HOME:
+          f.lookAhead();
+          break;
+        default:
+          break;
+        }
+        break;
+      case SDL_MOUSEBUTTONDOWN:
+        if (panel.wantsMouse() || e.button.button != SDL_BUTTON_LEFT) break;
+        dragging = true;
+        if (e.button.clicks == 2) f.lookAhead();
+        break;
+      case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT) dragging = false;
+        break;
+      case SDL_MOUSEMOTION:
+        if (dragging)
+          f.turn(static_cast<float>(e.motion.xrel),
+                 static_cast<float>(e.motion.yrel));
+        break;
+      case SDL_MOUSEWHEEL:
+        if (!panel.wantsMouse()) f.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
+        break;
+      default:
+        break;
+      }
+    }
+
+    const auto t0 = std::chrono::steady_clock::now();
+    f.update(
+        std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count()));
+    lastUpdate = t0;
+    f.draw();
+    renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - t0)
+                                          .count();
+    const Image img = f.renderer.image();
+    SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
+
+    // The frame keeps its aspect ratio in the window (black bars if needed);
+    // the panel is drawn on top at window resolution.
+    int windowW = 0, windowH = 0;
+    SDL_GetRendererOutputSize(sdl, &windowW, &windowH);
+    const float fit = std::min(static_cast<float>(windowW) / img.width,
+                               static_cast<float>(windowH) / img.height);
+    const int w = static_cast<int>(img.width * fit),
+              h = static_cast<int>(img.height * fit);
+    const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
+    panel.build(f, renderMs, frameMs);
+    SDL_SetRenderDrawColor(sdl, 0, 0, 0, 255);
+    SDL_RenderClear(sdl);
+    SDL_RenderCopy(sdl, texture, nullptr, &dst);
+    panel.present();
+    SDL_RenderPresent(sdl);
+
+    const auto now = std::chrono::steady_clock::now();
+    frameMs =
+        0.9 * frameMs +
+        0.1 *
+            std::chrono::duration<double, std::milli>(now - lastFrame).count();
+    lastFrame = now;
+    if (++frames == maxFrames) running = false;
+  }
+  std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
+              renderMs);
+  f.stopSound();
+  if (audio) SDL_CloseAudioDevice(audio); // before the mixer goes
+  f.mixer.reset();
+  SDL_DestroyTexture(texture);
+  SDL_DestroyRenderer(sdl);
+  SDL_DestroyWindow(window);
+  SDL_Quit();
+  return 0;
+}
+#endif
+
+} // namespace
+} // namespace fuview
+
+int main(int argc, char **argv) {
+  using namespace fuview;
+  FlightArgs args;
+  try {
+    if (!parse(argc, argv, args)) {
+      usage();
+      return 0;
+    }
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "error: %s\n\n", e.what());
+    usage();
+    return 2;
+  }
+
+  Flight flight(args);
+  try {
+    flight.load();
+#ifdef FUVIEW_HAS_SDL
+    if (!flight.args.headless) return runWindow(flight);
+#else
+    if (!flight.args.headless)
+      std::fprintf(stderr, "built without SDL2: flying headless\n");
+#endif
+    return runHeadless(flight);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+    return 1;
+  }
+}

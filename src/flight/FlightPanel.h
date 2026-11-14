@@ -1,0 +1,54 @@
+#pragma once
+// fu_flight's Dear ImGui overlay, smaller than the viewer's panel: the flight
+// (engine, restart, pause, time, sound), what the physics engine reports, the
+// camera, performance and the graphics settings. F1 hides it; a crash or a
+// pause is announced over the picture either way.
+
+#include <array>
+#include <cstddef>
+#include <string>
+
+#include <SDL.h>
+
+namespace fuview {
+
+struct Flight;
+
+class FlightPanel {
+public:
+  FlightPanel(SDL_Window *window, SDL_Renderer *renderer);
+  ~FlightPanel();
+  FlightPanel(const FlightPanel &) = delete;
+  FlightPanel &operator=(const FlightPanel &) = delete;
+
+  // Passes an event to ImGui.
+  void processEvent(const SDL_Event &e);
+  // True while the pointer is over the panel or a widget is being dragged /
+  // typed into: the flight then leaves the mouse / keyboard to it.
+  bool wantsMouse() const;
+  bool wantsKeyboard() const;
+
+  // Builds this frame's UI. renderMs is gfx1993's time for the frame,
+  // frameMs the time between frames (including presenting).
+  void build(Flight &f, double renderMs, double frameMs);
+  // Draws the UI on top of the frame already copied to the renderer.
+  void present();
+
+  bool visible = true;
+
+private:
+  void flight(Flight &f);
+  void sound(Flight &f);
+  void physics(Flight &f);
+  void camera(Flight &f);
+  void performance(Flight &f, double renderMs, double frameMs);
+  void graphics(Flight &f);
+
+  SDL_Renderer *renderer_;
+  static constexpr size_t kHistory = 240;
+  std::array<float, kHistory> renderHistory_{}, loadHistory_{};
+  size_t frames_ = 0;
+  std::string status_;
+};
+
+} // namespace fuview
