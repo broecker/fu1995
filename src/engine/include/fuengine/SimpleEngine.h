@@ -20,6 +20,8 @@
 //   tips, the canopy and the tail. A hard point that hits the ground at
 //   speed, or a wheel that comes down too fast, wrecks the aircraft
 //   (AircraftState::crashed).
+// - The pilot's head (AircraftState::head) sways with what the pilot feels,
+//   on the springs of fuengine::Head.
 //
 // THIS IS NOT FLIGHT UNLIMITED'S FLIGHT MODEL. Its numbers are rough
 // published figures for the five aircraft and textbook estimates; nothing
@@ -33,6 +35,7 @@
 #include <glm/vec3.hpp>
 
 #include "fuengine/FlightEngine.h"
+#include "fuengine/Head.h"
 
 namespace fuengine {
 
@@ -157,6 +160,7 @@ private:
   float engineSpeed_ = 0; // 0 idle ... 1 full, lagging the throttle
   glm::vec3 trim_{0.f};
   float alpha_ = 0, beta_ = 0;
+  Head head_; // the pilot's head, for AircraftState::head
 };
 
 } // namespace fuengine

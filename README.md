@@ -255,8 +255,8 @@ The panel (Dear ImGui, smaller than the viewer's):
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.
 - **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
-  angles or field of view. With `fu1995` the cockpit eye sways with the g as the game's
-  does (the head's springs in the flight model); a checkbox turns it off.
+  angles or field of view. The cockpit eye sways with the g: with `fu1995` on the game's own
+  head springs, with `simple` on springs like them; a checkbox turns it off.
 - **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
   lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.
@@ -495,9 +495,13 @@ of the sum.
   than 5 m/s, or a wheel coming down faster than 7 m/s, wrecks the aircraft: the engine
   stops and the wreck slides to rest on top of the terrain. The glider coming to rest on
   a wing tip is not a crash.
+- **The pilot's head** (`AircraftState::head`) rides two damped springs pushed by what
+  the pilot feels, as in the game's model but with numbers of our own
+  (`fuengine::Head`): about 1.2 cm down per g and 2.5 cm sideways per g of side force,
+  settling in a fraction of a second without overshoot.
 
 The tests fly each of these (`tests/test_engine.cpp`: `testSpin`, `testHammerhead`,
-`testPropeller`, `testGround`). The numbers are rough published figures and textbook estimates, tuned
+`testPropeller`, `testGround`, `testHead`). The numbers are rough published figures and textbook estimates, tuned
 until the manoeuvres work; none are from the game, and nobody has flown it by hand yet.
 
 #### Choosing and switching at run time

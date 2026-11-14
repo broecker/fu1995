@@ -44,8 +44,9 @@ struct AircraftState {
   float airspeed = 0; // m/s along the nose, relative to the air
   // The pilot's head, from where it rests: m along the right, forward and up
   // axes. The game's model swings it with the side and vertical
-  // accelerations (springs in slots 7 and 8, seen by the eye at 0x38144);
-  // engines that do not model it leave it at zero.
+  // accelerations (springs in slots 7 and 8, seen by the eye at 0x38144),
+  // the textbook model with fuengine::Head; engines that do not model it
+  // leave it at zero.
   glm::vec3 head{0.f};
   bool onGround = false; // something of it touches the ground
   // It hit the ground other than on its wheels, or too hard. An engine

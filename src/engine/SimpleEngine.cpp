@@ -474,6 +474,10 @@ void SimpleEngine::reset(const AircraftSetup &setup,
                        1.f)
           : 0.f;
   alpha_ = beta_ = 0;
+  // The head starts where the start's load holds it.
+  head_ = Head{};
+  head_.settle(glm::vec3(0.f, 0.f, start.load));
+  state_.head = head_.offset();
   findTrim();
 }
 
@@ -559,6 +563,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   // What the pilot feels, then gravity.
   const glm::vec3 felt = worldForce / a.mass;
   s.load = glm::dot(felt, R[2]);
+  s.head = head_.update(glm::transpose(R) * felt, dt);
   const glm::vec3 accel = felt - glm::vec3(0, 0, w.gravity);
 
   // Semi-implicit Euler: rates first, then position and attitude with the

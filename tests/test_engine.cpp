@@ -19,6 +19,7 @@
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Fixed.h"
 #include "fuengine/Fu1995Engine.h"
+#include "fuengine/Head.h"
 #include "fuengine/Input.h"
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
@@ -1156,6 +1157,39 @@ void testFixed() {
                 Fixed16::fromRaw(0x30000));
 }
 
+// The pilot's head: it rests where the load holds it, follows a change
+// without overshooting, stays stable at long steps, and the textbook
+// engine moves it with the g.
+void testHead() {
+  Head head;
+  const float g = 9.8f;
+  head.settle(glm::vec3(0.f, 0.f, g));
+  CHECK_NEAR(head.offset().z, -head.up.travel * g, 1e-6);
+  float lowest = 0;
+  for (int i = 0; i < 240; ++i) {
+    const glm::vec3 h = head.update(glm::vec3(0.5f * g, 0.f, 4 * g), 1 / 120.f);
+    lowest = std::min(lowest, h.z);
+  }
+  CHECK_NEAR(head.offset().z, -head.up.travel * 4 * g, 1e-4);
+  CHECK_NEAR(head.offset().x, -head.across.travel * 0.5f * g, 1e-4);
+  CHECK(lowest >= head.offset().z - 1e-4); // no overshoot
+  for (int i = 0; i < 10; ++i) head.update(glm::vec3(0.f, 0.f, g), 0.5f);
+  CHECK_NEAR(head.offset().z, -head.up.travel * g, 1e-4);
+
+  // Hands off in level flight the head rests at 1 g's sag; pulling sinks
+  // it further.
+  Controls c;
+  c.throttle = 0.6f;
+  AircraftState start = levelFlight(kCruise[0]);
+  start.rpm = 600 + 0.6f * 2100;
+  const AircraftState level = fly(0, c, 5.f, start);
+  CHECK_NEAR(level.head.z, -head.up.travel * level.load, 0.002);
+  CHECK(std::abs(level.head.x) < 0.002f);
+  c.pitch = 1;
+  const AircraftState pull = fly(0, c, 1.f, level);
+  CHECK(pull.load > 2 * g && pull.head.z < -0.02f);
+}
+
 // The port of the game's flight model, without the game's parameters: its
 // fix maths, and the integrator on a body with no air (a fall under g).
 void testFu1995() {
@@ -1226,6 +1260,7 @@ int main() {
   testThread();
   testFixed();
   testFu1995();
+  testHead();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

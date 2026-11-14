@@ -351,7 +351,7 @@ void FlightPanel::camera(Flight &f) {
       ImGui::SameLine();
       ImGui::TextDisabled("(no cockpit model)");
     }
-    // The head the engine swings with the g (fu1995; zero for the others).
+    // The head the engine swings with the g (fu1995, simple; else zero).
     ImGui::Checkbox("head moves with g", &f.headMotion);
     ImGui::SameLine();
     ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
