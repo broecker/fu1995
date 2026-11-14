@@ -229,8 +229,9 @@ build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
 
 Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
 or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
-`--engine` picks the flight engine (`simple`, the default, or `ballistic`), `--height` the
-start height above the highest ground, `--speed` the start speed and `--view` the view.
+`--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
+game's own, with `--params FILE`: see below), `--height` the start height above the
+highest ground, `--speed` the start speed and `--view` the view.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
 
@@ -312,10 +313,12 @@ game's own flight recordings. It uses `fuview_core` for the recordings, the game
 and the terrain, and has no renderer, window or device code.
 
 **Status.** The interface, the controls, the host and the validation are in place and
-tested on made-up data. Flight Unlimited's own flight model is **not** in here yet: it
-has to be decoded from `FLIGHT.EXE` first ([docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)).
-Until then the engines are a textbook model (which does fly spins and hammerheads), a
-null model and recording playback. Nothing here has been run against the real game files
+tested on made-up data. Flight Unlimited's own flight model is ported as `fu1995`
+([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)): the frame's controls, the integrator, the
+aerodynamics and the propeller, checked against `FLIGHT.EXE`'s own code to the bit. Its
+parameters come from your own game (below); the undercarriage, the game's wind and the
+thermals are not ported yet. The other engines are a textbook model (which does fly spins
+and hammerheads), a null model and recording playback. Nothing here has been run against the real game files
 yet. `fu_flight` flies them ([Flying](#flying)); the viewer doesn't use them yet.
 
 ### Files
@@ -457,7 +460,7 @@ public:
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
 | `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
-| `fu1995` | — | The game's model. Planned: [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Needs a parameters file made from your own game: `research/oracle/fu1995_params` writes it from a DOSBox memory dump. No undercarriage yet: touching the ground ends the flight |
 
 #### The textbook model
 
@@ -500,7 +503,7 @@ until the manoeuvres work; none are from the game, and nobody has flown it by ha
 
 ```cpp
 EngineRegistry engines;
-registerBuiltinEngines(engines);                 // simple, ballistic
+registerBuiltinEngines(engines);                 // simple, ballistic, fu1995
 registerReplayEngine(engines, recording);        // replay
 engines.add([] { return std::make_unique<MyEngine>(); });
 
@@ -645,8 +648,9 @@ src/core/FuAudio
              pan, mixed to stereo floats); the viewer feeds SDL's audio from it
 src/engine   fuview_engine: the pilot's controls and their input mapping, the flight
              engine interface, switching engines in flight (also on a thread of its
-             own), the textbook, ballistic and playback engines, and scoring an
-             engine against the game's recordings (no renderer)
+             own), the game's flight model (fu1995), the textbook, ballistic and
+             playback engines, and scoring an engine against the game's recordings
+             (no renderer)
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
@@ -661,8 +665,10 @@ tests        unit tests: container fixtures generated with Looking Glass's origi
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats;
-             REVERSE_ENGINEERING.md: the plan for decoding the flight model
-research     Python prototypes used to work the formats out
+             REVERSE_ENGINEERING.md: the plan for decoding the flight model;
+             FLIGHT_MODEL.md: what the game's flight model does, and the port
+research     Python prototypes used to work the formats out; oracle/: the game's
+             own code run natively on a memory dump, to check the port against
 ```
 
 ## Code style
@@ -695,7 +701,10 @@ You need your own copy of Flight Unlimited; no game data is included.
 physics engine. It is legendarily complex and all we have is the compiled code.
 Maybe we can use the existing tracks as verification for this game. The interface
 it will sit behind and the validation against the tracks are in `src/engine`; the
-plan is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md).
+plan is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md). The model in
+flight is ported and checked to the bit ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md));
+the undercarriage, the wind and thermals, the keyboard's filter and a portable
+parameter set-up remain.
 
 - The second biggest item is the virtual flight instructor that monitors how you
 fly and gives suggestions. No idea yet how to even approach this.

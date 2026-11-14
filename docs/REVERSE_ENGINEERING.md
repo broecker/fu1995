@@ -7,6 +7,16 @@ read: the addresses below are the ones [`FORMATS.md`](FORMATS.md) already docume
 (linear addresses as mapped by `research/le_load.py`), and everything about the model
 itself is still to be found out.
 
+
+**Progress (November 2026).** Steps 1 to 6 are done for the model in flight, and the
+oracle turned out simpler than planned: the game's code runs natively on a memory dump
+(`research/oracle`). What was found and what is ported is in
+[FLIGHT_MODEL.md](FLIGHT_MODEL.md): a fixed sub-step of 0.03 s, 16.16 fixed point
+throughout, a five-group strip model with circulation tables, a blade-element
+propeller. The port (`fu1995`) matches the game to the bit. The parameters are set in
+code, not data, so for now they come from a dump of the player's game. Left: the
+undercarriage, wind and thermals, a portable set-up, and step 7 against the recordings.
+
 ## Is it feasible?
 
 Probably yes, for three reasons that the work on the rest of `FLIGHT.EXE` established.

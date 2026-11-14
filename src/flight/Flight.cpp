@@ -10,6 +10,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "fuengine/Fu1995Engine.h"
 #include "fuview/FuRecording.h"
 #include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
@@ -326,6 +327,16 @@ void Flight::load() {
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   physics->start(args.engine, start); // throws for an unknown engine
+  if (args.engine == fuengine::Fu1995Engine::kId) {
+    // Say why the game's model will not fly, if it will not.
+    std::string error;
+    auto params =
+        std::make_unique<fuengine::fu1995::Parameters<fuengine::Fixed16>>();
+    if (!fuengine::Fu1995Engine::loadParameters(
+            fuengine::Fu1995Engine::parametersFile(), aircraft, *params,
+            &error))
+      std::fprintf(stderr, "fu_flight: fu1995: %s\n", error.c_str());
+  }
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);

@@ -19,6 +19,7 @@
 #include <string>
 
 #include "Flight.h"
+#include "fuengine/Fu1995Engine.h"
 #include "fuview/Mesh.h"
 
 #ifdef FUVIEW_HAS_SDL
@@ -34,7 +35,8 @@ namespace {
 void usage() {
   std::printf(
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
-      "                 [--engine ID] [--height M] [--speed M/S] [--view V]\n"
+      "                 [--engine ID] [--params FILE] [--height M]\n"
+      "                 [--speed M/S] [--view V]\n"
       "                 [--headless [--seconds S] [--out FILE]]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
@@ -44,7 +46,11 @@ void usage() {
       "                 skybryce, dinan, or 0..5\n"
       "  --aircraft A   extra (default), decathlon, pitts, sukhoi, grob, or "
       "0..4\n"
-      "  --engine ID    the flight engine: simple (default) or ballistic\n"
+      "  --engine ID    the flight engine: simple (default), ballistic or\n"
+      "                 fu1995 (the game's own, ported; needs --params)\n"
+      "  --params FILE  fu1995's parameters, made from your own game by\n"
+      "                 research/oracle (default $FU1995_PARAMS, else\n"
+      "                 fu1995.params)\n"
       "  --height M     start this high above the area's highest ground\n"
       "                 (default 300), over the runway and along it\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
@@ -90,6 +96,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.aircraft = next();
     else if (s == "--engine")
       a.engine = next();
+    else if (s == "--params")
+      fuengine::Fu1995Engine::setParametersFile(next());
     else if (s == "--height")
       a.height = number();
     else if (s == "--speed")

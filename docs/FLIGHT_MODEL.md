@@ -1,0 +1,188 @@
+# Flight Unlimited's flight model
+
+What `FLIGHT.EXE` does to fly the aircraft, as found for the port
+(see [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) for the plan). Addresses are
+those of the file image, as in [FORMATS.md](FORMATS.md). In a running game add
+0x21D000 to code addresses and 0x201000 to data addresses.
+
+## How it is checked
+
+`research/oracle/` runs the game's own routines on a DOSBox memory dump
+(`MEMDUMPBIN ds:0 2000000`). It maps the dump at its linear addresses in a
+64-bit Linux process and calls the 32-bit code natively in compatibility mode
+(code selector 0x23), so the integer and x87 arithmetic is the CPU's own. It
+needs Linux on x86-64 and a dump that starts at linear 0. Single-stepping gives
+a trace of what ran. The port is checked against it to the bit, function by
+function and step by step, with the parts not yet ported called through hooks.
+
+Dumps A and B in `research/` (Decathlon, in flight) start at linear 0. C, C2, C3,
+E and the demo dump start at linear 0x170010, so their low memory is missing.
+The world object at 0x4234C is in that low memory, so the terrain code faults
+on them.
+
+## The frame
+
+`0x36BB4` runs once per frame with the frame time. It maps the controls,
+then integrates in sub-steps:
+
+    while (dt > 0x7AE) { step(0x7AE); dt -= 0x7AE; }   // 0.03 s
+    if (dt > 0x28F) step(dt);                          // over 0.01 s; less is dropped
+
+`step` is `0x7CCFC`. All of the model is 16.16 fixed point. The only x87 code
+turns small integers into fixed point exactly (`(i + 0.5) * 65536`, truncated).
+
+## The integrator (`0x7CCFC`)
+
+Bodies at 0x189628, 0x90 bytes each, up to 20. The list ends at the first body
+whose first word is 0x80000000. Body 0 is the aircraft; the others are debris
+after a crash (`0x30AD8`, derivative `0x2FBAC`). A body is 12 slots of
+(value, rate, acceleration):
+
+| slot | aircraft |
+|---|---|
+| 0–2 | position, m (x east, y north, z up) |
+| 3–6 | attitude quaternion q0..q3, body axes x aft, y right, z up |
+| 7, 8 | the pilot's head: springs driven by the side and vertical acceleration |
+| 9, 10 | the view: springs driven by the hat (`0x72FB8`) |
+| 11 | engine: angle and speed (rad/s); the speed is kept ≥ 0 |
+
+One step is Heun's method with a twist:
+
+    E = (x, v)                     // 0x1ACDF0, what the derivative reads
+    a1 = f(E);   k1 = dt a1
+    E = (x + dt v, v + k1)
+    a2 = f(E);   k2 = dt a2
+    x += dt (v + drift) + (dt*dt*k1)/2    // dt^3 a/2, as in the game
+    v += (k1 + k2)/2
+
+`drift` pulls the quaternion back to unit length: q (1 − |q|²) × 10. After the
+step, a body rate (`2(q0 q2' − q2 q0' + q1 q3' − q3 q1')`) over 20 rad/s (10 for
+the glider) breaks the aircraft (`0x7D71C`, `[0x1AF108]` = 100). The quaternion
+is then corrected in steps of 0.01 s until |1 − |q|²| ≤ 0.05; more than 100
+corrections also break it. The flag byte 0x138EF0 turns both checks off. While
+|1 − |q|²| < 0.01 the state is copied to 0x1AF10C (last good state).
+
+The constants 1/6, 2 and 3 set up at `0x7CC20` are not used: an RK4 that became
+Heun's method.
+
+## The derivative (`0x39274`)
+
+- Atmosphere (`0x174B8`): σ = (1 − 0.0065 z / 288.15)^5 (0x156A90), ρ = 1.2 σ
+  (0x18A16C).
+- Aerodynamics (`0x6F5A0`, below) give the force in world axes (0x1ACA89) and
+  the angular accelerations in body axes (0x1AC69D).
+- Linear acceleration: force / mass − (0, 0, g); g = 10 and 1/mass are in the
+  body's parameters (0x1AD930 + 124 i: +0x54 1/mass, +0x58..+0x60 inverse
+  inertias, +0x68 engine 1/inertia, +0x6C engine friction, +0x70 throttle gain,
+  +0x74 g), copied from the aircraft at 0x19D750.
+- Body rates ω = 2 q* q' (0x1AC691..699).
+- Engine: ω̇e = Ie⁻¹ (prop torque − friction ωe + gain (lever + 5)).
+- With the realism flag (byte 0x138F98) and an engine: gyroscopic precession
+  and torque reaction on the airframe; the Sukhoi's (aircraft 3) turn the other
+  way.
+- q'' = (q' ω + q ω̇) / 2.
+
+## The aerodynamics (`0x6F5A0`)
+
+The aircraft is five groups of six strips. Per group:
+
+1. the airflow at each strip: the body airflow (`0x72C80` turns world into
+   body axes) plus ω × the strip's arm, plus propeller wash on some;
+2. flow angles at strips 0 and 5 (fix asin and atan2);
+3. control surfaces turn the flow at their strips (in place, the second line
+   using the new value, as in the game);
+4. circulation = M1 · flow (a 6 × 6 table), limited to ±2000.5 (beyond it,
+   ±1000.25); induced flow = M2 · circulation;
+5. force per strip from (flow − induced) × circulation and flow × circulation,
+   scaled by ρ and sin/cos of the flow angle, turned into body axes;
+6. forces and moments summed.
+
+| group | tables | arms | control |
+|---|---|---|---|
+| 1 | 0x1808B4, 0x1816C4, 0x1824D4 | 0x182BDC | — |
+| 2 | 0x184844, 0x185654, 0x186464 | 0x186B6C, 0x186B84 | elevator (strips 3–5) |
+| 3 | 0x186B9C, 0x1879AC | 0x1887BC, 0x1887D4 | rudder (strips 3, 5) |
+| 4, 5 | 0x182BF4, 0x183A04 | 0x184814, 0x18482C | aileron ±1 (strips 4, 5) |
+
+The tables hold 25 entries each; index 11 is used on every call. The controls
+arrive as sin/cos pairs (0x18A178 rudder, 0x18A180 elevator, 0x18A188 aileron),
+set by the frame from 0x18A190–0x18A19C. Then the engine and propeller
+(`0x742FC`), the undercarriage (`0x662CC`), the head and view springs, and
+the force is turned into world axes. The angular accelerations are scaled by
+the inverse inertias.
+
+The six-element vector routines at 0xC3530–0xC42D8 accumulate sums of products
+in 64 bits and shift once. The fix library (`0x934E5` integer square root by
+Newton's method on 16-bit divisions, `0x940F4` asin by table, `0x94194` atan2,
+`0x93F70` sin/cos by table) uses tables that follow formulas, so the port
+computes them.
+
+## The propeller (`0x742FC`)
+
+Blade elements: five sections along the blade (radius 0x19D72C / 5 each) by five
+positions around the disc (2π / 5). At each, the flow across the blade is the
+airflow turned by the position less ω r, the angle of attack is
+asin(u / √(across² + u²)) less the blade's pitch (0x19D734 − 2 r · 0x19D73C), and
+lift and drag are coefficients (0x19D740, −0x19D744) × σ × that angle × the speed.
+Thrust is summed, the torque on the engine (0x1ACD38) is what turns it, and the
+yawing moment (0x1ACD34) is the P-factor (0x19D748). The x87 instructions only make
+(i + 0.5) × 65536 for the loops, exactly. At high engine speed the blade speed squared
+overflows 16.16, the square root of the wrapped sum is 0 and the game divides by zero:
+it stops with a divide error (seen on dump A at full throttle). The port does not.
+
+## The frame's controls (`0x36BB4`)
+
+The joystick: roll, pitch and rudder positions −127..127 (0x13969C, 0x139698,
+0x1396A0), the throttle a signed byte (0x19DFD3, lever = −byte, at least 0).
+
+    aileron  = 0x19D778 × sign(r) (0x9FB |r|)³
+    elevator = 0x19D774 × p
+    rudder   = 0x19D77C × sign(y) (0x9FB |y|)³
+
+each limited to ±|127 × its gain|. The keyboard instead drives second-order filters
+(0x189610–0x189624) whose values are added; the port leaves that to the host. The
+aerodynamics get sin and cos of −rudder (0x18A178), −elevator (0x18A180) and
+aileron (0x18A188). The frame also checks the structural limits (0x19D600 + 12 i:
+load in g and airspeed, warnings from 70 % and 85 %), drives the red-out and black-out
+(0x18A168) and starts the crash (`0x30E14`); the port reports only the crash.
+
+## The parameters
+
+They are set in code, not read from a file: `0x42CC0` (aircraft) writes defaults,
+calls `0x39ED0` and then one routine per aircraft (`0x2F7B0` Decathlon, `0x6EC50`
+Pitts, `0x7E190` Sukhoi, `0x44270` Grob), all `mov [global], constant`, then
+`0x399E4` copies them to the body (0x1AD930) and `0x2E404` builds the 25 entries of
+the circulation and induction tables from the strips' geometry with the x87
+(`0x4099C`, `0x40B90`, `0x40D38`, `0x411AC`: a vortex lattice, by the look of it).
+The aircraft index is 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, 4 Grob, as in
+`AircraftSetup`.
+
+Running `0x42CC0` again on a dump reproduces every parameter and table the dump holds,
+so `research/oracle/fu1995_params` runs it for each aircraft and writes the results to
+the player's parameters file, which the engine reads. A portable set-up (the constants
+read out of the player's `FLIGHT.EXE`, the tables computed in C++) would remove the need
+for a dump.
+
+## Status of the port
+
+| part | address | ported | checked |
+|---|---|---|---|
+| integrator | 0x7CCFC | yes | bit-exact, 300 steps |
+| derivative | 0x39274 | yes | bit-exact, 300 steps |
+| atmosphere | 0x174B8 | yes | bit-exact |
+| aerodynamics | 0x6F5A0 | yes | bit-exact, 300 steps |
+| fix maths, vectors | | yes | bit-exact (atan2 differs for vectors under about 1/50) |
+| view springs | 0x72FB8 | yes | bit-exact |
+| propeller | 0x742FC | yes | bit-exact, 300 steps |
+| frame: joystick, sub-steps | 0x36BB4 | yes | bit-exact, 300 frames, several stick positions |
+| parameters | 0x42CC0 | run by the oracle into a file | the file equals the dump's memory |
+| undercarriage | 0x662CC | not yet (only reached near the ground) | |
+| wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
+| keyboard filter, limits, crash | 0x36BB4, 0x30E14 | not yet | |
+| portable set-up | 0x42CC0, 0x2E404 | not yet | |
+
+`Fu1995Engine` (id `fu1995`) wraps the model for `FlightEngine`: a step of 0x7AE
+(0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion
+(normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
+starts from any `AircraftState`; touching the ground ends the flight until the
+undercarriage is ported.

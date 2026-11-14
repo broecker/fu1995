@@ -14,6 +14,7 @@ add_library(fuview_engine STATIC
     BallisticEngine.cpp
     ReplayEngine.cpp
     SimpleEngine.cpp
+    Fu1995Engine.cpp
     Validation.cpp
 )
 target_include_directories(fuview_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

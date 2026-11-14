@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "fuengine/BallisticEngine.h"
+#include "fuengine/Fu1995Engine.h"
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
 
@@ -51,6 +52,7 @@ EngineRegistry::create(const std::string &id) const {
 void registerBuiltinEngines(EngineRegistry &registry) {
   registry.add([] { return std::make_unique<SimpleEngine>(); });
   registry.add([] { return std::make_unique<BallisticEngine>(); });
+  registry.add([] { return std::make_unique<Fu1995Engine>(); });
 }
 
 void registerReplayEngine(EngineRegistry &registry,

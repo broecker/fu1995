@@ -18,6 +18,7 @@
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Fixed.h"
+#include "fuengine/Fu1995Engine.h"
 #include "fuengine/Input.h"
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
@@ -287,8 +288,9 @@ void testRegistry() {
   CHECK(engines.engines().empty());
   CHECK_THROWS(engines.create("simple"), std::out_of_range);
   registerBuiltinEngines(engines);
-  CHECK(engines.engines().size() == 2);
-  CHECK(engines.contains("simple") && engines.contains("ballistic"));
+  CHECK(engines.engines().size() == 3);
+  CHECK(engines.contains("simple") && engines.contains("ballistic") &&
+        engines.contains("fu1995"));
   CHECK(!engines.contains("replay"));
   CHECK(engines.create("simple")->info().id == SimpleEngine::kId);
   CHECK(engines.engines()[0].step == SimpleEngine::kStep);
@@ -300,12 +302,12 @@ void testRegistry() {
   } catch (const std::out_of_range &ex) {
     const std::string what = ex.what();
     CHECK(what.find("warp") != std::string::npos);
-    CHECK(what.find("simple, ballistic") != std::string::npos);
+    CHECK(what.find("simple, ballistic, fu1995") != std::string::npos);
   }
 
   // The same id again replaces the engine and keeps its place.
   engines.add([] { return std::make_unique<SimpleEngine>(); });
-  CHECK(engines.engines().size() == 2 && engines.engines()[0].id == "simple");
+  CHECK(engines.engines().size() == 3 && engines.engines()[0].id == "simple");
   CHECK_THROWS(engines.add(nullptr), std::invalid_argument);
   CHECK_THROWS(engines.add([] { return std::unique_ptr<FlightEngine>(); }),
                std::invalid_argument);
@@ -940,7 +942,7 @@ void testReplay() {
   EngineRegistry engines;
   registerBuiltinEngines(engines);
   registerReplayEngine(engines, rec);
-  CHECK(engines.contains("replay") && engines.engines().size() == 3);
+  CHECK(engines.contains("replay") && engines.engines().size() == 4);
   Simulation sim(engines, {});
   sim.start("simple", levelFlight());
   for (int i = 0; i < 300; ++i) sim.advance({}, 1.0 / 60.0);
@@ -1154,6 +1156,55 @@ void testFixed() {
                 Fixed16::fromRaw(0x30000));
 }
 
+// The port of the game's flight model, without the game's parameters: its
+// fix maths, and the integrator on a body with no air (a fall under g).
+void testFu1995() {
+  namespace lg = fuengine::fu1995::lg;
+  using fuengine::Fixed16;
+  // Square root: Newton's method rounded up, 8 fractional bits.
+  CHECK(lg::isqrt(0) == 0 && lg::isqrt(1) == 1 && lg::isqrt(4) == 2);
+  // As the game: 65537 gives 256, 0x3FFFF gives 0x200 (checked against it).
+  CHECK(lg::isqrt(65536) == 256 && lg::isqrt(65537) == 256);
+  CHECK(lg::isqrt(0x3FFFF) == 0x200);
+  CHECK(lg::isqrt(0x80000000u) == 0);
+  CHECK(lg::sqrtRaw(0x40000) == 0x20000); // sqrt(4) = 2
+  // Sine and cosine of a quarter turn; arcsine and atan2 as angles.
+  int32_t s = 0, c = 0;
+  lg::sinCosRaw(0x4000, s, c);
+  CHECK(s == 0x10000 && c == 0);
+  CHECK(lg::asinAngle(0x10000) == 0x4000 && lg::asinAngle(0) == 0);
+  CHECK(lg::atan2Angle(0x10000, 0) == 0x4000);
+  CHECK(lg::atan2Angle(0, -0x10000) == 0x8000);
+  CHECK(std::abs(lg::atan2Angle(0x10000, 0x10000) - 0x2000) <= 2);
+
+  // A body with no air falls with g, keeps its attitude and its speed in
+  // x, and its quaternion stays unit length.
+  using M = fuengine::fu1995::Model<Fixed16>;
+  auto m = std::make_unique<M>();
+  m->params.gravity = Fixed16::from(10.0);
+  m->params.engineInverseInertia = Fixed16::from(1.0);
+  m->aeroHook = [](M &m) {
+    for (int i = 0; i < 3; ++i) m.force[i] = m.omegaDot[i] = Fixed16();
+  };
+  m->body.s[0].v = Fixed16::from(50.0);
+  m->body.s[2].x = Fixed16::from(1000.0);
+  m->body.q(0).x = Fixed16::from(1.0);
+  const Fixed16 dt = Fixed16::fromRaw(fuengine::Fu1995Engine::kStepRaw);
+  for (int i = 0; i < 100; ++i) m->step(dt);
+  const double t = 100 * dt.value();
+  CHECK_NEAR(m->body.s[2].v.value(), -10.0 * t, 0.01);
+  CHECK_NEAR(m->body.s[2].x.value(), 1000.0 - 5.0 * t * t, 0.5);
+  CHECK_NEAR(m->body.s[0].x.value(), 50.0 * t, 0.01);
+  CHECK(m->body.q(0).x.raw() == 0x10000 && !m->crashed);
+
+  // Without a parameters file the engine says so and does not fly.
+  fuengine::Fu1995Engine::setParametersFile("/nonexistent/fu1995.params");
+  fuengine::Fu1995Engine engine;
+  engine.reset({}, levelFlight());
+  CHECK(engine.state().crashed && !engine.parametersError().empty());
+  fuengine::Fu1995Engine::setParametersFile("");
+}
+
 } // namespace
 } // namespace fuengine
 
@@ -1174,6 +1225,7 @@ int main() {
   testValidation();
   testThread();
   testFixed();
+  testFu1995();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;
