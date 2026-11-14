@@ -40,14 +40,14 @@ ControlMapper ControlMapper::defaultKeyboard() {
   m.bind(KeyBinding{keys::kX, Rudder, Deflect, 1.f});
   m.bind(KeyBinding{keys::kEquals, Throttle, Adjust, 1.f});
   m.bind(KeyBinding{keys::kMinus, Throttle, Adjust, -1.f});
-  m.bind(KeyBinding{keys::kPageUp, Throttle, Adjust, 1.f});
-  m.bind(KeyBinding{keys::kPageDown, Throttle, Adjust, -1.f});
   for (int i = 0; i < 10; ++i) // 1 ... 9 and 0: 10 % ... 100 %
     m.bind(KeyBinding{keys::k1 + i, Throttle, Set, (i + 1) / 10.f});
   m.bind(KeyBinding{keys::kJ, ViewYaw, Deflect, -1.f});
   m.bind(KeyBinding{keys::kL, ViewYaw, Deflect, 1.f});
   m.bind(KeyBinding{keys::kI, ViewPitch, Deflect, 1.f});
   m.bind(KeyBinding{keys::kK, ViewPitch, Deflect, -1.f});
+  m.bind(KeyBinding{keys::kPageUp, Trim, Adjust, -1.f});
+  m.bind(KeyBinding{keys::kPageDown, Trim, Adjust, 1.f}); // nose up
   return m;
 }
 
@@ -82,10 +82,9 @@ void ControlMapper::setAxis(int device, int axis, float value) {
   for (auto &a : axes_) {
     if (a.binding.device != device || a.binding.axis != axis) continue;
     a.value = shape(a.binding, value);
-    // A throttle lever is where it is: it replaces what the keys set, and
-    // the keys then adjust from there until the lever moves again.
-    if (a.binding.control == ControlAxis::Throttle)
-      set(ControlAxis::Throttle, a.value);
+    // A lever (throttle, trim wheel) is where it is: it replaces what the
+    // keys set, and the keys then adjust from there until it moves again.
+    if (controlAxisIsLever(a.binding.control)) set(a.binding.control, a.value);
   }
 }
 
@@ -113,7 +112,9 @@ const Controls &ControlMapper::update(float dt) {
         target += b.value; // opposite keys cancel
         rate = std::max(rate, b.rate > 0 ? b.rate : feel.deflect);
       } else if (b.action == KeyAction::Adjust && held(b.key)) {
-        adjust += b.value * (b.rate > 0 ? b.rate : feel.adjust);
+        const float standard =
+            control == ControlAxis::Trim ? feel.trim : feel.adjust;
+        adjust += b.value * (b.rate > 0 ? b.rate : standard);
       }
     }
     if (deflecting)
@@ -123,7 +124,7 @@ const Controls &ControlMapper::update(float dt) {
     d = clampAxis(control, d + adjust * dt);
 
     float v = d;
-    if (control != ControlAxis::Throttle) // the lever went into d already
+    if (!controlAxisIsLever(control)) // a lever went into d already
       for (const auto &a : axes_)
         if (a.binding.control == control) v += a.value;
     controls_.axis(control) = clampAxis(control, v);

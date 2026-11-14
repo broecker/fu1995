@@ -61,14 +61,14 @@ void usage() {
       "  --seconds S    for this long (default 3)\n"
       "  --out FILE     that image (.png or .ppm; default fu_flight.png)\n"
       "\n"
-      "Keys: arrows = stick (up pushes forward), Z / X = rudder, = / - or\n"
-      "PgUp / PgDn = throttle (the glider's airbrakes), 1 ... 9, 0 = "
-      "throttle\n"
-      "10 ... 100 %%, I J K L = look while held, C = view, R = restart,\n"
-      "P = pause, M = sound, S = screenshot, F1 = panel, Esc = quit. Mouse:\n"
-      "drag to look or turn the camera, wheel to zoom, double-click to look\n"
-      "ahead. With the game's data and a sound device: the engine and the\n"
-      "wind, as the game plays them.\n");
+      "Keys: arrows = stick (up pushes forward), Z / X = rudder, = / - =\n"
+      "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
+      "%%,\n"
+      "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
+      "held, C = view, R = restart, P = pause, M = sound, S = screenshot,\n"
+      "F1 = panel, Esc = quit. Mouse: drag to look or turn the camera, wheel\n"
+      "to zoom, double-click to look ahead. With the game's data and a sound\n"
+      "device: the engine and the wind, as the game plays them.\n");
 }
 
 bool parse(int argc, char **argv, FlightArgs &a) {

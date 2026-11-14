@@ -29,7 +29,8 @@ void controlIndicator(const fuengine::Controls &c) {
   ImDrawList *draw = ImGui::GetWindowDrawList();
   const ImU32 line = IM_COL32(210, 210, 210, 170),
               box = IM_COL32(255, 255, 255, 50),
-              mark = IM_COL32(255, 255, 255, 235);
+              mark = IM_COL32(255, 255, 255, 235),
+              trim = IM_COL32(255, 190, 60, 235);
   const auto centreMark = [&](ImVec2 p) {
     const float k = 3.5f;
     draw->AddLine({p.x - k, p.y - k}, {p.x + k, p.y + k}, line, 1.5f);
@@ -51,6 +52,10 @@ void controlIndicator(const fuengine::Controls &c) {
   draw->AddLine({x0, centre.y}, {x1, centre.y}, line);
   draw->AddLine({centre.x, y0}, {centre.x, y1}, line);
   centreMark(centre);
+  // The trim: a tick across the pitch axis, where it holds the elevator
+  // (nose up is down, as the stick pulled back).
+  const float ty = centre.y + std::clamp(c.trim, -1.f, 1.f) * reach;
+  draw->AddLine({centre.x - 9.f, ty}, {centre.x + 9.f, ty}, trim, 2.f);
   marker({centre.x + std::clamp(c.roll, -1.f, 1.f) * reach,
           centre.y + std::clamp(c.pitch, -1.f, 1.f) * reach});
 
@@ -139,8 +144,9 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
       if (ImGui::CollapsingHeader("Keys")) {
         ImGui::TextUnformatted(
             "arrows: stick (up pushes forward)   Z / X: rudder\n"
-            "= / - or PgUp / PgDn: throttle (the glider: airbrakes)\n"
+            "= / -: throttle (the glider: airbrakes)\n"
             "1 ... 9, 0: throttle 10 ... 100 %\n"
+            "PgUp / PgDn: trim nose up / down (stays)\n"
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
             "R: restart   P: pause   M: sound   S: screenshot\n"
@@ -279,13 +285,15 @@ void FlightPanel::physics(Flight &f) {
   controlIndicator(c);
   ImGui::SetItemTooltip(
       "The controls, as DCS shows them: the stick on the cross (pushed\n"
-      "forward, the marker goes up), the %s on the left (%s\n"
-      "at the top) and the rudder at the bottom.",
+      "forward, the marker goes up), the trim as the orange tick on it,\n"
+      "the %s on the left (%s at the top) and the rudder at the\n"
+      "bottom.",
       glider ? "airbrake lever" : "throttle", glider ? "closed" : "full");
   ImGui::SameLine();
   ImGui::BeginGroup();
   ImGui::Text("roll     %+.2f", c.roll);
   ImGui::Text("pitch    %+.2f", c.pitch);
+  ImGui::Text("trim     %+.2f", c.trim);
   ImGui::Text("rudder   %+.2f", c.rudder);
   ImGui::Text("%s %.2f", glider ? "brakes in" : "throttle ", c.throttle);
   ImGui::Spacing();

@@ -504,7 +504,8 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   beta_ = airspeed > 0.5f ? std::asin(std::clamp(air.x / airspeed, -1.f, 1.f))
                           : 0.f;
   const Propeller prop = s.crashed ? Propeller{} : propeller(air);
-  const glm::vec3 deflection = glm::vec3(c.pitch, c.roll, c.rudder) + trim_;
+  const glm::vec3 deflection =
+      glm::vec3(elevatorInput(c), c.roll, c.rudder) + trim_;
   const Loads loads =
       airLoads(air, omega, deflection, glider ? 1.f - c.throttle : 0.f, prop);
   glm::vec3 worldForce = R * loads.force;

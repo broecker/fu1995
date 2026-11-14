@@ -102,6 +102,10 @@ void testControls() {
   const Controls &k = c;
   CHECK(k.axis(ControlAxis::Rudder) == 0.5f);
   CHECK(std::string(controlAxisName(ControlAxis::ViewPitch)) == "view pitch");
+  CHECK(std::string(controlAxisName(ControlAxis::Trim)) == "trim");
+  CHECK(controlAxisIsLever(ControlAxis::Trim) &&
+        controlAxisIsLever(ControlAxis::Throttle) &&
+        !controlAxisIsLever(ControlAxis::Pitch));
 }
 
 void testKeyboard() {
@@ -140,9 +144,9 @@ void testKeyboard() {
   CHECK_NEAR(m.update(1.f).throttle, 0.5, 1e-5);
   m.setKey(keys::kEquals, false);
   CHECK_NEAR(m.update(5.f).throttle, 0.5, 1e-5);
-  m.setKey(keys::kPageUp, true);
+  m.setKey(keys::kEquals, true);
   CHECK(m.update(5.f).throttle == 1);
-  m.setKey(keys::kPageUp, false);
+  m.setKey(keys::kEquals, false);
   m.setKey(keys::kMinus, true);
   CHECK(m.update(5.f).throttle == 0);
   m.setKey(keys::kMinus, false);
@@ -153,6 +157,19 @@ void testKeyboard() {
   CHECK(m.update(0.f).throttle == 1);
   m.set(ControlAxis::Throttle, 0.25f);
   CHECK(m.update(0.f).throttle == 0.25f);
+
+  // The trim is a lever too, on PageUp / PageDown: it moves while held,
+  // stays when let go, stops at its ends, and leaves the stick alone.
+  m.setKey(keys::kPageUp, true);
+  CHECK_NEAR(m.update(1.f).trim, m.feel.trim, 1e-5);
+  m.setKey(keys::kPageUp, false);
+  CHECK_NEAR(m.update(5.f).trim, m.feel.trim, 1e-5);
+  CHECK(m.controls().pitch == 0 && m.controls().throttle == 0.25f);
+  m.setKey(keys::kPageDown, true);
+  CHECK(m.update(20.f).trim == -1);
+  m.setKey(keys::kPageDown, false);
+  m.set(ControlAxis::Trim, 0.f);
+  CHECK(m.update(0.f).trim == 0);
 
   // The view springs like the stick.
   m.setKey(keys::kJ, true);
@@ -1157,6 +1174,37 @@ void testFixed() {
                 Fixed16::fromRaw(0x30000));
 }
 
+// The trim holds the elevator off centre: it adds to the stick within the
+// stick's travel, the surfaces show it, and each engine flies it.
+void testTrim() {
+  Controls c;
+  c.pitch = 0.5f;
+  c.trim = 0.8f;
+  CHECK(elevatorInput(c) == 1.f);
+  c.trim = -0.25f;
+  CHECK_NEAR(elevatorInput(c), 0.25, 1e-6);
+  c.trim = 7.f;
+  CHECK(clamped(c).trim == 1.f);
+  c = Controls{};
+  c.trim = 0.5f;
+  AircraftState s;
+  applyControlSurfaces(c, 0, s);
+  CHECK_NEAR(s.elevator, 0.5f * controlScaling(0).elevator, 1e-6);
+
+  // Hands off, nose-up trim climbs where the untrimmed aircraft holds its
+  // height, and nose-down trim dives.
+  Controls cruise;
+  cruise.throttle = 0.6f;
+  AircraftState start = levelFlight(kCruise[0]);
+  start.rpm = 600 + 0.6f * 2100;
+  const double level = fly(0, cruise, 10.f, start).position.z;
+  cruise.trim = 0.15f;
+  const double up = fly(0, cruise, 10.f, start).position.z;
+  cruise.trim = -0.15f;
+  const double down = fly(0, cruise, 10.f, start).position.z;
+  CHECK(up > level + 20 && down < level - 20);
+}
+
 // The pilot's head: it rests where the load holds it, follows a change
 // without overshooting, stays stable at long steps, and the textbook
 // engine moves it with the g.
@@ -1261,6 +1309,7 @@ int main() {
   testFixed();
   testFu1995();
   testHead();
+  testTrim();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

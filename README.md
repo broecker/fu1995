@@ -236,8 +236,9 @@ Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` 
 all.
 
 The keys are fuengine's default layout, not the game's: the arrows are the stick (up
-pushes it forward), Z / X the rudder, = / - or PgUp / PgDn the throttle (the glider's
-airbrakes), 1 … 9, 0 set it to 10 … 100 %, and I J K L look around while held. C changes
+pushes it forward), Z / X the rudder, = / - the throttle (the glider's
+airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
+trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 S takes a screenshot, F1 hides the panel. Drag to look or turn the camera, the wheel zooms.
 
@@ -328,7 +329,7 @@ The headers are in `src/engine/include/fuengine/`, their sources in `src/engine/
 
 | | |
 |---|---|
-| `Controls.h` | `Controls`: roll, pitch, rudder, throttle, two view axes |
+| `Controls.h` | `Controls`: roll, pitch, rudder, throttle, elevator trim, two view axes |
 | `Input.h` | `ControlMapper`: keys and analog axes to `Controls`; the default keyboard layout |
 | `SdlInput.h` | SDL2 events into a `ControlMapper` (header only, for programs that have SDL) |
 | `AircraftState.h` | `AircraftState`, `World`, conversions to and from a recording's samples |
@@ -374,6 +375,7 @@ struct Controls {
   float roll, pitch, rudder; // -1 ... 1
   float throttle;            //  0 ... 1
   float viewYaw, viewPitch;  // -1 ... 1, for the camera; engines ignore them
+  float trim;                // -1 ... 1: nose down ... up, added to the pitch
 };
 ```
 
@@ -392,7 +394,7 @@ Keys are digital, so the mapper gives them travel. A binding is one of:
 
 - **Deflect**: while held the axis moves towards a value, and springs back when let go
   (the stick, the rudder, the view);
-- **Adjust**: while held the axis moves, and stays when let go (the throttle);
+- **Adjust**: while held the axis moves, and stays when let go (the throttle, the trim);
 - **Set**: the axis jumps to a value (throttle presets).
 
 The default keyboard, a layout of our own and not the game's:
@@ -401,7 +403,8 @@ The default keyboard, a layout of our own and not the game's:
 |---|---|
 | arrows | stick: left / right roll, up pushes forward, down pulls back |
 | `Z` / `X` | rudder left / right |
-| `=` / `-`, `PageUp` / `PageDown` | throttle up / down |
+| `=` / `-` | throttle up / down |
+| `PageUp` / `PageDown` | trim nose down / up (stays where it is left) |
 | `1` … `9`, `0` | throttle 10 % … 90 %, 100 % |
 | `I` / `K` / `J` / `L` | look up / down / left / right |
 

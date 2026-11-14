@@ -18,7 +18,7 @@ void applyControlSurfaces(const Controls &controls, int aircraft,
                           AircraftState &state) {
   const ControlScaling &s = controlScaling(aircraft);
   const Controls c = clamped(controls);
-  state.elevator = c.pitch * s.elevator;
+  state.elevator = elevatorInput(c) * s.elevator;
   state.aileron = -c.roll * s.aileron;
   state.rudder = -c.rudder * s.rudder;
 }

@@ -4,7 +4,7 @@
 //       the engines there are
 //   fu_engine_cli fly [--engine ID] [--aircraft 0..4] [--seconds S]
 //                     [--speed M/S] [--altitude M] [--throttle 0..1]
-//                     [--pitch P] [--roll R] [--rudder R]
+//                     [--pitch P] [--trim T] [--roll R] [--rudder R]
 //                     [--switch T:ID]... [--out TRACK.csv]
 //       flies straight ahead from level flight with the controls held, and
 //       hands over to another engine at T seconds for each --switch. The
@@ -49,7 +49,7 @@ void usage() {
       "  fu_engine_cli engines\n"
       "  fu_engine_cli fly [--engine ID] [--aircraft 0..4] [--seconds S]\n"
       "                    [--speed M/S] [--altitude M] [--throttle 0..1]\n"
-      "                    [--pitch P] [--roll R] [--rudder R]\n"
+      "                    [--pitch P] [--trim T] [--roll R] [--rudder R]\n"
       "                    [--switch T:ID]... [--out TRACK.csv]\n"
       "  fu_engine_cli validate RECORDING [--data DATA] [--engine ID]...\n"
       "                         [--horizon S] [--stride N]\n");
@@ -116,7 +116,7 @@ int cmdEngines() {
 
 int cmdFly(const Args &args) {
   args.allow({"engine", "aircraft", "seconds", "speed", "altitude", "throttle",
-              "pitch", "roll", "rudder", "switch", "out"});
+              "pitch", "trim", "roll", "rudder", "switch", "out"});
   if (!args.positional.empty()) throw std::runtime_error("fly takes options");
   EngineRegistry engines;
   registerBuiltinEngines(engines);
@@ -130,6 +130,7 @@ int cmdFly(const Args &args) {
   Controls controls;
   controls.throttle = args.number("throttle", glider ? 1.f : 0.6f);
   controls.pitch = args.number("pitch", 0);
+  controls.trim = args.number("trim", 0);
   controls.roll = args.number("roll", 0);
   controls.rudder = args.number("rudder", 0);
   controls = clamped(controls);
@@ -171,10 +172,11 @@ int cmdFly(const Args &args) {
 
   Simulation sim(engines, setup);
   sim.start(args.get("engine", "simple"), start);
-  std::printf("%s, %s; throttle %.2f pitch %.2f roll %.2f rudder %.2f\n",
-              fuview::aircraftName(setup.aircraft), sim.engine().name.c_str(),
-              controls.throttle, controls.pitch, controls.roll,
-              controls.rudder);
+  std::printf(
+      "%s, %s; throttle %.2f pitch %.2f trim %.2f roll %.2f rudder %.2f\n",
+      fuview::aircraftName(setup.aircraft), sim.engine().name.c_str(),
+      controls.throttle, controls.pitch, controls.trim, controls.roll,
+      controls.rudder);
   std::printf("  time  engine      east   north  height  speed  climb    g  "
               "pitch   bank\n");
 

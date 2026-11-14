@@ -137,7 +137,8 @@ void Fu1995Engine::step(const Controls &c, float) {
     return int(std::lround(std::clamp(v, -1.f, 1.f) * 127.f));
   };
   const int lever = int(std::lround(std::clamp(c.throttle, 0.f, 1.f) * 127.f));
-  m.controls(position(c.pitch), position(c.roll), position(c.rudder), lever);
+  m.controls(position(elevatorInput(c)), position(c.roll), position(c.rudder),
+             lever);
   m.step(S::fromRaw(kStepRaw));
   state_.time += kStepRaw / 65536.0;
   publish();

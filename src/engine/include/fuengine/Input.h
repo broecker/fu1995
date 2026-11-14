@@ -70,13 +70,15 @@ struct KeyFeel {
   float deflect = 3.f; // full stick in a third of a second
   float center = 5.f;  // spring back
   float adjust = 0.5f; // throttle: idle to full in two seconds
+  float trim = 0.2f;   // trim: neutral to full in five seconds
 };
 
 class ControlMapper {
 public:
   // Arrow keys: stick (up pushes it forward). Z / X: rudder left / right.
-  // = / - and PageUp / PageDown: throttle up / down; 1 ... 9, 0: throttle
-  // 10 ... 90 %, 100 %. I / K / J / L: look up / down / left / right.
+  // = / -: throttle up / down; 1 ... 9, 0: throttle 10 ... 90 %, 100 %.
+  // PageUp / PageDown: trim nose up / down, held. I / K / J / L: look up /
+  // down / left / right.
   // A layout of our own, not the game's.
   static ControlMapper defaultKeyboard();
 

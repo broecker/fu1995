@@ -19,6 +19,8 @@ template <class C> auto &axisOf(C &c, ControlAxis a) {
     return c.throttle;
   case ControlAxis::ViewYaw:
     return c.viewYaw;
+  case ControlAxis::Trim:
+    return c.trim;
   case ControlAxis::ViewPitch:
     break;
   }
@@ -42,6 +44,8 @@ const char *controlAxisName(ControlAxis a) {
     return "throttle";
   case ControlAxis::ViewYaw:
     return "view yaw";
+  case ControlAxis::Trim:
+    return "trim";
   case ControlAxis::ViewPitch:
     break;
   }
