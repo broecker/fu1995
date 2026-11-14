@@ -237,12 +237,19 @@ all.
 The keys are fuengine's default layout, not the game's: the arrows are the stick (up
 pushes it forward), Z / X the rudder, = / - or PgUp / PgDn the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, and I J K L look around while held. C changes
-the view (chase, orbit, cockpit), R starts again, P pauses, S takes a screenshot, F1 hides
-the panel. Drag to look or turn the camera, the wheel zooms.
+the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
+S takes a screenshot, F1 hides the panel. Drag to look or turn the camera, the wheel zooms.
+
+With the game's data and a sound device it sounds as the game does (and as the viewer
+replays): the engine's two loops, each pitched by the RPM it was recorded at and
+cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
+the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
+is silent.
 
 The panel (Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
-  scale, and whether the physics runs on its own thread or is stepped from the frame loop.
+  scale, whether the physics runs on its own thread or is stepped from the frame loop,
+  and the sound: on or off, the volume, and what the loops are playing at.
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.
