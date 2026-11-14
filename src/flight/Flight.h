@@ -35,6 +35,7 @@ struct FlightArgs {
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
+  bool sound = true;
 };
 
 enum class View {

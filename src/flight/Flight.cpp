@@ -282,6 +282,7 @@ void Flight::load() {
       if (!found) panel = nullptr;
     }
     // The sounds; the flight goes on without them.
+    sound = args.sound;
     try {
       if (files.find(SoundLibrary::kFile))
         sounds =

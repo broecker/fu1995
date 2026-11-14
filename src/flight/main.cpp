@@ -61,7 +61,8 @@ void usage() {
       "  --seconds S    for this long (default 3)\n"
       "  --out FILE     that image (.png or .ppm; default fu_flight.png)\n"
       "\n"
-      "Keys: arrows = stick (up pushes forward), Z / X = rudder, = / - =\n"
+      "  --silent       do not play sounds by default\n"
+      "Keys: arrows/WASD = stick (up pushes forward), Z / X = rudder, = / - =\n"
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
       "%%,\n"
       "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
@@ -110,6 +111,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.seconds = std::clamp(number(), 0.f, 3600.f);
     else if (s == "--out")
       a.out = next();
+    else if (s == "--silent")
+      a.sound = false;
     else
       throw std::runtime_error("unknown argument " + s);
   }
