@@ -79,8 +79,8 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
-The programs (`fu_viewer`, `fu_res`, `fu_engine_cli`) and the test executables end up
-in `build/bin`.
+The programs (`fu_viewer`, `fu_flight`, `fu_res`, `fu_engine_cli`) and the test
+executables end up in `build/bin`.
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
 (glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
@@ -214,6 +214,46 @@ ground in Springfield, the defaults (5 levels, 0.9 tiles, a 21 x 21 window) draw
 50,000 triangles, against about 69,000 with 3 levels, 1 tile and 13 x 13, at about the
 same render time (a little more tiles, a little less detail).
 
+## Flying
+
+`fu_flight` flies one of the aircraft over one of the areas with a flight engine (see
+[Flight engines](#flight-engines)). The aircraft starts well above the terrain, 300 m
+above the area's highest ground, over the runway and along it, in level flight at its
+cruise speed and power.
+
+```sh
+build/bin/fu_flight --data FlightU.iso --area sedona --aircraft pitts
+build/bin/fu_flight --data FlightU.iso --area denali --aircraft grob --view cockpit
+build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
+```
+
+Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
+or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
+`--engine` picks the flight engine (`simple`, the default, or `ballistic`), `--height` the
+start height above the highest ground, `--speed` the start speed and `--view` the view.
+Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
+all.
+
+The keys are fuengine's default layout, not the game's: the arrows are the stick (up
+pushes it forward), Z / X the rudder, = / - or PgUp / PgDn the throttle (the glider's
+airbrakes), 1 … 9, 0 set it to 10 … 100 %, and I J K L look around while held. C changes
+the view (chase, orbit, cockpit), R starts again, P pauses, S takes a screenshot, F1 hides
+the panel. Drag to look or turn the camera, the wheel zooms.
+
+The panel (Dear ImGui, smaller than the viewer's):
+- **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
+  scale, and whether the physics runs on its own thread or is stepped from the frame loop.
+- **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
+  and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
+  and the highest), engine RPM, the controls and the control surfaces.
+- **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
+  angles or field of view.
+- **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
+  lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
+  is on (the ground goes on, as in the game) and the setting that costs the most.
+
+A crash is announced over the picture; R starts again.
+
 ## Tools
 
 ```sh
@@ -269,7 +309,7 @@ tested on made-up data. Flight Unlimited's own flight model is **not** in here y
 has to be decoded from `FLIGHT.EXE` first ([docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)).
 Until then the engines are a textbook model (which does fly spins and hammerheads), a
 null model and recording playback. Nothing here has been run against the real game files
-yet, and the viewer doesn't use the engines yet.
+yet. `fu_flight` flies them ([Flying](#flying)); the viewer doesn't use them yet.
 
 ### Files
 
@@ -556,12 +596,14 @@ build/bin/fu_engine_cli validate RECORDING [--data DATA] [--engine ID]... [--hor
 
 `fly` writes the columns of `fu_res export-track`, so the two can be compared directly.
 
-### Using it from the viewer
+### Using it from a program
 
-The viewer doesn't use the engines yet. When it does, it links `fuview_engine`, feeds
-SDL events to a `ControlMapper` (`SdlInput.h`), keeps a `Simulation` next to its replay
-state and draws `sampleFromState(sim.state())` with the code that draws a recording's
-sample.
+`fu_flight` (`src/flight`) shows how: it links `fuview_engine`, feeds SDL events to a
+`ControlMapper` (`SdlInput.h`), keeps the flight in a `Simulation` stepped from its frame
+loop or in a `SimulationThread`, and draws the state with the viewer's renderer. The viewer
+itself doesn't use the engines yet; to fly a recording's aircraft from where it is, it
+would keep a `Simulation` next to its replay state and draw `sampleFromState(sim.state())`
+with the code that draws a recording's sample.
 
 ### Open points
 
@@ -576,7 +618,7 @@ sample.
   and has not been exercised here.
 - **`simple` is tuned by test, not by hand.** Its manoeuvres are flown by scripts. How
   it feels on a keyboard, and whether the spin and the hammerhead look right from the
-  cockpit, needs someone flying it in the viewer. It treats the Pitts as a monoplane;
+  cockpit, needs someone flying it in `fu_flight`. It treats the Pitts as a monoplane;
   inverted and flat spins, tail slides and snap rolls are untried; it has no flaps, no
   wheel brakes and no damage short of a wreck.
 - **Collisions are with the terrain only.** `World` has no buildings, hoops or other
@@ -602,7 +644,10 @@ src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
 src/tools    fu_res and fu_engine_cli command-line tools
-src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
+src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with fu_flight) +
+             optional SDL2 window
+src/flight   fu_flight: flies an aircraft over an area with a flight engine, with a
+             small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; the flight engines on made-up flights;
              FU_DATA=<game> also decodes the real files

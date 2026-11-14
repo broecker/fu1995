@@ -14,8 +14,8 @@
 // AxisBinding and KeyBinding; SDL_Init must include SDL_INIT_JOYSTICK and
 // the program must open the joysticks for those events to arrive.
 //
-// Not used inside fuview_engine and so only compile-checked: try it in the
-// viewer before relying on it.
+// Not used inside fuview_engine itself; fu_flight (src/flight) feeds its
+// window's events through it.
 
 #include <SDL.h>
 

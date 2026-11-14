@@ -37,3 +37,5 @@ add_test(NAME fuview_engine_cli_fly
          COMMAND fu_engine_cli fly --engine simple --seconds 20 --switch 10:ballistic)
 add_test(NAME fuview_viewer_headless
          COMMAND fu_viewer --headless --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
+add_test(NAME fuview_flight_headless
+         COMMAND fu_flight --headless --seconds 2 --out ${CMAKE_CURRENT_BINARY_DIR}/flight.png)

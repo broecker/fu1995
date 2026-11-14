@@ -36,6 +36,7 @@ if(FUVIEW_WITH_FIXES)
 endif()
 add_subdirectory(src/tools)
 add_subdirectory(src/viewer)
+add_subdirectory(src/flight)
 
 if(FUVIEW_BUILD_TESTS)
     enable_testing()
