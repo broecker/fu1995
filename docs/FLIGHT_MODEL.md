@@ -42,8 +42,8 @@ after a crash (`0x30AD8`, derivative `0x2FBAC`). A body is 12 slots of
 |---|---|
 | 0–2 | position, m (x east, y north, z up) |
 | 3–6 | attitude quaternion q0..q3, body axes x aft, y right, z up |
-| 7, 8 | the pilot's head: springs driven by the side and vertical acceleration |
-| 9, 10 | the view: springs driven by the hat (`0x72FB8`) |
+| 7, 8 | the pilot's head: springs driven by the side and vertical acceleration; the eye takes half of each (`0x38144`: slot 7 to the right, slot 8 up, on top of the eye point 0x19D788, 0x19D784) |
+| 9, 10 | the view: springs driven by the hat (`0x72FB8`), turning the view by their values in radians (`0x382E8`) |
 | 11 | engine: angle and speed (rad/s); the speed is kept ≥ 0 |
 
 One step is Heun's method with a twist:
@@ -185,4 +185,6 @@ for a dump.
 (0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion
 (normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
 starts from any `AircraftState`; touching the ground ends the flight until the
-undercarriage is ported.
+undercarriage is ported. `AircraftState::head` carries the head (slots 7 and 8, halved
+as the game's eye takes them); fu_flight's cockpit view adds it to the eye. At 4.4 g
+the eye sits about 5 cm low.

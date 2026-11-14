@@ -478,9 +478,13 @@ void Flight::place(float dt) {
     const glm::mat4 head =
         glm::rotate(glm::mat4(1.f), glm::radians(-yaw), {0, 1, 0}) *
         glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0});
+    // The head as the engine swings it, in the model's axes (right, up, back).
+    const glm::vec3 sway = headMotion
+                               ? glm::vec3(now.head.x, now.head.z, -now.head.y)
+                               : glm::vec3(0.f);
     OrbitCamera::Pose pose;
-    pose.eye =
-        glm::vec3(m * glm::vec4(eyeOffset + glm::vec3(0, eyeHeight, 0), 1.f));
+    pose.eye = glm::vec3(
+        m * glm::vec4(eyeOffset + glm::vec3(0, eyeHeight, 0) + sway, 1.f));
     pose.axes = glm::mat3(wing, top, back) * glm::mat3(head);
     pose.fovY = fov;
     pose.nearPlane = 1.f * k;

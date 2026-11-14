@@ -174,6 +174,10 @@ void Fu1995Engine::publish() {
                                : float(b.s[11].v.value() * kRpmPerRadPerSecond);
   state_.load = float(m.aero.load.value());
   state_.airspeed = float(m.aero.air[0].value());
+  // The eye takes half of each spring (0x38144): slot 7 to the right, slot 8
+  // up.
+  state_.head = glm::vec3(float((S::fromRaw(0x8000) * b.s[7].x).value()), 0.f,
+                          float((S::fromRaw(0x8000) * b.s[8].x).value()));
   state_.onGround = false;
 }
 

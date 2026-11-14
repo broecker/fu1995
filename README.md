@@ -255,7 +255,8 @@ The panel (Dear ImGui, smaller than the viewer's):
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.
 - **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
-  angles or field of view.
+  angles or field of view. With `fu1995` the cockpit eye sways with the g as the game's
+  does (the head's springs in the flight model); a checkbox turns it off.
 - **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
   lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.

@@ -134,6 +134,7 @@ struct Flight {
   float chasePitch = 12.f, chaseDistance = 25.f; // degrees, metres
   float orbitYaw = 150.f, orbitPitch = 15.f, orbitDistance = 40.f;
   float lookYaw = 0, lookPitch = 0; // cockpit: > 0 right and up
+  bool headMotion = true;           // the engine's head (fu1995) moves the eye
   float fov = 70.f;                 // cockpit, vertical degrees
 
   // Sound, as the game plays it and fu_viewer replays it: the engine's two
