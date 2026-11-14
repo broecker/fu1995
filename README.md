@@ -235,8 +235,8 @@ highest ground, `--speed` the start speed and `--view` the view.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
 
-The keys are fuengine's default layout, not the game's: the arrows are the stick (up
-pushes it forward), Z / X the rudder, = / - the throttle (the glider's
+The keys are fuengine's default layout, not the game's: the arrows and WASD are
+the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,

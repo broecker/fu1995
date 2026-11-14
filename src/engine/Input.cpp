@@ -33,9 +33,13 @@ ControlMapper ControlMapper::defaultKeyboard() {
   using enum KeyAction;
   ControlMapper m;
   m.bind(KeyBinding{keys::kLeft, Roll, Deflect, -1.f});
+  m.bind(KeyBinding{keys::kA, Roll, Deflect, -1.f});
   m.bind(KeyBinding{keys::kRight, Roll, Deflect, 1.f});
+  m.bind(KeyBinding{keys::kD, Roll, Deflect, 1.f});
   m.bind(KeyBinding{keys::kUp, Pitch, Deflect, -1.f}); // stick forward
+  m.bind(KeyBinding{keys::kW, Pitch, Deflect, -1.f});
   m.bind(KeyBinding{keys::kDown, Pitch, Deflect, 1.f});
+  m.bind(KeyBinding{keys::kS, Pitch, Deflect, 1.f});
   m.bind(KeyBinding{keys::kZ, Rudder, Deflect, -1.f});
   m.bind(KeyBinding{keys::kX, Rudder, Deflect, 1.f});
   m.bind(KeyBinding{keys::kEquals, Throttle, Adjust, 1.f});
