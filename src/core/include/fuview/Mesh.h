@@ -17,16 +17,6 @@ namespace fuview {
 struct Rgba {
   uint8_t r = 255, g = 255, b = 255, a = 255;
   bool operator==(const Rgba &) const = default;
-
-  Rgba lerp(const Rgba& other, float d) const {
-    float d1 = 1.f-d;
-    return Rgba{
-      static_cast<unsigned char>(r*d + other.r*d1),
-      static_cast<unsigned char>(g*d + other.g*d1),
-      static_cast<unsigned char>(b*d + other.b*d1),
-      static_cast<unsigned char>(a*d + other.a*d1)
-    };
-  }
 };
 
 struct Image {

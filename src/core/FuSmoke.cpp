@@ -14,8 +14,19 @@ namespace {
 
   constexpr float particleSize = 1.2f;
 
-  constexpr Rgba smokeColorStart{100, 100, 100, 155};
-  constexpr Rgba smokeColorEnd{200, 200, 200, 155};
+  constexpr Rgba smokeColorStart{20, 20, 35, 155};
+  constexpr Rgba smokeColorEnd{200, 200, 200, 55};
+
+  // Interpolates between two RGBA colors.
+  Rgba lerp(const Rgba& a, const Rgba& b, float d) {
+    const float d1 = 1.f-d;
+    return Rgba{
+      static_cast<unsigned char>(a.r*d + b.r*d1),
+      static_cast<unsigned char>(a.g*d + b.g*d1),
+      static_cast<unsigned char>(a.b*d + b.b*d1),
+      static_cast<unsigned char>(a.a*d + b.a*d1)
+    };
+  }
 
 } // namespace
 
@@ -77,7 +88,7 @@ Mesh SmokeSystem::getParticles(const glm::vec3& eyePosition,
 
     // Last vertex added.
     const int idx = mesh.positions.size() - 1;
-    Rgba smokeColor = smokeColorStart.lerp(smokeColorEnd, p.ttl / particleTtl);
+    Rgba smokeColor = lerp(smokeColorStart, smokeColorEnd, p.ttl / particleTtl);
     mesh.addQuad(idx - 3, idx - 2, idx - 1, idx, smokeColor);
   }
 
