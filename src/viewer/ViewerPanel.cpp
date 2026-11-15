@@ -1210,6 +1210,8 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::BeginDisabled(!v.mixer);
   ImGui::Checkbox("sound", &r.sound);
   ImGui::EndDisabled();
+  ImGui::Checkbox("smoke", &r.smoke);
+
   {
     const float speed = glm::dot(r.now.velocity, r.now.axes[1]);
     const WindMix w = windMix(r.track.aircraft, speed);

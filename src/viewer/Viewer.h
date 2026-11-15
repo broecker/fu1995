@@ -22,6 +22,7 @@
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
 #include "fuview/MeshIO.h"
+#include "fuview/FuSmoke.h"
 
 namespace fuview {
 
@@ -128,6 +129,9 @@ struct Replay {
   // What the hoops were last built with: highlight, area, shown.
   std::array<int, 3> hoopsKey{-1, -1, -1};
   const TerrainArea *hoopsFor = nullptr;
+
+  // If true, emits smoke along the flightpath.
+  bool smoke = false;
 };
 
 // One thing to look at: a mesh, or a whole terrain area.
@@ -183,6 +187,8 @@ struct Viewer {
   size_t current = 0;
   SceneRenderer renderer;
   OrbitCamera camera;
+
+  SmokeSystem smoke;
 
   explicit Viewer(Args a)
       : args(std::move(a)), renderer(settings.width, settings.height) {}

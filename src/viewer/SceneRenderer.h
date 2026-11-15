@@ -44,6 +44,8 @@ struct RenderOptions {
   bool haze = true;         // fade mirrored terrain out before the window ends
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
+  // If set, apply alpha blending.
+  bool transparent = false;
 };
 
 // Surface colour (the texel if a texture is set, else the vertex colour),
@@ -97,6 +99,8 @@ public:
   void setDropLine(std::optional<std::pair<glm::vec3, glm::vec3>> line) {
     dropLine_ = line;
   }
+  void setSmoke(std::optional<Mesh> smoke_mesh);
+
   // Draws the actor in its own pass after everything else, with the depth
   // buffer cleared and the camera's cockpit projection: for a model around a
   // first-person camera (OrbitCamera::pose).
@@ -187,8 +191,9 @@ private:
   bool hasMesh_ = false;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
-  MeshBuffers actor_, props_;
+  MeshBuffers actor_, props_, smoke_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
+  bool hasSmoke_ = false;
   bool actorInCockpit_ = false;
   glm::mat4 actorModel_{1.f};
   gfx1993::VertexList trackVertices_;

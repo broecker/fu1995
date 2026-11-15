@@ -522,6 +522,14 @@ void Viewer::updateReplay(float dt) {
     }
   }
   updateSound();
+
+  // TODO: update to actually use the aircraft's emitter position.
+  smoke.update(dt, p, r.smoke);
+  if (smoke.hasActiveParticles()) {
+    renderer.setSmoke(smoke.getParticles(camera.eye()));
+  } else {
+    renderer.setSmoke(std::nullopt);
+  }
 }
 
 void Viewer::updateSound() {
