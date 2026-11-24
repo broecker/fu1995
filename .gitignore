@@ -97,3 +97,6 @@ __pycache__/
 # Release packages
 dist/
 *.AppImage
+
+# VScode settings
+.vscode/
