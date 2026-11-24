@@ -74,15 +74,19 @@ struct ModelJoint {
 // Op 42: the program calls back into the game at a point, to draw something
 // there itself: 0 is the propeller hub of the powered aircraft, 1 the
 // glider's slip string, where it is taped to the canopy.
+// Also used for:
+// Op 44: Special points. Used here to define 'attachment points' for smoke
+// systems. Most airplane only have one, the Grob glider has two.
 struct ModelCallback {
-  int index = 0;  // which function
+  int index = 0;           // which function
   glm::vec3 position{0.f}; // viewer axes, at rest
-  int joint = -1; // the part it moves with, -1 = the body
+  int joint = -1;          // the part it moves with, -1 = the body
 };
 
 struct ModelRig {
   std::vector<ModelJoint> joints;
   std::vector<ModelCallback> callbacks;
+  std::vector<ModelCallback> specials;
   std::vector<int> vertexJoint; // per mesh position: -1 = the body
   int parameterCount = 0;       // from the model header (u16 at 0x4e)
 
