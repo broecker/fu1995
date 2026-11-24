@@ -19,6 +19,7 @@
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuModel.h"
+#include "fuview/FuSmoke.h"
 #include "fuview/FuTerrain.h"
 
 namespace fuview {
@@ -147,6 +148,10 @@ struct Flight {
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
 
+  // Smoke particle system.
+  bool emitSmoke = true;
+  SmokeSystem smoke;
+
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
   // Back to the start, with the engine flying now.
@@ -160,6 +165,8 @@ struct Flight {
   // it); silent while paused, switched off or without a mixer.
   void updateSound();
   void stopSound();
+
+  void updateSmoke(float dt);
 
   void setView(View v);
   // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms

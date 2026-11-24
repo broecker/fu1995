@@ -383,6 +383,7 @@ void Flight::update(float dt) {
   }
   place(dt);
   updateSound();
+  updateSmoke(dt);
 }
 
 void Flight::updateSound() {
@@ -428,6 +429,19 @@ void Flight::stopSound() {
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
 }
 
+void Flight::updateSmoke(float dt) {
+  const float k = area->tileSize / TerrainOptions::kGameTileSize;
+  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
+  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+
+  if (rig && !rig->empty()) {
+    for (const auto& emitter : rig->specials) {
+      const glm::vec3 emitPosition = m * glm::vec4(emitter.position, 1.0);
+      smoke.update(dt, emitPosition, emitSmoke);
+    }
+  }
+}
+
 void Flight::place(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
   const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
@@ -442,6 +456,14 @@ void Flight::place(float dt) {
   // The look keys (I, J, K, L) turn the view while they are held.
   const float keyYaw = controls.viewYaw * 135.f,
               keyPitch = controls.viewPitch * 60.f;
+
+
+
+  if (smoke.hasActiveParticles()) {
+    renderer.setSmoke(smoke.getParticles(camera.eye()));
+  } else {
+    renderer.setSmoke(std::nullopt);
+  }
 
   if (view == View::Cockpit) {
     const bool model = !cockpit.positions.empty();
