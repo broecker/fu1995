@@ -1210,6 +1210,7 @@ void ViewerPanel::recordings(Viewer &v) {
   ImGui::BeginDisabled(!v.mixer);
   ImGui::Checkbox("sound", &r.sound);
   ImGui::EndDisabled();
+  ImGui::SameLine();
   ImGui::Checkbox("smoke", &r.smoke);
 
   {
