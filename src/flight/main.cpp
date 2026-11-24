@@ -222,7 +222,6 @@ int runWindow(Flight &f) {
         if (e.key.repeat) break;
         switch (e.key.keysym.sym) {
         case SDLK_ESCAPE:
-        case SDLK_q:
           running = false;
           break;
         case SDLK_F1:
@@ -233,6 +232,9 @@ int runWindow(Flight &f) {
           break;
         case SDLK_r:
           f.restart();
+          break;
+        case SDLK_o:
+          f.emitSmoke = !f.emitSmoke;
           break;
         case SDLK_p:
           f.physics->paused = !f.physics->paused;
