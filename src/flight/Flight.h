@@ -149,7 +149,7 @@ struct Flight {
   WindMix wind;          // and the wind
 
   // Smoke particle system.
-  bool emitSmoke = true;
+  bool emitSmoke = false;
   SmokeSystem smoke;
 
   // Loads the area and the aircraft and starts the flight. Throws.
