@@ -160,13 +160,14 @@ void testKeyboard() {
 
   // The trim is a lever too, on PageUp / PageDown: it moves while held,
   // stays when let go, stops at its ends, and leaves the stick alone.
+  // PageUp trims nose down, as pushing the stick forward does.
   m.setKey(keys::kPageUp, true);
-  CHECK_NEAR(m.update(1.f).trim, m.feel.trim, 1e-5);
+  CHECK_NEAR(m.update(1.f).trim, -m.feel.trim, 1e-5);
   m.setKey(keys::kPageUp, false);
-  CHECK_NEAR(m.update(5.f).trim, m.feel.trim, 1e-5);
+  CHECK_NEAR(m.update(5.f).trim, -m.feel.trim, 1e-5);
   CHECK(m.controls().pitch == 0 && m.controls().throttle == 0.25f);
   m.setKey(keys::kPageDown, true);
-  CHECK(m.update(20.f).trim == -1);
+  CHECK(m.update(20.f).trim == 1);
   m.setKey(keys::kPageDown, false);
   m.set(ControlAxis::Trim, 0.f);
   CHECK(m.update(0.f).trim == 0);

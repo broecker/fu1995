@@ -85,7 +85,7 @@ class ControlMapper {
 public:
   // Arrow keys: stick (up pushes it forward). Z / X: rudder left / right.
   // = / -: throttle up / down; 1 ... 9, 0: throttle 10 ... 90 %, 100 %.
-  // PageUp / PageDown: trim nose up / down, held. I / K / J / L: look up /
+  // PageUp / PageDown: trim nose down / up, held. I / K / J / L: look up /
   // down / left / right.
   // A layout of our own, not the game's.
   static ControlMapper defaultKeyboard();
