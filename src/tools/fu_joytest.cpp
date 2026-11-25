@@ -82,6 +82,28 @@ int mappedAxis(SDL_GameController *gc, SDL_GameControllerAxis a) {
   return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
 }
 
+const char *hatDirName(int d) {
+  static const char *const names[] = {"up", "right", "down", "left"};
+  return names[d & 3];
+}
+
+// The direction a single hat bit stands for, or -1 for a diagonal or none.
+int hatDirection(Uint8 mask) {
+  using namespace fuengine::keys;
+  switch (mask) {
+  case SDL_HAT_UP:
+    return kHatUp;
+  case SDL_HAT_RIGHT:
+    return kHatRight;
+  case SDL_HAT_DOWN:
+    return kHatDown;
+  case SDL_HAT_LEFT:
+    return kHatLeft;
+  default:
+    return -1;
+  }
+}
+
 // A gamepad's sticks and triggers on the controls they usually fly. Signs are
 // Controls.h's, the pilot's: +1 is stick right, stick back, right pedal, look
 // right and look up, while SDL points a stick's y downwards.
@@ -113,6 +135,30 @@ void bindGamepad(SDL_JoystickID id, int deviceIndex) {
        kStickDead);
   bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), ViewPitch, -1.f, 0.f,
        kStickDead);
+  // The d-pad trims, up for nose down as PageUp does on the keyboard. Most
+  // pads report it as a hat, a few as four buttons; the mapping says which.
+  const auto bindDpad = [id, gc](SDL_GameControllerButton button, float value) {
+    const SDL_GameControllerButtonBind b =
+        SDL_GameControllerGetBindForButton(gc, button);
+    ButtonBinding bb{id, -1, 0, Trim, fuengine::KeyAction::Adjust, value};
+    if (b.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
+      bb.hat = b.value.hat.hat;
+      bb.index = hatDirection(static_cast<Uint8>(b.value.hat.hat_mask));
+      if (bb.index < 0) return;
+    } else if (b.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON) {
+      bb.index = b.value.button;
+    } else {
+      return;
+    }
+    buttonBindings.push_back(bb);
+    if (bb.hat < 0)
+      std::printf("        bound button %d -> trim\n", bb.index);
+    else
+      std::printf("        bound hat %d %s -> trim\n", bb.hat,
+                  hatDirName(bb.index));
+  };
+  bindDpad(SDL_CONTROLLER_BUTTON_DPAD_UP, -1.f);
+  bindDpad(SDL_CONTROLLER_BUTTON_DPAD_DOWN, 1.f);
   SDL_GameControllerClose(gc); // the joystick below keeps the device open
   bindingsChanged = true;
 }
@@ -298,11 +344,6 @@ bool dragCell(const char *id, float &v, float lo, float hi, const char *fmt) {
 int axisCount(int device) {
   auto it = sticks.find(device);
   return it == sticks.end() ? 0 : SDL_JoystickNumAxes(it->second.handle);
-}
-
-const char *hatDirName(int d) {
-  static const char *const names[] = {"up", "right", "down", "left"};
-  return names[d & 3];
 }
 
 // Which button or hat direction drives a binding: one list, the hats' four
