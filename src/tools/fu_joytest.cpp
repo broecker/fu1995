@@ -2,13 +2,14 @@
 // and trackballs live. Joysticks plugged in or pulled out while it runs are
 // picked up; every input event is also printed to stdout. Axes can be assigned
 // to elevator, aileron and rudder, shown with the viewer's control sliders as
-// the values the game's controls would take.
+// the values the game's controls would take, with a deadzone per stick.
 //
 //   fu_joytest          open the window (Esc or closing it quits)
 
 #include <SDL.h>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -33,6 +34,9 @@ struct Stick {
   // up; pushing left (-x) rolls left, which the game records as aileron > 0.
   std::array<int, 3> controlAxis{1, 0, -1};
   std::array<bool, 3> invert{false, true, false};
+  // Fraction of the axis range around centre that reads as zero. Starts off so
+  // the tool shows the stick as it is until a deadzone is dialled in.
+  float deadzone = 0;
 };
 
 // Keyed by instance id, which is what joystick events carry.
@@ -123,10 +127,23 @@ void logEvent(const SDL_Event &e) {
   }
 }
 
+// Zero out |v| <= dz, then stretch what is left back over the full 0..1, so
+// the control still reaches its limit and does not jump as it leaves centre.
+float deadzoned(float v, float dz) {
+  if (dz <= 0) return v;
+  const float m = std::fabs(v);
+  if (m <= dz) return 0;
+  const float scaled = (m - dz) / (1 - dz);
+  return v < 0 ? -scaled : scaled;
+}
+
 // The game's controls as this stick would set them, on the viewer's sliders.
 void controls(Stick &s, int axes) {
   ImGui::PushID(s.id);
   ImGui::SeparatorText("Controls");
+  ImGui::SetNextItemWidth(100);
+  ImGui::SliderFloat("deadzone", &s.deadzone, 0.f, 0.5f, "%.2f",
+                     ImGuiSliderFlags_AlwaysClamp);
   static const char *const names[] = {"elevator", "aileron", "rudder"};
   std::array<float, 3> c{};
   for (int k = 0; k < 3; ++k) {
@@ -154,6 +171,7 @@ void controls(Stick &s, int axes) {
       // -32768..32767 to -1..1, then to the control's range.
       float v = SDL_JoystickGetAxis(s.handle, s.controlAxis[k]) / 32767.f;
       if (v < -1) v = -1;
+      v = deadzoned(v, s.deadzone);
       if (s.invert[k]) v = -v;
       c[k] = v * fuview::kControlRange[k];
     }
