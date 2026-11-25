@@ -1,3 +1,13 @@
 add_executable(fu_res fu_res.cpp)
 target_link_libraries(fu_res PRIVATE fuview_core)
 target_compile_options(fu_res PRIVATE -Wall -Wextra)
+
+# A joystick tester: lists every joystick and shows its axes and buttons live.
+if(FUVIEW_WITH_SDL)
+    add_executable(fu_joytest fu_joytest.cpp)
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(fu_joytest PRIVATE SDL2::SDL2main)
+    endif()
+    target_link_libraries(fu_joytest PRIVATE SDL2::SDL2 fuview_imgui)
+    target_compile_options(fu_joytest PRIVATE -Wall -Wextra)
+endif()

@@ -75,6 +75,9 @@ ctest --test-dir build
 ```
 
 The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/bin`.
+With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every joystick
+(including ones plugged in while it runs), shows its axes, buttons and hats live, and
+prints each input event to the terminal.
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
 (glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
