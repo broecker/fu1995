@@ -387,10 +387,49 @@ void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
                    peak * 1.1f, ImVec2(310, 40));
   ImGui::Text("%zu triangles, %d tiles drawn, %d culled", st.triangles,
               st.tilesDrawn, st.tilesCulled);
+
   std::string levels = "tiles per level:";
   for (size_t lod = 0; lod < f.area->lodCount(); ++lod)
     levels += " " + std::to_string(st.tilesPerLod[lod]);
   ImGui::TextUnformatted(levels.c_str());
+
+  if (const double t = ImGui::GetTime(); t >= cpuDue_) {
+    cpuDue_ = t + 0.25;
+    if (const CpuSample s = cpu_.take(); s.valid) {
+      cpuNow_ = s;
+      cpuHistory_[cpuSamples_ % kHistory] = s.process;
+      ++cpuSamples_;
+    }
+  }
+  if (!cpuNow_.cores.empty()) {
+    const float cores = static_cast<float>(cpuNow_.cores.size());
+    ImGui::Text("CPU %.1f of %.0f cores, %d threads", cpuNow_.process, cores,
+                cpuNow_.threads);
+    const size_t cn = std::min(cpuSamples_, kHistory);
+    std::snprintf(overlay, sizeof overlay, "cores busy, %.1f now",
+                  cpuNow_.process);
+    ImGui::PlotLines("##cpu", cpuHistory_.data(), static_cast<int>(cn),
+                     static_cast<int>(cpuSamples_ % kHistory), overlay, 0.f,
+                     cores, ImVec2(310, 40));
+    ImGui::PlotHistogram("##cores", cpuNow_.cores.data(),
+                         static_cast<int>(cpuNow_.cores.size()), 0,
+                         "each core, 0 to 100%", 0.f, 1.f, ImVec2(310, 40));
+    ImGui::SetItemTooltip("The whole machine, not just this program: that is "
+                          "what /proc/stat counts.");
+    ImGui::Text("  main (draws)      %5.2f", cpuNow_.main);
+    for (const ThreadLoad &t : cpuNow_.named) {
+      char label[32];
+      std::snprintf(label, sizeof label, "%s x%d", t.name.c_str(), t.count);
+      ImGui::Text("  %-17s %5.2f", label, t.load);
+    }
+    if (cpuNow_.workerCount) {
+      char label[32];
+      std::snprintf(label, sizeof label, "unnamed x%d", cpuNow_.workerCount);
+      ImGui::Text("  %-17s %5.2f", label, cpuNow_.workers);
+      ImGui::SetItemTooltip("Threads nobody named: the renderer's pool and "
+                           "OpenMP's. Naming them is a gfx1993 change.");
+    }
+  }
 }
 
 void FlightPanel::graphics(Flight &f) {

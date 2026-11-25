@@ -10,6 +10,8 @@
 
 #include <SDL.h>
 
+#include "CpuLoad.h"
+
 namespace fuview {
 
 struct Flight;
@@ -48,6 +50,14 @@ private:
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;
+  // The CPU figures are deltas between samples, so they are taken a few times
+  // a second rather than per frame: cheaper, and the numbers sit still enough
+  // to read.
+  CpuLoad cpu_;
+  CpuSample cpuNow_;
+  std::array<float, kHistory> cpuHistory_{};
+  size_t cpuSamples_ = 0;
+  double cpuDue_ = 0;
   std::string status_;
 };
 

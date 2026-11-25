@@ -3,10 +3,23 @@
 #include <algorithm>
 #include <cmath>
 
+#if defined(__linux__)
+#include <pthread.h>
+#endif
+
 namespace fuengine {
 namespace {
 // How often the thread looks at the clock: several times per engine step.
 constexpr std::chrono::milliseconds kTick(2);
+
+// Gives the thread a name of its own, so that it can be told from the
+// program's others in a debugger, in top, or on fu_flight's CPU graphs.
+// Linux caps the name at 15 characters and ignores a longer one.
+void nameThisThread([[maybe_unused]] const char *name) {
+#if defined(__linux__)
+  pthread_setname_np(pthread_self(), name);
+#endif
+}
 } // namespace
 
 SimulationThread::SimulationThread(const EngineRegistry &registry,
@@ -24,6 +37,7 @@ SimulationThread::~SimulationThread() {
 }
 
 void SimulationThread::loop() {
+  nameThisThread("fu-sim");
   std::unique_lock lock(mutex_);
   while (!quit_) {
     wake_.wait_for(lock, kTick);
