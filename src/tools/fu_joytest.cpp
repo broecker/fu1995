@@ -1,11 +1,14 @@
 // fu_joytest: list every joystick SDL2 sees and show its axes, buttons, hats
 // and trackballs live. Joysticks plugged in or pulled out while it runs are
-// picked up; every input event is also printed to stdout.
+// picked up; every input event is also printed to stdout. Axes can be assigned
+// to elevator, aileron and rudder, shown with the viewer's control sliders as
+// the values the game's controls would take.
 //
 //   fu_joytest          open the window (Esc or closing it quits)
 
 #include <SDL.h>
 
+#include <array>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -15,6 +18,8 @@
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_sdlrenderer2.h>
 
+#include "ControlSliders.h"
+
 namespace {
 
 struct Stick {
@@ -23,6 +28,11 @@ struct Stick {
   std::string name, guid;
   int balls = 0;
   std::vector<int> ballX, ballY; // accumulated trackball motion
+  // The axis driving elevator, aileron and rudder (-1: none), and whether it
+  // is inverted. Defaults suit a flight stick: pulling back (+y) is elevator
+  // up; pushing left (-x) rolls left, which the game records as aileron > 0.
+  std::array<int, 3> controlAxis{1, 0, -1};
+  std::array<bool, 3> invert{false, true, false};
 };
 
 // Keyed by instance id, which is what joystick events carry.
@@ -46,6 +56,10 @@ void open(int deviceIndex) {
   s.balls = SDL_JoystickNumBalls(j);
   s.ballX.assign(s.balls, 0);
   s.ballY.assign(s.balls, 0);
+  const int axes = SDL_JoystickNumAxes(j);
+  for (int &a : s.controlAxis)
+    if (a >= axes) a = -1;
+  if (axes > 3) s.controlAxis[2] = 3; // a twist grip or second stick's x
   std::printf("added   #%d \"%s\" guid %s: %d axes, %d buttons, %d hats, "
               "%d balls\n",
               s.id, s.name.c_str(), s.guid.c_str(), SDL_JoystickNumAxes(j),
@@ -109,6 +123,45 @@ void logEvent(const SDL_Event &e) {
   }
 }
 
+// The game's controls as this stick would set them, on the viewer's sliders.
+void controls(Stick &s, int axes) {
+  ImGui::PushID(s.id);
+  ImGui::SeparatorText("Controls");
+  static const char *const names[] = {"elevator", "aileron", "rudder"};
+  std::array<float, 3> c{};
+  for (int k = 0; k < 3; ++k) {
+    ImGui::PushID(k);
+    char preview[16];
+    std::snprintf(preview, sizeof preview, s.controlAxis[k] < 0 ? "none"
+                                                                : "axis %d",
+                  s.controlAxis[k]);
+    ImGui::SetNextItemWidth(100);
+    if (ImGui::BeginCombo(names[k], preview)) {
+      if (ImGui::Selectable("none", s.controlAxis[k] < 0))
+        s.controlAxis[k] = -1;
+      for (int a = 0; a < axes; ++a) {
+        char label[16];
+        std::snprintf(label, sizeof label, "axis %d", a);
+        if (ImGui::Selectable(label, s.controlAxis[k] == a))
+          s.controlAxis[k] = a;
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("invert", &s.invert[k]);
+    ImGui::PopID();
+    if (s.controlAxis[k] >= 0) {
+      // -32768..32767 to -1..1, then to the control's range.
+      float v = SDL_JoystickGetAxis(s.handle, s.controlAxis[k]) / 32767.f;
+      if (v < -1) v = -1;
+      if (s.invert[k]) v = -v;
+      c[k] = v * fuview::kControlRange[k];
+    }
+  }
+  fuview::controlSliders(c); // shows c; dragging a slider changes nothing
+  ImGui::PopID();
+}
+
 void drawStick(Stick &s) {
   SDL_Joystick *j = s.handle;
   char header[160];
@@ -151,6 +204,8 @@ void drawStick(Stick &s) {
   if (s.balls) ImGui::Text("Balls: %d", s.balls);
   for (int b = 0; b < s.balls; ++b)
     ImGui::Text("  %2d  x %d  y %d", b, s.ballX[b], s.ballY[b]);
+
+  if (axes) controls(s, axes);
 }
 
 } // namespace

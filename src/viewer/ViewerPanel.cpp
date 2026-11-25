@@ -8,6 +8,7 @@
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_sdlrenderer2.h>
 
+#include "ControlSliders.h"
 #include "GameCatalog.h"
 #include "Viewer.h"
 #ifdef FUVIEW_HAS_FIXES
@@ -1058,18 +1059,7 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
   ImGui::SeparatorText("Control surfaces");
   auto &c = v.settings.controls;
   bool changed = false;
-  // Ranges: as far as the recordings go.
-  ImGui::SetNextItemWidth(220);
-  changed |= ImGui::SliderFloat("elevator", &c[0], -0.7f, 0.7f, "%+.2f");
-  ImGui::SetItemTooltip("> 0: stick back, trailing edge up (%.0f deg at "
-                        "0.7)",
-                        0.7f / 6.f * 360.f);
-  ImGui::SetNextItemWidth(220);
-  changed |= ImGui::SliderFloat("aileron", &c[1], -0.26f, 0.26f, "%+.2f");
-  ImGui::SetItemTooltip("> 0: roll left, left aileron up (%.0f deg at 0.26)",
-                        0.26f / 4.f * 360.f);
-  ImGui::SetNextItemWidth(220);
-  changed |= ImGui::SliderFloat("rudder", &c[2], -0.9f, 0.9f, "%+.2f");
+  changed |= controlSliders(c);
   if (it.aircraft == 4) {
     ImGui::SetNextItemWidth(220);
     changed |= ImGui::SliderFloat("airbrakes", &v.settings.airbrakes, 0.f, 1.f,
@@ -1094,8 +1084,8 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
   if (sweep_) {
     sweepTime_ += ImGui::GetIO().DeltaTime;
     const double t = sweepTime_;
-    c = {0.7f * static_cast<float>(std::sin(t * 1.3)),
-         0.26f * static_cast<float>(std::sin(t * 1.9 + 1.0)),
+    c = {kControlRange[0] * static_cast<float>(std::sin(t * 1.3)),
+         kControlRange[1] * static_cast<float>(std::sin(t * 1.9 + 1.0)),
          0.6f * static_cast<float>(std::sin(t * 1.1 + 2.0))};
     v.settings.airbrakes = 0.5f + 0.5f * static_cast<float>(std::sin(t * 0.7));
     v.settings.gLoad = 1.5f + 2.f * static_cast<float>(std::sin(t * 0.9 + 0.5));
