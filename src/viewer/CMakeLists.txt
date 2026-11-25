@@ -1,10 +1,16 @@
+# The renderer and the orbit camera (SceneRenderer.h, OrbitCamera.h), shared
+# with fu_flight.
+add_library(fuview_render STATIC SceneRenderer.cpp)
+target_include_directories(fuview_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(fuview_render PUBLIC fuview_core gfx1993)
+target_compile_options(fuview_render PRIVATE -Wall -Wextra)
+
 add_executable(fu_viewer
     main.cpp
     Viewer.cpp
     GameCatalog.cpp
-    SceneRenderer.cpp
 )
-target_link_libraries(fu_viewer PRIVATE fuview_core gfx1993)
+target_link_libraries(fu_viewer PRIVATE fuview_render)
 target_compile_options(fu_viewer PRIVATE -Wall -Wextra)
 
 if(FUVIEW_WITH_FIXES)

@@ -158,6 +158,7 @@ public:
     m.rig.joints = std::move(joints_);
     m.rig.callbacks = std::move(callbacks_);
     m.rig.vertexJoint = std::move(vertexJoint_);
+    m.rig.specials = std::move(specials_);
     return m;
   }
 
@@ -354,6 +355,11 @@ private:
                   color);
         break;
       }
+      case 44: {
+        specials_.push_back(
+            {readU16(b_, o + 2), toViewer(x.apply(vec(o + 4))), joint_});
+        break;
+      }
       default:
         break; // shading, normals, callbacks: no geometry
       }
@@ -390,6 +396,7 @@ private:
   std::vector<int> pointJoint_;
   std::vector<ModelJoint> joints_;
   std::vector<ModelCallback> callbacks_;
+  std::vector<ModelCallback> specials_;
   std::vector<int> vertexJoint_;
   int joint_ = -1;
   std::vector<Uv> uvs_;

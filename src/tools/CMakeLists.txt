@@ -13,3 +13,8 @@ if(FUVIEW_WITH_SDL)
     target_include_directories(fu_joytest PRIVATE ${PROJECT_SOURCE_DIR}/src/viewer)
     target_compile_options(fu_joytest PRIVATE -Wall -Wextra)
 endif()
+
+# The flight engines from the command line: list, fly, validate.
+add_executable(fu_engine_cli fu_engine_cli.cpp)
+target_link_libraries(fu_engine_cli PRIVATE fuview_engine)
+target_compile_options(fu_engine_cli PRIVATE -Wall -Wextra)

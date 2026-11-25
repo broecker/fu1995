@@ -5,7 +5,7 @@ Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)** (Looking Glass Tech
 
 ![Playing back demo 26 with a the Pitts over Sedona](docs/playback.png)
 
-The code is organised as the `fuview` project (library, tools and viewer).
+The code is organised as the `fuview` project (libraries, tools and viewer).
 Rendering uses the [gfx1993](https://github.com/broecker/gfx1993) software
 rasterizer as a library; everything else lives here.
 
@@ -51,6 +51,11 @@ Status:
     mixer, and replays get the engine and the wind as the game plays them.
   - The viewer renders all of it textured. Meshes export to OBJ/MTL with PNG textures, and
     to PLY.
+  - **Flight engines** (`src/engine`): generic pilot controls (keyboard now, joysticks
+    later), an interface any flight model implements, switchable in flight, and a
+    harness that scores a model against the game's recordings. The game's own flight
+    model isn't decoded yet; until it is, a textbook model flies (spins and
+    hammerheads included). See [Flight engines](#flight-engines).
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
   height step of 3·s m with s from each area's header (3–6 m). Found in FLIGHT.EXE and
   confirmed by the recordings; see `docs/FORMATS.md`.
@@ -74,7 +79,8 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
-The programs (`fu_viewer`, `fu_res`) and the test executables end up in `build/bin`.
+The programs (`fu_viewer`, `fu_flight`, `fu_res`, `fu_engine_cli`) and the test
+executables end up in `build/bin`.
 With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every joystick
 (including ones plugged in while it runs), shows its axes, buttons and hats live, and
 prints each input event to the terminal.
@@ -211,6 +217,56 @@ ground in Springfield, the defaults (5 levels, 0.9 tiles, a 21 x 21 window) draw
 50,000 triangles, against about 69,000 with 3 levels, 1 tile and 13 x 13, at about the
 same render time (a little more tiles, a little less detail).
 
+## Flying
+
+`fu_flight` flies one of the aircraft over one of the areas with a flight engine (see
+[Flight engines](#flight-engines)). The aircraft starts well above the terrain, 300 m
+above the area's highest ground, over the runway and along it, in level flight at its
+cruise speed and power.
+
+```sh
+build/bin/fu_flight --data FlightU.iso --area sedona --aircraft pitts
+build/bin/fu_flight --data FlightU.iso --area denali --aircraft grob --view cockpit
+build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
+```
+
+Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
+or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
+`--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
+game's own, with `--params FILE`: see below), `--height` the start height above the
+highest ground, `--speed` the start speed and `--view` the view.
+Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
+all.
+
+The keys are fuengine's default layout, not the game's: the arrows and WASD are
+the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
+airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
+trim stays where it is left), and I J K L look around while held. C changes
+the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
+S takes a screenshot, F1 hides the panel. Drag to look or turn the camera, the wheel zooms.
+
+With the game's data and a sound device it sounds as the game does (and as the viewer
+replays): the engine's two loops, each pitched by the RPM it was recorded at and
+cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
+the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
+is silent.
+
+The panel (Dear ImGui, smaller than the viewer's):
+- **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
+  scale, whether the physics runs on its own thread or is stepped from the frame loop,
+  and the sound: on or off, the volume, and what the loops are playing at.
+- **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
+  and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
+  and the highest), engine RPM, the controls and the control surfaces.
+- **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
+  angles or field of view. The cockpit eye sways with the g: with `fu1995` on the game's own
+  head springs, with `simple` on springs like them; a checkbox turns it off.
+- **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
+  lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
+  is on (the ground goes on, as in the game) and the setting that costs the most.
+
+A crash is announced over the picture; R starts again.
+
 ## Tools
 
 ```sh
@@ -250,6 +306,347 @@ build/bin/fu_res list FILE.RES
 build/bin/fu_res extract FILE.RES out/
 ```
 
+`fu_engine_cli` runs the flight engines from the command line: see
+[Flight engines](#flight-engines).
+
+## Flight engines
+
+`src/engine` (`fuview_engine`) is where the flight model lives: a generic definition of
+the pilot's controls, an interface that any flight model can implement, a host that
+switches models while the aircraft flies, and a harness that scores a model against the
+game's own flight recordings. It uses `fuview_core` for the recordings, the game files
+and the terrain, and has no renderer, window or device code.
+
+**Status.** The interface, the controls, the host and the validation are in place and
+tested on made-up data. Flight Unlimited's own flight model is ported as `fu1995`
+([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)): the frame's controls, the integrator, the
+aerodynamics and the propeller, checked against `FLIGHT.EXE`'s own code to the bit. Its
+parameters come from your own game (below); the undercarriage, the game's wind and the
+thermals are not ported yet. The other engines are a textbook model (which does fly spins
+and hammerheads), a null model and recording playback. Nothing here has been run against the real game files
+yet. `fu_flight` flies them ([Flying](#flying)); the viewer doesn't use them yet.
+
+### Files
+
+The headers are in `src/engine/include/fuengine/`, their sources in `src/engine/`.
+
+| | |
+|---|---|
+| `Controls.h` | `Controls`: roll, pitch, rudder, throttle, elevator trim, two view axes |
+| `Input.h` | `ControlMapper`: keys and analog axes to `Controls`; the default keyboard layout |
+| `SdlInput.h` | SDL2 events into a `ControlMapper` (header only, for programs that have SDL) |
+| `AircraftState.h` | `AircraftState`, `World`, conversions to and from a recording's samples |
+| `FlightEngine.h` | the engine interface |
+| `EngineRegistry.h` | engines by id |
+| `Simulation.h` | runs one aircraft; fixed stepping; switching engines in flight |
+| `SimulationThread.h` | the same on a thread of its own |
+| `Fixed.h` | number types for the port: the game's 16.16 fixed point, and templates over it or floats |
+| `SimpleEngine.h`, `BallisticEngine.h`, `ReplayEngine.h` | the engines there are |
+| `Validation.h` | scoring an engine against a recording |
+| `src/tools/fu_engine_cli.cpp` | `engines`, `fly`, `validate` |
+| `tests/test_engine.cpp` | unit tests, on made-up data |
+
+### Conventions
+
+Everything is in the game's own frame and units, as its recordings store them (see
+[`docs/FORMATS.md`](docs/FORMATS.md)):
+
+- metres, seconds; x east, y north, z up;
+- the orientation is a matrix whose columns are the aircraft's right, forward and up
+  axes;
+- turn rates are about those three axes: pitching up, rolling right and yawing left are
+  positive.
+
+So an `AircraftState` converts to a `fuview::RecordingSample` and back
+(`sampleFromState`, `stateFromSample`), and whatever draws a recording can draw a live
+flight.
+
+The **controls** use the pilot's signs: positive roll is stick right, positive pitch is
+stick back, positive rudder is right pedal; the throttle runs from 0 to 1. The glider has
+no engine: as in the game, its throttle lever works the airbrakes (1 closed, 0 fully
+out).
+
+The game's own **control values** (elevator, aileron, rudder, as its flight model and
+recordings hold them) count rolling and yawing *left* as positive. `AircraftState` carries
+them in the game's sense, for the control surfaces; `applyControlSurfaces` and
+`controlsFromSample` convert. That conversion is provisional: see Open points.
+
+### Controls and input
+
+```cpp
+struct Controls {
+  float roll, pitch, rudder; // -1 ... 1
+  float throttle;            //  0 ... 1
+  float viewYaw, viewPitch;  // -1 ... 1, for the camera; engines ignore them
+  float trim;                // -1 ... 1: nose down ... up, added to the pitch
+};
+```
+
+A `ControlMapper` produces it. The mapper has no window or device code: the program
+tells it what changed, and asks for the controls once a frame.
+
+```cpp
+ControlMapper input = ControlMapper::defaultKeyboard();
+// in the event loop:
+input.setKey(scancode, down);
+// once a frame:
+const Controls &controls = input.update(frameSeconds);
+```
+
+Keys are digital, so the mapper gives them travel. A binding is one of:
+
+- **Deflect**: while held the axis moves towards a value, and springs back when let go
+  (the stick, the rudder, the view);
+- **Adjust**: while held the axis moves, and stays when let go (the throttle, the trim);
+- **Set**: the axis jumps to a value (throttle presets).
+
+The default keyboard, a layout of our own and not the game's:
+
+| keys | |
+|---|---|
+| arrows | stick: left / right roll, up pushes forward, down pulls back |
+| `Z` / `X` | rudder left / right |
+| `=` / `-` | throttle up / down |
+| `PageUp` / `PageDown` | trim nose down / up (stays where it is left) |
+| `1` … `9`, `0` | throttle 10 % … 90 %, 100 % |
+| `I` / `K` / `J` / `L` | look up / down / left / right |
+
+Key codes are USB HID usage ids, which are SDL2's scancodes, so an SDL program passes
+`event.key.keysym.scancode` unchanged; `SdlInput.h` does that for a whole `SDL_Event`.
+
+**Joysticks and gamepads** go through the same mapper, so nothing in the engines changes
+when they arrive. An `AxisBinding` maps a device axis onto a control with a scale, an
+offset, a dead zone and a response curve; buttons are keys with a code of their own
+(`keys::buttonCode(device, button)`). Keys and axes add up; a throttle lever replaces
+what the keys set and the keys then adjust from there.
+
+```cpp
+input.bind(AxisBinding{.device = 0, .axis = 0, .control = ControlAxis::Roll,
+                       .deadzone = 0.05f, .expo = 0.3f});
+input.bind(AxisBinding{.device = 0, .axis = 3, .control = ControlAxis::Throttle,
+                       .scale = -0.5f, .offset = 0.5f}); // slider: -1 is full
+input.setAxis(0, 0, value);                              // -1 ... 1
+```
+
+Still to do when a device is at hand: opening and hot-plugging devices, a default layout
+per device type, saving the bindings, and a panel to edit them. All of that sits in the
+program, on top of `bind()`.
+
+### Engines
+
+An engine is a black box: controls go in, a state comes out.
+
+```cpp
+class FlightEngine {
+public:
+  virtual const EngineInfo &info() const = 0;
+  virtual void reset(const AircraftSetup &setup, const AircraftState &start) = 0;
+  virtual void step(const Controls &controls, float dt) = 0;
+  virtual const AircraftState &state() const = 0;
+};
+```
+
+- `AircraftSetup` names the aircraft (0–4) and the `World`: a ground-height function, wind,
+  gravity and air density. `worldFromArea()` makes one from a `fuview::TerrainArea`,
+  mirrored copies included.
+- `reset()` takes a complete state. That is what makes switching possible, and what lets
+  the validation restart an engine anywhere along a recording.
+- `EngineInfo::step` is the time step the engine wants; the host then feeds it exactly
+  that, whatever the frame rate.
+- **The ground is the engine's business.** It asks the world for the ground's height and
+  decides what touching it means; the state reports `onGround` and `crashed`. A wreck
+  goes on being simulated; flying again is a `reset()` with a fresh state. Buildings and
+  other objects are not in `World` yet.
+- **An engine owns everything it uses.** No globals, no statics that change: any number
+  of aircraft fly side by side, each with its own engine, on any thread. The game kept
+  its flight model in globals; the port must not (the tests fly two aircraft at once to
+  hold the engines to this).
+
+| id | | |
+|---|---|---|
+| `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
+| `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
+| `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Needs a parameters file made from your own game: `research/oracle/fu1995_params` writes it from a DOSBox memory dump. No undercarriage yet: touching the ground ends the flight |
+
+#### The textbook model
+
+A rigid body with six degrees of freedom whose air loads are summed over eleven flat
+surfaces: four strips per wing half, the tailplane's two halves and the fin. Each surface
+meets the air at its own speed and angle (the aircraft's motion, its rotation at that
+spot, the propeller's wake where it reaches) and has a lift curve with a stall and a
+flat-plate range beyond, valid all the way round. Nothing else is put in by hand: roll
+and pitch damping, adverse yaw, a wing dropping at the stall and autorotation come out
+of the sum.
+
+- **Spins.** Stick back and full rudder at the stall: all four powered aircraft settle
+  into a spin towards the rudder, stalled at 30–45° and going round in three to five
+  seconds. Opposite rudder with the stick forward of neutral stops it in under two
+  seconds.
+- **Hammerheads.** On a vertical line with the speed gone, the rudder still works
+  because the fin sits in the propeller's wake. The Extra pivots to the left in about
+  two seconds.
+- **The propeller's four effects**, each following its sense of rotation: torque
+  reaction (rolls against the propeller), gyroscopic precession, P-factor, and the
+  swirling wake on the fin. The Extra, Decathlon and Pitts turn clockwise seen from the
+  cockpit and swing left under power; **the Sukhoi's M-14P turns counter-clockwise and
+  swings right**. Its hammerhead goes to the right: to the left it takes more than twice
+  as long and falls out.
+- **Rigging.** Each aircraft is trimmed to fly straight and level, hands off, at its
+  cruising speed and power; away from that the propeller's effects show, as they do in
+  the real ones. A take-off needs rudder.
+- **The ground.** Three sprung wheels (the tail wheel grips sideways, it doesn't
+  castor), and hard points on the
+  nose, the wing tips, the canopy and the fin. A hard point touching the ground faster
+  than 5 m/s, or a wheel coming down faster than 7 m/s, wrecks the aircraft: the engine
+  stops and the wreck slides to rest on top of the terrain. The glider coming to rest on
+  a wing tip is not a crash.
+- **The pilot's head** (`AircraftState::head`) rides two damped springs pushed by what
+  the pilot feels, as in the game's model but with numbers of our own
+  (`fuengine::Head`): about 1.2 cm down per g and 2.5 cm sideways per g of side force,
+  settling in a fraction of a second without overshoot.
+
+The tests fly each of these (`tests/test_engine.cpp`: `testSpin`, `testHammerhead`,
+`testPropeller`, `testGround`, `testHead`). The numbers are rough published figures and textbook estimates, tuned
+until the manoeuvres work; none are from the game, and nobody has flown it by hand yet.
+
+#### Choosing and switching at run time
+
+```cpp
+EngineRegistry engines;
+registerBuiltinEngines(engines);                 // simple, ballistic, fu1995
+registerReplayEngine(engines, recording);        // replay
+engines.add([] { return std::make_unique<MyEngine>(); });
+
+Simulation sim(engines, {aircraft, world});
+sim.start("simple", startState);
+// every frame:
+sim.advance(input.update(dt), dt);
+draw(sampleFromState(sim.state()));
+// any time, e.g. from a menu listing engines.engines():
+sim.switchEngine("replay");
+```
+
+`switchEngine` makes the new engine, resets it to the current state and drops the old
+one; the aircraft carries on from where it is. If the id is unknown the flight is left as
+it was. Switching to `replay` continues the recording at the flight's own time; switching
+from it hands the recorded state to a model, which is how a demo can be taken over in
+mid-air.
+
+#### On its own thread
+
+`SimulationThread` is a `Simulation` on a worker thread: the physics keeps its fixed step
+whatever the renderer does. The main thread hands it the newest controls and reads the
+newest state; engines can be started and switched from any thread while it runs.
+
+```cpp
+SimulationThread sim(engines, {aircraft, world});
+sim.start("simple", startState);
+// every frame:
+sim.setControls(input.update(dt));
+draw(sampleFromState(sim.state()));
+```
+
+Two things make this safe: engines share nothing, and the world is only read. The one
+thing to watch is `World::groundHeight`, which is called on the simulation's thread; the
+terrain it reads must not be rebuilt under it. One mutex guards everything, held for a
+step at a time (microseconds), so there is no need for anything cleverer yet.
+
+#### Number types for the port
+
+`Fixed.h` has `Fixed16`, which multiplies and divides exactly as the game's instructions
+do (`imul` / `shrd 16`; shifted `idiv`), and a `Scalar` concept with helpers so that the
+port can be written once as templates and built with either the game's arithmetic or
+floats:
+
+```cpp
+template <Scalar S> S fallen(S gravity, S seconds) {
+  return scalar<S>(0.5) * gravity * seconds * seconds;
+}
+fallen(scalarFromRaw<Fixed16>(0x9CCCC), scalar<Fixed16>(2.5)); // the game's bits
+fallen(scalarFromRaw<float>(0x9CCCC), 2.5f);                    // the same, smooth
+```
+
+See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for what this buys and
+where it stops.
+
+#### Adding an engine
+
+Derive from `FlightEngine`, give it an id in `info()`, and `add()` a factory. Keep
+everything the engine needs between steps inside it and derive it in `reset()` from the
+state it is given: the tests switch engines mid-flight and the validation resets them
+hundreds of times per recording.
+
+### Validation against the recordings
+
+A recording holds, about four times a second, the aircraft's position, attitude and
+velocity, the flight model's control values and the engine RPM: the game's flight model
+seen from outside. `validate()` uses each sample as a small experiment: reset the engine
+to the recorded state, fly a short horizon under the recorded controls, and compare with
+where the recording is by then.
+
+```cpp
+ValidationResult r = validate(engine, recording, world, {.horizon = 1.f});
+// r.position, r.velocity, r.attitude: RMS error at the horizon; r.runs: each run
+```
+
+```sh
+build/bin/fu_engine_cli validate DEMO.03 --data FlightU.iso
+build/bin/fu_engine_cli validate /path/to/RECORD/REC4.11 --horizon 2
+```
+
+Short horizons, restarted often, because aerobatics magnify small differences: a whole
+flight flown open-loop says little. The tests show that the measure discriminates: on a
+recording made by `simple` itself, `simple` is within 2 cm and 0.1° after one second,
+while `ballistic` is 6 m out.
+
+What a recording does not hold limits what this shows: the turn rates are estimated from
+neighbouring samples, the engine's hidden state is started from the recorded RPM, and the
+pilot's stick has to be inferred from the control values. It measures how closely an
+engine follows the game. The exact check for the decoded model is a step-by-step
+comparison with the game's own code.
+
+### The command-line tool
+
+```sh
+build/bin/fu_engine_cli engines
+build/bin/fu_engine_cli fly --aircraft 2 --seconds 30 --pitch 0.2 --out track.csv
+build/bin/fu_engine_cli fly --seconds 20 --switch 10:ballistic   # hand over at 10 s
+build/bin/fu_engine_cli validate RECORDING [--data DATA] [--engine ID]... [--horizon S]
+```
+
+`fly` writes the columns of `fu_res export-track`, so the two can be compared directly.
+
+### Using it from a program
+
+`fu_flight` (`src/flight`) shows how: it links `fuview_engine`, feeds SDL events to a
+`ControlMapper` (`SdlInput.h`), keeps the flight in a `Simulation` stepped from its frame
+loop or in a `SimulationThread`, and draws the state with the viewer's renderer. The viewer
+itself doesn't use the engines yet; to fly a recording's aircraft from where it is, it
+would keep a `Simulation` next to its replay state and draw `sampleFromState(sim.state())`
+with the code that draws a recording's sample.
+
+### Open points
+
+- **The game's control mapping.** How the stick becomes the flight model's elevator,
+  aileron and rudder values, and the throttle the RPM, is part of the model that is not
+  decoded. `ControlScaling` assumes full deflection is the largest value the shipped
+  recordings hold (0.7, 0.26, 0.9) and a throttle linear in RPM between 600 and 2700.
+  These numbers come from `FORMATS.md`'s description of the recordings, not from the
+  code, and they decide what "the recorded controls" means in the validation.
+- **Not run on the game's files.** `validate --data` loads the area's terrain through
+  `fuview_core` and skips it for recordings made on older layouts; that path compiles
+  and has not been exercised here.
+- **`simple` is tuned by test, not by hand.** Its manoeuvres are flown by scripts. How
+  it feels on a keyboard, and whether the spin and the hammerhead look right from the
+  cockpit, needs someone flying it in `fu_flight`. It treats the Pitts as a monoplane;
+  inverted and flat spins, tail slides and snap rolls are untried; it has no flaps, no
+  wheel brakes and no damage short of a wreck.
+- **Collisions are with the terrain only.** `World` has no buildings, hoops or other
+  aircraft yet.
+- **`Simulation::state()` is the last step's state.** A renderer that runs faster than
+  the engine's step may want to interpolate between steps.
+
 ## Layout
 
 ```
@@ -260,17 +657,29 @@ src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game fil
 src/core/FuAudio
              fuview_audio: a small software mixer (voices with loop, pitch, gain and
              pan, mixed to stereo floats); the viewer feeds SDL's audio from it
+src/engine   fuview_engine: the pilot's controls and their input mapping, the flight
+             engine interface, switching engines in flight (also on a thread of its
+             own), the game's flight model (fu1995), the textbook, ballistic and
+             playback engines, and scoring an engine against the game's recordings
+             (no renderer)
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
-src/tools    fu_res command-line tool
-src/viewer   fu_viewer: gfx1993 renderer + optional SDL2 window
+src/tools    fu_res and fu_engine_cli command-line tools
+src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with fu_flight) +
+             optional SDL2 window
+src/flight   fu_flight: flies an aircraft over an area with a flight engine, with a
+             small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
-             synthetic models and scenery; FU_DATA=<game> also decodes the real files
+             synthetic models and scenery; the flight engines on made-up flights;
+             FU_DATA=<game> also decodes the real files
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon
-docs         FORMATS.md: what is known about the game's data formats
-research     Python prototypes used to work the formats out
+docs         FORMATS.md: what is known about the game's data formats;
+             REVERSE_ENGINEERING.md: the plan for decoding the flight model;
+             FLIGHT_MODEL.md: what the game's flight model does, and the port
+research     Python prototypes used to work the formats out; oracle/: the game's
+             own code run natively on a memory dump, to check the port against
 ```
 
 ## Code style
@@ -301,7 +710,12 @@ You need your own copy of Flight Unlimited; no game data is included.
 
 - The biggest (and least defined) task is to decompile and rebuild the initial
 physics engine. It is legendarily complex and all we have is the compiled code.
-Maybe we can use the existing tracks as verification for this game
+Maybe we can use the existing tracks as verification for this game. The interface
+it will sit behind and the validation against the tracks are in `src/engine`; the
+plan is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md). The model in
+flight is ported and checked to the bit ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md));
+the undercarriage, the wind and thermals, the keyboard's filter and a portable
+parameter set-up remain.
 
 - The second biggest item is the virtual flight instructor that monitors how you
 fly and gives suggestions. No idea yet how to even approach this.

@@ -1,0 +1,192 @@
+#pragma once
+// fu_flight's state: an area and an aircraft from the game data (or
+// placeholders without it), the flight engine flying the aircraft, the
+// pilot's controls and the camera. Shared by the window, its overlay panel
+// and the headless renderer.
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "OrbitCamera.h"
+#include "SceneRenderer.h"
+#include "fuengine/EngineRegistry.h"
+#include "fuengine/Input.h"
+#include "fuengine/Simulation.h"
+#include "fuengine/SimulationThread.h"
+#include "fuview/FuAudio.h"
+#include "fuview/FuCockpit.h"
+#include "fuview/FuModel.h"
+#include "fuview/FuSmoke.h"
+#include "fuview/FuTerrain.h"
+
+namespace fuview {
+
+// The command line (main.cpp's usage() describes it).
+struct FlightArgs {
+  std::string data;               // CD image or folder; empty: placeholders
+  std::string area = "sedona";    // a name or 0..5, see sceneryFileName()
+  std::string aircraft = "extra"; // a name or 0..4
+  std::string engine = "simple";  // a flight engine's id
+  float height = 300.f; // m above the area's highest ground at the start
+  float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
+  std::string view = "chase"; // chase, orbit or cockpit
+  bool headless = false;
+  float seconds = 3.f; // headless: seconds flown before the picture
+  std::string out = "fu_flight.png";
+  bool sound = true;
+};
+
+enum class View {
+  Chase,   // behind the aircraft, along its heading
+  Orbit,   // around the aircraft, turned with the mouse
+  Cockpit, // from the pilot's eye, in the cockpit model
+};
+const char *viewName(View v);
+
+// The flight's physics: a fuengine::Simulation stepped by the frame loop, or
+// the same on a thread of its own (fuengine::SimulationThread). Either way
+// the engine takes its own fixed steps; the two can be swapped in flight.
+class Physics {
+public:
+  // The registry must outlive this.
+  Physics(const fuengine::EngineRegistry &engines,
+          fuengine::AircraftSetup setup);
+
+  void start(const std::string &engine, const fuengine::AircraftState &s);
+  // Throws std::out_of_range for an unknown engine (the flight goes on).
+  void switchEngine(const std::string &engine);
+  void setThreaded(bool on);
+  bool threaded() const { return thread_ != nullptr; }
+  // Hands over the controls and, unless the flight runs on its own thread
+  // or is paused, advances it by seconds * timeScale. Returns the engine
+  // steps taken here (0 on a thread).
+  int update(const fuengine::Controls &controls, double seconds);
+  fuengine::AircraftState state() const;
+  fuengine::EngineInfo engine() const;
+
+  bool paused = false;
+  double timeScale = 1; // 0 ... 8
+private:
+  const fuengine::EngineRegistry &engines_;
+  fuengine::AircraftSetup setup_;
+  fuengine::Simulation sim_;
+  std::unique_ptr<fuengine::SimulationThread> thread_;
+};
+
+// What the panel and the headless run report about the current state.
+struct Readout {
+  float aboveGround = 0;              // m
+  std::optional<float> altimeterFeet; // as the game's altimeter shows it
+  float airspeed = 0, groundSpeed = 0, climb = 0; // m/s
+  float heading = 0;         // degrees clockwise from north
+  float pitch = 0, bank = 0; // degrees: nose up, right wing down
+  float alpha = 0, beta = 0; // angle of attack, sideslip (degrees)
+  float load = 1;            // g
+  glm::vec3 rates{0.f};      // deg/s: pitch up, roll right, yaw left
+};
+
+struct Flight {
+  explicit Flight(FlightArgs a);
+
+  FlightArgs args;
+  int width = 640, height = 400; // render resolution
+  int scale = 2;                 // window pixels per rendered pixel
+  RenderOptions render;
+
+  // The scene.
+  bool demo = false; // placeholders: no game data
+  std::shared_ptr<const TerrainArea> area;
+  std::optional<Altimeter> altimeter;
+  int aircraft = 0;
+  Mesh exterior;
+  std::shared_ptr<const ModelRig> rig;
+  std::vector<glm::vec3> exteriorRest;
+  // The cockpit model (0x1a95 + aircraft), its eye and instrument panel.
+  Mesh cockpit;
+  std::shared_ptr<const ModelRig> cockpitRig;
+  std::vector<glm::vec3> cockpitRest;
+  glm::vec3 eyeOffset{0.f}; // the cockpit model in the exterior's axes
+  float eyeHeight = 0.35f;  // the eye above the cockpit model's origin
+  const CockpitPanel *panel = nullptr;
+  std::shared_ptr<Image> panelImage; // the needles are painted into this
+  Image panelClean;
+  bool needles = true;
+
+  // The flight.
+  fuengine::EngineRegistry engines;
+  std::shared_ptr<const fuengine::World> world;
+  fuengine::AircraftState start;
+  float startThrottle = 0.6f;
+  std::unique_ptr<Physics> physics;
+  fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
+  fuengine::Controls controls;    // this frame's
+  fuengine::AircraftState now;    // the state shown this frame
+  int steps = 0;                  // engine steps taken for this frame
+  float loadMin = 1, loadMax = 1; // g since the start
+
+  // The view.
+  SceneRenderer renderer;
+  OrbitCamera camera;
+  View view = View::Chase;
+  float chaseYaw = 0;  // follows the heading, eased
+  float chaseLook = 0; // degrees turned from straight behind
+  float chasePitch = 12.f, chaseDistance = 25.f; // degrees, metres
+  float orbitYaw = 150.f, orbitPitch = 15.f, orbitDistance = 40.f;
+  float lookYaw = 0, lookPitch = 0; // cockpit: > 0 right and up
+  bool headMotion = true;           // the engine's head (fu1995) moves the eye
+  float fov = 70.f;                 // cockpit, vertical degrees
+
+  // Sound, as the game plays it and fu_viewer replays it: the engine's two
+  // loops pitched by its RPM and cross-faded, and the wind, louder with the
+  // airspeed. Needs the game's sounds and a sound device.
+  std::unique_ptr<SoundLibrary> sounds; // SOUNDFX.RES; null without it
+  std::shared_ptr<Mixer> mixer;         // set by the window once it opens one
+  bool sound = true;
+  EngineMix engineLoops; // what the engine's loops play at (the panel)
+  WindMix wind;          // and the wind
+
+  // Smoke particle system.
+  bool emitSmoke = false;
+  SmokeSystem smoke;
+
+  // Loads the area and the aircraft and starts the flight. Throws.
+  void load();
+  // Back to the start, with the engine flying now.
+  void restart();
+  // One frame, dt real seconds after the last: the controls, the physics,
+  // and the aircraft and camera placed for it.
+  void update(float dt);
+  void draw() { renderer.render(camera, render); }
+
+  // Drives the engine and wind voices from the current state (update() does
+  // it); silent while paused, switched off or without a mixer.
+  void updateSound();
+  void stopSound();
+
+  void updateSmoke(float dt);
+
+  void setView(View v);
+  // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms
+  // (factor < 1: closer, or a narrower field in the cockpit).
+  void turn(float dx, float dy);
+  void zoom(float factor);
+  void lookAhead(); // the view back to straight ahead / behind
+
+  Readout readout() const;
+  std::string title() const; // "Extra 300S over Sedona, Arizona"
+  // Writes the last frame to fu_flight_shot_NNN.png; returns the name.
+  std::string screenshot();
+  int shots = 0;
+
+private:
+  void place(float dt);
+  Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
+                 wind_ = Mixer::kNoVoice;
+  bool snap_ = true;          // the chase camera jumps behind next frame
+  bool cockpitShown_ = false; // which model the renderer has
+};
+
+} // namespace fuview

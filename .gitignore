@@ -86,6 +86,10 @@ __pycache__/
 *.bin
 *.BIN
 *.zip
+*.flat
+
+# The fu1995 engine's parameters: numbers from the player's own game
+*.params
 
 # ...except the synthetic test fixtures
 !tests/fixtures/*
@@ -93,3 +97,6 @@ __pycache__/
 # Release packages
 dist/
 *.AppImage
+
+# VScode settings
+.vscode/

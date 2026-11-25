@@ -1,0 +1,90 @@
+#include "fuengine/SimulationThread.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace fuengine {
+namespace {
+// How often the thread looks at the clock: several times per engine step.
+constexpr std::chrono::milliseconds kTick(2);
+} // namespace
+
+SimulationThread::SimulationThread(const EngineRegistry &registry,
+                                   AircraftSetup setup)
+    : sim_(registry, std::move(setup)), last_(std::chrono::steady_clock::now()),
+      thread_([this] { loop(); }) {}
+
+SimulationThread::~SimulationThread() {
+  {
+    const std::lock_guard lock(mutex_);
+    quit_ = true;
+  }
+  wake_.notify_all();
+  thread_.join();
+}
+
+void SimulationThread::loop() {
+  std::unique_lock lock(mutex_);
+  while (!quit_) {
+    wake_.wait_for(lock, kTick);
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double>(now - last_).count();
+    last_ = now;
+    if (!quit_ && !paused_ && sim_.running())
+      sim_.advance(controls_, elapsed * timeScale_);
+  }
+}
+
+void SimulationThread::start(const std::string &engineId,
+                             const AircraftState &state) {
+  const std::lock_guard lock(mutex_);
+  sim_.start(engineId, state);
+  last_ = std::chrono::steady_clock::now();
+}
+
+void SimulationThread::switchEngine(const std::string &engineId) {
+  const std::lock_guard lock(mutex_);
+  sim_.switchEngine(engineId);
+}
+
+void SimulationThread::setSetup(AircraftSetup setup) {
+  const std::lock_guard lock(mutex_);
+  sim_.setSetup(std::move(setup));
+}
+
+bool SimulationThread::running() const {
+  const std::lock_guard lock(mutex_);
+  return sim_.running();
+}
+
+EngineInfo SimulationThread::engine() const {
+  const std::lock_guard lock(mutex_);
+  return sim_.engine();
+}
+
+AircraftState SimulationThread::state() const {
+  const std::lock_guard lock(mutex_);
+  return sim_.state();
+}
+
+void SimulationThread::setControls(const Controls &controls) {
+  const std::lock_guard lock(mutex_);
+  controls_ = clamped(controls);
+}
+
+void SimulationThread::setPaused(bool paused) {
+  const std::lock_guard lock(mutex_);
+  paused_ = paused;
+}
+
+bool SimulationThread::paused() const {
+  const std::lock_guard lock(mutex_);
+  return paused_;
+}
+
+void SimulationThread::setTimeScale(double scale) {
+  const std::lock_guard lock(mutex_);
+  timeScale_ = std::isfinite(scale) ? std::clamp(scale, 0.0, 8.0) : 1.0;
+}
+
+} // namespace fuengine

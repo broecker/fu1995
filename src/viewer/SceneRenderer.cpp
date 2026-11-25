@@ -80,6 +80,7 @@ void SceneRenderer::clear() {
   window_.clear();
   windowFills_ = 0;
   stats_ = {};
+  smoke_ = {};
 }
 
 void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
@@ -467,6 +468,15 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     drawMesh(actor_, options);
     stats_.triangles += actor_.triangles;
   }
+  if (hasSmoke_) {
+    // All the smoke particles are in world space.
+    transform_->modelMatrix = glm::mat4(1.f);
+    // TODO: enable alpha blending.
+    drawMesh(smoke_, options);
+    stats_.triangles += smoke_.triangles;
+  }
+
+
   transform_->modelMatrix = glm::mat4(1.f);
 }
 
@@ -520,6 +530,16 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
       }
     }
   }
+}
+
+void SceneRenderer::setSmoke(const std::optional<Mesh> smoke) {
+  if (!smoke.has_value()) {
+    hasSmoke_ = false;
+    return;
+  }
+
+  hasSmoke_ = true;
+  buildMesh(*smoke, smoke_);
 }
 
 Image SceneRenderer::image() const {

@@ -522,6 +522,18 @@ void Viewer::updateReplay(float dt) {
     }
   }
   updateSound();
+
+  // Update smoke.
+  for (const auto &emitter : r.rig->specials) {
+    // Transform the mesh-space points into world space.
+    glm::vec3 worldPosition = aircraft * glm::vec4(emitter.position, 1.f);
+    smoke.update(dt, glm::vec3(worldPosition), r.smoke);
+  }
+  if (smoke.hasActiveParticles()) {
+    renderer.setSmoke(smoke.getParticles(camera.eye()));
+  } else {
+    renderer.setSmoke(std::nullopt);
+  }
 }
 
 void Viewer::updateSound() {
