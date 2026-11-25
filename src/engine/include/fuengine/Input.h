@@ -32,17 +32,39 @@ inline constexpr int kMinus = 45, kEquals = 46;
 inline constexpr int kComma = 54, kPeriod = 55;
 inline constexpr int kHome = 74, kPageUp = 75, kEnd = 77, kPageDown = 78;
 inline constexpr int kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
-// Joystick and gamepad buttons share setKey(): a code past the keyboard's.
-inline constexpr int buttonCode(int device, int button) {
-  return 0x10000 + device * 0x100 + button;
-}
-// A hat (the thumb switch on a stick) is four buttons as far as a binding is
-// concerned, so its directions get codes of their own past the buttons': up,
-// right, down and left as direction 0 to 3. Holding one diagonally presses
-// both of its directions, as the hardware reports it.
+// Joystick and gamepad buttons share setKey(): a code past the keyboard's,
+// with a block of its own per device. A hat (the thumb switch on a stick) is
+// four buttons as far as a binding is concerned, so its directions get codes
+// in a further block: up, right, down and left as direction 0 to 3. Holding
+// one diagonally presses both of its directions, as the hardware reports it.
+inline constexpr int kButtonBase = 0x10000, kHatBase = 0x20000;
+inline constexpr int kDeviceStride = 0x100;
 inline constexpr int kHatUp = 0, kHatRight = 1, kHatDown = 2, kHatLeft = 3;
+inline constexpr int buttonCode(int device, int button) {
+  return kButtonBase + device * kDeviceStride + button;
+}
 inline constexpr int hatCode(int device, int hat, int direction) {
-  return 0x20000 + device * 0x100 + hat * 4 + direction;
+  return kHatBase + device * kDeviceStride + hat * 4 + direction;
+}
+
+// A code taken back to pieces, for a program that lists or edits bindings:
+// which device it belongs to, and either one of that device's buttons or one
+// direction of one of its hats.
+struct KeySource {
+  int device = -1; // -1: a keyboard key, which belongs to no device
+  int hat = -1;    // -1: a button rather than a hat
+  int index = 0;   // the button's number, or the hat's direction
+};
+inline constexpr KeySource keySource(int key) {
+  if (key >= kHatBase && key < kHatBase + 0x10000) {
+    const int n = key - kHatBase;
+    return {n / kDeviceStride, n % kDeviceStride / 4, n % 4};
+  }
+  if (key >= kButtonBase && key < kHatBase) {
+    const int n = key - kButtonBase;
+    return {n / kDeviceStride, -1, n % kDeviceStride};
+  }
+  return {-1, -1, key};
 }
 } // namespace keys
 
@@ -95,6 +117,11 @@ public:
   void bind(const KeyBinding &b) { keys_.push_back(b); }
   void bind(const AxisBinding &b) { axes_.push_back({b, 0.f}); }
   void clearBindings();
+  // Drops every binding that reads from one device, for when it is unplugged:
+  // without this its last reading would go on applying, holding a control off
+  // centre with the device gone. What the keys set is left alone, so a lever
+  // stays where it was put.
+  void unbindDevice(int device);
   const std::vector<KeyBinding> &keyBindings() const { return keys_; }
   std::vector<AxisBinding> axisBindings() const;
 

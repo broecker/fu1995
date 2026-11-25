@@ -61,6 +61,17 @@ void ControlMapper::clearBindings() {
   down_.clear();
 }
 
+void ControlMapper::unbindDevice(int device) {
+  std::erase_if(axes_, [device](const BoundAxis &a) {
+    return a.binding.device == device;
+  });
+  std::erase_if(keys_, [device](const KeyBinding &b) {
+    return keys::keySource(b.key).device == device;
+  });
+  std::erase_if(down_,
+                [device](int key) { return keys::keySource(key).device == device; });
+}
+
 std::vector<AxisBinding> ControlMapper::axisBindings() const {
   std::vector<AxisBinding> out;
   for (const auto &a : axes_) out.push_back(a.binding);

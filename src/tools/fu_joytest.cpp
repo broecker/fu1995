@@ -23,6 +23,7 @@
 
 #include "fuengine/AircraftState.h"
 #include "fuengine/Input.h"
+#include "fuengine/SdlInput.h"
 
 #include "ControlSliders.h"
 
@@ -44,132 +45,16 @@ std::map<SDL_JoystickID, Stick> sticks;
 fuengine::ControlMapper mapper;
 std::vector<fuengine::AxisBinding> axisBindings;
 
-// A digital source on a control: a button, or one direction of a hat. The
-// panel keeps the parts apart and packs them into a key code only for the
-// mapper, so it never has to take a code back to pieces.
-struct ButtonBinding {
-  SDL_JoystickID device = 0;
-  int hat = -1;  // -1 for a button, otherwise which hat
-  int index = 0; // the button's number, or the hat's direction (0 to 3)
-  fuengine::ControlAxis control = fuengine::ControlAxis::Rudder;
-  fuengine::KeyAction action = fuengine::KeyAction::Deflect;
-  float value = 1;
-};
-std::vector<ButtonBinding> buttonBindings;
+std::vector<fuengine::KeyBinding> buttonBindings;
 bool bindingsChanged = true;
 
-fuengine::KeyBinding keyBindingFor(const ButtonBinding &b) {
-  const int key = b.hat < 0
-                      ? fuengine::keys::buttonCode(b.device, b.index)
-                      : fuengine::keys::hatCode(b.device, b.hat, b.index);
-  return {key, b.control, b.action, b.value, 0.f};
-}
 
 void rebuildMapper() {
   mapper.clearBindings();
   for (const auto &b : axisBindings) mapper.bind(b);
-  for (const auto &b : buttonBindings) mapper.bind(keyBindingFor(b));
+  for (const auto &b : buttonBindings) mapper.bind(b);
   bindingsChanged = false;
 }
-
-// The raw joystick axis this pad's mapping puts a gamepad control on, or -1.
-// Worth asking rather than assuming an order: an Xbox pad's driver reports the
-// left trigger above the right, while SDL's own axis enum has them the other
-// way round.
-int mappedAxis(SDL_GameController *gc, SDL_GameControllerAxis a) {
-  const SDL_GameControllerButtonBind b =
-      SDL_GameControllerGetBindForAxis(gc, a);
-  return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
-}
-
-const char *hatDirName(int d) {
-  static const char *const names[] = {"up", "right", "down", "left"};
-  return names[d & 3];
-}
-
-// The direction a single hat bit stands for, or -1 for a diagonal or none.
-int hatDirection(Uint8 mask) {
-  using namespace fuengine::keys;
-  switch (mask) {
-  case SDL_HAT_UP:
-    return kHatUp;
-  case SDL_HAT_RIGHT:
-    return kHatRight;
-  case SDL_HAT_DOWN:
-    return kHatDown;
-  case SDL_HAT_LEFT:
-    return kHatLeft;
-  default:
-    return -1;
-  }
-}
-
-// A gamepad's sticks and triggers on the controls they usually fly. Signs are
-// Controls.h's, the pilot's: +1 is stick right, stick back, right pedal, look
-// right and look up, while SDL points a stick's y downwards.
-void bindGamepad(SDL_JoystickID id, int deviceIndex) {
-  SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
-  if (!gc) return;
-  using enum fuengine::ControlAxis;
-  // A stick rests at its centre and drifts there, so it wants a dead zone; a
-  // trigger rests hard at one end, where a dead zone would do nothing but eat
-  // the middle of its travel.
-  constexpr float kStickDead = 0.1f;
-  const auto bind = [id](int axis, fuengine::ControlAxis control, float scale,
-                         float offset, float deadzone) {
-    if (axis < 0) return;
-    axisBindings.push_back({id, axis, control, scale, offset, deadzone, 0.f});
-    std::printf("        bound axis %d -> %s\n", axis,
-                fuengine::controlAxisName(control));
-  };
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), Roll, 1.f, 0.f, kStickDead);
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_LEFTY), Pitch, 1.f, 0.f, kStickDead);
-  // Each trigger is half the rudder: resting at -1 they cancel, and pressed
-  // alone each reaches its own full pedal. Two bindings on one control add up,
-  // so a split pair needs no mode of its own.
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT), Rudder, -0.5f, -0.5f,
-       0.f);
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT), Rudder, 0.5f, 0.5f,
-       0.f);
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ViewYaw, 1.f, 0.f,
-       kStickDead);
-  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), ViewPitch, -1.f, 0.f,
-       kStickDead);
-  // A gamepad button onto a control. Most pads report the d-pad as a hat, a
-  // few as four buttons, so take whichever the mapping says it is.
-  const auto bindButton = [id, gc](SDL_GameControllerButton button,
-                                   fuengine::ControlAxis control, float value) {
-    const SDL_GameControllerButtonBind b =
-        SDL_GameControllerGetBindForButton(gc, button);
-    ButtonBinding bb{id, -1, 0, control, fuengine::KeyAction::Adjust, value};
-    if (b.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
-      bb.hat = b.value.hat.hat;
-      bb.index = hatDirection(static_cast<Uint8>(b.value.hat.hat_mask));
-      if (bb.index < 0) return;
-    } else if (b.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON) {
-      bb.index = b.value.button;
-    } else {
-      return;
-    }
-    buttonBindings.push_back(bb);
-    const char *name = fuengine::controlAxisName(control);
-    if (bb.hat < 0)
-      std::printf("        bound button %d -> %s\n", bb.index, name);
-    else
-      std::printf("        bound hat %d %s -> %s\n", bb.hat,
-                  hatDirName(bb.index), name);
-  };
-  // The d-pad trims, up for nose down as PageUp does on the keyboard, and the
-  // shoulder buttons work the throttle. Both are levers: they move while held
-  // and stay where they are let go, idle to full in about two seconds.
-  bindButton(SDL_CONTROLLER_BUTTON_DPAD_UP, Trim, -1.f);
-  bindButton(SDL_CONTROLLER_BUTTON_DPAD_DOWN, Trim, 1.f);
-  bindButton(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Throttle, -1.f);
-  bindButton(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Throttle, 1.f);
-  SDL_GameControllerClose(gc); // the joystick below keeps the device open
-  bindingsChanged = true;
-}
-
 void openStick(int deviceIndex) {
   SDL_Joystick *j = SDL_JoystickOpen(deviceIndex);
   if (!j) {
@@ -192,7 +77,27 @@ void openStick(int deviceIndex) {
               "%d balls\n",
               s.id, s.name.c_str(), s.guid.c_str(), SDL_JoystickNumAxes(j),
               SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j), s.balls);
-  if (SDL_IsGameController(deviceIndex)) bindGamepad(s.id, deviceIndex);
+  if (SDL_IsGameController(deviceIndex)) {
+    const auto defaults = fuengine::gamepadDefaults(deviceIndex, s.id);
+    for (const auto &b : defaults.axes)
+      std::printf("        bound axis %d -> %s\n", b.axis,
+                  fuengine::controlAxisName(b.control));
+    for (const auto &b : defaults.keys) {
+      const auto src = fuengine::keys::keySource(b.key);
+      if (src.hat < 0)
+        std::printf("        bound button %d -> %s\n", src.index,
+                    fuengine::controlAxisName(b.control));
+      else
+        std::printf("        bound hat %d %s -> %s\n", src.hat,
+                    fuengine::hatDirectionName(src.index),
+                    fuengine::controlAxisName(b.control));
+    }
+    axisBindings.insert(axisBindings.end(), defaults.axes.begin(),
+                        defaults.axes.end());
+    buttonBindings.insert(buttonBindings.end(), defaults.keys.begin(),
+                          defaults.keys.end());
+    bindingsChanged = true;
+  }
   sticks[s.id] = std::move(s);
 }
 
@@ -202,9 +107,12 @@ void closeStick(SDL_JoystickID id) {
   std::printf("removed #%d \"%s\"\n", id, it->second.name.c_str());
   SDL_JoystickClose(it->second.handle);
   sticks.erase(it);
-  const auto gone = [id](const auto &b) { return b.device == id; };
-  std::erase_if(axisBindings, gone);
-  std::erase_if(buttonBindings, gone);
+  std::erase_if(axisBindings, [id](const fuengine::AxisBinding &b) {
+    return b.device == id;
+  });
+  std::erase_if(buttonBindings, [id](const fuengine::KeyBinding &b) {
+    return fuengine::keys::keySource(b.key).device == id;
+  });
   bindingsChanged = true;
 }
 
@@ -261,24 +169,7 @@ void logEvent(const SDL_Event &e) {
 // instead of waiting for the axis to move again; setKey only acts on a change,
 // so holding a button down stays a single press.
 void pollDevices() {
-  for (auto &[id, s] : sticks) {
-    const int axes = SDL_JoystickNumAxes(s.handle);
-    for (int a = 0; a < axes; ++a)
-      mapper.setAxis(id, a, SDL_JoystickGetAxis(s.handle, a) / 32767.f);
-    const int buttons = SDL_JoystickNumButtons(s.handle);
-    for (int b = 0; b < buttons; ++b)
-      mapper.setKey(fuengine::keys::buttonCode(id, b),
-                    SDL_JoystickGetButton(s.handle, b) != 0);
-    // Each of a hat's directions is its own key, so a diagonal presses two.
-    static constexpr Uint8 kDirs[] = {SDL_HAT_UP, SDL_HAT_RIGHT, SDL_HAT_DOWN,
-                                      SDL_HAT_LEFT};
-    const int hats = SDL_JoystickNumHats(s.handle);
-    for (int h = 0; h < hats; ++h) {
-      const Uint8 v = SDL_JoystickGetHat(s.handle, h);
-      for (int d = 0; d < 4; ++d)
-        mapper.setKey(fuengine::keys::hatCode(id, h, d), (v & kDirs[d]) != 0);
-    }
-  }
+  for (auto &[id, s] : sticks) fuengine::pollJoystick(mapper, s.handle);
 }
 
 std::string deviceLabel(SDL_JoystickID id) {
@@ -355,37 +246,37 @@ int axisCount(int device) {
 
 // Which button or hat direction drives a binding: one list, the hats' four
 // directions after the buttons, since a hat binds exactly as a button does.
-bool sourceCombo(ButtonBinding &b) {
-  auto it = sticks.find(b.device);
+bool sourceCombo(int &key) {
+  const auto src = fuengine::keys::keySource(key);
+  auto it = sticks.find(src.device);
   const int buttons =
       it == sticks.end() ? 0 : SDL_JoystickNumButtons(it->second.handle);
   const int hats =
       it == sticks.end() ? 0 : SDL_JoystickNumHats(it->second.handle);
   char preview[32];
-  if (b.hat < 0)
-    std::snprintf(preview, sizeof preview, "button %d", b.index);
+  if (src.hat < 0)
+    std::snprintf(preview, sizeof preview, "button %d", src.index);
   else
-    std::snprintf(preview, sizeof preview, "hat %d %s", b.hat,
-                  hatDirName(b.index));
+    std::snprintf(preview, sizeof preview, "hat %d %s", src.hat,
+                  fuengine::hatDirectionName(src.index));
   bool changed = false;
   ImGui::SetNextItemWidth(-FLT_MIN);
   if (!ImGui::BeginCombo("##source", preview)) return false;
   for (int i = 0; i < buttons; ++i) {
     char item[32];
     std::snprintf(item, sizeof item, "button %d", i);
-    if (ImGui::Selectable(item, b.hat < 0 && b.index == i)) {
-      b.hat = -1;
-      b.index = i;
+    if (ImGui::Selectable(item, src.hat < 0 && src.index == i)) {
+      key = fuengine::keys::buttonCode(src.device, i);
       changed = true;
     }
   }
   for (int h = 0; h < hats; ++h)
     for (int d = 0; d < 4; ++d) {
       char item[32];
-      std::snprintf(item, sizeof item, "hat %d %s", h, hatDirName(d));
-      if (ImGui::Selectable(item, b.hat == h && b.index == d)) {
-        b.hat = h;
-        b.index = d;
+      std::snprintf(item, sizeof item, "hat %d %s", h,
+                    fuengine::hatDirectionName(d));
+      if (ImGui::Selectable(item, src.hat == h && src.index == d)) {
+        key = fuengine::keys::hatCode(src.device, h, d);
         changed = true;
       }
     }
@@ -433,22 +324,20 @@ bool axisBindingRow(fuengine::AxisBinding &b) {
   return keep;
 }
 
-bool buttonBindingRow(ButtonBinding &b) {
+bool buttonBindingRow(fuengine::KeyBinding &b) {
   bool keep = true;
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
   if (ImGui::SmallButton("x")) keep = false;
   ImGui::TableNextColumn();
-  int device = b.device;
+  int device = fuengine::keys::keySource(b.key).device;
   if (deviceCombo(device)) {
     // The source it had need not exist on the stick it moved to.
-    b.device = device;
-    b.hat = -1;
-    b.index = 0;
+    b.key = fuengine::keys::buttonCode(device, 0);
     bindingsChanged = true;
   }
   ImGui::TableNextColumn();
-  bindingsChanged |= sourceCombo(b);
+  bindingsChanged |= sourceCombo(b.key);
   ImGui::TableNextColumn();
   bindingsChanged |= controlCombo(b.control);
   ImGui::TableNextColumn();
@@ -526,8 +415,9 @@ void mappingPanel() {
     ImGui::EndTable();
   }
   if (ImGui::SmallButton("+ button")) {
-    buttonBindings.push_back({first, -1, 0, fuengine::ControlAxis::Rudder,
-                              fuengine::KeyAction::Deflect, 1.f});
+    buttonBindings.push_back({fuengine::keys::buttonCode(first, 0),
+                              fuengine::ControlAxis::Rudder,
+                              fuengine::KeyAction::Deflect, 1.f, 0.f});
     bindingsChanged = true;
   }
 }

@@ -14,10 +14,12 @@
 // AxisBinding and KeyBinding; SDL_Init must include SDL_INIT_JOYSTICK and
 // the program must open the joysticks for those events to arrive.
 //
-// Not used inside fuview_engine itself; fu_flight (src/flight) feeds its
-// window's events through it.
+// Not used inside fuview_engine itself; fu_flight (src/flight) and fu_joytest
+// (src/tools) feed their window's events through it.
 
 #include <SDL.h>
+
+#include <vector>
 
 #include "fuengine/Input.h"
 
@@ -39,6 +41,46 @@ static_assert(keys::kA == SDL_SCANCODE_A && keys::kZ == SDL_SCANCODE_Z &&
                   keys::kUp == SDL_SCANCODE_UP,
               "fuengine::keys are SDL scancodes");
 
+// The hat bit a direction stands for, and the direction a single bit stands
+// for (-1 for a diagonal or for centred).
+inline constexpr Uint8 hatMask(int direction) {
+  switch (direction) {
+  case keys::kHatUp:
+    return SDL_HAT_UP;
+  case keys::kHatRight:
+    return SDL_HAT_RIGHT;
+  case keys::kHatDown:
+    return SDL_HAT_DOWN;
+  default:
+    return SDL_HAT_LEFT;
+  }
+}
+inline constexpr int hatDirection(Uint8 mask) {
+  switch (mask) {
+  case SDL_HAT_UP:
+    return keys::kHatUp;
+  case SDL_HAT_RIGHT:
+    return keys::kHatRight;
+  case SDL_HAT_DOWN:
+    return keys::kHatDown;
+  case SDL_HAT_LEFT:
+    return keys::kHatLeft;
+  default:
+    return -1;
+  }
+}
+inline const char *hatDirectionName(int direction) {
+  static const char *const names[] = {"up", "right", "down", "left"};
+  return names[direction & 3];
+}
+
+// A hat's four directions as four keys, so a diagonal presses two of them.
+inline void setHat(ControlMapper &input, SDL_JoystickID device, int hat,
+                   Uint8 value) {
+  for (int d = 0; d < 4; ++d)
+    input.setKey(keys::hatCode(device, hat, d), (value & hatMask(d)) != 0);
+}
+
 // Feeds one event to the mapper; returns whether it was an input event.
 inline bool handleSdlEvent(ControlMapper &input, const SDL_Event &event) {
   switch (event.type) {
@@ -55,12 +97,107 @@ inline bool handleSdlEvent(ControlMapper &input, const SDL_Event &event) {
     input.setKey(keys::buttonCode(event.jbutton.which, event.jbutton.button),
                  event.type == SDL_JOYBUTTONDOWN);
     return true;
+  case SDL_JOYHATMOTION:
+    setHat(input, event.jhat.which, event.jhat.hat, event.jhat.value);
+    return true;
   case SDL_WINDOWEVENT:
     if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) input.releaseAll();
     return false;
   default:
     return false;
   }
+}
+
+// Every axis, button and hat of an open joystick into the mapper. An
+// alternative to following events: a program that edits its bindings while it
+// runs wants this, since a changed binding then takes effect at once instead
+// of waiting for the axis to be moved again. setKey only acts on a change, so
+// a held button stays a single press either way.
+inline void pollJoystick(ControlMapper &input, SDL_Joystick *joystick) {
+  if (!joystick) return;
+  const SDL_JoystickID id = SDL_JoystickInstanceID(joystick);
+  const int axes = SDL_JoystickNumAxes(joystick);
+  for (int a = 0; a < axes; ++a)
+    input.setAxis(id, a, SDL_JoystickGetAxis(joystick, a) / 32767.f);
+  const int buttons = SDL_JoystickNumButtons(joystick);
+  for (int b = 0; b < buttons; ++b)
+    input.setKey(keys::buttonCode(id, b),
+                 SDL_JoystickGetButton(joystick, b) != 0);
+  const int hats = SDL_JoystickNumHats(joystick);
+  for (int h = 0; h < hats; ++h)
+    setHat(input, id, h, SDL_JoystickGetHat(joystick, h));
+}
+
+// What a gamepad usually flies with: the left stick on roll and pitch, the
+// right on the view, the triggers as a pair of rudder pedals, the d-pad
+// trimming and the shoulder buttons working the throttle.
+//
+// Which axis or button each of those is comes from SDL's mapping for the pad
+// rather than from fixed numbers, because the raw numbering is the driver's:
+// an Xbox pad reports its left trigger above its right, where SDL's own axis
+// enum has them the other way round. Signs are Controls.h's, the pilot's,
+// and SDL points a stick's y downwards.
+struct GamepadBindings {
+  std::vector<AxisBinding> axes;
+  std::vector<KeyBinding> keys;
+};
+
+inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
+  GamepadBindings out;
+  SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
+  if (!gc) return out;
+  using enum ControlAxis;
+
+  const auto axisOf = [gc](SDL_GameControllerAxis a) {
+    const SDL_GameControllerButtonBind b =
+        SDL_GameControllerGetBindForAxis(gc, a);
+    return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
+  };
+  // A stick rests at its centre and drifts there, so it wants a dead zone; a
+  // trigger rests hard at one end, where a dead zone would do nothing but eat
+  // the middle of its travel.
+  constexpr float kStickDead = 0.1f;
+  const auto axis = [&](SDL_GameControllerAxis a, ControlAxis control,
+                        float scale, float offset, float deadzone) {
+    const int n = axisOf(a);
+    if (n >= 0)
+      out.axes.push_back({id, n, control, scale, offset, deadzone, 0.f});
+  };
+  axis(SDL_CONTROLLER_AXIS_LEFTX, Roll, 1.f, 0.f, kStickDead);
+  axis(SDL_CONTROLLER_AXIS_LEFTY, Pitch, 1.f, 0.f, kStickDead);
+  // Each trigger is half the rudder: resting at -1 they cancel, and pressed
+  // alone each reaches its own full pedal. Two bindings on one control add
+  // up, so a split pair needs no mode of its own.
+  axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, Rudder, -0.5f, -0.5f, 0.f);
+  axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, Rudder, 0.5f, 0.5f, 0.f);
+  axis(SDL_CONTROLLER_AXIS_RIGHTX, ViewYaw, 1.f, 0.f, kStickDead);
+  axis(SDL_CONTROLLER_AXIS_RIGHTY, ViewPitch, -1.f, 0.f, kStickDead);
+
+  // Most pads report the d-pad as a hat, a few as four buttons; the mapping
+  // says which. Both of these are levers: they move their control while held
+  // and leave it where it is let go.
+  const auto button = [&](SDL_GameControllerButton b, ControlAxis control,
+                          float value) {
+    const SDL_GameControllerButtonBind bind =
+        SDL_GameControllerGetBindForButton(gc, b);
+    int key = -1;
+    if (bind.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
+      const int dir = hatDirection(static_cast<Uint8>(bind.value.hat.hat_mask));
+      if (dir >= 0) key = keys::hatCode(id, bind.value.hat.hat, dir);
+    } else if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON) {
+      key = keys::buttonCode(id, bind.value.button);
+    }
+    if (key >= 0)
+      out.keys.push_back({key, control, KeyAction::Adjust, value, 0.f});
+  };
+  // Trim nose down on d-pad up, as PageUp does on the keyboard.
+  button(SDL_CONTROLLER_BUTTON_DPAD_UP, Trim, -1.f);
+  button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, Trim, 1.f);
+  button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Throttle, -1.f);
+  button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Throttle, 1.f);
+
+  SDL_GameControllerClose(gc); // the caller's own joystick handle keeps it open
+  return out;
 }
 
 } // namespace fuengine
