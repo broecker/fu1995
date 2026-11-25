@@ -8,7 +8,7 @@ if(FUVIEW_WITH_SDL)
     if(TARGET SDL2::SDL2main)
         target_link_libraries(fu_joytest PRIVATE SDL2::SDL2main)
     endif()
-    target_link_libraries(fu_joytest PRIVATE SDL2::SDL2 fuview_imgui)
+    target_link_libraries(fu_joytest PRIVATE SDL2::SDL2 fuview_imgui fuview_engine)
     # The viewer's control sliders (ControlSliders.h, header only).
     target_include_directories(fu_joytest PRIVATE ${PROJECT_SOURCE_DIR}/src/viewer)
     target_compile_options(fu_joytest PRIVATE -Wall -Wextra)

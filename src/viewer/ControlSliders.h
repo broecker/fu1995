@@ -32,6 +32,8 @@ inline bool controlSliders(std::array<float, 3> &c, float width = 220) {
   ImGui::SetNextItemWidth(width);
   changed |= ImGui::SliderFloat("rudder", &c[2], -kControlRange[2],
                                 kControlRange[2], "%+.2f");
+  ImGui::SetItemTooltip("> 0: yaw left, trailing edge left (%.0f deg at %.1f)",
+                        kControlRange[2] / 4.f * 360.f, kControlRange[2]);
   return changed;
 }
 

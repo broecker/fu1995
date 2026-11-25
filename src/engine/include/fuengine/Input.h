@@ -36,6 +36,14 @@ inline constexpr int kRight = 79, kLeft = 80, kDown = 81, kUp = 82;
 inline constexpr int buttonCode(int device, int button) {
   return 0x10000 + device * 0x100 + button;
 }
+// A hat (the thumb switch on a stick) is four buttons as far as a binding is
+// concerned, so its directions get codes of their own past the buttons': up,
+// right, down and left as direction 0 to 3. Holding one diagonally presses
+// both of its directions, as the hardware reports it.
+inline constexpr int kHatUp = 0, kHatRight = 1, kHatDown = 2, kHatLeft = 3;
+inline constexpr int hatCode(int device, int hat, int direction) {
+  return 0x20000 + device * 0x100 + hat * 4 + direction;
+}
 } // namespace keys
 
 enum class KeyAction {

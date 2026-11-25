@@ -1,17 +1,17 @@
 // fu_joytest: list every joystick SDL2 sees and show its axes, buttons, hats
 // and trackballs live. Joysticks plugged in or pulled out while it runs are
-// picked up; every input event is also printed to stdout. Axes can be assigned
-// to elevator, aileron and rudder, shown with the viewer's control sliders as
-// the values the game's controls would take, with a deadzone per stick. The
-// rudder reads either one axis or a pair of pedals, a gamepad's triggers being
-// the usual pair; two more axes aim the cockpit view.
+// picked up; every input event is also printed to stdout. Any axis or button
+// of any stick can be bound to any of the pilot's controls through the
+// engine's ControlMapper (fuengine/Input.h), and the resulting Controls are
+// shown beside the control surfaces the game would record for them.
 //
 //   fu_joytest          open the window (Esc or closing it quits)
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <array>
-#include <cmath>
+#include <cfloat>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -20,6 +20,9 @@
 #include <imgui.h>
 #include <imgui_impl_sdl2.h>
 #include <imgui_impl_sdlrenderer2.h>
+
+#include "fuengine/AircraftState.h"
+#include "fuengine/Input.h"
 
 #include "ControlSliders.h"
 
@@ -31,34 +34,43 @@ struct Stick {
   std::string name, guid;
   int balls = 0;
   std::vector<int> ballX, ballY; // accumulated trackball motion
-  // The axis driving elevator, aileron and rudder (-1: none), and whether it
-  // is inverted. Defaults suit a flight stick: pulling back (+y) is elevator
-  // up; pushing left (-x) rolls left, which the game records as aileron > 0,
-  // and twisting right (+x) yaws right, recorded as rudder < 0.
-  std::array<int, 3> controlAxis{1, 0, -1};
-  std::array<bool, 3> invert{false, true, true};
-  // Rudder from a pair of pedals, each on its own axis resting at its minimum
-  // (a gamepad's triggers, or split pedals): the rudder is then how much
-  // further the right pedal is pressed than the left, and controlAxis[2] is
-  // unused. Off means rudder comes from that one axis instead.
-  bool splitRudder = false;
-  std::array<int, 2> pedalAxis{-1, -1}; // left, right
-  // The axis looking around the cockpit, as view x (yaw) and view y (pitch).
-  // A gamepad's right stick pushes +y downwards, so view y starts inverted.
-  std::array<int, 2> viewAxis{-1, -1};
-  std::array<bool, 2> viewInvert{false, true};
-  // Fraction of the axis range around centre that reads as zero. Starts off so
-  // the tool shows the stick as it is until a deadzone is dialled in.
-  float deadzone = 0;
 };
 
-// How far the viewer looks around the cockpit, as Viewer::look clamps it:
-// yaw and pitch in degrees, positive right and up. Recordings carry no view
-// angles, so unlike the controls there is no recorded range to match.
-constexpr std::array<float, 2> kViewRange{180, 90};
-
-// Keyed by instance id, which is what joystick events carry.
+// Keyed by instance id, which is what joystick events and bindings carry.
 std::map<SDL_JoystickID, Stick> sticks;
+
+// The mapping itself lives in these: the mapper is rebuilt from them whenever
+// the panel changes one, since ControlMapper only appends and clears.
+fuengine::ControlMapper mapper;
+std::vector<fuengine::AxisBinding> axisBindings;
+
+// A digital source on a control: a button, or one direction of a hat. The
+// panel keeps the parts apart and packs them into a key code only for the
+// mapper, so it never has to take a code back to pieces.
+struct ButtonBinding {
+  SDL_JoystickID device = 0;
+  int hat = -1;  // -1 for a button, otherwise which hat
+  int index = 0; // the button's number, or the hat's direction (0 to 3)
+  fuengine::ControlAxis control = fuengine::ControlAxis::Rudder;
+  fuengine::KeyAction action = fuengine::KeyAction::Deflect;
+  float value = 1;
+};
+std::vector<ButtonBinding> buttonBindings;
+bool bindingsChanged = true;
+
+fuengine::KeyBinding keyBindingFor(const ButtonBinding &b) {
+  const int key = b.hat < 0
+                      ? fuengine::keys::buttonCode(b.device, b.index)
+                      : fuengine::keys::hatCode(b.device, b.hat, b.index);
+  return {key, b.control, b.action, b.value, 0.f};
+}
+
+void rebuildMapper() {
+  mapper.clearBindings();
+  for (const auto &b : axisBindings) mapper.bind(b);
+  for (const auto &b : buttonBindings) mapper.bind(keyBindingFor(b));
+  bindingsChanged = false;
+}
 
 // The raw joystick axis this pad's mapping puts a gamepad control on, or -1.
 // Worth asking rather than assuming an order: an Xbox pad's driver reports the
@@ -70,7 +82,42 @@ int mappedAxis(SDL_GameController *gc, SDL_GameControllerAxis a) {
   return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
 }
 
-void open(int deviceIndex) {
+// A gamepad's sticks and triggers on the controls they usually fly. Signs are
+// Controls.h's, the pilot's: +1 is stick right, stick back, right pedal, look
+// right and look up, while SDL points a stick's y downwards.
+void bindGamepad(SDL_JoystickID id, int deviceIndex) {
+  SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
+  if (!gc) return;
+  using enum fuengine::ControlAxis;
+  // A stick rests at its centre and drifts there, so it wants a dead zone; a
+  // trigger rests hard at one end, where a dead zone would do nothing but eat
+  // the middle of its travel.
+  constexpr float kStickDead = 0.1f;
+  const auto bind = [id](int axis, fuengine::ControlAxis control, float scale,
+                         float offset, float deadzone) {
+    if (axis < 0) return;
+    axisBindings.push_back({id, axis, control, scale, offset, deadzone, 0.f});
+    std::printf("        bound axis %d -> %s\n", axis,
+                fuengine::controlAxisName(control));
+  };
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), Roll, 1.f, 0.f, kStickDead);
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_LEFTY), Pitch, 1.f, 0.f, kStickDead);
+  // Each trigger is half the rudder: resting at -1 they cancel, and pressed
+  // alone each reaches its own full pedal. Two bindings on one control add up,
+  // so a split pair needs no mode of its own.
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT), Rudder, -0.5f, -0.5f,
+       0.f);
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT), Rudder, 0.5f, 0.5f,
+       0.f);
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), ViewYaw, 1.f, 0.f,
+       kStickDead);
+  bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), ViewPitch, -1.f, 0.f,
+       kStickDead);
+  SDL_GameControllerClose(gc); // the joystick below keeps the device open
+  bindingsChanged = true;
+}
+
+void openStick(int deviceIndex) {
   SDL_Joystick *j = SDL_JoystickOpen(deviceIndex);
   if (!j) {
     std::printf("could not open joystick %d: %s\n", deviceIndex,
@@ -88,44 +135,24 @@ void open(int deviceIndex) {
   s.balls = SDL_JoystickNumBalls(j);
   s.ballX.assign(s.balls, 0);
   s.ballY.assign(s.balls, 0);
-  const int axes = SDL_JoystickNumAxes(j);
-  for (int &a : s.controlAxis)
-    if (a >= axes) a = -1;
-  // A gamepad keeps each trigger on its own axis, which the split pedals suit,
-  // and has a right stick to look around with; anything else more likely has a
-  // twist grip or a second stick's x for the rudder.
-  SDL_GameController *gc = SDL_IsGameController(deviceIndex)
-                               ? SDL_GameControllerOpen(deviceIndex)
-                               : nullptr;
-  if (gc) {
-    const int lt = mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
-    const int rt = mappedAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-    if (lt >= 0 && rt >= 0) {
-      s.splitRudder = true;
-      s.pedalAxis = {lt, rt};
-    }
-    s.viewAxis = {mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX),
-                  mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY)};
-    SDL_GameControllerClose(gc); // the joystick above keeps the device open
-  } else if (axes > 3) {
-    s.controlAxis[2] = 3;
-  }
   std::printf("added   #%d \"%s\" guid %s: %d axes, %d buttons, %d hats, "
               "%d balls\n",
               s.id, s.name.c_str(), s.guid.c_str(), SDL_JoystickNumAxes(j),
               SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j), s.balls);
-  if (s.splitRudder)
-    std::printf("        gamepad: rudder on axes %d/%d, view on %d/%d\n",
-                s.pedalAxis[0], s.pedalAxis[1], s.viewAxis[0], s.viewAxis[1]);
+  if (SDL_IsGameController(deviceIndex)) bindGamepad(s.id, deviceIndex);
   sticks[s.id] = std::move(s);
 }
 
-void close(SDL_JoystickID id) {
+void closeStick(SDL_JoystickID id) {
   auto it = sticks.find(id);
   if (it == sticks.end()) return;
   std::printf("removed #%d \"%s\"\n", id, it->second.name.c_str());
   SDL_JoystickClose(it->second.handle);
   sticks.erase(it);
+  const auto gone = [id](const auto &b) { return b.device == id; };
+  std::erase_if(axisBindings, gone);
+  std::erase_if(buttonBindings, gone);
+  bindingsChanged = true;
 }
 
 const char *hatName(Uint8 v) {
@@ -176,109 +203,298 @@ void logEvent(const SDL_Event &e) {
   }
 }
 
-// Zero out |v| <= dz, then stretch what is left back over the full 0..1, so
-// the control still reaches its limit and does not jump as it leaves centre.
-float deadzoned(float v, float dz) {
-  if (dz <= 0) return v;
-  const float m = std::fabs(v);
-  if (m <= dz) return 0;
-  const float scaled = (m - dz) / (1 - dz);
-  return v < 0 ? -scaled : scaled;
+// Every axis and button of every open stick, straight into the mapper. Polling
+// rather than following events keeps a binding honest the moment it is edited,
+// instead of waiting for the axis to move again; setKey only acts on a change,
+// so holding a button down stays a single press.
+void pollDevices() {
+  for (auto &[id, s] : sticks) {
+    const int axes = SDL_JoystickNumAxes(s.handle);
+    for (int a = 0; a < axes; ++a)
+      mapper.setAxis(id, a, SDL_JoystickGetAxis(s.handle, a) / 32767.f);
+    const int buttons = SDL_JoystickNumButtons(s.handle);
+    for (int b = 0; b < buttons; ++b)
+      mapper.setKey(fuengine::keys::buttonCode(id, b),
+                    SDL_JoystickGetButton(s.handle, b) != 0);
+    // Each of a hat's directions is its own key, so a diagonal presses two.
+    static constexpr Uint8 kDirs[] = {SDL_HAT_UP, SDL_HAT_RIGHT, SDL_HAT_DOWN,
+                                      SDL_HAT_LEFT};
+    const int hats = SDL_JoystickNumHats(s.handle);
+    for (int h = 0; h < hats; ++h) {
+      const Uint8 v = SDL_JoystickGetHat(s.handle, h);
+      for (int d = 0; d < 4; ++d)
+        mapper.setKey(fuengine::keys::hatCode(id, h, d), (v & kDirs[d]) != 0);
+    }
+  }
 }
 
-// An axis as -1..1. The raw range runs to -32768, so the low end clamps.
-float axisValue(SDL_Joystick *j, int axis) {
-  const float v = SDL_JoystickGetAxis(j, axis) / 32767.f;
-  return v < -1 ? -1 : v;
+std::string deviceLabel(SDL_JoystickID id) {
+  auto it = sticks.find(id);
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "#%d %s", id,
+                it == sticks.end() ? "(gone)" : it->second.name.c_str());
+  return buf;
 }
 
-// One pedal of a split pair as 0..1 of travel: such an axis rests at its
-// minimum and runs to the maximum pressed, rather than sitting at centre.
-float pedalTravel(SDL_Joystick *j, int axis) {
-  return (axisValue(j, axis) + 1) * 0.5f;
+// The combos and drags below fill their table cell, so their labels are
+// hidden and the table's header names the column instead.
+
+// Which stick a binding reads, as a combo over the open ones.
+bool deviceCombo(int &device) {
+  bool changed = false;
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##device", deviceLabel(device).c_str()))
+    return false;
+  for (const auto &[id, s] : sticks)
+    if (ImGui::Selectable(deviceLabel(id).c_str(), device == id)) {
+      device = id;
+      changed = true;
+    }
+  ImGui::EndCombo();
+  return changed;
 }
 
-// Picks which axis drives one thing; -1 is none.
-void axisCombo(const char *label, int &axis, int axes) {
-  char preview[16];
-  std::snprintf(preview, sizeof preview, axis < 0 ? "none" : "axis %d", axis);
-  ImGui::SetNextItemWidth(100);
-  if (!ImGui::BeginCombo(label, preview)) return;
-  if (ImGui::Selectable("none", axis < 0)) axis = -1;
-  for (int a = 0; a < axes; ++a) {
-    char item[16];
-    std::snprintf(item, sizeof item, "axis %d", a);
-    if (ImGui::Selectable(item, axis == a)) axis = a;
+bool controlCombo(fuengine::ControlAxis &control) {
+  bool changed = false;
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##control", fuengine::controlAxisName(control)))
+    return false;
+  for (int i = 0; i < fuengine::kControlAxisCount; ++i) {
+    const auto a = static_cast<fuengine::ControlAxis>(i);
+    if (ImGui::Selectable(fuengine::controlAxisName(a), control == a)) {
+      control = a;
+      changed = true;
+    }
   }
   ImGui::EndCombo();
+  return changed;
 }
 
-// The game's controls as this stick would set them, on the viewer's sliders,
-// and where it would be looking.
-void controls(Stick &s, int axes) {
-  ImGui::PushID(s.id);
-  ImGui::SeparatorText("Controls");
-  ImGui::SetNextItemWidth(100);
-  ImGui::SliderFloat("deadzone", &s.deadzone, 0.f, 0.5f, "%.2f",
-                     ImGuiSliderFlags_AlwaysClamp);
-  static const char *const names[] = {"elevator", "aileron", "rudder"};
-  std::array<float, 3> c{};
-  for (int k = 0; k < 3; ++k) {
-    ImGui::PushID(k);
-    float v = 0;
-    const bool split = k == 2 && s.splitRudder;
-    if (split) {
-      axisCombo("rudder left", s.pedalAxis[0], axes);
-      ImGui::SameLine();
-      ImGui::Checkbox("split", &s.splitRudder);
-      axisCombo("rudder right", s.pedalAxis[1], axes);
-      // Right pedal less left, so this reads like a twist grip twisted right
-      // and inverts into the game's sense below exactly as one does. Both
-      // pedals pressed the same amount is neutral, as on real pedals.
-      if (s.pedalAxis[0] >= 0) v -= pedalTravel(s.handle, s.pedalAxis[0]);
-      if (s.pedalAxis[1] >= 0) v += pedalTravel(s.handle, s.pedalAxis[1]);
-    } else {
-      axisCombo(names[k], s.controlAxis[k], axes);
-      if (k == 2) {
-        ImGui::SameLine();
-        ImGui::Checkbox("split", &s.splitRudder);
-      }
-      if (s.controlAxis[k] >= 0) v = axisValue(s.handle, s.controlAxis[k]);
+// Picks one of count numbered things; empty when the stick has none.
+bool numberCombo(int &value, int count) {
+  bool changed = false;
+  value = std::min(value, std::max(count - 1, 0));
+  char preview[16];
+  std::snprintf(preview, sizeof preview, "%d", value);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##n", count ? preview : "-")) return false;
+  for (int i = 0; i < count; ++i) {
+    char item[16];
+    std::snprintf(item, sizeof item, "%d", i);
+    if (ImGui::Selectable(item, value == i)) {
+      value = i;
+      changed = true;
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("invert", &s.invert[k]);
-    ImGui::PopID();
-    v = deadzoned(v, s.deadzone);
-    // Subtracting rather than negating leaves a centred axis at +0, so the
-    // sliders read "+0.00" and not "-0.00".
-    if (s.invert[k]) v = 0.f - v;
-    c[k] = v * fuview::kControlRange[k];
   }
-  fuview::controlSliders(c); // shows c; dragging a slider changes nothing
+  ImGui::EndCombo();
+  return changed;
+}
 
-  ImGui::SeparatorText("View");
-  static const char *const viewNames[] = {"view x", "view y"};
-  std::array<float, 2> look{};
-  for (int k = 0; k < 2; ++k) {
-    ImGui::PushID(viewNames[k]);
-    axisCombo(viewNames[k], s.viewAxis[k], axes);
-    ImGui::SameLine();
-    ImGui::Checkbox("invert", &s.viewInvert[k]);
-    ImGui::PopID();
-    float v = s.viewAxis[k] >= 0 ? axisValue(s.handle, s.viewAxis[k]) : 0;
-    v = deadzoned(v, s.deadzone);
-    if (s.viewInvert[k]) v = 0.f - v;
-    look[k] = v * kViewRange[k];
+bool dragCell(const char *id, float &v, float lo, float hi, const char *fmt) {
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  return ImGui::DragFloat(id, &v, 0.01f, lo, hi, fmt);
+}
+
+int axisCount(int device) {
+  auto it = sticks.find(device);
+  return it == sticks.end() ? 0 : SDL_JoystickNumAxes(it->second.handle);
+}
+
+const char *hatDirName(int d) {
+  static const char *const names[] = {"up", "right", "down", "left"};
+  return names[d & 3];
+}
+
+// Which button or hat direction drives a binding: one list, the hats' four
+// directions after the buttons, since a hat binds exactly as a button does.
+bool sourceCombo(ButtonBinding &b) {
+  auto it = sticks.find(b.device);
+  const int buttons =
+      it == sticks.end() ? 0 : SDL_JoystickNumButtons(it->second.handle);
+  const int hats =
+      it == sticks.end() ? 0 : SDL_JoystickNumHats(it->second.handle);
+  char preview[32];
+  if (b.hat < 0)
+    std::snprintf(preview, sizeof preview, "button %d", b.index);
+  else
+    std::snprintf(preview, sizeof preview, "hat %d %s", b.hat,
+                  hatDirName(b.index));
+  bool changed = false;
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##source", preview)) return false;
+  for (int i = 0; i < buttons; ++i) {
+    char item[32];
+    std::snprintf(item, sizeof item, "button %d", i);
+    if (ImGui::Selectable(item, b.hat < 0 && b.index == i)) {
+      b.hat = -1;
+      b.index = i;
+      changed = true;
+    }
   }
-  ImGui::SetNextItemWidth(220);
-  ImGui::SliderFloat("yaw", &look[0], -kViewRange[0], kViewRange[0],
-                     "%+.0f deg");
-  ImGui::SetItemTooltip("> 0: look right");
-  ImGui::SetNextItemWidth(220);
-  ImGui::SliderFloat("pitch", &look[1], -kViewRange[1], kViewRange[1],
-                     "%+.0f deg");
-  ImGui::SetItemTooltip("> 0: look up");
-  ImGui::PopID();
+  for (int h = 0; h < hats; ++h)
+    for (int d = 0; d < 4; ++d) {
+      char item[32];
+      std::snprintf(item, sizeof item, "hat %d %s", h, hatDirName(d));
+      if (ImGui::Selectable(item, b.hat == h && b.index == d)) {
+        b.hat = h;
+        b.index = d;
+        changed = true;
+      }
+    }
+  ImGui::EndCombo();
+  return changed;
+}
+
+// One axis binding: which axis of which stick drives which control, and how.
+// Returns false when its remove button was pressed.
+bool axisBindingRow(fuengine::AxisBinding &b) {
+  bool keep = true;
+  ImGui::TableNextRow();
+  ImGui::TableNextColumn();
+  if (ImGui::SmallButton("x")) keep = false;
+  ImGui::TableNextColumn();
+  bindingsChanged |= deviceCombo(b.device);
+  ImGui::TableNextColumn();
+  bindingsChanged |= numberCombo(b.axis, axisCount(b.device));
+  ImGui::TableNextColumn();
+  bindingsChanged |= controlCombo(b.control);
+  ImGui::TableNextColumn();
+  bindingsChanged |= dragCell("##scale", b.scale, -2.f, 2.f, "%+.2f");
+  ImGui::TableNextColumn();
+  bindingsChanged |= dragCell("##offset", b.offset, -1.f, 1.f, "%+.2f");
+  ImGui::TableNextColumn();
+  bindingsChanged |= dragCell("##dead", b.deadzone, 0.f, 0.95f, "%.2f");
+  ImGui::TableNextColumn();
+  bindingsChanged |= dragCell("##expo", b.expo, 0.f, 1.f, "%.2f");
+  return keep;
+}
+
+bool buttonBindingRow(ButtonBinding &b) {
+  bool keep = true;
+  ImGui::TableNextRow();
+  ImGui::TableNextColumn();
+  if (ImGui::SmallButton("x")) keep = false;
+  ImGui::TableNextColumn();
+  int device = b.device;
+  if (deviceCombo(device)) {
+    // The source it had need not exist on the stick it moved to.
+    b.device = device;
+    b.hat = -1;
+    b.index = 0;
+    bindingsChanged = true;
+  }
+  ImGui::TableNextColumn();
+  bindingsChanged |= sourceCombo(b);
+  ImGui::TableNextColumn();
+  bindingsChanged |= controlCombo(b.control);
+  ImGui::TableNextColumn();
+  static const char *const actions[] = {"deflect", "adjust", "set"};
+  int action = static_cast<int>(b.action);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (ImGui::Combo("##action", &action, actions, 3)) {
+    b.action = static_cast<fuengine::KeyAction>(action);
+    bindingsChanged = true;
+  }
+  ImGui::TableNextColumn();
+  bindingsChanged |= dragCell("##value", b.value, -1.f, 1.f, "%+.2f");
+  return keep;
+}
+
+// Erases the binding at i when its row asked to go; otherwise steps past it.
+template <class T, class Row>
+void bindingRows(std::vector<T> &bindings, Row row) {
+  for (std::size_t i = 0; i < bindings.size();) {
+    ImGui::PushID(static_cast<int>(i));
+    const bool keep = row(bindings[i]);
+    ImGui::PopID();
+    if (keep) {
+      ++i;
+    } else {
+      bindings.erase(bindings.begin() + static_cast<long>(i));
+      bindingsChanged = true;
+    }
+  }
+}
+
+void mappingPanel() {
+  ImGui::SeparatorText("Mapping");
+  if (sticks.empty()) {
+    ImGui::TextDisabled("No sticks to bind.");
+    return;
+  }
+  const SDL_JoystickID first = sticks.begin()->first;
+  constexpr auto kFlags = ImGuiTableFlags_SizingStretchProp |
+                          ImGuiTableFlags_BordersInnerV |
+                          ImGuiTableFlags_RowBg;
+
+  if (ImGui::BeginTable("axes", 8, kFlags)) {
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 20);
+    ImGui::TableSetupColumn("stick", ImGuiTableColumnFlags_WidthStretch, 2.4f);
+    ImGui::TableSetupColumn("axis");
+    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch,
+                            1.8f);
+    ImGui::TableSetupColumn("scale");
+    ImGui::TableSetupColumn("offset");
+    ImGui::TableSetupColumn("dead");
+    ImGui::TableSetupColumn("expo");
+    ImGui::TableHeadersRow();
+    bindingRows(axisBindings, axisBindingRow);
+    ImGui::EndTable();
+  }
+  if (ImGui::SmallButton("+ axis")) {
+    axisBindings.push_back({first, 0, fuengine::ControlAxis::Roll, 1.f, 0.f,
+                            0.f, 0.f});
+    bindingsChanged = true;
+  }
+
+  if (ImGui::BeginTable("buttons", 6, kFlags)) {
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 20);
+    ImGui::TableSetupColumn("stick", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    ImGui::TableSetupColumn("source", ImGuiTableColumnFlags_WidthStretch,
+                            1.4f);
+    ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch,
+                            1.4f);
+    ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch,
+                            1.3f);
+    ImGui::TableSetupColumn("value");
+    ImGui::TableHeadersRow();
+    bindingRows(buttonBindings, buttonBindingRow);
+    ImGui::EndTable();
+  }
+  if (ImGui::SmallButton("+ button")) {
+    buttonBindings.push_back({first, -1, 0, fuengine::ControlAxis::Rudder,
+                              fuengine::KeyAction::Deflect, 1.f});
+    bindingsChanged = true;
+  }
+}
+
+// What the pilot is asking for, and the control surfaces the game would record
+// for it. Controls counts right and up as positive; the game's own values
+// count rolling and yawing left as positive, which applyControlSurfaces does.
+void controlsPanel(const fuengine::Controls &c) {
+  ImGui::SeparatorText("Controls");
+  ImGui::TextDisabled("the pilot's signs: + is stick right, stick back, "
+                      "right pedal, look up");
+  const auto show = [](const char *label, float v, float lo) {
+    ImGui::SetNextItemWidth(220);
+    float x = v;
+    ImGui::SliderFloat(label, &x, lo, 1.f, "%+.2f");
+  };
+  show("roll", c.roll, -1.f);
+  show("pitch", c.pitch, -1.f);
+  show("rudder", c.rudder, -1.f);
+  show("throttle", c.throttle, 0.f);
+  show("view yaw", c.viewYaw, -1.f);
+  show("view pitch", c.viewPitch, -1.f);
+  show("trim", c.trim, -1.f);
+
+  ImGui::SeparatorText("Control surfaces");
+  ImGui::TextDisabled("as the game records them: + pitches up, rolls LEFT, "
+                      "yaws LEFT");
+  fuengine::AircraftState state;
+  fuengine::applyControlSurfaces(c, 0, state);
+  std::array<float, 3> surfaces{state.elevator, state.aileron, state.rudder};
+  fuview::controlSliders(surfaces); // shows them; dragging changes nothing
 }
 
 void drawStick(Stick &s) {
@@ -304,7 +520,7 @@ void drawStick(Stick &s) {
   const int buttons = SDL_JoystickNumButtons(j);
   ImGui::Text("Buttons: %d", buttons);
   for (int b = 0; b < buttons; ++b) {
-    if (b % 16) ImGui::SameLine();
+    if (b % 8) ImGui::SameLine();
     const bool down = SDL_JoystickGetButton(j, b);
     ImGui::PushStyleColor(ImGuiCol_Button,
                           down ? ImVec4(0.1f, 0.8f, 0.2f, 1)
@@ -323,8 +539,6 @@ void drawStick(Stick &s) {
   if (s.balls) ImGui::Text("Balls: %d", s.balls);
   for (int b = 0; b < s.balls; ++b)
     ImGui::Text("  %2d  x %d  y %d", b, s.ballX[b], s.ballY[b]);
-
-  if (axes) controls(s, axes);
 }
 
 } // namespace
@@ -340,7 +554,7 @@ int main(int, char **) {
     return 1;
   }
   SDL_Window *window = SDL_CreateWindow(
-      "fu_joytest", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 720, 640,
+      "fu_joytest", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 900,
       SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
   SDL_Renderer *renderer =
       window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC)
@@ -375,10 +589,10 @@ int main(int, char **) {
         if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
         break;
       case SDL_JOYDEVICEADDED:
-        open(e.jdevice.which); // a device index here
+        openStick(e.jdevice.which); // a device index here
         break;
       case SDL_JOYDEVICEREMOVED:
-        close(e.jdevice.which); // an instance id here
+        closeStick(e.jdevice.which); // an instance id here
         break;
       case SDL_JOYBALLMOTION: {
         auto it = sticks.find(e.jball.which);
@@ -397,6 +611,12 @@ int main(int, char **) {
     ImGui_ImplSDLRenderer2_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
+
+    if (bindingsChanged) rebuildMapper();
+    pollDevices();
+    const fuengine::Controls &controls =
+        mapper.update(ImGui::GetIO().DeltaTime);
+
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
@@ -404,7 +624,16 @@ int main(int, char **) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
     ImGui::Text("%zu joystick(s) connected", sticks.size());
     if (sticks.empty()) ImGui::TextDisabled("Plug one in; it shows up here.");
+    // The sticks as they read beside the mapping, so an axis can be watched
+    // while the binding reading it is tuned.
+    ImGui::BeginChild("devices", ImVec2(470, 0), ImGuiChildFlags_Borders);
     for (auto &[id, s] : sticks) drawStick(s);
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("mapping", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    mappingPanel();
+    controlsPanel(controls);
+    ImGui::EndChild();
     ImGui::End();
     ImGui::Render();
 
