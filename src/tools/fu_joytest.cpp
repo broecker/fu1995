@@ -135,12 +135,13 @@ void bindGamepad(SDL_JoystickID id, int deviceIndex) {
        kStickDead);
   bind(mappedAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), ViewPitch, -1.f, 0.f,
        kStickDead);
-  // The d-pad trims, up for nose down as PageUp does on the keyboard. Most
-  // pads report it as a hat, a few as four buttons; the mapping says which.
-  const auto bindDpad = [id, gc](SDL_GameControllerButton button, float value) {
+  // A gamepad button onto a control. Most pads report the d-pad as a hat, a
+  // few as four buttons, so take whichever the mapping says it is.
+  const auto bindButton = [id, gc](SDL_GameControllerButton button,
+                                   fuengine::ControlAxis control, float value) {
     const SDL_GameControllerButtonBind b =
         SDL_GameControllerGetBindForButton(gc, button);
-    ButtonBinding bb{id, -1, 0, Trim, fuengine::KeyAction::Adjust, value};
+    ButtonBinding bb{id, -1, 0, control, fuengine::KeyAction::Adjust, value};
     if (b.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
       bb.hat = b.value.hat.hat;
       bb.index = hatDirection(static_cast<Uint8>(b.value.hat.hat_mask));
@@ -151,14 +152,20 @@ void bindGamepad(SDL_JoystickID id, int deviceIndex) {
       return;
     }
     buttonBindings.push_back(bb);
+    const char *name = fuengine::controlAxisName(control);
     if (bb.hat < 0)
-      std::printf("        bound button %d -> trim\n", bb.index);
+      std::printf("        bound button %d -> %s\n", bb.index, name);
     else
-      std::printf("        bound hat %d %s -> trim\n", bb.hat,
-                  hatDirName(bb.index));
+      std::printf("        bound hat %d %s -> %s\n", bb.hat,
+                  hatDirName(bb.index), name);
   };
-  bindDpad(SDL_CONTROLLER_BUTTON_DPAD_UP, -1.f);
-  bindDpad(SDL_CONTROLLER_BUTTON_DPAD_DOWN, 1.f);
+  // The d-pad trims, up for nose down as PageUp does on the keyboard, and the
+  // shoulder buttons work the throttle. Both are levers: they move while held
+  // and stay where they are let go, idle to full in about two seconds.
+  bindButton(SDL_CONTROLLER_BUTTON_DPAD_UP, Trim, -1.f);
+  bindButton(SDL_CONTROLLER_BUTTON_DPAD_DOWN, Trim, 1.f);
+  bindButton(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Throttle, -1.f);
+  bindButton(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Throttle, 1.f);
   SDL_GameControllerClose(gc); // the joystick below keeps the device open
   bindingsChanged = true;
 }
@@ -513,7 +520,7 @@ void mappingPanel() {
                             1.4f);
     ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch,
                             1.3f);
-    ImGui::TableSetupColumn("value");
+    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed, 70);
     ImGui::TableHeadersRow();
     bindingRows(buttonBindings, buttonBindingRow);
     ImGui::EndTable();
