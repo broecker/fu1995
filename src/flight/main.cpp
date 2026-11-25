@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -143,7 +144,10 @@ int runHeadless(Flight &f) {
 
 #ifdef FUVIEW_HAS_SDL
 int runWindow(Flight &f) {
-  if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+  // The gamepad subsystem reads a pad's mapping; the sticks themselves are
+  // read through the joystick API.
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) !=
+      0) {
     std::fprintf(
         stderr,
         "SDL_Init failed: %s\n(use --headless to fly without a display)\n",
@@ -202,6 +206,29 @@ int runWindow(Flight &f) {
   // FU_FLIGHT_FRAMES=n closes the window after n frames (for testing).
   const char *limit = std::getenv("FU_FLIGHT_FRAMES");
   const long maxFrames = limit ? std::atol(limit) : 0;
+  // Sticks plugged in or pulled out while flying are picked up; those present
+  // at the start arrive as SDL_JOYDEVICEADDED too, so opening happens here
+  // only. A gamepad gets the layout fu_joytest shows (SdlInput.h).
+  std::map<SDL_JoystickID, SDL_Joystick *> pads;
+  const auto addPad = [&](int deviceIndex) {
+    SDL_Joystick *j = SDL_JoystickOpen(deviceIndex);
+    if (!j) return;
+    const SDL_JoystickID id = SDL_JoystickInstanceID(j);
+    pads[id] = j;
+    if (!SDL_IsGameController(deviceIndex)) return;
+    const auto defaults = fuengine::gamepadDefaults(deviceIndex, id);
+    for (const auto &b : defaults.axes) f.input.bind(b);
+    for (const auto &b : defaults.keys) f.input.bind(b);
+  };
+  const auto removePad = [&](SDL_JoystickID id) {
+    auto it = pads.find(id);
+    if (it == pads.end()) return;
+    // Before closing, so its last reading stops holding a control over.
+    f.input.unbindDevice(id);
+    SDL_JoystickClose(it->second);
+    pads.erase(it);
+  };
+
   auto lastFrame = std::chrono::steady_clock::now();
   auto lastUpdate = lastFrame;
   while (running) {
@@ -268,6 +295,18 @@ int runWindow(Flight &f) {
       case SDL_MOUSEWHEEL:
         if (!panel.wantsMouse()) f.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
         break;
+      case SDL_JOYDEVICEADDED:
+        addPad(e.jdevice.which); // a device index here
+        break;
+      case SDL_JOYDEVICEREMOVED:
+        removePad(e.jdevice.which); // an instance id here
+        break;
+      case SDL_JOYAXISMOTION:
+      case SDL_JOYBUTTONDOWN:
+      case SDL_JOYBUTTONUP:
+      case SDL_JOYHATMOTION:
+        fuengine::handleSdlEvent(f.input, e); // the flight controls again
+        break;
       default:
         break;
       }
@@ -315,6 +354,7 @@ int runWindow(Flight &f) {
   f.mixer.reset();
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(sdl);
+  for (auto &[id, pad] : pads) SDL_JoystickClose(pad);
   SDL_DestroyWindow(window);
   SDL_Quit();
   return 0;
