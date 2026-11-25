@@ -154,6 +154,12 @@ int runWindow(Flight &f) {
         SDL_GetError());
     return 1;
   }
+  // The physics keeps its fixed step on a thread of its own, so a slow frame
+  // cannot stretch it. Only here: runHeadless advances the flight by a fixed
+  // 1/60 s per call as fast as it can, and a thread following the clock
+  // instead would make that neither fixed nor repeatable.
+  f.physics->setThreaded(true);
+
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
   SDL_Window *window = SDL_CreateWindow(
       ("fu_flight - " + f.title()).c_str(), SDL_WINDOWPOS_CENTERED,

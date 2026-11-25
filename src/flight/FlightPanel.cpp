@@ -198,21 +198,9 @@ void FlightPanel::flight(Flight &f) {
   if (ImGui::SliderFloat("##timescale", &timeScale, 0.1f, 4.f, "time x %.2f",
                          ImGuiSliderFlags_Logarithmic))
     f.physics->timeScale = timeScale;
-  ImGui::SameLine();
-  bool threaded = f.physics->threaded();
-  if (ImGui::Checkbox("own thread", &threaded))
-    f.physics->setThreaded(threaded);
-  ImGui::SetItemTooltip(
-      "Run the physics on a thread of its own (SimulationThread),\n"
-      "instead of stepping it from the frame loop.");
   sound(f);
-  if (engine.step > 0) {
-    if (f.physics->threaded())
-      ImGui::Text("fixed step 1/%.0f s, on its own thread", 1.f / engine.step);
-    else
-      ImGui::Text("fixed step 1/%.0f s, %d this frame", 1.f / engine.step,
-                  f.steps);
-  }
+  if (engine.step > 0)
+    ImGui::Text("fixed step 1/%.0f s, on its own thread", 1.f / engine.step);
   if (!status_.empty()) ImGui::TextUnformatted(status_.c_str());
 }
 
