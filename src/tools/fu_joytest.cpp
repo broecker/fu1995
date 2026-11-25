@@ -386,6 +386,18 @@ bool sourceCombo(ButtonBinding &b) {
   return changed;
 }
 
+// A control's range decides how a centred axis should reach it: the throttle
+// runs 0 to 1, so it wants half the travel either side of centre, while the
+// rest run -1 to 1 and want all of it. The sign is kept, so a binding that
+// was inverted stays inverted and a reversed throttle lever keeps reading
+// backwards.
+void retargetShaping(fuengine::AxisBinding &b, fuengine::ControlAxis from) {
+  if (b.control == from) return;
+  const bool zeroBased = fuengine::controlAxisMin(b.control) == 0;
+  b.scale = (b.scale < 0 ? -1.f : 1.f) * (zeroBased ? 0.5f : 1.f);
+  b.offset = zeroBased ? 0.5f : 0.f;
+}
+
 // One axis binding: which axis of which stick drives which control, and how.
 // Returns false when its remove button was pressed.
 bool axisBindingRow(fuengine::AxisBinding &b) {
@@ -398,7 +410,11 @@ bool axisBindingRow(fuengine::AxisBinding &b) {
   ImGui::TableNextColumn();
   bindingsChanged |= numberCombo(b.axis, axisCount(b.device));
   ImGui::TableNextColumn();
-  bindingsChanged |= controlCombo(b.control);
+  const fuengine::ControlAxis was = b.control;
+  if (controlCombo(b.control)) {
+    retargetShaping(b, was);
+    bindingsChanged = true;
+  }
   ImGui::TableNextColumn();
   bindingsChanged |= dragCell("##scale", b.scale, -2.f, 2.f, "%+.2f");
   ImGui::TableNextColumn();
@@ -490,7 +506,7 @@ void mappingPanel() {
 
   if (ImGui::BeginTable("buttons", 6, kFlags)) {
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 20);
-    ImGui::TableSetupColumn("stick", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+    ImGui::TableSetupColumn("stick", ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn("source", ImGuiTableColumnFlags_WidthStretch,
                             1.4f);
     ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch,
