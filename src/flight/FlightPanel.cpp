@@ -166,28 +166,6 @@ void FlightPanel::flight(Flight &f) {
   if (!ImGui::CollapsingHeader("Flight", ImGuiTreeNodeFlags_DefaultOpen))
     return;
   ImGui::TextUnformatted(f.title().c_str());
-  const fuengine::EngineInfo engine = f.physics->engine();
-  ImGui::SetNextItemWidth(150);
-  if (ImGui::BeginCombo("##engine", engine.name.c_str())) {
-    for (const fuengine::EngineInfo &e : f.engines.engines()) {
-      if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
-          e.id != engine.id) {
-        try {
-          f.physics->switchEngine(e.id); // in mid-air, from where it is
-          status_.clear();
-        } catch (const std::exception &x) {
-          status_ = x.what();
-        }
-      }
-      ImGui::SetItemTooltip("%s", e.description.c_str());
-    }
-    ImGui::EndCombo();
-  } else {
-    ImGui::SetItemTooltip("The flight engine: switching takes over in "
-                          "mid-air.\n%s",
-                          engine.description.c_str());
-  }
-  ImGui::SameLine();
   if (ImGui::Button("restart")) f.restart();
   ImGui::SetItemTooltip("Back to the start (R).");
   ImGui::SameLine();
@@ -199,8 +177,6 @@ void FlightPanel::flight(Flight &f) {
                          ImGuiSliderFlags_Logarithmic))
     f.physics->timeScale = timeScale;
   sound(f);
-  if (engine.step > 0)
-    ImGui::Text("fixed step 1/%.0f s, on its own thread", 1.f / engine.step);
   if (!status_.empty()) ImGui::TextUnformatted(status_.c_str());
 }
 
@@ -235,6 +211,34 @@ void FlightPanel::sound(Flight &f) {
 void FlightPanel::physics(Flight &f) {
   if (!ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen))
     return;
+
+  const fuengine::EngineInfo engine = f.physics->engine();
+  ImGui::SetNextItemWidth(150);
+  if (ImGui::BeginCombo("##engine", engine.name.c_str())) {
+    for (const fuengine::EngineInfo &e : f.engines.engines()) {
+      if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
+          e.id != engine.id) {
+        try {
+          f.physics->switchEngine(e.id); // in mid-air, from where it is
+          status_.clear();
+        } catch (const std::exception &x) {
+          status_ = x.what();
+        }
+      }
+      ImGui::SetItemTooltip("%s", e.description.c_str());
+    }
+    ImGui::EndCombo();
+  } else {
+    ImGui::SetItemTooltip("The flight engine: switching takes over in "
+                          "mid-air.\n%s",
+                          engine.description.c_str());
+  }
+
+  if (engine.step > 0) {
+    ImGui::SameLine();
+    ImGui::Text("fixed step 1/%.0f s, on its own thread", 1.f / engine.step);
+  }
+
   const fuengine::AircraftState &s = f.now;
   const Readout r = f.readout();
   ImGui::Text("t %.1f s, %s", s.time,
