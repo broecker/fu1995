@@ -18,10 +18,30 @@ const glm::vec3 kHorizon(0.78f, 0.84f, 0.90f);         // the sky's, and haze
 
 gfx1993::Fragment
 SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
-  const glm::vec4 base =
-      (texture ? texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP)
-               : in.color) *
-      glm::vec4(tint, 1.f);
+  glm::vec4 base = in.color;
+  if (texture) {
+    glm::vec4 texel;
+    if (filtered) {
+      // Bilinear: the four texels around the sample point.
+      const glm::vec2 size(texture->getWidth(), texture->getHeight());
+      const glm::vec2 t = glm::clamp(in.texcoord, 0.f, 1.f) * size - 0.5f;
+      const glm::ivec2 i(glm::floor(t));
+      const glm::vec2 f = t - glm::floor(t);
+      auto at = [&](int dx, int dy) {
+        return texture->getTexel(i + glm::ivec2(dx, dy),
+                                 gfx1993::Texture::CLAMP);
+      };
+      texel = glm::mix(glm::mix(at(0, 0), at(1, 0), f.x),
+                       glm::mix(at(0, 1), at(1, 1), f.x), f.y);
+    } else {
+      texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
+    }
+    base = modulate ? texel * in.color : texel;
+    // Nothing to blend in (a puff's empty corners): skip the blend.
+    if (modulate && base.a < 1.f / 255.f)
+      return gfx1993::Fragment{glm::vec4(0.f), true};
+  }
+  base *= glm::vec4(tint, 1.f);
   glm::vec3 c(base);
   if (lighting) {
     const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
@@ -63,7 +83,7 @@ SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
                                   image->height);
     for (size_t i = 0; i < texels.size(); ++i)
       texels[i] = glm::vec4(image->rgba[i * 4], image->rgba[i * 4 + 1],
-                            image->rgba[i * 4 + 2], 255.f) /
+                            image->rgba[i * 4 + 2], image->rgba[i * 4 + 3]) /
                   255.f;
     slot = gfx1993::Texture::fromVec4s(image->width, image->height, texels);
   }
@@ -473,11 +493,16 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     // All the smoke particles are in world space, sorted back to front.
     // Blended over what is drawn so far, without lighting (the quads have
     // no normals) and without writing depth, so they don't hide each other.
+    // The puff texture is tinted by the particles' colours and filtered.
     transform_->modelMatrix = glm::mat4(1.f);
     config_.alphaBlending = true;
     config_.depthWrite = false;
     surface_->lighting = false;
-    drawMesh(smoke_, options);
+    surface_->modulate = surface_->filtered = true;
+    RenderOptions smokeOptions = options;
+    smokeOptions.textures = true; // the puffs are its shape, not decoration
+    drawMesh(smoke_, smokeOptions);
+    surface_->modulate = surface_->filtered = false;
     surface_->lighting = options.lighting;
     config_.depthWrite = true;
     config_.alphaBlending = false;

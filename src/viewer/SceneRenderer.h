@@ -54,6 +54,9 @@ class SurfaceShader : public gfx1993::FragmentShader {
 public:
   gfx1993::Fragment shadeSingle(const gfx1993::ShadingGeometry &in) override;
   std::shared_ptr<gfx1993::Texture> texture;
+  // Smoke: the texel times the vertex colour (instead of the texel alone),
+  // sampled bilinearly (instead of the nearest texel).
+  bool modulate = false, filtered = false;
   bool lighting = true;
   glm::vec3 lightDirection{0, 1, 0};
   float ambient = 0.42f;
