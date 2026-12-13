@@ -298,6 +298,51 @@ void testSmoke() {
   const Rgba b = full.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
   CHECK(b.r < a.r && b.g < a.g && b.b < a.b);
   CHECK(b.a > a.a); // and denser
+
+  // Spawned along the path, however long the frame: 10 m in one update
+  // lays particles all the way, not one at the end.
+  SmokeSystem moving;
+  glm::vec3 at[] = {{0, 0, 0}};
+  moving.update(0.01f, at, true);
+  at[0].x = 10;
+  moving.update(0.1f, at, true);
+  m = moving.getParticles(glm::vec3(5, 0, -50));
+  const size_t laid = m.triangles.size() / 2;
+  CHECK(laid >= 8 && laid <= 12);
+  float minX = 1e9f, maxX = -1e9f;
+  for (const glm::vec3 &p : m.positions) {
+    minX = std::min(minX, p.x);
+    maxX = std::max(maxX, p.x);
+  }
+  CHECK(minX < 1.f && maxX > 9.f);
+  // A jump (a replay looping) lays no trail across it.
+  at[0].x = 5000;
+  moving.update(0.01f, at, true);
+  CHECK(moving.getParticles(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
+        laid + 1);
+
+  // Without puffs: the same particles as plain, smaller, untextured quads.
+  m = moving.getParticles(glm::vec3(5, 0, -50));
+  const Mesh plain =
+      moving.getParticles(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
+  CHECK(plain.materials.empty() &&
+        plain.triangles.size() == m.triangles.size());
+  CHECK(plain.triangles[0].material == -1);
+  CHECK(glm::distance(plain.positions[0], plain.positions[2]) <
+        glm::distance(m.positions[0], m.positions[2]));
+
+  // The puffs: textured from the shared atlas, empty at the cell corners,
+  // dense in the middle.
+  CHECK(m.materials.size() == 1 && m.materials[0].texture == smokeTexture());
+  const Image &puffs = *smokeTexture();
+  CHECK(puffs.width == puffs.height && puffs.width % 2 == 0);
+  const int cell = puffs.width / 2;
+  for (int k = 0; k < 4; ++k) {
+    const int x0 = (k % 2) * cell, y0 = (k / 2) * cell;
+    CHECK(puffs.pixel(x0, y0)[3] == 0);
+    CHECK(puffs.pixel(x0 + cell - 1, y0 + cell - 1)[3] == 0);
+    CHECK(puffs.pixel(x0 + cell / 2, y0 + cell / 2)[3] > 128);
+  }
 }
 
 } // namespace

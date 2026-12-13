@@ -434,6 +434,10 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("wireframe", &r.wireframe);
   ImGui::SameLine();
   ImGui::Checkbox("sky", &r.sky);
+  ImGui::SameLine();
+  ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
+  ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
+                        "faster.");
   ImGui::Checkbox("frustum culling", &r.culling);
   ImGui::SameLine();
   ImGui::Checkbox("tint levels", &r.showLods);

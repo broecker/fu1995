@@ -532,7 +532,8 @@ void Viewer::updateReplay(float dt) {
   smoke.update(r.playing ? dt * r.speed : 0.f, emitters, r.smoke,
                exhaustPower(r.track.aircraft, r.now.rpm));
   if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye()));
+    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
+                                         settings.render.smokePuffs));
   } else {
     renderer.setSmoke(std::nullopt);
   }
