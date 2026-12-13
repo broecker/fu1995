@@ -33,7 +33,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
     c = glm::mix(c, hazeColor,
                  glm::clamp((d - hazeStart) / (hazeEnd - hazeStart), 0.f, 1.f));
   }
-  return gfx1993::Fragment{glm::vec4(c, 1.f)};
+  // Alpha only shows where blending is on (the smoke).
+  return gfx1993::Fragment{glm::vec4(c, base.a)};
 }
 
 SceneRenderer::SceneRenderer(int width, int height)
@@ -177,7 +178,7 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
   const bool perVertexColor = mesh.vertexColors.size() == mesh.positions.size();
   std::set<std::pair<uint32_t, uint32_t>> seen;
   auto rgba = [](Rgba c) {
-    return glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f);
+    return glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f);
   };
 
   // Group 0: untextured; then one group per textured material.
@@ -469,10 +470,17 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     stats_.triangles += actor_.triangles;
   }
   if (hasSmoke_) {
-    // All the smoke particles are in world space.
+    // All the smoke particles are in world space, sorted back to front.
+    // Blended over what is drawn so far, without lighting (the quads have
+    // no normals) and without writing depth, so they don't hide each other.
     transform_->modelMatrix = glm::mat4(1.f);
-    // TODO: enable alpha blending.
+    config_.alphaBlending = true;
+    config_.depthWrite = false;
+    surface_->lighting = false;
     drawMesh(smoke_, options);
+    surface_->lighting = options.lighting;
+    config_.depthWrite = true;
+    config_.alphaBlending = false;
     stats_.triangles += smoke_.triangles;
   }
 

@@ -523,12 +523,14 @@ void Viewer::updateReplay(float dt) {
   }
   updateSound();
 
-  // Update smoke.
-  for (const auto &emitter : r.rig->specials) {
-    // Transform the mesh-space points into world space.
-    glm::vec3 worldPosition = aircraft * glm::vec4(emitter.position, 1.f);
-    smoke.update(dt, glm::vec3(worldPosition), r.smoke);
-  }
+  // Smoke, in replay time: it stands still while paused. The emitters are
+  // the model's special points, carried into world space.
+  std::vector<glm::vec3> emitters;
+  if (r.rig)
+    for (const auto &emitter : r.rig->specials)
+      emitters.push_back(aircraft * glm::vec4(emitter.position, 1.f));
+  smoke.update(r.playing ? dt * r.speed : 0.f, emitters, r.smoke,
+               exhaustPower(r.track.aircraft, r.now.rpm));
   if (smoke.hasActiveParticles()) {
     renderer.setSmoke(smoke.getParticles(camera.eye()));
   } else {
