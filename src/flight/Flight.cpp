@@ -463,7 +463,8 @@ void Flight::place(float dt) {
 
 
   if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye()));
+    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
+                                         render.smokePuffs));
   } else {
     renderer.setSmoke(std::nullopt);
   }

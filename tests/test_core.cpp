@@ -321,6 +321,16 @@ void testSmoke() {
   CHECK(moving.getParticles(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
         laid + 1);
 
+  // Without puffs: the same particles as plain, smaller, untextured quads.
+  m = moving.getParticles(glm::vec3(5, 0, -50));
+  const Mesh plain =
+      moving.getParticles(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
+  CHECK(plain.materials.empty() &&
+        plain.triangles.size() == m.triangles.size());
+  CHECK(plain.triangles[0].material == -1);
+  CHECK(glm::distance(plain.positions[0], plain.positions[2]) <
+        glm::distance(m.positions[0], m.positions[2]));
+
   // The puffs: textured from the shared atlas, empty at the cell corners,
   // dense in the middle.
   CHECK(m.materials.size() == 1 && m.materials[0].texture == smokeTexture());

@@ -499,8 +499,10 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     config_.depthWrite = false;
     surface_->lighting = false;
     surface_->modulate = surface_->filtered = true;
+    // The puffs are the smoke's shape, not decoration: textured even with
+    // textures off (plain quads, from smokePuffs off, have no texture).
     RenderOptions smokeOptions = options;
-    smokeOptions.textures = true; // the puffs are its shape, not decoration
+    smokeOptions.textures = true;
     drawMesh(smoke_, smokeOptions);
     surface_->modulate = surface_->filtered = false;
     surface_->lighting = options.lighting;

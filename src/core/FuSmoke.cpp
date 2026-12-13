@@ -24,6 +24,9 @@ constexpr float particleTtl = 8.f;
 
 // Larger than a plain square needs: the puffs don't fill their quads.
 constexpr float particleSize = 1.8f;
+// Plain quads (no puff texture) fill all of their area: smaller and fainter,
+// to cover about what a puff does.
+constexpr float plainScale = 2.f / 3, plainAlpha = 0.6f;
 // Fresh particles are this much larger or smaller at random.
 constexpr float sizeJitter = 0.2f;
 // How far from the emitter, at most, a particle starts (in particle sizes).
@@ -242,10 +245,11 @@ void SmokeSystem::update(float dt, std::span<const glm::vec3> emitters,
 }
 
 Mesh SmokeSystem::getParticles(const glm::vec3 &eyePosition,
-                               const glm::vec3 &eyeUp) const {
+                               const glm::vec3 &eyeUp, bool puffs) const {
   Mesh mesh;
   if (smokeParticles_.empty()) return mesh;
-  mesh.materials.push_back({.name = "smoke", .texture = smokeTexture()});
+  if (puffs)
+    mesh.materials.push_back({.name = "smoke", .texture = smokeTexture()});
 
   // Back to front: blending needs the far particles drawn first.
   std::vector<float> distance(smokeParticles_.size());
@@ -271,7 +275,8 @@ Mesh SmokeSystem::getParticles(const glm::vec3 &eyePosition,
     // other).
     const float angle = p.angle + (p.puff & 1 ? spin : -spin) * p.age;
     const float c = std::cos(angle), s = std::sin(angle);
-    const float half = p.size * std::pow(growth, p.age) / 2;
+    const float half =
+        p.size * std::pow(growth, p.age) / 2 * (puffs ? 1.f : plainScale);
     const glm::vec3 x = (c * right + s * up) * half;
     const glm::vec3 y = (c * up - s * right) * half;
 
@@ -289,13 +294,14 @@ Mesh SmokeSystem::getParticles(const glm::vec3 &eyePosition,
     const float soot = p.soot * std::exp(-p.age / sootLife);
     const glm::vec3 color =
         glm::mix(glm::mix(cleanColor, sootyColor, soot), agedColor, life);
-    const float alpha = (startAlpha + sootAlpha * soot) *
-                        std::min(1.f, p.age / fadeIn) * (1.f - life) *
-                        (1.f - life);
+    const float alpha =
+        (startAlpha + sootAlpha * soot) * (puffs ? 1.f : plainAlpha) *
+        std::min(1.f, p.age / fadeIn) * (1.f - life) * (1.f - life);
     mesh.addQuad(
         a, a + 1, a + 2, a + 3,
         Rgba{toByte(color.r), toByte(color.g), toByte(color.b), toByte(alpha)});
 
+    if (!puffs) continue;
     // The puff's cell of the atlas: a, b, c, d = its top left, bottom left,
     // bottom right and top right. addQuad made (a, b, c) and (a, c, d).
     const Uv o(0.5f * (p.puff % 2), 0.5f * (p.puff / 2));

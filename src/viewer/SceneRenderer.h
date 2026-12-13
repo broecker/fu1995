@@ -42,6 +42,8 @@ struct RenderOptions {
   int mirrorRadius = 10;
   bool showMirrors = false; // darken the mirrored copies
   bool haze = true;         // fade mirrored terrain out before the window ends
+  // Smoke as fluffy textured puffs; off: plain blended quads, cheaper.
+  bool smokePuffs = true;
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
 };

@@ -34,11 +34,13 @@ public:
               float power = 0.f);
 
   // The particles as quads facing the eye, sorted back to front for alpha
-  // blending, each showing one of smokeTexture()'s puffs at its own angle.
-  // Vertex colours carry the tint and transparency, which the renderer
-  // multiplies with the texture.
+  // blending, each turned by its own angle. Vertex colours carry the tint
+  // and transparency. With puffs, each quad shows one of smokeTexture()'s
+  // puffs (the renderer multiplies it with the vertex colour); without, the
+  // quads are plain, smaller and fainter: cheaper to draw.
   Mesh getParticles(const glm::vec3 &eyePosition,
-                    const glm::vec3 &eyeUp = glm::vec3(0, 1, 0)) const;
+                    const glm::vec3 &eyeUp = glm::vec3(0, 1, 0),
+                    bool puffs = true) const;
 
   bool hasActiveParticles() const { return !smokeParticles_.empty(); }
   void clear() {
