@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuSmoke.h"
 #include "fuview/Lzw.h"
 #include "fuview/MeshIO.h"
 #include "fuview/ResFile.h"
@@ -246,6 +247,59 @@ void testMeshRoundTrip() {
   CHECK(png.size() > 50 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
 }
 
+void testSmoke() {
+  // The glider has no engine; the others go from idle to full power.
+  CHECK(exhaustPower(4, 2700.f) == 0.f);
+  CHECK(exhaustPower(0, 600.f) == 0.f);
+  CHECK(exhaustPower(0, 2700.f) == 1.f);
+  CHECK(exhaustPower(0, 5000.f) == 1.f);
+
+  // Two emitters, as on the glider's wing tips: one particle each.
+  const glm::vec3 tips[] = {{-5, 0, 0}, {5, 0, 0}};
+  SmokeSystem smoke;
+  smoke.update(0.05f, tips, true);
+  Mesh m = smoke.getParticles(glm::vec3(0, 0, -50));
+  CHECK(m.positions.size() == 8 && m.triangles.size() == 4);
+  // Each starts near its emitter, not on it exactly.
+  for (size_t q = 0; q < 2; ++q) {
+    glm::vec3 c(0.f);
+    for (size_t v = 0; v < 4; ++v) c += m.positions[q * 4 + v] / 4.f;
+    const float near =
+        std::min(glm::distance(c, tips[0]), glm::distance(c, tips[1]));
+    CHECK(near < 1.5f); // within the jitter (plus the 1 m push back)
+  }
+
+  // Paused: nothing ages or is emitted.
+  smoke.update(0.f, tips, true);
+  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  CHECK(m.positions.size() == 8);
+
+  // Sorted back to front (by centre; a corner is within 3 m of it).
+  for (int i = 0; i < 100; ++i) smoke.update(0.02f, tips, true);
+  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  for (size_t t = 2; t < m.triangles.size(); t += 2) {
+    const glm::vec3 eye(0, 0, -50);
+    CHECK(glm::distance(m.positions[m.triangles[t - 2].v[0]], eye) >=
+          glm::distance(m.positions[m.triangles[t].v[0]], eye) - 3.f);
+  }
+
+  // All gone after their lifetime, once emission stops.
+  for (int i = 0; i < 100; ++i) smoke.update(0.1f, tips, false);
+  CHECK(!smoke.hasActiveParticles());
+
+  // Full power: darker fresh smoke than at idle.
+  const glm::vec3 nose[] = {{0, 0, 0}};
+  SmokeSystem idle, full;
+  idle.update(0.2f, nose, true, 0.f);
+  full.update(0.2f, nose, true, 1.f);
+  idle.update(0.2f, nose, false, 0.f);
+  full.update(0.2f, nose, false, 1.f);
+  const Rgba a = idle.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
+  const Rgba b = full.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
+  CHECK(b.r < a.r && b.g < a.g && b.b < a.b);
+  CHECK(b.a > a.a); // and denser
+}
+
 } // namespace
 } // namespace fuview
 
@@ -256,6 +310,7 @@ int main() {
   testCompound();
   testRejectsGarbage();
   testMeshRoundTrip();
+  testSmoke();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

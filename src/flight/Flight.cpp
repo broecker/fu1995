@@ -381,9 +381,9 @@ void Flight::update(float dt) {
     loadMin = std::min(loadMin, g);
     loadMax = std::max(loadMax, g);
   }
+  updateSmoke(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
-  updateSmoke(dt);
 }
 
 void Flight::updateSound() {
@@ -434,12 +434,15 @@ void Flight::updateSmoke(float dt) {
   const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
   const glm::mat4 m = aircraftMatrix(p, now.axes, k);
 
-  if (rig && !rig->empty()) {
-    for (const auto& emitter : rig->specials) {
-      const glm::vec3 emitPosition = m * glm::vec4(emitter.position, 1.0);
-      smoke.update(dt, emitPosition, emitSmoke);
-    }
-  }
+  std::vector<glm::vec3> emitters;
+  if (rig && !rig->empty())
+    for (const auto &emitter : rig->specials)
+      emitters.push_back(m * glm::vec4(emitter.position, 1.f));
+  const float power = exhaustPower(aircraft, now.rpm);
+  // In simulated time: frozen while paused, faster under time compression.
+  const float simDt =
+      physics->paused ? 0.f : dt * static_cast<float>(physics->timeScale);
+  smoke.update(simDt, emitters, emitSmoke, power);
 }
 
 void Flight::place(float dt) {

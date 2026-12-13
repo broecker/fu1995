@@ -44,8 +44,6 @@ struct RenderOptions {
   bool haze = true;         // fade mirrored terrain out before the window ends
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
-  // If set, apply alpha blending.
-  bool transparent = false;
 };
 
 // Surface colour (the texel if a texture is set, else the vertex colour),
