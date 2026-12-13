@@ -98,13 +98,9 @@ void Viewer::startReplay(const std::string &name, float startTime) {
       std::isdigit(static_cast<unsigned char>(r.name[5])) &&
       std::isdigit(static_cast<unsigned char>(r.name[6]))) {
     const int n = std::stoi(r.name.substr(5));
-    try {
-      const LessonLibrary *lessons = catalog->lessons();
-      if (lessons && n < LessonLibrary::kLessons) {
-        r.lesson = n;
-        r.lessonTimeline = followLesson(lessons->lessons()[n], r.track.samples);
-      }
-    } catch (const std::exception &) {
+    if (n < LessonLibrary::kLessons) {
+      r.lesson = n;
+      analyzeLesson(r);
     }
   }
   replay = std::move(r);
@@ -536,6 +532,28 @@ void Viewer::updateReplay(float dt) {
                                          settings.render.smokePuffs));
   } else {
     renderer.setSmoke(std::nullopt);
+  }
+}
+
+void Viewer::analyzeLesson(Replay &r) {
+  r.lessonEvents.clear();
+  r.lessonEnd = {};
+  if (r.lesson < 0 || !catalog) return;
+  try {
+    const LessonLibrary *lessons = catalog->lessons();
+    if (!lessons) return;
+    fuinstructor::LessonSetup setup;
+    setup.lesson = r.lesson;
+    setup.script =
+        std::make_shared<const LessonScript>(lessons->lessons()[r.lesson]);
+    setup.aircraft = r.track.aircraft;
+    // The game narrates its demos, but doesn't grade them.
+    setup.flyer = fuinstructor::LessonSetup::Flyer::Instructor;
+    const auto a = analyzers.create(analyzer);
+    r.lessonEvents = fuinstructor::analyzeRecording(*a, setup, r.track.samples);
+    r.lessonEnd = a->progress();
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "lesson %d: %s\n", r.lesson, e.what());
   }
 }
 

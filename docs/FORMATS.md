@@ -827,7 +827,8 @@ What enters mode 11:
 LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
 `DEMO.nn`.
 
-**Following a demo** (`fuview::followLesson`; the viewer does it while replaying
+**Following a demo** (`fuinstructor::Fu1995Analyzer`, see [INSTRUCTOR.md](INSTRUCTOR.md);
+the viewer does it while replaying
 `DEMO.nn`). The script runs every frame on the replay. Dumps at the step changes
 (breakpoint `0x546a8`) of five demos give the conditions. The demo's time comes from
 matching the replay's speed and climb to the recording; the lesson object holds the

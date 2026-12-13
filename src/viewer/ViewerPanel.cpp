@@ -1301,11 +1301,11 @@ void ViewerPanel::lessonVoice(Viewer &v) {
     return;
   }
   const InstructorScript *script = v.catalog->instructorScript();
+  using Kind = fuinstructor::LessonEvent::Kind;
   if (r.playing && demoVoice_ && script)
-    for (const LessonEvent &e : r.lessonTimeline.events)
-      if (e.line >= 0 && e.time > from && e.time <= r.time)
-        if (const auto s =
-                script->say(r.lesson, e.line, InstructorScript::kSayRuns - 1))
+    for (const auto &e : r.lessonEvents)
+      if (e.kind == Kind::Say && e.time > from && e.time <= r.time)
+        if (const auto s = script->say(r.lesson, e.line, e.run))
           sayQueue_.push_back(s->clip);
   if (!demoVoice_) sayQueue_.clear();
   if (v.mixer && !sayQueue_.empty() && !v.mixer->playing(clipVoice_)) {
@@ -1315,10 +1315,10 @@ void ViewerPanel::lessonVoice(Viewer &v) {
 }
 
 // A lesson's demonstration replaying (DEMO.nn): the step its script is on
-// and the instructor's lines so far, as the game runs it (in mode 13, which
-// narrates but doesn't grade).
+// and the instructor's lines so far, as a lesson analyzer follows it (the
+// game's, as the game runs it in mode 13, narrates but doesn't grade).
 void ViewerPanel::lessonDemo(Viewer &v) {
-  const Replay &r = *v.replay;
+  Replay &r = *v.replay;
   if (r.lesson < 0) return;
   const LessonLibrary *lessons = nullptr;
   const StringLibrary *text = nullptr;
@@ -1340,12 +1340,28 @@ void ViewerPanel::lessonDemo(Viewer &v) {
   ImGui::SetItemTooltip("Say the instructor's lines as the replay reaches\n"
                         "them, one after another (in the Instructor tab's\n"
                         "language).");
+  ImGui::SetNextItemWidth(200);
+  if (ImGui::BeginCombo("analyzer", v.analyzer.c_str())) {
+    for (const auto &info : v.analyzers.analyzers())
+      if (ImGui::Selectable(info.name.c_str(), info.id == v.analyzer)) {
+        v.analyzer = info.id;
+        v.analyzeLesson(r);
+      } else if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", info.description.c_str());
+      }
+    ImGui::EndCombo();
+  }
 
-  const auto &events = r.lessonTimeline.events;
+  // The script's steps and the lines said, in time order.
+  using Kind = fuinstructor::LessonEvent::Kind;
+  using Status = fuinstructor::LessonProgress::Status;
+  std::vector<const fuinstructor::LessonEvent *> events, said;
+  for (const auto &e : r.lessonEvents)
+    if (e.kind == Kind::Step) events.push_back(&e);
   if (events.empty()) return;
   size_t now = 0;
-  while (now + 1 < events.size() && events[now + 1].time <= r.time) ++now;
-  const int step = events[now].step;
+  while (now + 1 < events.size() && events[now + 1]->time <= r.time) ++now;
+  const int step = events[now]->step;
   const bool last = now + 1 == events.size();
   if (step < int(ls.segments.size())) {
     const LessonSegment &g = ls.segments[step];
@@ -1354,25 +1370,23 @@ void ViewerPanel::lessonDemo(Viewer &v) {
     if (g.type == 10 || g.type == 13)
       ImGui::SameLine(), ImGui::TextDisabled("checkpoint %d", g.param);
   }
-  if (last && r.lessonTimeline.stoppedAt >= 0)
+  if (last && r.lessonEnd.status == Status::Unsupported &&
+      r.lessonEnd.step < int(ls.segments.size()))
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "it stops here: type %d isn't followed yet",
-                       ls.segments[r.lessonTimeline.stoppedAt].type);
-  else if (last && r.lessonTimeline.ended)
+                       ls.segments[r.lessonEnd.step].type);
+  else if (last && r.lessonEnd.status == Status::Ended)
     ImGui::TextDisabled("the debrief: the game doesn't grade its demos");
-  if (events[now].guessed)
+  if (events[now]->guessed)
     ImGui::TextDisabled("(the last step ended by a guessed rule)");
 
   // The lines so far, the latest last; click to hear one again.
-  std::vector<const LessonEvent *> said;
-  for (size_t i = 0; i <= now; ++i)
-    if (events[i].line >= 0) said.push_back(&events[i]);
+  for (const auto &e : r.lessonEvents)
+    if (e.kind == Kind::Say && e.time <= r.time) said.push_back(&e);
   const size_t first = said.size() > 4 ? said.size() - 4 : 0;
   for (size_t i = first; i < said.size(); ++i) {
-    const LessonEvent &e = *said[i];
-    const auto s =
-        script ? script->say(r.lesson, e.line, InstructorScript::kSayRuns - 1)
-               : std::nullopt;
+    const auto &e = *said[i];
+    const auto s = script ? script->say(r.lesson, e.line, e.run) : std::nullopt;
     std::string line = s && text ? text->get(s->text.table, s->text.line) : "";
     if (line.empty()) line = "(no text)";
     char label[48];
@@ -1391,7 +1405,7 @@ void ViewerPanel::lessonDemo(Viewer &v) {
 
   if (ImGui::TreeNode("the steps' times")) {
     for (size_t i = 0; i < events.size(); ++i) {
-      const LessonEvent &e = events[i];
+      const auto &e = *events[i];
       const int t =
           e.step < int(ls.segments.size()) ? ls.segments[e.step].type : -1;
       ImGui::TextColored(i == now ? ImVec4(1.f, 0.85f, 0.4f, 1.f)

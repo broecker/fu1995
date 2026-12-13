@@ -6,7 +6,7 @@ add_test(NAME fuview_core COMMAND fuview_core_tests)
 # Model, bitmap and scenery decoders on synthetic data. Set FU_DATA (game folder or CD image)
 # in the environment to also decode the real game files.
 add_executable(fuview_format_tests test_formats.cpp)
-target_link_libraries(fuview_format_tests PRIVATE fuview_core)
+target_link_libraries(fuview_format_tests PRIVATE fuview_core fuview_instructor)
 target_compile_options(fuview_format_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_formats COMMAND fuview_format_tests)
 
@@ -22,6 +22,13 @@ add_executable(fuview_engine_tests test_engine.cpp)
 target_link_libraries(fuview_engine_tests PRIVATE fuview_engine)
 target_compile_options(fuview_engine_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_engine COMMAND fuview_engine_tests)
+
+# The lesson analyzers on made-up lessons and flights: the registry, following a
+# demo and a student, the maneuver's progress.
+add_executable(fuview_instructor_tests test_instructor.cpp)
+target_link_libraries(fuview_instructor_tests PRIVATE fuview_instructor)
+target_compile_options(fuview_instructor_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_instructor COMMAND fuview_instructor_tests)
 
 if(FUVIEW_WITH_FIXES)
     add_executable(fuview_fixes_tests test_fixes.cpp)

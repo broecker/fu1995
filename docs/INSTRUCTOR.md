@@ -1,0 +1,114 @@
+# The flight instructor's analysis
+
+In a lesson, Flight Unlimited's instructor watches the student fly a maneuver: it
+follows the lesson's script step by step (level, dive for speed, the pull, each
+quarter of the loop, ...), says lines and shows hints on the panel as it goes, records
+penalties, and grades the maneuver at the debrief. This is about doing the same here,
+in two ways behind one interface, as with the flight engines: the game's own judgement,
+carried over from `FLIGHT.EXE`, and homegrown ones that may do better.
+
+What the game's data and code hold is in [FORMATS.md](FORMATS.md), "Lesson scripts";
+this document is about the interface and the plan.
+
+## The interface
+
+`src/instructor` (`fuview_instructor`, namespace `fuinstructor`; on top of
+`fuview_core` and `fuview_engine`):
+
+| file | what |
+|---|---|
+| `LessonAnalyzer.h` | the interface; `LessonSetup`, `LessonEvent`, `LessonProgress`; `analyzeRecording()` |
+| `AnalyzerRegistry.h` | analyzers by id |
+| `Fu1995Analyzer.h` | `fu1995`: the game's lesson code, as far as it is decoded |
+| `tests/test_instructor.cpp` | unit tests, on made-up lessons and flights |
+
+An analyzer is a black box like a flight engine, but it only watches:
+
+    analyzer.reset(setup);                // a lesson, flown by whom
+    every step:
+      analyzer.update(state, controls);   // fuengine::AircraftState, Controls
+      analyzer.events();                  // what happened in this update
+      analyzer.progress();                // where it is now
+    at the debrief: analyzer.grade();     // fuview::LessonGrade, if it grades
+
+- **The setup** names the lesson and its script, the aircraft, who flies (the
+  *instructor*, for a demonstration: the game narrates and drives the panel but grades
+  nothing; or the *student*, with one of two runs of lines picked by past scores), the
+  area's highest ground (the lesson's altitude is measured from it) and the lesson's
+  demo recording, for analyzers that compare a flight with it.
+- **Events**: the script moved on to a step; the instructor says a line (of a run);
+  the panel shows an item in a slot (phase, stick, rudder, airspeed, throttle); a
+  penalty against a step; the maneuver aborted; the debrief. Events can carry text,
+  for homegrown analyzers whose words aren't the game's, and say when they rest on a
+  guessed rule.
+- **Progress**: waiting, running, ended, aborted or unsupported (at a step the analyzer
+  can't follow); the step; how far along the scored part of the maneuver, 0 to 1 (from
+  the script's "begin" to its debrief; an analyzer that knows better refines it between
+  steps); the panel as it is now.
+- `analyzeRecording()` runs an analyzer over a recorded flight (a demo, or a student's
+  attempt), stepping at the analyzer's rate (the game's lesson code runs at 20 Hz)
+  between the samples, as the game does on a replay.
+
+Because an analyzer only watches, several can follow one flight side by side: the
+game's and a homegrown one, to compare. Switching is a matter of whose output is
+shown. The lesson around the maneuver (the briefing, the instructor taking the controls
+for the demo and handing them back) is the program's: it resets an analyzer for the
+instructor while the demo replays, and for the student when the student flies.
+
+The viewer follows a demo with the analyzer picked in its lesson panel; the game's
+demo step times, checked against DOSBox, are in `tests/test_formats.cpp` (with the game
+files).
+
+## `fu1995`: the game's analyzer
+
+`Fu1995Analyzer` is the interpreter at `0x545E0` and its checks as far as they are
+decoded: the step conditions of level flight, 45° lines, loops, rolls and hammerheads
+(checked against the game's step changes in five demos; 15 of the 35 demos run to their
+debrief), the climb and dive, the lines said. It replaced `fuview::followLesson` and
+gives the same results to the bit (checked on 4,000 random scripts over random flights,
+every followed step type passed hundreds of times).
+
+Not in yet, and what the student's side needs:
+
+1. **The checks' penalties.** How the debrief adds them up is known and checked
+   (`fuview::gradeLesson`); how each check computes them is not. Until it is,
+   `fu1995` doesn't grade (`AnalyzerInfo::grades` is false).
+2. **The panel's hints**: which condition puts "push forward more", "pull back more"
+   and the others in which slot. The slots and some of their items are known.
+3. **The steps it can't follow yet**: spins (32–36), snaps (30, 31), point rolls (12),
+   the tail slide (20), turns (27–29), the vertical roll (37, 38) and the rolling turn
+   (39, 40); the pivot, vertical lines and holds are guessed.
+4. **The aborts** (one reason known: more than 60° off a reference) and the extra
+   penalty at the manager's `+0xC1F`.
+5. **The student's climb**: whether "100 m and the lesson's altitude" is the sum (as
+   guessed now) or the larger of the two.
+
+## Plan
+
+**Run the game's lesson code on a dump.** The flight model was ported to the bit by
+running `FLIGHT.EXE`'s own routines natively on a DOSBox memory dump
+(`research/oracle`): states in, results out, compared with the port step by step. The
+lesson code is a smaller version of the same problem. With a dump taken while the
+student flies a lesson, the oracle can set the aircraft's state, call the interpreter
+(`0x545E0`) once per frame and read back the step, the panel slots and the three
+penalty tables (`+0x1823`, `+0x1923`, `+0x1A23`). That turns each check into a function
+to probe with chosen states, rather than something to infer from a few dumps, and gives
+a reference for the port that needs no game run. Its calls into the sound and the panel
+drawing are hooked out, as `bind.h` does for the flight model.
+
+What it needs: a dump that starts at linear 0 (like dumps A and B), taken in a lesson
+while the student flies (the manager's mode 3), ideally the loop lesson at its
+"fly level" step before the pull. Other lessons' scripts are loaded with it (the
+loader copies all 35), so one dump may serve them all; a spin or snap lesson's dump is
+the fallback if their checks keep state the loop's doesn't set up.
+
+**Collect graded flights.** Recordings of lesson attempts with the game's score and
+debrief line (or a dump at the debrief) are to the analyzers what the recorded tracks
+are to the flight engines: `analyzeRecording()` on each, the grade against the game's.
+
+**A homegrown analyzer.** The lesson's demo is the reference: align the student's
+flight with it by attitude and flight path (time-warped, so the speed may differ), which
+gives a continuous position along the maneuver; the deviations from the demo at that
+position (bank, pitch, heading, speed, g) give penalties; their sign and the stick give
+hints in plain words. It needs no decoding, works for every maneuver with a demo, and can
+be compared with `fu1995` on the same flights.

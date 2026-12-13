@@ -13,16 +13,17 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fuinstructor/AnalyzerRegistry.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuSmoke.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/Mesh.h"
 #include "fuview/MeshIO.h"
-#include "fuview/FuSmoke.h"
 
 namespace fuview {
 
@@ -121,9 +122,11 @@ struct Replay {
   std::vector<float> hoopTimes; // when the ghost passes each hoop (s)
   Palette palette{};            // the area's: hoop colours
   // A lesson's demonstration (DEMO.nn is lesson nn's): its script followed
-  // along the recording, for the instructor's lines and the steps.
+  // along the recording by a lesson analyzer (Viewer::analyzer), for the
+  // instructor's lines and the steps, and where the analyzer stopped.
   int lesson = -1;
-  LessonTimeline lessonTimeline;
+  std::vector<fuinstructor::LessonEvent> lessonEvents;
+  fuinstructor::LessonProgress lessonEnd;
   bool showHoops = true;
   int nextHoop = 0; // the first hoop not yet passed (hoops.size(): done)
   // What the hoops were last built with: highlight, area, shown.
@@ -190,8 +193,14 @@ struct Viewer {
 
   SmokeSystem smoke;
 
+  // The lesson analyzers, and the one that follows a demo's script.
+  fuinstructor::AnalyzerRegistry analyzers;
+  std::string analyzer = "fu1995";
+
   explicit Viewer(Args a)
-      : args(std::move(a)), renderer(settings.width, settings.height) {}
+      : args(std::move(a)), renderer(settings.width, settings.height) {
+    fuinstructor::registerBuiltinAnalyzers(analyzers);
+  }
 
   const SceneItem &item() const { return items[current]; }
 
@@ -297,6 +306,8 @@ struct Viewer {
   // Replays a recording from the catalog: opens its area and puts the
   // aircraft there (Viewer.cpp). Throws if there is no such recording.
   void startReplay(const std::string &name, float startTime = -1);
+  // Follows the replayed demo's lesson with `analyzer` (again).
+  void analyzeLesson(Replay &r);
   void stopReplay();
   // The engine's two loops and the wind, playing while a replay runs on
   // screen (and there is a sound device). The glider has only the wind.

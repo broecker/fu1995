@@ -31,6 +31,7 @@ include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/core)
 add_subdirectory(src/engine)
+add_subdirectory(src/instructor)
 if(FUVIEW_WITH_FIXES)
     add_subdirectory(src/fixes)
 endif()

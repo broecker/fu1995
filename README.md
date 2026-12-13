@@ -56,6 +56,11 @@ Status:
     harness that scores a model against the game's recordings. The game's own flight
     model isn't decoded yet; until it is, a textbook model flies (spins and
     hammerheads included). See [Flight engines](#flight-engines).
+  - **Lesson analyzers** (`src/instructor`): the flight instructor's judgement of a
+    maneuver (where the pilot is along it, what the instructor says and shows, the
+    grade) behind one interface, so the game's own can be replaced by homegrown ones.
+    The game's follows its demos so far; it doesn't grade yet. See
+    [docs/INSTRUCTOR.md](docs/INSTRUCTOR.md).
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
   height step of 3·s m with s from each area's header (3–6 m). Found in FLIGHT.EXE and
   confirmed by the recordings; see `docs/FORMATS.md`.

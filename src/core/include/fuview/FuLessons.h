@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "fuview/FuRecording.h"
 #include "fuview/ResFile.h"
 
 namespace fuview {
@@ -102,44 +101,9 @@ LessonGrade gradeLesson(const LessonScript &lesson,
                         std::span<const double> penalties, int extra,
                         double altitude, double heading);
 
-// A lesson's script followed along a recording, the way the game runs it
-// while the instructor flies the demonstration (mode 13: it narrates and
-// drives the panel, but grades nothing). It steps at 20 Hz between the
-// samples, as the game does, and each step waits for its condition, checked
-// against DOSBox dumps at the step changes of five demos (the loop, slow
-// roll, hammerhead, half Cuban; DEMO.06, 09, 24, 19):
-// - fly level: the flight path and the wings within 7 whole degrees, held
-//   for `value` s (from the code); a 45-degree line (24): the path within 7
-//   of `param` and the wings level (option 1: inverted), held;
-// - loops: the pull (9) once 16 degrees round from where it began, then
-//   checkpoint k (10) past 45 k + 29, by the angle round the loop
-//   (atan2(nose up, top up), the lesson object's +0x12);
-// - rolls: the start (11, 25) after 27 degrees, checkpoint k (13, 26) past
-//   45 k + 38.5 (from 180 if it started inverted);
-// - hammerheads: up the line until the speed is down to `param` m/s (22),
-//   then down to `param` mph after the pivot (23);
-// - climb passes at once (the game lifts the airplane first), dive for
-//   speed waits for `param` mph, say doesn't wait for the speech;
-// - guessed: the pivot (21: the path within 15 of straight down), the
-//   vertical lines (16, 17: the path past 66 degrees, held) and the holds
-//   (14, 15: `value` s).
-// Any other type (spins, snaps, point rolls, ...) stops it there.
-struct LessonEvent {
-  float time = 0; // in the recording
-  int step = 0;   // reached
-  // For a Say step, its line (in the demonstration's run); -1 otherwise.
-  int line = -1;
-  bool guessed = false; // the step before it ended by a guessed rule
-};
-
-struct LessonTimeline {
-  std::vector<LessonEvent> events; // in time order
-  int stoppedAt = -1;              // a step whose type isn't followed, or -1
-  bool ended = false;              // it reached the debrief
-};
-
-LessonTimeline followLesson(const LessonScript &lesson,
-                            std::span<const RecordingSample> samples);
+// A lesson followed along a flight (where the pilot is in it, what the
+// instructor says, the grade) is a lesson analyzer's job: fuinstructor
+// (src/instructor), whose "fu1995" analyzer is the game's own lesson code.
 
 // A short description of a segment type, e.g. "say a line" or, for the
 // checks, "check (loops)".
