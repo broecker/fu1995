@@ -29,6 +29,7 @@ option(FUVIEW_WITH_FIXES "Build the fixes for bugs in the game's data (src/fixes
 
 include(cmake/Dependencies.cmake)
 
+add_subdirectory(src/fixed)
 add_subdirectory(src/core)
 add_subdirectory(src/engine)
 if(FUVIEW_WITH_FIXES)

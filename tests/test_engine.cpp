@@ -17,7 +17,6 @@
 
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
-#include "fuengine/Fixed.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/Head.h"
 #include "fuengine/Input.h"
@@ -26,6 +25,7 @@
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
 #include "fuengine/Validation.h"
+#include "fufixed/Fixed16.h"
 
 namespace fuengine {
 namespace {
@@ -1109,72 +1109,6 @@ void testThread() {
   CHECK(sound(other.state()) && sound(sim.state()));
 } // both threads stop here
 
-// One formula for any number type, as the port will be written.
-template <Scalar S> S fallen(S gravity, S seconds) {
-  return scalar<S>(0.5) * gravity * seconds * seconds;
-}
-template <Scalar S> S hypotenuse(S a, S b) { return scalarSqrt(a * a + b * b); }
-
-void testFixed() {
-  using F = Fixed16;
-  // Bits and values.
-  CHECK(F::fromRaw(0x9CCCC).value() > 9.7999 &&
-        F::fromRaw(0x9CCCC).value() < 9.8);
-  CHECK(F::from(1.0).raw() == 0x10000 && F::from(-0.5).raw() == -0x8000);
-  CHECK(F::from(9.8).raw() == 0x9CCCD); // nearest; the game's is one less
-  CHECK(F::from(1e9).raw() == INT32_MAX && F::from(-1e9).raw() == INT32_MIN);
-  CHECK(F::from(std::nan("")).raw() == INT32_MIN);
-  CHECK(F().raw() == 0);
-
-  // Multiply as imul / shrd 16: the product shifted down, so towards minus
-  // infinity. 3.28 (0x347AE) times 100 m is the game's 328 ft.
-  CHECK((F::fromRaw(0x347AE) * F::from(100)).raw() == 0x347AE * 100);
-  CHECK((F::fromRaw(1) * F::fromRaw(1)).raw() == 0);
-  CHECK((F::fromRaw(-1) * F::fromRaw(1)).raw() == -1); // not 0
-  CHECK((F::from(-1.5) * F::from(2)).raw() == F::from(-3).raw());
-  CHECK((F::from(181) * F::from(181)).raw() == F::from(32761).raw());
-  // Divide as idiv: towards zero.
-  CHECK((F::from(1) / F::from(3)).raw() == 0x5555);
-  CHECK((F::from(-1) / F::from(3)).raw() == -0x5555);
-  CHECK((F::from(7) / F::from(2)).raw() == F::from(3.5).raw());
-  // Where the CPU would fault: saturated.
-  CHECK((F::from(1) / F()).raw() == INT32_MAX);
-  CHECK((F::from(-1) / F()).raw() == INT32_MIN);
-  CHECK((F::from(30000) / F::fromRaw(1)).raw() == INT32_MAX);
-  // Add and subtract wrap, as 32-bit registers do.
-  CHECK((F::fromRaw(INT32_MAX) + F::fromRaw(1)).raw() == INT32_MIN);
-  CHECK((F::fromRaw(INT32_MIN) - F::fromRaw(1)).raw() == INT32_MAX);
-  CHECK((-F::from(2.5)).raw() == F::from(-2.5).raw());
-  F acc = F::from(1);
-  acc += F::from(2);
-  acc *= F::from(3);
-  acc -= F::from(1);
-  acc /= F::from(4);
-  CHECK(acc == F::from(2) && acc < F::from(2.5) && acc >= F::from(2));
-  // Square root, rounded down.
-  CHECK(fixedSqrt(F::from(4)).raw() == F::from(2).raw());
-  CHECK(fixedSqrt(F::from(2)).raw() == 92681); // 1.41421 * 65536
-  CHECK(fixedSqrt(F::fromRaw(INT32_MAX)).raw() == 11863283);
-  CHECK(fixedSqrt(F::from(-1)).raw() == 0 && fixedSqrt(F()).raw() == 0);
-
-  // The same template in the game's arithmetic and in floats: close, and
-  // different in the last bits, which is the point of having both.
-  const F g = scalarFromRaw<F>(0x9CCCC);
-  const float gf = scalarFromRaw<float>(0x9CCCC);
-  CHECK_NEAR(gf, 9.8, 1e-4);
-  const double fixed = scalarValue(fallen(g, scalar<F>(2.5)));
-  const double floating = scalarValue(fallen(gf, scalar<float>(2.5)));
-  CHECK_NEAR(fixed, 30.625, 1e-3);
-  CHECK_NEAR(floating, 30.625, 1e-3);
-  CHECK(fixed != floating);
-  CHECK_NEAR(scalarValue(hypotenuse(scalar<F>(3), scalar<F>(4))), 5.0, 1e-4);
-  CHECK(hypotenuse(3.f, 4.f) == 5.f);
-  CHECK(hypotenuse(3.0, 4.0) == 5.0); // doubles too
-  static_assert(Scalar<Fixed16> && Scalar<float> && Scalar<double>);
-  static_assert(Fixed16::fromRaw(0x18000) * Fixed16::fromRaw(0x20000) ==
-                Fixed16::fromRaw(0x30000));
-}
-
 // The trim holds the elevator off centre: it adds to the stick within the
 // stick's travel, the surfaces show it, and each engine flies it.
 void testTrim() {
@@ -1239,27 +1173,10 @@ void testHead() {
   CHECK(pull.load > 2 * g && pull.head.z < -0.02f);
 }
 
-// The port of the game's flight model, without the game's parameters: its
-// fix maths, and the integrator on a body with no air (a fall under g).
+// The port of the game's flight model, without the game's parameters: the
+// integrator on a body with no air (a fall under g).
 void testFu1995() {
-  namespace lg = fuengine::fu1995::lg;
-  using fuengine::Fixed16;
-  // Square root: Newton's method rounded up, 8 fractional bits.
-  CHECK(lg::isqrt(0) == 0 && lg::isqrt(1) == 1 && lg::isqrt(4) == 2);
-  // As the game: 65537 gives 256, 0x3FFFF gives 0x200 (checked against it).
-  CHECK(lg::isqrt(65536) == 256 && lg::isqrt(65537) == 256);
-  CHECK(lg::isqrt(0x3FFFF) == 0x200);
-  CHECK(lg::isqrt(0x80000000u) == 0);
-  CHECK(lg::sqrtRaw(0x40000) == 0x20000); // sqrt(4) = 2
-  // Sine and cosine of a quarter turn; arcsine and atan2 as angles.
-  int32_t s = 0, c = 0;
-  lg::sinCosRaw(0x4000, s, c);
-  CHECK(s == 0x10000 && c == 0);
-  CHECK(lg::asinAngle(0x10000) == 0x4000 && lg::asinAngle(0) == 0);
-  CHECK(lg::atan2Angle(0x10000, 0) == 0x4000);
-  CHECK(lg::atan2Angle(0, -0x10000) == 0x8000);
-  CHECK(std::abs(lg::atan2Angle(0x10000, 0x10000) - 0x2000) <= 2);
-
+  using fufixed::Fixed16;
   // A body with no air falls with g, keeps its attitude and its speed in
   // x, and its quaternion stays unit length.
   using M = fuengine::fu1995::Model<Fixed16>;
@@ -1307,7 +1224,6 @@ int main() {
   testReplay();
   testValidation();
   testThread();
-  testFixed();
   testFu1995();
   testHead();
   testTrim();

@@ -115,7 +115,8 @@ The six-element vector routines at 0xC3530–0xC42D8 accumulate sums of products
 in 64 bits and shift once. The fix library (`0x934E5` integer square root by
 Newton's method on 16-bit divisions, `0x940F4` asin by table, `0x94194` atan2,
 `0x93F70` sin/cos by table) uses tables that follow formulas, so the port
-computes them.
+computes them. It is a library of its own (`src/fixed`, `fufixed/FixMath.h`), with the
+number type, for any code ported from the game.
 
 ## The propeller (`0x742FC`)
 

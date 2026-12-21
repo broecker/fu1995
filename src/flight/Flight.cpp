@@ -332,7 +332,7 @@ void Flight::load() {
     // Say why the game's model will not fly, if it will not.
     std::string error;
     auto params =
-        std::make_unique<fuengine::fu1995::Parameters<fuengine::Fixed16>>();
+        std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
     if (!fuengine::Fu1995Engine::loadParameters(
             fuengine::Fu1995Engine::parametersFile(), aircraft, *params,
             &error))
