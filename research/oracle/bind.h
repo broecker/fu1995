@@ -121,6 +121,21 @@ template <size_t N> void readArray(std::array<S, N> &a, uint32_t address) {
   for (size_t i = 0; i < N; ++i) a[i] = fx(address + 4 * uint32_t(i));
 }
 
+// The port's state into the game's memory, as the game's frame would leave
+// it: the body, what the derivative read, everything the aerodynamics keep,
+// the throttle and the crash.
+inline void writeState(const M &m) {
+  writeBody(m.body);
+  for (int j = 0; j < 12; ++j) {
+    put(kEval + 12 * j, m.eval.x[j]);
+    put(kEval + 12 * j + 4, m.eval.v[j]);
+  }
+  for (auto &b : aeroBindings(const_cast<M &>(m)))
+    for (int i = 0; i < b.count; ++i) put(b.address + 4 * i, b.p[i]);
+  put(0x18A194, m.throttle);
+  i32(0x1AF108) = m.crashed;
+}
+
 inline void fromMemory(M &m) {
   readBody(m.body);
   for (int j = 0; j < 12; ++j) {
