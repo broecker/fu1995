@@ -22,6 +22,10 @@ static void setInputs(int pitch, int roll, int yaw, int lever) {
 
 int main(int argc, char **argv) {
   oracle::load(argv[1]);
+  // The frame can start a sound (0x37A74 calls 0x1D704), which reads its
+  // data from disk with DOS calls: out. (A crash goes on to read more from
+  // disk and stops the oracle.)
+  oracle::stub(0x1D704);
   const int frames = std::atoi(argv[3]);
   const int pitch = std::atoi(argv[4]), roll = std::atoi(argv[5]),
             yaw = std::atoi(argv[6]), lever = std::atoi(argv[7]);
@@ -42,6 +46,8 @@ int main(int argc, char **argv) {
       break;
     }
   }
+  // Divide errors the game's handler saturated (see oracle.h).
+  const unsigned long long divides = oracle::divideFixes();
   oracle::reset();
   setInputs(pitch, roll, yaw, lever);
   auto m = std::make_unique<M>();
@@ -87,7 +93,8 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
-  std::printf(
-      "%zu frames identical (stick %d %d %d, lever %d); parameters %s\n",
-      want.size(), pitch, roll, yaw, lever, differ ? "DIFFER" : "as in memory");
+  std::printf("%zu frames identical (stick %d %d %d, lever %d); parameters %s; "
+              "%llu divide errors\n",
+              want.size(), pitch, roll, yaw, lever,
+              differ ? "DIFFER" : "as in memory", divides);
 }
