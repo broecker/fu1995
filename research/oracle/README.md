@@ -33,7 +33,8 @@ Dumps A and B in `research/` start at 0.
 | `mathtest DUMP [N]` | the fix maths (square root, asin, atan2, sin/cos) on random arguments |
 | `aerotest DUMP` | one call of the aerodynamics (`0x6F5A0`): every global the port keeps |
 | `steptest DUMP [STEPS]` | the integrator step (`0x7CCFC`) with everything below it, step by step |
-| `lessontest DUMP FRAMES [PITCH ROLL YAW LEVER]` | the lesson code flown by the game: each frame the aircraft step (`0x60724`), the sample the lesson reads (`0x11FE8`) and the manager's frame (`0x4DA98`); prints the step, the panel and the penalties as they change. From a dump taken while the student flies a lesson |
+| `gradetest DUMP [TRIALS]` | the debrief's grade (`0x4F2A8`, `0x4F09C`, `0x4F750`) against `fuview::gradeLesson`, on random penalties, exits and extra points off, for every lesson |
+| `lessontest DUMP FRAMES [PITCH ROLL YAW LEVER]` | the lesson code flown by the game: each frame the aircraft step (`0x60724`), the sample the lesson reads (`0x11FE8`) and the manager's frame (`0x4DA98`); prints the step, the panel and the penalties as they change, then each step's penalties and the grade. `--pilot` flies by the steps' types, `--from-step N` rewinds the lesson first. From a dump taken while the student flies a lesson |
 
 Divide errors are handled as the game's own handler does (saturated and skipped), so the
 flight model flies at full throttle; sound (`0x1D704`, which reads from disk) is stubbed.

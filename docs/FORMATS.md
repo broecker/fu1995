@@ -872,12 +872,18 @@ three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` a
 3. The exit, against the entry (`0x58368` compares the altitude with the lesson
    object's `+0x1e` and takes the heading from `+0x16`; the differences land at
    `+0x1b4b`, degrees, positive left, and `+0x1b5b`, metres):
-   100 − 2 · min(|heading|, 25) − min(|altitude|, 250) / 5. Debrief type 45 (`0x530e0`
+   100 − 2 · min(|heading|, 25) − min(|altitude|, 250) / 5, the altitude in whole metres
+   divided as an integer (46 m costs 9 points, not 9.2). Debrief type 45 (`0x530e0`
    → `0x4f09c`; the split-S, for one) judges the heading alone, 100 − 4 · min(|heading|,
    25), and leaves the altitude unset (−9999); there the exit's debrief can only be the
    heading's.
 4. The score (`+0x1b4f`): ¾ of the maneuver + ¼ of the exit, rounded down; shown divided
    by 10 ("Score 4.0", `0x25d` #2).
+
+   All of it in 16.16 (`imul`/`shrd` products, `idiv` quotients truncated toward zero),
+   which `gradeLesson` follows: on 62,000 random grades the game's routines
+   (`research/oracle/gradetest`) and the port agree on every score, debrief and penalty.
+   With exact arithmetic instead, 9% of the scores came out one lower.
 5. The debrief (`+0x1b53`): the score item that lost the most (the later of equals; its
    share at `+0x1b57`), whose line is `0x258` from the lesson's first (the table at
    `0x139734`) + the item. If the exit lost more than the maneuver (25 − ¼ exit >

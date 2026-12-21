@@ -107,9 +107,23 @@ through the pull and the checkpoints, the panel says "looping...", and penalties
 where the loop stalls. Next: probe each check with chosen flights to decode its
 penalties and hints, and port them into `fu1995`.
 
-The debrief's grade (`gradeLesson`) matches seven loops flown in DOSBox, among them four
-from 2026-12-20 (scores 3.6, 6.6, 6.4 and 5.8); the game shows the altitude as metres ×
-3.28, truncated.
+**A whole lesson, judged and graded by the game.** `lessontest --pilot` flies the lesson
+by the script's step types (climb, dive for speed, level, a steady pull through the loop,
+level again) and `--from-step N` rewinds the lesson to an earlier step. From the loop's
+level dump rewound to the dive, the game's own code took the flight through every
+checkpoint to the debrief and graded it: score 71, debrief item 4, 46 m low, 1° left.
+Disk access is stubbed where the lesson reaches it: sound (`0x1D704`), the instructor's
+clips (`0x1C0E4`), resources (`0x407D0`, a placeholder string: the debrief formats
+coaching lines from `0x25C` with it) and the abort's screen (the manager's method
+`0x4D8DC`, mode 7). A too-hard pull ends in an abort the game's way: reason 7, more than
+60° off the reference.
+
+**The grade, to the bit.** That flight exposed a difference: `gradeLesson` said 70. The
+game computes in 16.16 and divides the altitude by 5 as an integer; `gradeLesson` now
+does the same, and `research/oracle/gradetest` checks it against the game's routines on
+random penalties for all 35 lessons: 62,000 grades, all four debrief types, no
+difference. It also matches the seven loops flown in DOSBox (four from 2026-12-20:
+scores 3.6, 6.6, 6.4 and 5.8). The game shows the altitude as metres × 3.28, truncated.
 
 ## Plan
 

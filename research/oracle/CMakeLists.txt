@@ -31,6 +31,8 @@ include_directories(${ROOT}/src/engine/include ${ROOT}/src/core/include
 foreach(tool mathtest aerotest steptest trace fu1995_params lessontest)
   add_executable(${tool} ${tool}.cpp oracle.cpp)
 endforeach()
+add_executable(gradetest gradetest.cpp oracle.cpp)
+target_link_libraries(gradetest ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(frametest frametest.cpp oracle.cpp)
 target_link_libraries(frametest ${FUVIEW_BUILD}/lib/libfuview_engine.a
                       ${FUVIEW_BUILD}/lib/libfuview_core.a)
