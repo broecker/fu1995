@@ -33,7 +33,7 @@ add_test(NAME fuview_engine COMMAND fuview_engine_tests)
 # The lesson analyzers on made-up lessons and flights: the registry, following a
 # demo and a student, the maneuver's progress.
 add_executable(fuview_instructor_tests test_instructor.cpp)
-target_link_libraries(fuview_instructor_tests PRIVATE fuview_instructor)
+target_link_libraries(fuview_instructor_tests PRIVATE fuview_instructor fuview_fixed)
 target_compile_options(fuview_instructor_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_instructor COMMAND fuview_instructor_tests)
 

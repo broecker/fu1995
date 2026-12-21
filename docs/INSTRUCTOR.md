@@ -71,15 +71,20 @@ every followed step type passed hundreds of times).
 Not in yet, and what the student's side needs:
 
 1. **The checks' penalties.** How the debrief adds them up is known and checked
-   (`fuview::gradeLesson`); how each check computes them is not. Until it is,
-   `fu1995` doesn't grade (`AnalyzerInfo::grades` is false).
+   (`fuview::gradeLesson`), and so is how a step's penalties are made (the mean of
+   its errors). The loop's checks and the level test are ported to the bit
+   (`Fu1995Checks.h`, below); the other maneuvers' checks, the climb and the dive are
+   not, and `fu1995` doesn't use the ported ones yet: it doesn't grade
+   (`AnalyzerInfo::grades` is false).
 2. **The panel's hints**: which condition puts "push forward more", "pull back more"
-   and the others in which slot. The slots and some of their items are known.
+   and the others in which slot. The slots and some of their items are known; the
+   errors are in the slots' values.
 3. **The steps it can't follow yet**: spins (32–36), snaps (30, 31), point rolls (12),
    the tail slide (20), turns (27–29), the vertical roll (37, 38) and the rolling turn
    (39, 40); the pivot, vertical lines and holds are guessed.
-4. **The aborts** (one reason known: more than 60° off a reference) and the extra
-   penalty at the manager's `+0xC1F`.
+4. **The aborts** (known: 3, out of the loop's plane; 7, a skipped checkpoint, or
+   more than 60° off a reference in other maneuvers) and the extra penalty at the
+   manager's `+0xC1F`.
 5. **The student's climb**: whether "100 m and the lesson's altitude" is the sum (as
    guessed now) or the larger of the two.
 
@@ -115,8 +120,8 @@ checkpoint to the debrief and graded it: score 71, debrief item 4, 46 m low, 1°
 Disk access is stubbed where the lesson reaches it: sound (`0x1D704`), the instructor's
 clips (`0x1C0E4`), resources (`0x407D0`, a placeholder string: the debrief formats
 coaching lines from `0x25C` with it) and the abort's screen (the manager's method
-`0x4D8DC`, mode 7). A too-hard pull ends in an abort the game's way: reason 7, more than
-60° off the reference.
+`0x4D8DC`, mode 7). A too-hard pull ends in an abort the game's way: reason 7, the loop
+past the next checkpoint before this one counted.
 
 **The grade, to the bit.** That flight exposed a difference: `gradeLesson` said 70. The
 game computes in 16.16 and divides the altitude by 5 as an integer; `gradeLesson` now
@@ -125,6 +130,27 @@ game's divide-error handler makes them), and `research/oracle/gradetest` checks 
 against the game's routines on random penalties for all 35 lessons: over 137,000
 grades, all four debrief types, no difference. It also matches the seven loops flown in DOSBox (four from 2026-12-20:
 scores 3.6, 6.6, 6.4 and 5.8). The game shows the altitude as metres × 3.28, truncated.
+
+**The loop's checks, to the bit.** With `lessontest --engine` the port of the flight
+model flies the game's lesson code: its state goes into the game's memory each frame,
+and every frame, panel and penalty matches the game's own flight model on all four
+dumps. Reading the code behind the loop lesson's steps (FORMATS.md, "What the checks
+measure") gave how a step is scored: each check writes signed errors into panel slots
+1–3, and every frame the manager adds |error| to the step's running mean, errors of 3
+or less as 0. The loop's checkpoints judge roundness (the normal acceleration against
+what a circle of the curvature flown a radian into the loop needs at this speed, times
+3) and staying in the plane (the bank near level, the up axis's bearing near vertical);
+fly level judges the climb, split by the bank, and the bank.
+
+`fuinstructor/Fu1995Checks.h` ports them on the game's own numbers: the tracking, the
+level test, the plane check, the start of the pull and the checkpoints, and the
+penalties. `research/oracle/checktest` flies lessons with the probe pilot set
+differently each run (pull, aileron and rudder in the loop, level flight held off
+level, a third of the runs rough enough to abort) and compares everything the port
+computes with the game, frame by frame: 1,200 flights on the four dumps, about 970,000
+frames, identical, aborts and their reasons included. The exceptions are 37 frames with
+the nose within about a degree of vertical, where the game's arcsine reads past its
+tables into its own code; `fufixed::lg::atan2InTables` says which.
 
 ## Plan
 

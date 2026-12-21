@@ -735,9 +735,10 @@ lesson and segment at (lesson · 64 + segment) · 4, or per lesson:
 | `0x28e` | lesson | the altitude to climb to, in metres above the area's highest ground: 500, 100 (level game), 700, 1,000, 1,500 (spins) |
 | `0x28f` | lesson | the last segment's index: the lesson ends when it steps past it |
 
-The loader at FLIGHT.EXE `0x55a40` copies them into the lesson object (types at +0x9f,
-options at +0x95f, 64 bytes a lesson; parameters, values, weights and score items 256
-bytes a lesson). The 35 scripts have 947 segments.
+The loader at FLIGHT.EXE `0x55a40` copies them into the lesson object: types at +0x9f
+and options at +0x95f, 64 bytes a lesson; values at +0x121f, parameters at +0x351f,
+weights at +0x59c3 and score items at +0x7cc3, 256 bytes a lesson; the last index at
++0x58ab, 4 bytes a lesson. The 35 scripts have 947 segments.
 
 **The interpreter** (`0x545e0`): until a time it keeps (`+0x5f`) it waits; otherwise it switches on the type (`jmp [0x54508 + type · 4]`, 54
 entries) and the handler moves on by incrementing the segment index when its condition
@@ -768,9 +769,10 @@ decoded yet.
 **What the checks watch.** The airplane's state, not the controls, with one exception:
 - The roll checkpoints (type 13, `0x593d8`) take the bank angle from the aircraft's
   rotation matrix (`0x5561c`) and a rate (`0x551a0`, probably the roll rate).
-- Every maneuver step calls `0x59910`, which compares an angle with a reference kept in
+- Many maneuver steps call `0x59910`, which compares an angle with a reference kept in
   the lesson object (`+0x0e`); off by more than 60°, the maneuver is aborted (reason 7,
-  `0x54dc0`).
+  `0x54dc0`). Not the loop's: there reason 7 is a skipped checkpoint (see "What the
+  checks measure").
 - When the manager's mode (`+0x1b3f`) is 13, the demo, `0x551a0` reads the recording's
   samples (`0x55180`) instead of the flight model: the same checks run on a recorded
   flight (see "The demonstration" below).
@@ -801,7 +803,50 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   had nothing.
 - What the loop's steps reported, with the error at the top of the loop: climb 17, dive
   26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12, the debrief 8
-  ("maneuver done"). Slots 1–5 stayed empty: errors are penalties, not panel items.
+  ("maneuver done"). Slots 1–5 had no items: the errors go into the slots' values,
+  which the penalties are made of (below).
+
+**What the checks measure** (decoded from the loop lesson; `fuinstructor/Fu1995Checks.h`
+is the port, which `research/oracle/checktest` compares with the game frame by frame).
+- The samples: the manager keeps the aircraft's recent states in a history at `+0x1d4`,
+  0x68-byte records filled by `0x11d80`: the time, the position (`+0x10`), the velocity
+  (`+0x1c`) and the acceleration (`+0x58`) from the flight model's body, and the attitude
+  matrix transposed (`+0x28`: the aft, right and up axes). The lesson code reads nothing
+  else of the aircraft.
+- Tracking (`0x56344`, every frame before the step's handler), in whole degrees rounded
+  down: the bank `+0x0a` (atan2 of the up and right axes' heights, less 90°), the flight
+  path's climb `+0x0e` (atan2 of the vertical speed and the horizontal, from the fix
+  library's vector length `0x93788`), the angle round a loop `+0x12` (atan2 of the
+  nose's and the top's heights) and the track off the reference `+0x16`. The begin step
+  (`0x564f0`) sets the reference track `+0x1a` and altitude `+0x1e`.
+- Errors: a check writes signed errors into the panel's slots 1–3 (the panel's `+0x642` +
+  slot · 4, the manager's `+0xbeb`, `+0xbef`, `+0xbf3`; `0x544dc`). Entering a step
+  clears them (`0x2deac`).
+- Penalties (`0x4d6a4`, every frame after the script): each of the current step's three
+  tables keeps the mean of |error| over the step's frames (the count at `+0x1b23`, reset
+  on entering a step): `+0x1823` from slot 2, `+0x1923` from slot 1, `+0x1a23` from slot
+  3. Errors of 3 or less count as 0. So the penalties depend on the frame rate only
+  through the mean.
+- The level test (`0x56294`; fly level waits for it): the climb off level (`0x59b94`),
+  within ±45, split by the bank with the game's sine table, cos into slot 2 and −sin into
+  slot 3, both doubled; the bank into slot 1 (`0x58940`). Level while both are within
+  the tolerance (the manager's `+0x1b33`, 8).
+- Staying in the plane (`0x58420`; loops): near level the bank, near vertical the up
+  axis's bearing against the reference track + `value` (180 in the loop), blended by
+  ||pitch| − 90| / 90; into slot 1. Over 90 the maneuver aborts (reason 3).
+- The start of the pull (type 9, `0x57e60`): the plane check, until the pitch has moved
+  twice the tolerance from where the step began; that pitch is the loop's start
+  (`+0x9b`), and the reference curvature (`+0x53`) is cleared.
+- A loop checkpoint (type 10, `0x57f60`): the plane check, and the roundness into slot 2.
+  With v the speed along the nose and a the acceleration along the up axis, ⌈3 (a −
+  v² κ)⌉ within ±45, where κ is the reference curvature: the a / v² flown once the loop
+  is a radian past its start, and at least 1/200 m in lessons below 16. Checkpoint k
+  passes when the loop's angle is past (k + 1) · 45° less twice the tolerance (1.5 times
+  that at checkpoint 3; on the x87, with π as 3.14159, truncated). Past the next one as
+  well, the maneuver aborts (reason 7: a checkpoint was skipped).
+- With the nose within about a degree of vertical, the bank's atan2 hands its arcsine an
+  argument beyond its tables (below −1 or past 2.25), and the game reads the code that
+  follows the tables. Those frames can't be reproduced without the game's code.
 
 **The demonstration.** The manager runs a state machine on its mode (`+0x1b3f`, 27
 states, `jmp [0x4da2c + mode · 4]` at `0x4e3b5`; set by `0x4f728`). Mode 3 is the
