@@ -1,6 +1,6 @@
 # Format readers, mesh/image types and exporters. Deliberately independent of gfx1993 so
 # the extraction tools build and run without any renderer; glm (header-only) does the
-# vector maths.
+# vector maths, fuview_fixed (header-only) the game's 16.16 arithmetic.
 add_library(fuview_core STATIC
     IsoImage.cpp
     Lzw.cpp
@@ -24,5 +24,5 @@ add_library(fuview_core STATIC
     FuSmoke.cpp
 )
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(fuview_core PUBLIC fuview_glm)
+target_link_libraries(fuview_core PUBLIC fuview_glm PRIVATE fuview_fixed)
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)

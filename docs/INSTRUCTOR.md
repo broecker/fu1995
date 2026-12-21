@@ -120,9 +120,10 @@ coaching lines from `0x25C` with it) and the abort's screen (the manager's metho
 
 **The grade, to the bit.** That flight exposed a difference: `gradeLesson` said 70. The
 game computes in 16.16 and divides the altitude by 5 as an integer; `gradeLesson` now
-does the same, and `research/oracle/gradetest` checks it against the game's routines on
-random penalties for all 35 lessons: 62,000 grades, all four debrief types, no
-difference. It also matches the seven loops flown in DOSBox (four from 2026-12-20:
+does the same, with the shared `Fixed16` (`src/fixed`, whose divisions saturate as the
+game's divide-error handler makes them), and `research/oracle/gradetest` checks it
+against the game's routines on random penalties for all 35 lessons: over 137,000
+grades, all four debrief types, no difference. It also matches the seven loops flown in DOSBox (four from 2026-12-20:
 scores 3.6, 6.6, 6.4 and 5.8). The game shows the altitude as metres × 3.28, truncated.
 
 ## Plan

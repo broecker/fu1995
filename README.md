@@ -670,6 +670,9 @@ src/engine   fuview_engine: the pilot's controls and their input mapping, the fl
              own), the game's flight model (fu1995), the textbook, ballistic and
              playback engines, and scoring an engine against the game's recordings
              (no renderer)
+src/instructor
+             fuview_instructor: lesson analyzers, the flight instructor's judgement
+             of a maneuver behind one interface: the game's own, homegrown ones later
 src/fixed    fuview_fixed: the game's 16.16 fixed point to the bit (Fixed16, Looking
              Glass's fix library: square root, sine and cosine, arcsine, atan2) and
              templates that build ported code with it or with floats (header only)
@@ -689,7 +692,8 @@ cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats;
              REVERSE_ENGINEERING.md: the plan for decoding the flight model;
-             FLIGHT_MODEL.md: what the game's flight model does, and the port
+             FLIGHT_MODEL.md: what the game's flight model does, and the port;
+             INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers
 research     Python prototypes used to work the formats out; oracle/: the game's
              own code run natively on a memory dump, to check the port against
 ```

@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <array>
-#include <climits>
 #include <cmath>
 #include <cstdint>
+
+#include "fufixed/Fixed16.h"
 
 namespace fuview {
 
@@ -59,62 +60,42 @@ LessonLibrary::LessonLibrary(const ResFile &res) {
   }
 }
 
-namespace {
-
-// The game's 16.16 arithmetic: a product keeps bits 16..47 (imul, shrd),
-// a quotient is truncated toward zero (idiv), and a quotient that doesn't
-// fit, or a division by zero, saturates as the game's divide-error handler
-// makes it (0xC8449): 0x7FFFFFFF when the dividend and divisor have the same
-// sign (0 counting as positive), else 0x80000001.
-int32_t fixMul(int32_t a, int32_t b) {
-  return static_cast<int32_t>(
-      static_cast<uint32_t>(static_cast<uint64_t>(int64_t(a) * b) >> 16));
-}
-int32_t fixDiv(int32_t a, int32_t b) {
-  const int64_t q = b != 0 ? (int64_t(a) * 65536) / b : 0;
-  if (b == 0 || q > INT32_MAX || q < INT32_MIN)
-    return (a < 0) == (b < 0) ? INT32_MAX : INT32_MIN + 1;
-  return static_cast<int32_t>(q);
-}
-int32_t wrapAdd(int32_t a, int32_t b) {
-  return static_cast<int32_t>(uint32_t(a) + uint32_t(b));
-}
-
-} // namespace
-
 LessonGrade gradeLesson(const LessonScript &lesson,
                         std::span<const double> penalties, int extra,
                         double altitude, double heading) {
-  // As the game computes it, in 16.16 (0x4F750, then 0x4F2A8 or 0x4F09C).
+  // As the game computes it, in 16.16 (0x4F750, then 0x4F2A8 or 0x4F09C),
+  // whose divisions saturate as its divide-error handler makes them.
+  using fufixed::Fixed16;
+  constexpr auto points = &Fixed16::fromInt;
   LessonGrade g;
-  int32_t total = 0, weights = 0;
-  std::array<int32_t, LessonGrade::kItems> items{};
+  Fixed16 total, weights;
+  std::array<Fixed16, LessonGrade::kItems> items{};
   // Every step before the debrief counts with its weight, scored or not:
   // the three penalties summed, times the weight.
   const size_t steps = lesson.segments.empty() ? 0 : lesson.segments.size() - 1;
   for (size_t i = 0; i < steps; ++i) {
     const LessonSegment &s = lesson.segments[i];
     const double sum = i < penalties.size() ? penalties[i] : 0.0;
-    const int32_t raw = static_cast<int32_t>(std::llround(sum * 65536));
-    const int32_t p = fixMul(raw, s.weight);
-    total = wrapAdd(total, p);
-    weights = wrapAdd(weights, s.weight);
-    if (s.score >= 0 && s.score < LessonGrade::kItems)
-      items[s.score] = wrapAdd(items[s.score], p);
+    const Fixed16 weight = Fixed16::fromRaw(s.weight);
+    const Fixed16 p =
+        Fixed16::fromRaw(static_cast<int32_t>(std::llround(sum * 65536))) *
+        weight;
+    total += p;
+    weights += weight;
+    if (s.score >= 0 && s.score < LessonGrade::kItems) items[s.score] += p;
   }
   // The debrief: the item that lost the most (the later one of equals).
-  int32_t worst = 0;
+  Fixed16 worst;
   for (int k = 0; k < LessonGrade::kItems; ++k) {
-    if (items[k] != 0 && items[k] >= worst) {
+    if (items[k] != Fixed16() && items[k] >= worst) {
       worst = items[k];
       g.debrief = k;
     }
-    g.items[k] = items[k] != 0 ? fixDiv(items[k], weights) / 65536.0 : 0.0;
+    g.items[k] = items[k] != Fixed16() ? (items[k] / weights).value() : 0.0;
   }
-  const int32_t d = fixDiv(total, weights);
-  int32_t maneuver =
-      wrapAdd(wrapAdd(0x640000, -fixMul(d, 0x30000)), -(extra << 16));
-  if (maneuver < 0) maneuver = 0;
+  const Fixed16 d = total / weights;
+  Fixed16 maneuver = points(100) - d * points(3) - points(extra);
+  if (maneuver < Fixed16()) maneuver = Fixed16();
   // The exit, in whole metres and degrees: debrief type 45 (0x4F09C) judges
   // the heading alone, four points a degree; the others (42-44, 0x4F2A8)
   // two points a degree and a point every whole 5 m of altitude.
@@ -122,18 +103,18 @@ LessonGrade gradeLesson(const LessonScript &lesson,
       !lesson.segments.empty() && lesson.segments.back().type == 45;
   const int alt = std::min(std::abs(static_cast<int>(altitude)), 250);
   const int turnDegrees = std::min(std::abs(static_cast<int>(heading)), 25);
-  const int32_t off = headingOnly ? 0 : (alt / 5) << 16;
-  const int32_t turn = turnDegrees << (headingOnly ? 18 : 17);
-  const int32_t exit = 0x640000 - (turn + off);
+  const Fixed16 off = headingOnly ? Fixed16() : points(alt / 5);
+  const Fixed16 turn = points((headingOnly ? 4 : 2) * turnDegrees);
+  const Fixed16 exit = points(100) - (turn + off);
   // Three quarters the maneuver, a quarter the exit.
-  const int32_t m = fixDiv(fixMul(maneuver, 0x30000), 0x40000);
-  const int32_t e = fixDiv(exit, 0x40000);
-  if (0x4B0000 - m < 0x190000 - e)
+  const Fixed16 m = maneuver * points(3) / points(4);
+  const Fixed16 e = exit / points(4);
+  if (points(75) - m < points(25) - e)
     g.debrief = headingOnly || off <= turn ? LessonGrade::kHeading
                                            : LessonGrade::kAltitude;
-  g.score = wrapAdd(m, e) >> 16;
-  g.maneuver = maneuver / 65536.0;
-  g.exit = exit / 65536.0;
+  g.score = (m + e).floor();
+  g.maneuver = maneuver.value();
+  g.exit = exit.value();
   return g;
 }
 
