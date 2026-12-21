@@ -1,5 +1,6 @@
 #include "oracle.h"
 
+#include <asm/prctl.h>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -7,7 +8,9 @@
 #include <cstring>
 #include <stdexcept>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <ucontext.h>
+#include <unistd.h>
 #include <vector>
 
 namespace oracle {
@@ -20,6 +23,8 @@ constexpr uint32_t kLow = 0x10000, kHigh = 0x4000000;
 constexpr uint32_t kStackLow = 0x50000000, kStackSize = 0x100000;
 std::vector<uint8_t> pristine;
 std::vector<uint32_t> *traceSink = nullptr;
+uint64_t g_divideFixes = 0;
+unsigned long g_hostFs = 0; // the host's thread pointer (FS base)
 
 } // namespace
 } // namespace oracle
@@ -86,6 +91,44 @@ oracle_stub32:
 namespace oracle {
 namespace {
 
+// The game's divide-error handler (exception 0, installed at 0x8C62B:
+// 0xC8370, then 0xC8449) doesn't stop it: it decodes the div or idiv,
+// skips it and saturates the result. An idiv whose dividend (edx) and
+// divisor have the same sign (0 counts as positive) gives 0x7FFFFFFF,
+// remainder 0xFFFFFFFF; otherwise 0x80000001, remainder 0. A div gives
+// 0xFFFFFFFF in both. The game counts them at 0x1403BC (live 0x3413BC):
+// over 117,000 in a session at full throttle (the propeller, 0x742FC).
+// Done here for 32-bit register divisors, the only kind seen; anything
+// else still stops.
+uint64_t &reg32(ucontext_t *u, int r) {
+  static const int map[8] = {REG_RAX, REG_RCX, REG_RDX, REG_RBX,
+                             REG_RSP, REG_RBP, REG_RSI, REG_RDI};
+  return reinterpret_cast<uint64_t &>(u->uc_mcontext.gregs[map[r]]);
+}
+
+bool fixDivide(ucontext_t *u) {
+  const uint8_t *ip = reinterpret_cast<const uint8_t *>(
+      uintptr_t(u->uc_mcontext.gregs[REG_RIP]));
+  if (ip[0] != 0xF7 || (ip[1] & 0xC0) != 0xC0) return false;
+  const int op = (ip[1] >> 3) & 7, rm = ip[1] & 7;
+  if (op != 6 && op != 7) return false;
+  const int32_t divisor = int32_t(uint32_t(reg32(u, rm)));
+  const int32_t high = int32_t(uint32_t(reg32(u, 2)));
+  uint32_t q, r;
+  if (op == 6) {
+    q = r = 0xFFFFFFFFu;
+  } else if ((high >= 0) == (divisor >= 0)) {
+    q = 0x7FFFFFFFu, r = 0xFFFFFFFFu;
+  } else {
+    q = 0x80000001u, r = 0;
+  }
+  reg32(u, 0) = q;
+  reg32(u, 2) = r;
+  u->uc_mcontext.gregs[REG_RIP] += 2;
+  ++g_divideFixes;
+  return true;
+}
+
 void onFault(int sig, siginfo_t *si, void *context) {
   auto *u = static_cast<ucontext_t *>(context);
   if (sig == SIGTRAP && g_trace) {
@@ -98,14 +141,43 @@ void onFault(int sig, siginfo_t *si, void *context) {
   uint32_t file = rip >= kCodeShift + 0x10000 && rip < kCodeShift + 0x114000
                       ? uint32_t(rip - kCodeShift)
                       : 0;
+  if (sig == SIGFPE && u->uc_mcontext.gregs[REG_TRAPNO] == 0 && file &&
+      fixDivide(u))
+    return;
+  // The game's code may have loaded FS, which zeroes the thread pointer
+  // libc needs: put the host's back before reporting (and never return).
+  syscall(SYS_arch_prctl, ARCH_SET_FS, g_hostFs);
+  if (traceSink) { // what ran up to the fault, for a look afterwards
+    if (FILE *f = std::fopen("oracle-fault-trace.txt", "w")) {
+      for (uint32_t a : *traceSink) std::fprintf(f, "%x\n", a);
+      std::fclose(f);
+    }
+  }
   std::fprintf(stderr,
                "oracle: signal %d at %#llx (file %#x), address %p, trap %lld\n",
                sig, (unsigned long long)rip, file, si->si_addr,
                (long long)u->uc_mcontext.gregs[REG_TRAPNO]);
+  // What called it: return addresses on the game's stack (dwords that point
+  // into the code object), nearest first.
+  const uint32_t esp = uint32_t(u->uc_mcontext.gregs[REG_RSP]);
+  if (esp >= kStackLow && esp < kStackLow + kStackSize) {
+    std::fprintf(stderr, "oracle: on the stack:");
+    int shown = 0;
+    for (uint32_t a = esp; a + 4 <= kStackLow + kStackSize && shown < 16;
+         a += 4) {
+      const uint32_t v = *reinterpret_cast<const uint32_t *>(uintptr_t(a));
+      if (v >= kCodeShift + 0x10000 && v < kCodeShift + 0x114000) {
+        std::fprintf(stderr, " %#x", v - kCodeShift);
+        ++shown;
+      }
+    }
+    std::fprintf(stderr, "\n");
+  }
   std::_Exit(3);
 }
 
 void installHandlers() {
+  syscall(SYS_arch_prctl, ARCH_GET_FS, &g_hostFs);
   static char altStack[1 << 16];
   stack_t ss{};
   ss.ss_sp = altStack;
@@ -176,6 +248,8 @@ Regs call(uint32_t fileAddress, Regs in) {
   out.ebp = g_regs[6];
   return out;
 }
+
+uint64_t divideFixes() { return g_divideFixes; }
 
 void trace(std::vector<uint32_t> *sink) {
   traceSink = sink;

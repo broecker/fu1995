@@ -43,6 +43,10 @@ Regs call(uint32_t fileAddress, Regs in = {});
 // calls (single-stepping), or stops recording (nullptr).
 void trace(std::vector<uint32_t> *sink);
 
+// How many divide errors were handled as the game's own handler does
+// (saturated and skipped) since the program started.
+uint64_t divideFixes();
+
 // Writes `ret` at a routine's entry, so that calls to it do nothing.
 void stub(uint32_t fileAddress, uint32_t returnValue = 0);
 
