@@ -61,6 +61,25 @@ void abort(CheckState &st, int reason) {
   st.abortReason = reason;
 }
 
+// A report to the instructor's panel (0x54D70, 0x54DA0; 0x4D928, 0x4D978,
+// 0x2D480): the slot shows the item, and the step's record keeps it.
+void report(CheckState &st, int slot, int item) {
+  if (item > -2 && item < 41) st.items[slot] = item;
+  if (st.step >= 0 && st.step < 64 && item > 0)
+    st.reports[slot][st.step] = item;
+}
+
+// The instructor speaking up (0x18AA8, one of `clips` and the next two), at
+// most every `every` seconds (16.16). False if the voice is busy.
+bool speakUp(CheckState &st, int clips, int32_t every) {
+  if (st.voiceBusy) return false;
+  if (sub(st.now, st.lastRemark) > every || st.lastRemark == 0) {
+    st.remark = clips;
+    st.lastRemark = st.now;
+  }
+  return true;
+}
+
 // The loop angle in [0, 2 pi) (0x554E4).
 int32_t loopAngleTurn(const Sample &s) {
   const int32_t a = loopAngle(s);
@@ -78,21 +97,28 @@ void planeError(CheckState &st, int error) {
   setSlot(st, 1, error);
 }
 
-// The bank sub-check of the level test (0x58940, 0x587EF).
-int bankCheck(const CheckContext &c, CheckState &st, int bank, int target) {
-  const int d = wrap180(static_cast<int>(sub(bank, target)));
+// The bank off `target` into slot 1, in tolerances (0x58940, 0x587EF);
+// with `abortBeyond90`, off by more than 90 aborts (reason 3) first
+// (0x586B0, 0x58AE0).
+int bankCheck(CheckState &st, int tolerance, int target, bool abortBeyond90) {
+  const int d = wrap180(static_cast<int>(sub(st.bank, target)));
+  if (abortBeyond90 && magnitude(d) > 90) abort(st, 3);
   setSlot(st, 1, d);
-  return ratio(shl16(d), shl16(c.tolerance));
+  return ratio(shl16(d), shl16(tolerance));
 }
 
-// The climb sub-check of the level test (0x59B94).
-int climbCheck(const CheckContext &c, CheckState &st, int target) {
+// The climb off `target`, split by the bank into slots 2 and 3, in
+// tolerances (0x59B94); with `abortBeyond60`, off by more than 60 aborts
+// (reason 7) first (0x59910).
+int climbCheck(const CheckContext &c, CheckState &st, int tolerance, int target,
+               bool abortBeyond60) {
   // The bank as an angle (degrees * 0x477, then turns * 0x28BE).
   const int32_t turns = fixMul(fixMul(shl16(st.bank), 0x477), 0x28BE);
   const int32_t sine = lg::sinRaw(static_cast<uint16_t>(turns));
   const int32_t cosine = lg::cosRaw(static_cast<uint16_t>(turns));
   if (magnitude(wrap180(target)) > 90) target = 180 - target;
   int e = wrap180(static_cast<int>(sub(st.climb, target)));
+  if (abortBeyond60 && magnitude(e) > 60) abort(st, 7);
   if (e > 45)
     e = 45;
   else if (e < -45)
@@ -102,12 +128,61 @@ int climbCheck(const CheckContext &c, CheckState &st, int target) {
   setSlot(st, 2, pitchShare);
   const int32_t rudderShare = neg(fixMul(sine, error) >> 16);
   setSlot(st, 3, rudderShare);
-  const int result = ratio(error, shl16(c.tolerance));
-  setSlot(st, 2, pitchShare); // 0x57C14 again
+  const int result = ratio(error, shl16(tolerance));
+  // Slot 2 again (0x57C14; 0x57B58, which aborts above 60, reason 0).
+  if (abortBeyond60 && magnitude(pitchShare) > 60) abort(st, 0);
+  setSlot(st, 2, pitchShare);
   // Lessons after 4 in a steep bank (45..135) put the climb angle itself
   // into slot 3 (0x57C84), which the next line overwrites.
+  (void)c;
   setSlot(st, 3, rudderShare);
   return result;
+}
+
+// A step's entry in a table as the game lays the tables out, one after the
+// other with the count behind them: step 0x40 (an aborted maneuver's)
+// reaches into the next table's step 0, and past the last into the count.
+// Further is beyond what is ported.
+int32_t *entry(Penalties &p, int table, int step) {
+  const int flat = 64 * table + step;
+  if (step < 0 || flat > 192) return nullptr;
+  if (flat == 192) return &p.count;
+  return &p.tables[flat / 64][flat % 64];
+}
+
+// Penalty points straight into the step's three tables (0x55F2C).
+void note(CheckState &st, Penalties &p, int points) {
+  for (int k = 0; k < 3; ++k)
+    if (int32_t *t = entry(p, k, st.step)) *t = add(*t, shl16(points));
+}
+
+// The x87's sign(v) * k * 65536, truncated (0x58FFA, 0x5954B).
+int32_t signedConstant(int32_t v, double k) {
+  const int sign = v > 0 ? 1 : v < 0 ? -1 : 0;
+  return chop(static_cast<long double>(sign) * k * 65536.0);
+}
+
+// A roll under way (0x58EE8): the reference rate is the current one until
+// the bank has moved three tolerances from `start`, rolling faster than
+// 0.2; then the roll is on, its direction kept.
+void rollProgress(const CheckContext &c, CheckState &st, int start, int bank) {
+  report(st, 0, 9);
+  st.referenceRate = st.rollRate;
+  const int32_t moved = magnitude(wrap180Fixed(sub(shl16(start), shl16(bank))));
+  if (shl16(3 * c.tolerance) < moved && magnitude(st.referenceRate) > 0x3333) {
+    ++st.step;
+    const int32_t r = fixMul(st.rollRate, 0x2000000) >> 16;
+    st.rollStartRate = st.rollSign = r;
+    if (magnitude(st.referenceRate) < 0x560)
+      st.referenceRate = signedConstant(st.referenceRate, 0.021);
+    st.rollCapture = start == -1 ? 0 : start;
+  }
+}
+
+// The x87 sums the roll's checkpoints are made of (0x596D7).
+int32_t rollMark(int k, int32_t tolerance) {
+  return sub(chop(static_cast<long double>(2 * k) * kX87Pi * 0.125 * 65536.0),
+             tolerance);
 }
 
 } // namespace
@@ -189,6 +264,7 @@ void planeCheck(const CheckContext &, CheckState &st, const Sample &s,
 void loopStart(const CheckContext &c, CheckState &st, const Sample &s,
                int value) {
   planeCheck(c, st, s, value); // an abort here doesn't stop the rest
+  report(st, 0, st.option == 1 ? 37 : 36);
   // (0x55404 sets +0x93 from the last two samples here; only the loop's
   // later steps read it, as their highest angle.)
   const int32_t moved =
@@ -197,6 +273,7 @@ void loopStart(const CheckContext &c, CheckState &st, const Sample &s,
     ++st.step;
     st.loopStart = fixDiv(fixMul(shl16(st.entryPitch), kPi), kDegrees180);
     st.started = st.now;
+    report(st, 4, -1);
     setSlot(st, 4, 0);
     st.curvature = 0;
   }
@@ -207,6 +284,7 @@ int loopCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
   int32_t angle = loopAngleTurn(s);
   if (st.maxAngle <= 0) st.maxAngle = angle;
   planeCheck(c, st, s, value); // an abort here doesn't stop the rest
+  report(st, 0, 12);
 
   // Speed along the nose, and the acceleration along the up axis.
   const std::array<int32_t, 3> forward = {neg(s.aft[0]), neg(s.aft[1]),
@@ -270,25 +348,224 @@ int loopCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
 
 bool levelTest(const CheckContext &c, CheckState &st, int target) {
   setSlot(st, 3, 0);
-  const bool climbOk = climbCheck(c, st, target) == 0;
+  const bool climbOk = climbCheck(c, st, c.tolerance, target, false) == 0;
   setSlot(st, 2, add(st.slots[2], st.slots[2]));
   setSlot(st, 3, add(st.slots[3], st.slots[3]));
-  const bool bankOk = bankCheck(c, st, st.bank, 0) == 0;
-  return bankOk && climbOk;
+  const bool level = bankCheck(st, c.tolerance, 0, false) == 0 && climbOk;
+  report(st, 0, level ? 4 : 3);
+  return level;
+}
+
+void flyLevel(const CheckContext &c, CheckState &st, int32_t seconds) {
+  st.level = levelTest(c, st);
+  if (st.level && !st.wasLevel) st.started = st.now;
+  if (!st.level && sub(st.now, st.started) > 0x40000 &&
+      speakUp(st, 0x239A, 0xC0000) && seconds < 0x8000)
+    ++st.step;
+  const int32_t held = sub(st.now, st.started);
+  st.wasLevel = st.level;
+  if (st.level && held > seconds) {
+    ++st.step;
+    st.started = st.now;
+  }
 }
 
 void accumulate(Penalties &p, int step, const std::array<int32_t, 6> &slots) {
   p.count = add(p.count, 1);
-  if (step < 0 || step >= 64) return; // the game writes past its tables
-  const int32_t n = shl16(p.count);
   const int32_t errors[3] = {shl16(magnitude(slots[2])),
                              shl16(magnitude(slots[1])),
                              shl16(magnitude(slots[3]))};
   for (int k = 0; k < 3; ++k) {
+    int32_t *t = entry(p, k, step); // after an abort, past the table
+    if (!t) continue;
+    const int32_t n = shl16(p.count);
     const int32_t e = errors[k] <= 0x30000 ? 0 : errors[k];
-    int32_t &t = p.tables[k][step];
-    t = add(t, fixDiv(sub(e, t), n));
+    *t = add(*t, fixDiv(sub(e, *t), n));
   }
+}
+
+int32_t rollBank(const Sample &s) {
+  int32_t a =
+      sub(radians(static_cast<uint16_t>(lg::atan2Angle(s.up[2], s.right[2]))),
+          kHalfPi);
+  if (a < -kPi) a = add(a, kTwoPi);
+  if (a < 0) a = add(a, kTwoPi);
+  return a;
+}
+
+int32_t rollRate(const std::array<int32_t, 4> &q,
+                 const std::array<int32_t, 4> &qRate) {
+  const int32_t sum =
+      sub(sub(add(fixMul(q[0], qRate[1]), fixMul(q[3], qRate[2])),
+              fixMul(q[2], qRate[3])),
+          fixMul(q[1], qRate[0]));
+  return neg(fixMul(0x20000, sum));
+}
+
+int32_t airspeedMph(int32_t metresPerSecond) {
+  return fixMul(metresPerSecond, 0x23B64);
+}
+
+void clearPanel(CheckState &st) {
+  st.items.fill(-1);
+  for (int k = 1; k < 6; ++k) st.slots[k] = 0;
+}
+
+void enterStep(CheckState &st, Penalties &p) {
+  st.entryPitch = st.pitch;
+  st.entryBank = st.bank;
+  st.rollStartBank = 0;
+  st.maxAngle = 0;
+  st.started = st.now;
+  st.wasLevel = false;
+  st.lastRemark = 0;
+  clearPanel(st);
+  p.count = 0;
+}
+
+void climb(const CheckContext &c, CheckState &st, const Sample &s,
+           int altitude) {
+  levelTest(c, st);
+  if (sub(st.now, st.started) > 0x20000) speakUp(st, 0x239E, 0xA0000);
+  report(st, 0, 17);
+  const int z = s.position[2] >> 16;
+  if (z < c.highestGround + 100 || z < altitude + c.highestGround) {
+    climbCheck(c, st, c.tolerance, 20, false);
+    return;
+  }
+  ++st.step;
+}
+
+void dive(const CheckContext &c, CheckState &st, int mph) {
+  bankCheck(st, c.tolerance, st.option ? 180 : 0, false);
+  climbCheck(c, st, c.tolerance, -30, false);
+  if (st.climb >= 0 && sub(st.now, st.started) > 0x20000)
+    speakUp(st, 0x23A2, 0x50000);
+  report(st, 0, 26);
+  if (st.step != 0x40 && (st.airspeed >> 16) > mph) ++st.step;
+}
+
+void rollStart(const CheckContext &c, CheckState &st) {
+  if (st.rollStartBank == 0) st.rollStartBank = st.bank;
+  climbCheck(c, st, c.tolerance, 0, true);
+  rollProgress(c, st, st.rollStartBank, st.bank);
+}
+
+int rollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint) {
+  if (climbCheck(c, st, c.tolerance, 0, true) > 6) {
+    abort(st, 0);
+    return 0;
+  }
+  int32_t bank = rollBank(s);
+  // 0x593D8: the climb again, a roll the wrong way, then the rate.
+  report(st, 0, 11);
+  climbCheck(c, st, c.tolerance, 0, true);
+  if (fixDiv(st.rollRate, shl16(st.rollStartRate)) < 0 &&
+      magnitude(st.rollRate) > 0xCCC)
+    report(st, 5, 13);
+  if (st.rollCapture != -1) {
+    const int32_t b = fixDiv(fixMul(bank, kDegrees180), kPi);
+    const int32_t past = magnitude(wrap180Fixed(sub(shl16(st.rollCapture), b)));
+    if (past > 0x410000) { // 65 degrees: the rate to keep from now on
+      st.referenceRate = st.rollRate;
+      if (magnitude(st.rollRate) < 0x106)
+        st.referenceRate = signedConstant(st.referenceRate, 0.004);
+      st.rollCapture = -1;
+    }
+  } else {
+    const int32_t e = fixDiv(st.rollRate, st.referenceRate);
+    int32_t error = fixMul(sub(0x10000, e), 0x100000);
+    if (error > 0x2D0000)
+      error = 0x2D0000;
+    else if (error < -0x2D0000)
+      error = -0x2D0000;
+    setSlot(st, 1, error >> 16);
+    if (st.referenceRate > 0) error = neg(error);
+    setSlot(st, 1, error >> 16);
+  }
+  if (st.rollSign < 0) bank = sub(kTwoPi, bank);
+  // The tolerance in radians, with 0x32438 for pi here.
+  const int32_t tolerance =
+      fixDiv(fixMul(shl16(c.tolerance), 0x32438), kDegrees180);
+  if (bank > rollMark(checkpoint + 1, tolerance)) {
+    for (int skip = 1; skip <= 3; ++skip)
+      if (bank < rollMark(checkpoint + 1 + skip, tolerance)) {
+        st.step += skip;
+        return checkpoint + skip;
+      }
+  } else if (checkpoint >= 5 && bank < 0x18000) {
+    ++st.step; // round past 360 degrees
+  }
+  return checkpoint;
+}
+
+void rollPoint(const CheckContext &c, CheckState &st) {
+  const int entry = st.entryBank;
+  const int32_t q = fixDiv(shl16(st.rollStartRate), st.rollRate);
+  if (q < 0) { // rolling back
+    const int32_t back =
+        magnitude(wrap180Fixed(sub(shl16(entry), shl16(st.bank))));
+    if (shl16(c.tolerance) < back) {
+      report(st, 5, 13);
+      if (back > 0x5A0000) abort(st, 7);
+      return;
+    }
+  }
+  rollProgress(c, st, entry, st.bank);
+}
+
+void holdInverted(const CheckContext &c, CheckState &st, Penalties &p,
+                  int32_t seconds) {
+  const int before = st.step;
+  const int climbOff = climbCheck(c, st, c.tolerance, 0, true);
+  st.level = climbOff == 0;
+  const int bankOff = bankCheck(st, c.tolerance, 180, true);
+  st.level = st.level && bankOff == 0;
+  if (st.level && !st.wasLevel) st.started = st.now;
+  st.wasLevel = st.level;
+  const int32_t held = sub(st.now, st.started);
+  report(st, 0, st.level ? 14 : 13);
+  if (st.level && held > seconds) {
+    ++st.step;
+  } else if (seconds < 0x9999) {
+    if (magnitude(bankOff) > 3 || magnitude(climbOff) > 3) {
+      note(st, p, 15);
+      ++st.step;
+    }
+  } else if (magnitude(st.bank) <= 90) {
+    abort(st, 3);
+  }
+  if (st.step == 0x40 && seconds < 0x10000) {
+    note(st, p, 40);
+    st.step = before + 1;
+  }
+}
+
+void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
+                   int32_t seconds) {
+  const int side =
+      magnitude(wrap180Fixed(sub(0x5A0000, shl16(st.bank)))) < 0x5A0000 ? 90
+                                                                        : -90;
+  const int bankOff = bankCheck(st, c.tolerance, side, true);
+  st.level = bankOff == 0;
+  const int wider = (3 * c.tolerance - ((3 * c.tolerance) >> 31)) >> 1;
+  const int climbOff = climbCheck(c, st, wider, 0, true);
+  const bool wasLevel = st.wasLevel;
+  st.level = climbOff == 0 && st.level;
+  if (!wasLevel && st.level) st.started = st.now;
+  report(st, 0, st.level ? 5 : 6);
+  if (st.level && sub(st.now, st.started) > seconds) {
+    ++st.step;
+  } else if (seconds < 0x9999) {
+    if (magnitude(bankOff) > 3 || magnitude(climbOff) > 3) {
+      note(st, p, 10);
+      ++st.step;
+    }
+  } else if (magnitude(bankOff) > 9) {
+    abort(st, 7);
+  }
+  st.wasLevel = st.level;
 }
 
 } // namespace fuinstructor::fu1995

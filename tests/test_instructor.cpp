@@ -323,6 +323,179 @@ void testChecks() {
         p.tables[2][5] == raw(4));
   c::accumulate(p, 5, {0, 0, 0, 0, 0, 0});
   CHECK(p.count == 2 && p.tables[0][5] == raw(5) && p.tables[2][5] == raw(2));
+
+  // What the checks show: slot 0 what is checked, kept in the step's
+  // record; the interpreter clears the panel every frame, a step's entry
+  // too.
+  const c::CheckContext lesson5{5, 8, 600}; // the highest ground at 600 m
+  st = {};
+  st.step = 3;
+  st.climb = 10;
+  c::levelTest(lesson5, st);
+  CHECK(st.items[0] == 3 && st.reports[0][3] == 3 && st.reports[0][2] == -1);
+  st.climb = 0;
+  c::levelTest(lesson5, st);
+  CHECK(st.items[0] == 4 && st.reports[0][3] == 4);
+  c::clearPanel(st);
+  CHECK(st.items[0] == -1 && st.reports[0][3] == 4);
+  st.lastRemark = raw(3);
+  c::enterStep(st, p);
+  CHECK(st.items[0] == -1 && st.lastRemark == 0 && p.count == 0);
+
+  // Flying level for a second: held that long, the step goes on.
+  st = {};
+  st.now = st.started = raw(10);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.level && st.step == 0);
+  st.now = raw(11.5);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 1 && st.started == raw(11.5));
+  // Off level for over 4 s, the instructor speaks up (at most every 12 s);
+  // with under 0.5 s to hold, the step goes on anyway, unless the voice is
+  // busy.
+  st = {};
+  st.climb = 20;
+  st.now = raw(4.5);
+  st.voiceBusy = true;
+  c::flyLevel(lesson5, st, raw(0.1));
+  CHECK(st.step == 0 && st.remark == 0);
+  st.voiceBusy = false;
+  c::flyLevel(lesson5, st, raw(0.1));
+  CHECK(st.step == 1 && st.remark == 0x239A && st.lastRemark == raw(4.5));
+  st.step = st.remark = 0;
+  st.now = raw(10);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 0 && st.remark == 0);
+  st.now = raw(17);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 0 && st.lastRemark == raw(17));
+
+  // The climb to 500 m above the highest ground: at 1,050 m the 20 degree
+  // climb is checked, past 1,100 m the step goes on. Below 100 m above it,
+  // the climb goes on whatever the lesson's altitude.
+  st = {};
+  st.climb = 20;
+  c::Sample high = flying(20);
+  high.position = {0, 0, raw(1050)};
+  c::climb(lesson5, st, high, 500);
+  CHECK(st.step == 0 && st.slots[2] == 0 && st.items[0] == 17);
+  high.position[2] = raw(1101);
+  c::climb(lesson5, st, high, 500);
+  CHECK(st.step == 1);
+  st = {};
+  high.position[2] = raw(650);
+  st.now = raw(2.5); // 2 s in: the instructor speaks up
+  c::climb(lesson5, st, high, 0);
+  CHECK(st.step == 0 && st.remark == 0x239E);
+  high.position[2] = raw(701);
+  c::climb(lesson5, st, high, 0);
+  CHECK(st.step == 1);
+
+  // The dive: on past the speed; inverted (option 1), the bank's off 180.
+  st = {};
+  st.option = 1;
+  st.bank = 175;
+  st.climb = -30;
+  st.airspeed = raw(130);
+  c::dive(lesson5, st, 140);
+  CHECK(st.step == 0 && st.slots[1] == -5 && st.slots[2] == 0 &&
+        st.items[0] == 26);
+  st.airspeed = raw(150);
+  c::dive(lesson5, st, 140);
+  CHECK(st.step == 1);
+
+  // What the lesson code reads of the flight model: the roll rate from the
+  // body's quaternion (negated), the airspeed in mph.
+  CHECK(c::rollRate({raw(1), 0, 0, 0}, {0, raw(0.5), 0, 0}) == -raw(1));
+  CHECK(c::airspeedMph(raw(10)) == 10 * 0x23B64); // 2.232 mph per m/s
+
+  // A roll from the bank it started at (5): on once three tolerances (24
+  // degrees) round, at over 0.2 rad/s.
+  st = {};
+  st.bank = 5;
+  st.rollRate = raw(1);
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 0 && st.rollStartBank == 5 && st.referenceRate == raw(1));
+  st.bank = 30;
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 1 && st.rollSign == 512 && st.rollStartRate == 512 &&
+        st.rollCapture == 5 && st.items[0] == 9);
+  st.step = 0;
+  st.rollRate = raw(0.1);
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 0);
+
+  // Its checkpoints, every 45 degrees less the tolerance: the first passed
+  // at 40. From 65 degrees past the start the rate is held: half of it is
+  // 8 off; rolling back shows the warning (slot 5).
+  auto rolled = [&](double bank) {
+    c::Sample s = flying(0);
+    s.right = {0, raw(-std::cos(bank * d)), raw(-std::sin(bank * d))};
+    s.up = {0, raw(-std::sin(bank * d)), raw(std::cos(bank * d))};
+    return s;
+  };
+  st = {};
+  st.rollCapture = 0;
+  st.rollSign = st.rollStartRate = 512;
+  st.rollRate = raw(1);
+  CHECK(c::rollCheckpoint(lesson5, st, rolled(40), 0) == 1 && st.step == 1);
+  CHECK(st.rollCapture == 0 && st.items[0] == 11);
+  CHECK(c::rollCheckpoint(lesson5, st, rolled(70), 1) == 1);
+  CHECK(st.rollCapture == -1 && st.referenceRate == raw(1));
+  st.rollRate = raw(0.5);
+  c::rollCheckpoint(lesson5, st, rolled(75), 1);
+  CHECK(st.slots[1] == -8 && st.items[5] == -1);
+  st.rollRate = raw(-0.1);
+  c::rollCheckpoint(lesson5, st, rolled(75), 1);
+  CHECK(st.items[5] == 13);
+
+  // The point: rolling back past the tolerance shows the warning, past 90
+  // degrees it aborts.
+  st = {};
+  st.entryBank = 90;
+  st.rollStartRate = 512;
+  st.rollRate = raw(-0.5);
+  st.bank = 85;
+  c::rollPoint(lesson5, st);
+  CHECK(st.items[5] == -1 && st.items[0] == 9 && st.step == 0);
+  st.bank = 70;
+  c::rollPoint(lesson5, st);
+  CHECK(st.items[5] == 13 && st.step == 0);
+  st.bank = -10;
+  c::rollPoint(lesson5, st);
+  CHECK(st.step == 0x40 && st.abortReason == 7);
+
+  // Inverted for a second: held, the step goes on. 40 degrees off in a
+  // short hold (0.4 s): 15 points and on.
+  c::Penalties held;
+  st = {};
+  st.bank = 180;
+  st.now = raw(1);
+  c::holdInverted(lesson5, st, held, raw(1));
+  CHECK(st.level && st.started == raw(1) && st.step == 0 && st.items[0] == 14);
+  st.now = raw(2.5);
+  c::holdInverted(lesson5, st, held, raw(1));
+  CHECK(st.step == 1);
+  st = {};
+  st.bank = 140;
+  c::holdInverted(lesson5, st, held, raw(0.4));
+  CHECK(st.step == 1 && held.tables[0][0] == raw(15) &&
+        held.tables[2][0] == raw(15) && st.items[0] == 13);
+
+  // On a knife edge for a second, the right one; 81 degrees off the left
+  // one is over 9 tolerances: the maneuver aborts.
+  st = {};
+  st.bank = 85;
+  st.now = raw(1);
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.level && st.items[0] == 5 && st.step == 0);
+  st.now = raw(2.5);
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.step == 1);
+  st = {};
+  st.bank = -9;
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.step == 0x40 && st.abortReason == 7 && st.items[0] == 6);
 }
 
 } // namespace

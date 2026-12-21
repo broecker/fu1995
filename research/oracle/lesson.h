@@ -32,17 +32,17 @@ constexpr uint32_t kScore = 0x1B4F, kDebrief = 0x1B53, kItemPenalty = 0x1B57,
 constexpr uint32_t kStepStarted = 0x37, kNow = 0x3B, kTypes = 0x9F,
                    kOptions = 0x95F, kValues = 0x121F, kParams = 0x351F;
 constexpr uint32_t kScratch = 0x50000000;
-// The manager keeps the aircraft's recent samples (the lesson code reads
-// nothing else): a history object at +0x1D4, 0x68-byte records (the time,
-// position +0x10, velocity +0x1C, the matrix transposed +0x28, the
-// acceleration +0x58; filled by 0x11D80), the current one's index at
-// +0x368 of it. 0x11FE8 adds one: eax the history, edx the position, ecx
-// the matrix, and on the stack a pointer to the time. The oracle passes
-// registers only, so a trampoline in a run of zeros in the code object
-// pushes that argument.
-constexpr uint32_t kHistory = 0x1D4, kAddSample = 0x11FE8;
-constexpr uint32_t kTrampoline = 0x106140; // file address, 57 zero bytes
-constexpr uint32_t kTimeArg = kScratch + 0x10;
+// The manager keeps the aircraft's recent samples: a history object at
+// +0x1D4, 0x68-byte records (the time, position +0x10, velocity +0x1C, the
+// matrix transposed +0x28, the acceleration +0x58; filled by 0x11D80), the
+// current one's index at +0x368 of it. Each frame the main loop (0x6037C)
+// calls 0x51CE8 (eax the manager, edx the position, ebx the matrix, ecx a
+// pointer to the game's clock), which adds one (0x12294) and copies the
+// airspeed in mph (+0x58C), the height in feet (+0x590) and the load in g
+// (+0x594) from the flight model: all the lesson code knows of the
+// aircraft.
+constexpr uint32_t kHistory = 0x1D4, kFeedLesson = 0x51CE8;
+constexpr uint32_t kGameTime = 0x1AA138, kFrameTime = 0x1AA240;
 constexpr int32_t kFrame = 0x0CCD;                  // 0.05 s
 constexpr uint32_t kPlaceholder = kScratch + 0x200; // a resource's string
 constexpr double kDegrees = 57.29578;
@@ -51,18 +51,6 @@ inline int32_t &at(uint32_t linear) {
   return *reinterpret_cast<int32_t *>(uintptr_t(linear));
 }
 inline double real(int32_t v) { return v / 65536.0; }
-
-inline void installTrampoline() {
-  uint8_t *t = oracle::mem(kTrampoline);
-  const uint32_t from = oracle::live(kTrampoline);
-  int n = 0;
-  t[n++] = 0xFF, t[n++] = 0x35; // push dword [kTimeArg]
-  std::memcpy(t + n, &kTimeArg, 4), n += 4;
-  const int32_t rel = int32_t(oracle::live(kAddSample) - (from + n + 5));
-  t[n++] = 0xE8; // call 0x11FE8
-  std::memcpy(t + n, &rel, 4), n += 4;
-  t[n++] = 0xC3; // ret (0x11FE8 pops its argument: ret 4)
-}
 
 // What the lesson code would read from disk is stubbed.
 inline void stubDisk() {
@@ -84,7 +72,6 @@ inline void stubDisk() {
   // arithmetic doesn't use it.
   std::strcpy(reinterpret_cast<char *>(uintptr_t(kPlaceholder)), "<%d>");
   oracle::stub(0x407D0, kPlaceholder);
-  installTrampoline();
 }
 
 inline void setInputs(int pitch, int roll, int yaw, int lever) {
@@ -128,6 +115,8 @@ struct Lesson {
   int32_t param(int s) const {
     return at(object + kParams + 256 * number + 4 * s);
   }
+  // The altitude to climb to above the area's highest ground (+0x581F).
+  int altitude() const { return at(object + 0x581F + 4 * number); }
   int32_t &slot(int k) const { return at(mgr + kSlots + 4 * k); }
   int32_t &penalty(int table, int s) const {
     return at(mgr + kPenalties[table] + 4 * s);
@@ -172,15 +161,18 @@ inline int clampStick(double v) {
 }
 
 // Flies by the step's type: pitch and wings held by proportional-derivative
-// control, a steady pull in the loop. The stick moves at most `slew` a frame
-// (full deflection in about half a second), as a pilot's would: this flight
-// model answers a full-stick jump within a frame. The probe settings make
-// it fly worse on purpose: aileron and rudder held in the loop, the pull
-// wandering, level flight held off level.
+// control, a steady pull in the loop, the aileron held in a roll (the nose
+// held with the elevator, reversed when inverted), the bank held at a
+// point or a hold. The stick moves at most `slew` a frame (full deflection
+// in about half a second), as a pilot's would: this flight model answers a
+// full-stick jump within a frame. The probe settings make it fly worse on
+// purpose: aileron and rudder held in the loop, the pull wandering, level
+// flight held off level, the roll faster or slower and its nose off.
 struct Pilot {
   double pull = 60, slew = 12;
   double loopRoll = 0, loopYaw = 0, pullWander = 0; // probes
   double levelPitch = 0, levelBank = 0;             // probes
+  double aileron = 70, rollPitch = 0, rollYaw = 0;  // probes
   double lastPitch = 0, lastBank = 0, pitchStick = 0, rollStick = 0;
   double wander = 0;
   uint64_t seed = 1;
@@ -197,11 +189,28 @@ struct Pilot {
     lastPitch = a.pitch, lastBank = a.bank;
     double wantPitch, wantRoll;
     yaw = 0;
+    const double inverted = std::cos(a.bank / kDegrees);
+    auto holdNose = [&](double target) {
+      return inverted * (2.0 * (target - a.pitch) - 0.15 * pitchRate);
+    };
     if (type == 9 || type == 10) { // the loop: a steady pull
       wander = std::clamp(wander + pullWander * random(), -60.0, 60.0);
       wantPitch = pull + wander;
       wantRoll = loopRoll;
       yaw = clampStick(loopYaw);
+    } else if (type == 11 || type == 13 || type == 12) { // rolling
+      wantPitch = holdNose(4 + rollPitch);
+      wantRoll = aileron;
+      yaw = clampStick(rollYaw);
+    } else if (type == 15) { // holding inverted
+      wantPitch = holdNose(4 + rollPitch);
+      wantRoll = -2.0 * std::remainder(a.bank - 180, 360.0) - 0.3 * bankRate;
+    } else if (type == 14) { // on a knife edge, top rudder
+      const double side = a.bank >= 0 ? 90 : -90;
+      wantPitch = 0;
+      wantRoll = -2.0 * (a.bank - side) - 0.3 * bankRate;
+      yaw = clampStick((side > 0 ? -1 : 1) *
+                       (3.0 * (4 + rollPitch - a.pitch) - 0.3 * pitchRate));
     } else {
       // About level at speed, nudged by the climb rate; climb and dive.
       double target = 3 + levelPitch - std::clamp(0.5 * vz, -6.0, 6.0);
@@ -231,9 +240,11 @@ struct Pilot {
 struct Flight {
   Lesson lesson;
   std::unique_ptr<M> model;
-  int32_t clock = 0;
+  int32_t clock = 0;    // the lesson's (its +0x3B)
+  int32_t gameTime = 0; // the game's (0x3AB138), which the samples carry
   explicit Flight(bool engine) {
     clock = at(lesson.object + kNow);
+    gameTime = oracle::i32(kGameTime);
     if (engine) {
       model = std::make_unique<M>();
       fromMemory(*model);
@@ -254,14 +265,17 @@ struct Flight {
     r.edx = oracle::live(0x156BD4);
     r.ebx = kScratch;
     oracle::call(0x60724, r);
-    // Then the sample the lesson code reads, as the game adds it.
-    at(kScratch + 0x14) = kFrame;
-    at(kTimeArg) = kScratch + 0x14;
+    // Then the lesson's view of it, as the main loop feeds it (0x6037C).
+    gameTime += kFrame;
+    oracle::i32(kGameTime) = gameTime;
+    oracle::i32(kFrameTime) = kFrame;
+    at(kScratch + 0x14) = gameTime;
     oracle::Regs h;
-    h.eax = lesson.mgr + kHistory;
+    h.eax = lesson.mgr;
     h.edx = oracle::live(0x156BC8);
-    h.ecx = h.ebx = oracle::live(0x156BA0);
-    oracle::call(kTrampoline, h);
+    h.ebx = oracle::live(0x156BA0);
+    h.ecx = kScratch + 0x14;
+    oracle::call(kFeedLesson, h);
   }
   void manager() {
     clock += kFrame;

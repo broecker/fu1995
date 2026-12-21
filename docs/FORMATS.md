@@ -806,13 +806,19 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   ("maneuver done"). Slots 1–5 had no items: the errors go into the slots' values,
   which the penalties are made of (below).
 
-**What the checks measure** (decoded from the loop lesson; `fuinstructor/Fu1995Checks.h`
-is the port, which `research/oracle/checktest` compares with the game frame by frame).
+**What the checks measure** (decoded from the loop and two-point roll lessons;
+`fuinstructor/Fu1995Checks.h` is the port, which `research/oracle/checktest` compares with
+the game frame by frame, through every lesson that uses these steps).
 - The samples: the manager keeps the aircraft's recent states in a history at `+0x1d4`,
   0x68-byte records filled by `0x11d80`: the time, the position (`+0x10`), the velocity
   (`+0x1c`) and the acceleration (`+0x58`) from the flight model's body, and the attitude
-  matrix transposed (`+0x28`: the aft, right and up axes). The lesson code reads nothing
-  else of the aircraft.
+  matrix transposed (`+0x28`: the aft, right and up axes). The main loop (`0x6037c`)
+  feeds them each frame through `0x51ce8` (the position, the matrix and the game's
+  clock, `[0x1aa138]`), which also copies the airspeed in mph (`+0x58c`, the flight
+  model's m/s at `[0x1ac615]` × 2.232), the height in feet (`+0x590`) and the load in g
+  (`+0x594`). Besides these, the lesson code reads only the flight model's roll rate
+  (`0x551a0` → `0x387c4`: −2 (q₀q₁′ + q₃q₂′ − q₂q₃′ − q₁q₀′) from the body's
+  quaternion).
 - Tracking (`0x56344`, every frame before the step's handler), in whole degrees rounded
   down: the bank `+0x0a` (atan2 of the up and right axes' heights, less 90°), the flight
   path's climb `+0x0e` (atan2 of the vertical speed and the horizontal, from the fix
@@ -820,8 +826,22 @@ is the port, which `research/oracle/checktest` compares with the game frame by f
   nose's and the top's heights) and the track off the reference `+0x16`. The begin step
   (`0x564f0`) sets the reference track `+0x1a` and altitude `+0x1e`.
 - Errors: a check writes signed errors into the panel's slots 1–3 (the panel's `+0x642` +
-  slot · 4, the manager's `+0xbeb`, `+0xbef`, `+0xbf3`; `0x544dc`). Entering a step
-  clears them (`0x2deac`).
+  slot · 4, the manager's `+0xbeb`, `+0xbef`, `+0xbf3`; `0x544dc`).
+- Reports: a check also shows an item in a slot (`0x54d70`, `0x54da0` → `0x4d928`,
+  `0x4d978` → `0x2d480`: the panel's `+0x5d0` + slot · 4) and the step's record keeps
+  it (the manager's `+0x1223` + slot · 0x100 + step · 4, −1 from the lesson's start,
+  `0x4d607`). Slot 0 says what is checked: 4 level (3 when not), 17 the climb, 26 the
+  dive, 36 the pull (37 pushing), 12 the loop, 9 starting a roll, 11 rolling, 14
+  inverted (13 when not), 5 on a knife edge (6 when not). Slot 5 shows 13 when a roll
+  goes the wrong way.
+- The interpreter (`0x545e0`) clears the panel at the start of every frame (`0x2deac`:
+  no items, slots 1–5 zero), then tracks, then runs the step; entering a step clears it
+  too. (It skips the frame while the clock is before `+0x5f`, set to the clock when the
+  lesson starts, `0x543f4`.)
+- Remarks: a few checks have the instructor speak up (`0x18aa8`: one of three clips at
+  random), at most every so often since the last (`+0x3f`, cleared on entering a step),
+  unless the voice is busy (`0x1c254`, `[0x156d4c]`) or a demo is playing (the
+  recorder's state, `[[0x1aa180] + 0x23]`, is 1).
 - Penalties (`0x4d6a4`, every frame after the script): each of the current step's three
   tables keeps the mean of |error| over the step's frames (the count at `+0x1b23`, reset
   on entering a step): `+0x1823` from slot 2, `+0x1923` from slot 1, `+0x1a23` from slot
@@ -830,7 +850,17 @@ is the port, which `research/oracle/checktest` compares with the game frame by f
 - The level test (`0x56294`; fly level waits for it): the climb off level (`0x59b94`),
   within ±45, split by the bank with the game's sine table, cos into slot 2 and −sin into
   slot 3, both doubled; the bank into slot 1 (`0x58940`). Level while both are within
-  the tolerance (the manager's `+0x1b33`, 8).
+  the tolerance (the manager's `+0x1b33`, 8). Shows 4 when level, else 3.
+- Fly level (type 7, `0x58b20`): the level test; level for longer than `value` seconds
+  (timed from when it became level), the step goes on. Not level for 4 s, a remark
+  (clips `0x239a`, every 12 s), and with `value` under 0.5 the step goes on anyway.
+- The climb (type 4, `0x55018`): the level test, then a 20° climb (slots 2 and 3) while
+  the height is below both 100 m and the lesson's altitude (`+0x581f` + lesson · 4; 500
+  in every lesson) above the area's highest ground (`[[0x1aa17c] + 0x13c]`); above both
+  the step goes on. From 2 s in, a remark (clips `0x239e`, every 10 s).
+- The dive for speed (type 41, `0x569b0`): the bank off 0 (option 1: 180) into slot 1, a
+  30° dive into slots 2 and 3, until the airspeed is past `param` mph. With the flight
+  path still up 2 s in, a remark (clips `0x23a2`, every 5 s).
 - Staying in the plane (`0x58420`; loops): near level the bank, near vertical the up
   axis's bearing against the reference track + `value` (180 in the loop), blended by
   ||pitch| − 90| / 90; into slot 1. Over 90 the maneuver aborts (reason 3).
@@ -844,6 +874,29 @@ is the port, which `research/oracle/checktest` compares with the game frame by f
   passes when the loop's angle is past (k + 1) · 45° less twice the tolerance (1.5 times
   that at checkpoint 3; on the x87, with π as 3.14159, truncated). Past the next one as
   well, the maneuver aborts (reason 7: a checkpoint was skipped).
+- In a roll the climb is checked within 60° (`0x59910`: beyond, reason 7).
+- The start of a roll (type 11, `0x58c1c` → `0x58ee8`): the bank it started from
+  (`+0x8f`); the reference rate (`+0x5b`) is the current one until the bank is three
+  tolerances round at over 0.2 rad/s. Then the step goes on, keeping the rate × 512
+  (`+0x27`, `+0x47`) and the start bank (`+0x97`).
+- A roll's checkpoint (type 13, `0x59120` → `0x593d8`): from 65° past the start, the
+  rate then is the reference, and slot 1 gets (1 − rate / reference) × 16 within ±45.
+  Checkpoint k passes at (k + 1) · 45° of bank less the tolerance (x87, π 3.14159);
+  skipping one or two is allowed. Rolling the wrong way faster than 0.05 rad/s shows the
+  warning.
+- The point of a point roll (type 12, `0x5903c`): as the start, from the bank the step
+  began with. Rolling back past the tolerance shows the warning; past 90°, reason 7.
+- Holding inverted (type 15, `0x525dc`) or on a knife edge (type 14, `0x52718`, top
+  rudder: the side nearer the bank, the climb within 1.5 tolerances): held for longer
+  than `value` seconds, the step goes on. With `value` under 0.6, off by more than 3
+  tolerances gives points (15 inverted, 10 knife edge, into all three tables at the
+  step, `0x55f2c`) and goes on; else inverted, the wings past 90° abort (reason 3), and
+  on a knife edge off by more than 9 tolerances (reason 7). An inverted hold of under a
+  second that aborts adds 40 points and goes on to the next step.
+- After an abort (step `0x40`) those points and the penalties' mean go past the tables:
+  each table's step 64 is the next table's step 0, the last one's is the count.
+- After an abort the manager may restart the lesson or retry the maneuver from its
+  first step, clearing the record from there (not decoded yet).
 - With the nose within about a degree of vertical, the bank's atan2 hands its arcsine an
   argument beyond its tables (below −1 or past 2.25), and the game reads the code that
   follows the tables. Those frames can't be reproduced without the game's code.

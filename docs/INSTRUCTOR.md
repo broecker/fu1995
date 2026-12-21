@@ -72,21 +72,27 @@ Not in yet, and what the student's side needs:
 
 1. **The checks' penalties.** How the debrief adds them up is known and checked
    (`fuview::gradeLesson`), and so is how a step's penalties are made (the mean of
-   its errors). The loop's checks and the level test are ported to the bit
-   (`Fu1995Checks.h`, below); the other maneuvers' checks, the climb and the dive are
-   not, and `fu1995` doesn't use the ported ones yet: it doesn't grade
-   (`AnalyzerInfo::grades` is false).
+   its errors). The checks of fly level, the climb, the dive, the loop, the rolls
+   (start, checkpoints, point) and the holds (inverted, knife edge) are ported to the
+   bit (`Fu1995Checks.h`, below); the other maneuvers' are not, and `fu1995` doesn't use
+   the ported ones yet: it doesn't grade (`AnalyzerInfo::grades` is false).
 2. **The panel's hints**: which condition puts "push forward more", "pull back more"
-   and the others in which slot. The slots and some of their items are known; the
-   errors are in the slots' values.
-3. **The steps it can't follow yet**: spins (32–36), snaps (30, 31), point rolls (12),
-   the tail slide (20), turns (27–29), the vertical roll (37, 38) and the rolling turn
-   (39, 40); the pivot, vertical lines and holds are guessed.
-4. **The aborts** (known: 3, out of the loop's plane; 7, a skipped checkpoint, or
-   more than 60° off a reference in other maneuvers) and the extra penalty at the
-   manager's `+0xC1F`.
-5. **The student's climb**: whether "100 m and the lesson's altitude" is the sum (as
-   guessed now) or the larger of the two.
+   and the others in which slot. What the ported checks show is known (slot 0 says
+   what is checked, slot 5 warns of a roll the wrong way; FORMATS.md), and the errors
+   are in the slots' values; the items behind the errors are not.
+3. **The steps it can't follow yet**: spins (32–36), snaps (30, 31), the tail slide
+   (20), turns (27–29), the vertical roll (37, 38) and the rolling turn (39, 40); the
+   pivot and vertical lines are guessed. Point rolls (12) and the holds (14, 15) are
+   decoded in `Fu1995Checks.h` but not followed by `fu1995` yet.
+4. **The aborts** (known: 0, a roll's climb off by more than 6 tolerances; 3, out of
+   the loop's plane or the wings past 90° from a hold; 7, a skipped checkpoint, the
+   climb more than 60° off in a roll, a point rolled back past 90°, a knife edge off by
+   more than 9 tolerances), what the manager does after one (restarts the lesson, or
+   retries the maneuver from its first step), and the extra penalty at the manager's
+   `+0xC1F`.
+5. **The student's climb**: the game climbs to the larger of 100 m and the lesson's
+   altitude above the area's highest ground (`0x55018`), not their sum as `fu1995`
+   guesses now; to fix when it uses the ported checks.
 
 ## Progress: the lesson code in the oracle (December 2026)
 
@@ -100,9 +106,10 @@ game's own flight model, frame by frame, as the main loop does:
 2. the sample the lesson reads: the manager keeps the aircraft's recent samples in a
    history at `+0x1D4` (0x68-byte records: time, position `+0x10`, the body's velocity
    `+0x1C`, the matrix transposed `+0x28`, the body's acceleration `+0x58`; filled by
-   `0x11D80`; count `+0x364`, current `+0x368`, so `+0x53C` from the manager). `0x11FE8`
-   adds one (eax the history, edx the position, ecx the matrix, the time's address on
-   the stack; it pops it). The lesson code reads nothing else of the aircraft;
+   `0x11D80`; count `+0x364`, current `+0x368`, so `+0x53C` from the manager). The main
+   loop's `0x51CE8` (eax the manager, edx the position, ebx the matrix, ecx the game's
+   clock's address) adds one and copies the airspeed, height and load into the manager;
+   with the flight model's roll rate, that is all the lesson code knows of the aircraft;
 3. the manager's frame `0x4DA98(manager, &clock)` (the lesson's own clock, `+0x3B` of the
    lesson object): the tracking (`0x56344`, `0x56294`), the panel, the mode's handler,
    which in mode 3 runs the interpreter (`0x545E0` through `0x544FC`).
@@ -151,6 +158,18 @@ computes with the game, frame by frame: 1,200 flights on the four dumps, about 9
 frames, identical, aborts and their reasons included. The exceptions are 37 frames with
 the nose within about a degree of vertical, where the game's arcsine reads past its
 tables into its own code; `fufixed::lg::atan2InTables` says which.
+
+**The climb, dive, rolls and holds, to the bit** (2026-12-21). Read the same way from
+the two-point roll lesson's steps, and ported with what the checks show on the panel
+(slot 0's item for every check, slot 5's warning, the record of them per step), the
+instructor's remarks (when, not which of the three clips), the per-frame panel clear,
+and fly level's own handler around the level test. `checktest` now covers types 4, 7,
+9–15 and 41 (`--lesson N` flies another lesson's script from a dump, `--lower M`
+starts lower so the climb has work to do, `--busy P` makes the instructor's voice busy
+at random): about 1,300 flights through 18 lessons on all four dumps, identical apart
+from the frames past the arcsine's tables. The pilot rolls with the aileron held,
+holds the bank at a point, inverted or on a knife edge, and flies the whole two-point
+roll lesson to a grade (61).
 
 ## Plan
 
