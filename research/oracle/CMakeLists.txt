@@ -26,6 +26,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 add_compile_options(-O1)
 add_link_options(-no-pie -Wl,-Ttext-segment=0x60000000)
 include_directories(${ROOT}/src/engine/include ${ROOT}/src/core/include
+                    ${ROOT}/src/fixed/include
                     ${FUVIEW_BUILD}/_deps/glm-src)
 
 foreach(tool mathtest aerotest steptest trace fu1995_params)

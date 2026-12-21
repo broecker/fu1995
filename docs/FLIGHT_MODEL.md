@@ -115,7 +115,8 @@ The six-element vector routines at 0xC3530–0xC42D8 accumulate sums of products
 in 64 bits and shift once. The fix library (`0x934E5` integer square root by
 Newton's method on 16-bit divisions, `0x940F4` asin by table, `0x94194` atan2,
 `0x93F70` sin/cos by table) uses tables that follow formulas, so the port
-computes them.
+computes them. It is a library of its own (`src/fixed`, `fufixed/FixMath.h`), with the
+number type, for any code ported from the game.
 
 ## The propeller (`0x742FC`)
 
@@ -127,8 +128,13 @@ lift and drag are coefficients (0x19D740, −0x19D744) × σ × that angle × th
 Thrust is summed, the torque on the engine (0x1ACD38) is what turns it, and the
 yawing moment (0x1ACD34) is the P-factor (0x19D748). The x87 instructions only make
 (i + 0.5) × 65536 for the loops, exactly. At high engine speed the blade speed squared
-overflows 16.16, the square root of the wrapped sum is 0 and the game divides by zero:
-it stops with a divide error (seen on dump A at full throttle). The port does not.
+overflows 16.16, the square root of the wrapped sum is 0 and the game divides by zero.
+It doesn't stop: its divide-error handler (exception 0, installed at `0x8C62B`:
+`0xC8370`, `0xC8449`) decodes the `div`/`idiv`, skips it and saturates the quotient. An
+`idiv` whose dividend and divisor have the same sign (0 counts as positive) gives
+0x7FFFFFFF, remainder 0xFFFFFFFF; otherwise 0x80000001, remainder 0; a `div` gives
+0xFFFFFFFF. It counts them at `0x1403BC`: over 117,000 in one session at full throttle.
+The oracle does the same (`fixDivide`), and so does `Fixed16`'s division.
 
 ## The frame's controls (`0x36BB4`)
 

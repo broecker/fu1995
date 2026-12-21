@@ -3,9 +3,9 @@
 #include <memory>
 #include <string>
 
-#include "fuengine/Fixed.h"
 #include "fuengine/FlightEngine.h"
 #include "fuengine/Fu1995Model.h"
+#include "fufixed/Fixed16.h"
 
 namespace fuengine {
 
@@ -30,7 +30,7 @@ public:
   static std::string parametersFile();
   // Reads one aircraft's parameters from a parameters file.
   static bool loadParameters(const std::string &path, int aircraft,
-                             fu1995::Parameters<Fixed16> &out,
+                             fu1995::Parameters<fufixed::Fixed16> &out,
                              std::string *error = nullptr);
 
   const EngineInfo &info() const override;
@@ -39,13 +39,13 @@ public:
   const AircraftState &state() const override { return state_; }
 
   const std::string &parametersError() const { return error_; }
-  const fu1995::Model<Fixed16> &model() const { return *model_; }
+  const fu1995::Model<fufixed::Fixed16> &model() const { return *model_; }
 
 private:
   void publish();
 
-  std::unique_ptr<fu1995::Model<Fixed16>> model_ =
-      std::make_unique<fu1995::Model<Fixed16>>();
+  std::unique_ptr<fu1995::Model<fufixed::Fixed16>> model_ =
+      std::make_unique<fu1995::Model<fufixed::Fixed16>>();
   std::shared_ptr<const World> world_;
   AircraftState state_;
   std::string error_;

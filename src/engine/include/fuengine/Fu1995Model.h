@@ -16,34 +16,33 @@
 #include <cstdint>
 #include <functional>
 
-#include "fuengine/Fixed.h"
 #include "fuengine/Fu1995Aero.h"
 #include "fuengine/Fu1995Params.h"
+#include "fufixed/Scalar.h"
 
 namespace fuengine::fu1995 {
 
 // One second-order state variable: value, rate and acceleration.
-template <Scalar S> struct Slot {
+template <fufixed::Scalar S> struct Slot {
   S x{}, v{}, a{};
 };
 
 // The 12 slots of a body (0x189628 + 0x90 * body). Body 0 is the aircraft:
 // 0–2 position (m; x east, y north, z up), 3–6 attitude quaternion,
 // 7–10 unknown, 11 engine (angle, speed in rad/s).
-template <Scalar S> struct Body {
+template <fufixed::Scalar S> struct Body {
   std::array<Slot<S>, 12> s{};
   Slot<S> &q(int i) { return s[3 + i]; }
   const Slot<S> &q(int i) const { return s[3 + i]; }
 };
 
 // What the derivative reads: value and rate per slot (0x1ACDF0).
-template <Scalar S> struct Eval {
+template <fufixed::Scalar S> struct Eval {
   std::array<S, 12> x{}, v{};
 };
 
-template <Scalar S> struct Model {
-  using Ops = ScalarOps<S>;
-  static S raw(int32_t r) { return scalarFromRaw<S>(r); }
+template <fufixed::Scalar S> struct Model {
+  static S raw(int32_t r) { return fufixed::scalarFromRaw<S>(r); }
 
   // --- integrator state (0x7CCFC) ---
   Body<S> body;              // 0x189628
@@ -155,7 +154,7 @@ template <Scalar S> struct Model {
 
   // --- helpers on six-element vectors, in the game's argument order ---
   using O = Vec6<S>;
-  using Ang = Angles<S>;
+  using Ang = fufixed::Angles<S>;
   static void fill(V6<S> &out, S s, const V6<S> &v,
                    int sign) { // 0xC3FA8, 0xC4004
     for (int i = 0; i < 6; ++i) out[i] = sign > 0 ? s + v[i] : s - v[i];

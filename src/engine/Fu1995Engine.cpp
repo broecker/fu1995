@@ -12,7 +12,7 @@
 namespace fuengine {
 namespace {
 
-using S = Fixed16;
+using S = fufixed::Fixed16;
 constexpr char kMagic[8] = {'F', 'U', '1', '9', '9', '5', 'P', '1'};
 constexpr double kRpmPerRadPerSecond = 0x97D70 / 65536.0; // 0x4FCE4
 
@@ -39,7 +39,7 @@ std::string Fu1995Engine::parametersFile() {
 // the number of values and the values (raw 16.16, little-endian), in the
 // order of fu1995::forEachParameter.
 bool Fu1995Engine::loadParameters(const std::string &path, int aircraft,
-                                  fu1995::Parameters<Fixed16> &out,
+                                  fu1995::Parameters<fufixed::Fixed16> &out,
                                   std::string *error) {
   auto fail = [&](const std::string &why) {
     if (error) *error = path + ": " + why;

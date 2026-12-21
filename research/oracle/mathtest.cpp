@@ -1,11 +1,11 @@
 // Checks the ported fix maths against the game's routines.
-#include "fuengine/Fu1995Math.h"
+#include "fufixed/FixMath.h"
 #include "oracle.h"
 #include <cstdio>
 #include <random>
 
 using namespace oracle;
-namespace lg = fuengine::fu1995::lg;
+namespace lg = fufixed::lg;
 
 int main(int argc, char **argv) {
   load(argv[1]);
@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
     if (rng() % 16 == 0) x = 0;
     // Keep x^2 + y^2 below the overflow that makes the game divide by zero.
     if (int64_t(x) * x + int64_t(y) * y >= (int64_t(1) << 46)) continue;
-    // Below about 1/64 the game reads past its tables (see Fu1995Math.h).
+    // Below about 1/64 the game reads past its tables (see fufixed/FixMath.h).
     if (int64_t(x) * x + int64_t(y) * y < (int64_t(1) << 26)) continue;
     Regs r;
     r.eax = uint32_t(y);

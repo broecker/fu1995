@@ -12,7 +12,7 @@
 namespace fuengine::fu1995 {
 
 // Tables and constants of the aircraft that the aerodynamics read.
-template <Scalar S> struct Parameters {
+template <fufixed::Scalar S> struct Parameters {
   using M36 = std::array<S, 36>;
   using T18 = std::array<S, 18>;
   M36 m1808b4{}, m1816c4{}, m182bf4{}, m183a04{}, m184844{}, m185654{},
@@ -66,7 +66,8 @@ template <Scalar S> struct Parameters {
 // Every parameter with the address the game keeps it at, in a fixed order:
 // the order of the parameters file (research/oracle/fu1995_params.cpp).
 // Tables are the game's entry 11 (address + 144 * 11, or 72 * 11).
-template <Scalar S, class F> void forEachParameter(Parameters<S> &p, F &&f) {
+template <fufixed::Scalar S, class F>
+void forEachParameter(Parameters<S> &p, F &&f) {
   constexpr uint32_t kBody = 0x1AD930;
   f("inverseMass", &p.inverseMass, 1, kBody + 0x54);
   f("inverseInertia", p.inverseInertia, 3, kBody + 0x58);
