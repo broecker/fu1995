@@ -1724,6 +1724,95 @@ void testGameData() {
       r[21] = 12.322 + 6.816 + 0.276, r[22] = 15.268 + 3.61;
       const LessonGrade g3 = gradeLesson(lessons.lessons()[8], r, 0, -9999, 9);
       CHECK(g3.score == 64 && g3.exit == 64 && g3.debrief == 0);
+      // Four more loops flown in DOSBox (2026-12-20, Decathlon): the
+      // penalties and exits from dumps at the debrief, and what the game
+      // showed. Altitudes show as metres x 3.28, truncated.
+      struct Flown {
+        std::vector<std::pair<int, double>> penalties;
+        double altitude, heading;
+        int score, debrief;
+        double item;
+      };
+      const Flown flown[] = {
+          // "Score 3.6", 324 ft low, 6 degrees left.
+          {{{6, 15.875},
+            {10, 15.2},
+            {11, 2.688},
+            {13, 34.348},
+            {15, 36.722},
+            {16, 15.254 + 1.571},
+            {17, 44.192 + 8.523},
+            {18, 45 + 7.5},
+            {20, 42.405},
+            {21, 12.982 + 1.473},
+            {22, 1.364 + 3.159}},
+           -99,
+           6,
+           36,
+           5,
+           8.828},
+          // "Score 6.6", 167 ft low, 1 degree left.
+          {{{4, 12.635},
+            {6, 32.534},
+            {11, 0.381},
+            {13, 5.931},
+            {15, 17.125},
+            {16, 7.488 + 1.209},
+            {17, 37.826 + 4},
+            {18, 28 + 1.333},
+            {20, 19.947},
+            {21, 19.48 + 1.041},
+            {22, 6.727}},
+           -51,
+           1,
+           66,
+           4,
+           4.7},
+          // 137 ft low, 1 degree left: the dump holds 64 (6.4).
+          {{{4, 31.491},
+            {6, 25.443},
+            {10, 4},
+            {11, 5.333},
+            {13, 13.575},
+            {15, 23.976 + 2.829},
+            {16, 14.694 + 2.633},
+            {17, 7.9 + 0.133},
+            {18, 31.4 + 1.514},
+            {20, 30.526 + 1.263},
+            {21, 17.217},
+            {22, 10.445}},
+           -42,
+           1,
+           64,
+           5,
+           6.019},
+          // "Score 5.8", 206 ft low, 8 degrees left; step 21 uses all three
+          // tables.
+          {{{6, 19.231},
+            {10, 2.222},
+            {11, 3.968},
+            {13, 13.312 + 2.393},
+            {15, 15.477 + 5.341},
+            {16, 10.446 + 5.277},
+            {17, 29.488 + 4.049},
+            {18, 20.6 + 5.4},
+            {20, 25.208 + 7},
+            {21, 21.069 + 0.025 + 0.187},
+            {22, 0.977 + 3.814}},
+           -63,
+           8,
+           58,
+           5,
+           5.415},
+      };
+      for (const Flown &f : flown) {
+        std::vector<double> p(23, 0.0);
+        for (const auto &[step, v] : f.penalties) p[step] = v;
+        const LessonGrade g =
+            gradeLesson(lessons.lessons()[6], p, 0, f.altitude, f.heading);
+        CHECK(g.score == f.score && g.debrief == f.debrief &&
+              std::abs(g.items[f.debrief] - f.item) < 0.002);
+      }
       // Perfect but far off the entry altitude: the exit is the debrief.
       const LessonGrade h = gradeLesson(lessons.lessons()[6], {}, 0, 300, 3);
       CHECK(h.score == 86 && h.debrief == LessonGrade::kAltitude);

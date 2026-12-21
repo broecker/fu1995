@@ -83,6 +83,34 @@ Not in yet, and what the student's side needs:
 5. **The student's climb**: whether "100 m and the lesson's altitude" is the sum (as
    guessed now) or the larger of the two.
 
+## Progress: the lesson code in the oracle (December 2026)
+
+From dumps taken while the student flies a lesson (loop, two-point roll, snap, rudder
+turn), `research/oracle/lessontest` runs the game's own lesson code natively, fed by the
+game's own flight model, frame by frame, as the main loop does:
+
+1. the aircraft step `0x60724(position 0x156BC8, velocity 0x156BD4, &frame time)` (from
+   `0x621FD`): the flight model's frame `0x36BB4`, then the position, velocity and
+   attitude matrix (`0x156BA0`) out;
+2. the sample the lesson reads: the manager keeps the aircraft's recent samples in a
+   history at `+0x1D4` (0x68-byte records: time, position `+0x10`, the body's velocity
+   `+0x1C`, the matrix transposed `+0x28`, the body's acceleration `+0x58`; filled by
+   `0x11D80`; count `+0x364`, current `+0x368`, so `+0x53C` from the manager). `0x11FE8`
+   adds one (eax the history, edx the position, ecx the matrix, the time's address on
+   the stack; it pops it). The lesson code reads nothing else of the aircraft;
+3. the manager's frame `0x4DA98(manager, &clock)` (the lesson's own clock, `+0x3B` of the
+   lesson object): the tracking (`0x56344`, `0x56294`), the panel, the mode's handler,
+   which in mode 3 runs the interpreter (`0x545E0` through `0x544FC`).
+
+With the stick held back from the loop lesson's "begin pull", the game's instructor goes
+through the pull and the checkpoints, the panel says "looping...", and penalties grow
+where the loop stalls. Next: probe each check with chosen flights to decode its
+penalties and hints, and port them into `fu1995`.
+
+The debrief's grade (`gradeLesson`) matches seven loops flown in DOSBox, among them four
+from 2026-12-20 (scores 3.6, 6.6, 6.4 and 5.8); the game shows the altitude as metres ×
+3.28, truncated.
+
 ## Plan
 
 **Run the game's lesson code on a dump.** The flight model was ported to the bit by

@@ -33,6 +33,11 @@ Dumps A and B in `research/` start at 0.
 | `mathtest DUMP [N]` | the fix maths (square root, asin, atan2, sin/cos) on random arguments |
 | `aerotest DUMP` | one call of the aerodynamics (`0x6F5A0`): every global the port keeps |
 | `steptest DUMP [STEPS]` | the integrator step (`0x7CCFC`) with everything below it, step by step |
+| `lessontest DUMP FRAMES [PITCH ROLL YAW LEVER]` | the lesson code flown by the game: each frame the aircraft step (`0x60724`), the sample the lesson reads (`0x11FE8`) and the manager's frame (`0x4DA98`); prints the step, the panel and the penalties as they change. From a dump taken while the student flies a lesson |
+
+Divide errors are handled as the game's own handler does (saturated and skipped), so the
+flight model flies at full throttle; sound (`0x1D704`, which reads from disk) is stubbed.
+A fault prints the return addresses on the game's stack.
 | `frametest DUMP PARAMS FRAMES PITCH ROLL YAW LEVER` | the frame (`0x36BB4`) with the stick held, against the engine's controls and step, with the parameters from a parameters file |
 | `trace DUMP OUT` | the addresses of every instruction one step executes |
 | `fu1995_params DUMP OUT` | **the parameters file** for the `fu1995` engine: runs the game's aircraft set-up (`0x42CC0`) for each of the five aircraft and writes what it sets |
