@@ -40,3 +40,9 @@ target_link_libraries(frametest ${FUVIEW_BUILD}/lib/libfuview_engine.a
 # The port of the lesson checks against the game's, frame by frame.
 add_executable(checktest checktest.cpp oracle.cpp
                ${ROOT}/src/instructor/Fu1995Checks.cpp)
+# The lesson analyzer, fed the fu1995 engine's state, against the game's
+# lesson code on the same flights (needs fuview's build of it).
+add_executable(analyzertest analyzertest.cpp oracle.cpp)
+target_link_libraries(analyzertest ${FUVIEW_BUILD}/lib/libfuview_instructor.a
+                      ${FUVIEW_BUILD}/lib/libfuview_engine.a
+                      ${FUVIEW_BUILD}/lib/libfuview_core.a)

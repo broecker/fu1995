@@ -11,15 +11,20 @@
 // (+0x1923, +0x1823, +0x1A23); errors of 3 or less count as 0. A new step
 // starts with the slots at 0 and its mean afresh.
 //
-// Covered so far: the climb (type 4) and the dive for speed (41); the loop
-// (the start of the pull, 9, and its checkpoints, 10); rolls (the start,
-// 11, the checkpoints, 13, the point of a point roll, 12, and the holds,
+// Covered so far: the interpreter's frame (interpretFrame, below) with the
+// steps that go on by themselves (0-3, 46, 47, 52) and the debriefs
+// (42-45); the climb (type 4) and the dive for speed (41); the loop (the
+// start of the pull, 9, and its checkpoints, 10); rolls (the start, 11,
+// the checkpoints, 13, the point of a point roll, 12, and the holds,
 // inverted, 15, and on a knife edge, 14); fly level (7) and the
 // level-flight test it and others use. Angles are whole degrees unless they
 // say radians (16.16).
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <span>
+#include <vector>
 
 namespace fuinstructor::fu1995 {
 
@@ -82,10 +87,11 @@ struct CheckState {
   int pitch = 0;         // +0x12
   int offTrack = 0;      // +0x16
   int heading = 0;       // +0x1A: the reference track, set at the Begin step
+  int entryAltitude = 0; // +0x1E: whole metres, set there too
   int entryPitch = 0;    // +0x7F: the pitch the step started with
   int entryBank = 0;     // +0x8B: the bank the step started with
   int32_t curvature = 0; // +0x53: the loop's reference curvature, 0 unset
-  int32_t maxAngle = 0;  // +0x93: the loop angle reached
+  int32_t maxAngle = 0;  // +0x93: the loop angle reached (nothing reads it)
   int32_t loopStart = 0; // +0x9B: the loop angle the pull started from
   int32_t now = 0;       // +0x3B: the lesson's clock, 16.16 s
   int32_t started = 0;   // +0x37: when the step (or its hold) started
@@ -104,6 +110,12 @@ struct CheckState {
   // What each step showed, by slot (the manager's +0x1223): the last item
   // each slot showed during the step, -1 none.
   Reports reports = noReports();
+  // The exit, off the entry, as the debrief first saw it (the manager's
+  // +0x1B5B, whole metres, and +0x1B4B, degrees); unset at the lesson's
+  // start (0x4D679).
+  static constexpr int kUnset = -9999;
+  int exitAltitude = kUnset, exitHeading = kUnset;
+  int lastSaid = -1;      // +0x04: the say step that last spoke
   int32_t lastRemark = 0; // +0x3F: when the instructor last spoke up in
                           // this step, 0 not yet
   // Set each frame from the flight model (see above).
@@ -123,6 +135,10 @@ struct CheckContext {
   int lesson = 0;        // the manager's +0x190
   int tolerance = 8;     // degrees, the manager's +0x1B33
   int highestGround = 0; // the area's highest ground, whole metres
+  int altitude = 500;    // the lesson's, above that (+0x581F + lesson * 4)
+  // The instructor's demonstration (mode 13; the interpreter's flag): no
+  // debrief, demo-only lines said.
+  bool demo = false;
 };
 
 // The penalty tables of the steps, as the manager keeps them (16.16).
@@ -229,8 +245,59 @@ void holdInverted(const CheckContext &c, CheckState &st, Penalties &p,
 void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
                    int32_t seconds);
 
+// The references a maneuver is judged against (0x564F0): the track, the
+// altitude; the loop's curvature and the roll's rate cleared. Type 2, the
+// begin step, sets them, and the interpreter does every frame while on
+// step 0.
+void begin(CheckState &st, const Sample &s);
+
+// The debrief's exit check, each frame for its first 5 s (types 42-44,
+// 0x58368; type 45, the heading alone, 0x530E0): the level test, slot 0
+// showing 8, and the exit as the grade takes it, kept from the first frame:
+// the altitude off the entry and the track off the reference + `param`.
+// The grade, run every frame of it, shows its lines of text in slots 1-3
+// (item 38; type 45: 1 and 3).
+void exitCheck(const CheckContext &c, CheckState &st, const Sample &s,
+               int param, bool headingOnly);
+
 // One frame's accumulation (0x4D6A4): table 0 from slot 2, table 1 from
 // slot 1, table 2 from slot 3.
 void accumulate(Penalties &p, int step, const std::array<int32_t, 6> &slots);
+
+// A step of the lesson's script as the interpreter reads it (the lesson
+// object's tables; fuview::LessonSegment).
+struct ScriptStep {
+  int type = 0;
+  int32_t param = 0;
+  int32_t value = 0; // 16.16
+  int option = 0;    // its low byte
+};
+
+// What a frame of the interpreter did.
+struct Frame {
+  enum class End {
+    Running,     // on a step that waits
+    Aborted,     // the maneuver failed (CheckState::abortReason)
+    Over,        // past the script's last step
+    Unsupported, // at a step type that isn't ported (and `other` wasn't)
+  };
+  End end = End::Running;
+  std::vector<int> entered; // the steps entered, in order
+  std::vector<int> said;    // the say steps that spoke
+};
+
+// A step type interpretFrame doesn't port, handled by its caller: runs the
+// step (changing `st.step` when it is done) and returns whether it could.
+using OtherStep = std::function<bool(CheckState &st, int step)>;
+
+// A frame of the lesson's interpreter (0x545E0), after the manager has set
+// the clock (CheckState::now) and the flight model's inputs: the panel
+// cleared, the references set while on step 0, the tracking, the step's
+// handler; when the step changed, the next one entered (0x54DE8) and run
+// the same way, until one waits. The penalties' accumulate() comes after
+// it, in the manager's frame.
+Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
+                     const Sample &s, std::span<const ScriptStep> script,
+                     const OtherStep &other = {});
 
 } // namespace fuinstructor::fu1995

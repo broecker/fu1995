@@ -44,8 +44,7 @@ struct AnalyzerInfo {
   // exactly this interval (analyzeRecording() interpolates a recording's
   // samples). 0: any interval will do.
   float step = 0;
-  // Whether it grades a student's flight (LessonAnalyzer::grade()). The
-  // game's analyzer doesn't yet: its checks' penalties are not decoded.
+  // Whether it grades a student's flight (LessonAnalyzer::grade()).
   bool grades = false;
 };
 
@@ -81,6 +80,8 @@ struct LessonEvent {
   enum class Kind {
     Step,    // the script moved on to `step`
     Say,     // the instructor speaks `line` of the run (`run`)
+    Remark,  // the instructor speaks up unbidden: `item` is the first of
+             // the clips it picks from (the game takes one of three)
     Panel,   // the panel's `slot` shows `item` (-1: clears it)
     Penalty, // a penalty `value` against `step` (adds to the step's sum)
     Abort,   // the maneuver failed (`item`: the reason)
@@ -92,9 +93,9 @@ struct LessonEvent {
   // Say: the line within the run, and which run (see LessonSetup).
   int line = -1, run = -1;
   // Panel: the slot (see PanelSlot) and the game's item there; Abort: the
-  // reason.
+  // reason; Remark: the clip.
   int slot = -1, item = -1;
-  double value = 0; // Penalty
+  double value = 0; // Penalty: the step's (fu1995: its three summed)
   // What it says or shows, when not one of the game's lines (homegrown
   // analyzers), or a note on how it was decided.
   std::string text;
@@ -160,7 +161,8 @@ public:
 // analyzer from its first sample to its last, or until it stops following:
 // resets it with `setup`, then feeds it the samples interpolated at its step
 // (20 Hz for those that take any), as the game runs its lesson code every
-// frame on a replay. The controls are the samples' control values. Returns
+// frame on a replay. The angular velocity is the turn between the samples
+// around the time; the controls are the samples' control values. Returns
 // all the events, in time order; the analyzer's progress() and grade() are
 // where it ended.
 std::vector<LessonEvent>

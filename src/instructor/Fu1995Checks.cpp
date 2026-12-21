@@ -265,8 +265,10 @@ void loopStart(const CheckContext &c, CheckState &st, const Sample &s,
                int value) {
   planeCheck(c, st, s, value); // an abort here doesn't stop the rest
   report(st, 0, st.option == 1 ? 37 : 36);
-  // (0x55404 sets +0x93 from the last two samples here; only the loop's
-  // later steps read it, as their highest angle.)
+  // (Here 0x55404 also sets +0x93 to 1/r from the last two samples, when
+  // under 500, and the checkpoints keep the larger of it and the loop's
+  // angle in it; nothing decides on it (its only uses: 0x54F63, 0x57EBF,
+  // 0x57F79, 0x58263), so it isn't ported.)
   const int32_t moved =
       magnitude(wrap180Fixed(sub(shl16(st.entryPitch), shl16(st.pitch))));
   if (static_cast<int32_t>(static_cast<uint32_t>(c.tolerance) << 17) <= moved) {
@@ -404,6 +406,31 @@ int32_t rollRate(const std::array<int32_t, 4> &q,
 
 int32_t airspeedMph(int32_t metresPerSecond) {
   return fixMul(metresPerSecond, 0x23B64);
+}
+
+void begin(CheckState &st, const Sample &s) {
+  st.heading = trackBearing(s) >> 16;
+  st.entryAltitude = s.position[2] >> 16;
+  st.curvature = 0;
+  st.referenceRate = 0;
+}
+
+void exitCheck(const CheckContext &c, CheckState &st, const Sample &s,
+               int param, bool headingOnly) {
+  levelTest(c, st);
+  report(st, 0, 8);
+  if (!headingOnly && st.exitAltitude == CheckState::kUnset)
+    st.exitAltitude = (s.position[2] >> 16) - st.entryAltitude;
+  if (st.exitHeading == CheckState::kUnset)
+    st.exitHeading = wrap180(st.offTrack - param);
+  // The grade (0x4F2A8; 0x4F09C) runs every frame of it, and puts its lines
+  // of text in slots 2, 3 and 1 (type 45: 3 and 1; the manager's method
+  // +0xC, 0x4D9F4): item 38, kept in the step's record too.
+  for (int slot : {2, 3, 1}) {
+    if (headingOnly && slot == 2) continue;
+    st.items[slot] = 38;
+    if (st.step >= 0 && st.step < 64) st.reports[slot][st.step] = 38;
+  }
 }
 
 void clearPanel(CheckState &st) {
@@ -566,6 +593,109 @@ void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
     abort(st, 7);
   }
   st.wasLevel = st.level;
+}
+
+Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
+                     const Sample &s, std::span<const ScriptStep> script,
+                     const OtherStep &other) {
+  Frame f;
+  const int last = static_cast<int>(script.size()) - 1;
+  // Each step entered runs in the same frame (0x546AC calls the
+  // interpreter again); the guard only stops a script that never waits.
+  for (int guard = 0; guard < 256; ++guard) {
+    clearPanel(st);
+    if (st.step == 0) begin(st, s);
+    if (st.step == 0x40) {
+      f.end = Frame::End::Aborted;
+      return f;
+    }
+    if (st.step > last) {
+      f.end = Frame::End::Over;
+      return f;
+    }
+    track(st, s);
+    const int step = st.step;
+    const ScriptStep &g = script[step];
+    switch (g.type) {
+    case 0:
+    case 3:
+    case 52: // the student's start of a demo: the manager takes over
+      ++st.step;
+      break;
+    case 1: // back one step
+      --st.step;
+      break;
+    case 2:
+      begin(st, s);
+      ++st.step;
+      break;
+    case 4:
+      climb(c, st, s, c.altitude);
+      break;
+    case 7:
+      flyLevel(c, st, g.value);
+      break;
+    case 9:
+      st.option = static_cast<uint8_t>(g.option);
+      loopStart(c, st, s, g.value >> 16);
+      break;
+    case 10:
+      st.option = static_cast<uint8_t>(g.option);
+      loopCheckpoint(c, st, s, g.param, g.value >> 16);
+      break;
+    case 11:
+      rollStart(c, st);
+      break;
+    case 12:
+      rollPoint(c, st);
+      break;
+    case 13:
+      rollCheckpoint(c, st, s, g.param);
+      break;
+    case 14:
+      holdKnifeEdge(c, st, p, g.value);
+      break;
+    case 15:
+      holdInverted(c, st, p, g.value);
+      break;
+    case 41:
+      st.option = static_cast<uint8_t>(g.option);
+      dive(c, st, g.param);
+      break;
+    case 42:
+    case 43:
+    case 44:
+    case 45: // the debrief: the exit checked for 5 s; none in a demo
+      if (!c.demo && sub(st.now, st.started) < 0x50000)
+        exitCheck(c, st, s, g.param, g.type == 45);
+      else
+        ++st.step;
+      break;
+    case 46: // wait (0x5432C)
+      if (sub(st.now, st.started) > g.value) ++st.step;
+      break;
+    case 47: // say (0x17530): once per step, not waiting for the speech;
+             // a line for the demo is skipped outside it
+      if (st.lastSaid == step) break;
+      if ((g.param & 0x10000) && !c.demo) {
+        ++st.step;
+        break;
+      }
+      f.said.push_back(step);
+      st.lastSaid = step;
+      ++st.step;
+      break;
+    default:
+      if (!other || !other(st, step)) {
+        f.end = Frame::End::Unsupported;
+        return f;
+      }
+    }
+    if (st.step == step) return f;
+    enterStep(st, p);
+    if (st.step != 0x40) f.entered.push_back(st.step);
+  }
+  return f;
 }
 
 } // namespace fuinstructor::fu1995

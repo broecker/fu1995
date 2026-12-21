@@ -41,6 +41,11 @@ public:
   const std::string &parametersError() const { return error_; }
   const fu1995::Model<fufixed::Fixed16> &model() const { return *model_; }
 
+  // A model's state as this engine publishes it: all of AircraftState but
+  // the time, onGround and crashed.
+  static void stateOf(const fu1995::Model<fufixed::Fixed16> &m,
+                      AircraftState &state);
+
 private:
   void publish();
 

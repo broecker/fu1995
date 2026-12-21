@@ -36,8 +36,8 @@ An analyzer is a black box like a flight engine, but it only watches:
   nothing; or the *student*, with one of two runs of lines picked by past scores), the
   area's highest ground (the lesson's altitude is measured from it) and the lesson's
   demo recording, for analyzers that compare a flight with it.
-- **Events**: the script moved on to a step; the instructor says a line (of a run);
-  the panel shows an item in a slot (phase, stick, rudder, airspeed, throttle); a
+- **Events**: the script moved on to a step; the instructor says a line (of a run) or
+  speaks up unbidden; the panel shows an item in a slot (phase, stick, rudder, airspeed, throttle); a
   penalty against a step; the maneuver aborted; the debrief. Events can carry text,
   for homegrown analyzers whose words aren't the game's, and say when they rest on a
   guessed rule.
@@ -61,38 +61,51 @@ files).
 
 ## `fu1995`: the game's analyzer
 
-`Fu1995Analyzer` is the interpreter at `0x545E0` and its checks as far as they are
-decoded: the step conditions of level flight, 45° lines, loops, rolls and hammerheads
-(checked against the game's step changes in five demos; 15 of the 35 demos run to their
-debrief), the climb and dive, the lines said. It replaced `fuview::followLesson` and
-gives the same results to the bit (checked on 4,000 random scripts over random flights,
-every followed step type passed hundreds of times).
+`Fu1995Analyzer` is the interpreter at `0x545E0` and its checks, ported to the bit
+(`fu1995::interpretFrame`, `Fu1995Checks.h`): each 1/20 s it clears the panel, tracks
+the aircraft, runs the step's check and every step it goes on to, and the manager
+accumulates the penalties. Ported: the steps that go on by themselves (begin, say,
+wait, back), the climb, the dive for speed, fly level, the loop (the pull and its
+checkpoints), rolls (the start, the checkpoints, the point of a point roll), the holds
+(inverted, knife edge) and the debriefs with their exit. So for those it follows the
+lesson as the game does, shows what the game's panel shows (Panel events), says what
+it says (Say; Remark for the instructor speaking up), records the step penalties
+(Penalty, as each step is left), aborts as it aborts (Abort, with the reason), and
+grades the student at the debrief with `fuview::gradeLesson`, on the altitude and
+heading off the entry as the debrief's first frame takes them.
+
+It gets an `AircraftState`, not the game's samples: the axes, position, velocity and
+acceleration go into the game's 16.16 numbers as they are, the roll rate is
+`angularVelocity.y`, and without an acceleration (recordings don't hold one) the part
+along the up axis comes from the load, as the game's playback works it out. On the
+game's own flight model, `research/oracle/analyzertest` measures what that input costs
+(below); the rest is exact.
+
+The demonstration's climb passes at once (the game lifts the airplane first), its
+voice is never free for a remark (the recorder plays), and the game skips its
+debrief (the interpreter's flag, `0x544EC` from mode 13), so it isn't graded.
 
 Not in yet, and what the student's side needs:
 
-1. **The checks' penalties.** How the debrief adds them up is known and checked
-   (`fuview::gradeLesson`), and so is how a step's penalties are made (the mean of
-   its errors). The checks of fly level, the climb, the dive, the loop, the rolls
-   (start, checkpoints, point) and the holds (inverted, knife edge) are ported to the
-   bit (`Fu1995Checks.h`, below); the other maneuvers' are not, and `fu1995` doesn't use
-   the ported ones yet: it doesn't grade (`AnalyzerInfo::grades` is false).
+1. **The other maneuvers' checks.** Hammerheads (16, 17, 21–23) and 45° lines (24–26)
+   are followed by rules fitted to the demos, with no penalties: a lesson with any of
+   them isn't graded (the Debrief event says so). Spins (32–36), snaps (30, 31), the
+   tail slide (20), turns (27–29), the vertical roll (37, 38) and the rolling turn
+   (39, 40) it can't follow: there it turns Unsupported.
 2. **The panel's hints**: which condition puts "push forward more", "pull back more"
    and the others in which slot. What the ported checks show is known (slot 0 says
-   what is checked, slot 5 warns of a roll the wrong way; FORMATS.md), and the errors
-   are in the slots' values; the items behind the errors are not.
-3. **The steps it can't follow yet**: spins (32–36), snaps (30, 31), the tail slide
-   (20), turns (27–29), the vertical roll (37, 38) and the rolling turn (39, 40); the
-   pivot and vertical lines are guessed. Point rolls (12) and the holds (14, 15) are
-   decoded in `Fu1995Checks.h` but not followed by `fu1995` yet.
-4. **The aborts** (known: 0, a roll's climb off by more than 6 tolerances; 3, out of
-   the loop's plane or the wings past 90° from a hold; 7, a skipped checkpoint, the
-   climb more than 60° off in a roll, a point rolled back past 90°, a knife edge off by
-   more than 9 tolerances), what the manager does after one (restarts the lesson, or
-   retries the maneuver from its first step), and the extra penalty at the manager's
-   `+0xC1F`.
-5. **The student's climb**: the game climbs to the larger of 100 m and the lesson's
-   altitude above the area's highest ground (`0x55018`), not their sum as `fu1995`
-   guesses now; to fix when it uses the ported checks.
+   what is checked, slot 5 warns of a roll the wrong way, the debrief's lines of text
+   are item 38 in slots 1–3; FORMATS.md), and the errors are in the slots' values
+   (`Fu1995Analyzer::checks()`); the items behind the errors are not.
+3. **After an abort** the manager restarts the lesson or retries the maneuver from its
+   first step (not decoded): the analyzer stops at the abort.
+4. **The extra penalty** at the manager's `+0xC1F`: nothing in the code is found to
+   write it; the grade takes 0.
+5. **The engine's axes**: the `fu1995` engine publishes its attitude from the float
+   quaternion, normalized, where the game builds its own matrix in 16.16 (from the
+   aircraft step `0x60724`); they differ by about 0.2° (0.5° at most), which is what
+   is left of the analyzer's differences from the game. Publishing the game's matrix
+   would close that.
 
 ## Progress: the lesson code in the oracle (December 2026)
 
@@ -170,6 +183,20 @@ at random): about 1,300 flights through 18 lessons on all four dumps, identical 
 from the frames past the arcsine's tables. The pilot rolls with the aileron held,
 holds the bank at a point, inverted or on a knife edge, and flies the whole two-point
 roll lesson to a grade (61).
+
+**The analyzer on the game's checks** (2026-12-21). The interpreter's frame is ported
+too (`fu1995::interpretFrame`: the steps a frame runs one after another, begin on
+step 0, say and wait, the debriefs' exit and the grade's inputs), and `checktest` now
+compares whole frames of it with the game's, every field the port keeps: whole lessons
+from the climb to the debrief on the loop and two-point roll dumps, identical apart
+from the arcsine's frames. `Fu1995Analyzer` runs it. `research/oracle/analyzertest`
+flies lessons with the probe pilot and feeds the analyzer the `fu1995` engine's
+`AircraftState` of each frame, as a host would, next to the game's code on the same
+flight. About 380 flights through 8 lessons: on the same step in 99.9% of the frames, a
+step entered in the same frame 96–99% of the time and within two frames 99.8%; 159
+flights graded by both, 138 with the same score and 21 one point apart (the loop's
+roundness takes the most from the engine's axes), the same debrief line in all;
+aborts the same, with the same reason, but one in 22.
 
 ## Plan
 

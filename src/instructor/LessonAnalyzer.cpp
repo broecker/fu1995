@@ -27,6 +27,10 @@ analyzeRecording(LessonAnalyzer &analyzer, const LessonSetup &setup,
     for (int c = 0; c < 3; ++c)
       s.axes[c] = glm::normalize(glm::mix(a.axes[c], b.axes[c], u));
     s.velocity = glm::mix(a.velocity, b.velocity, u);
+    // The turn between the samples, as the game's playback works out a
+    // rate from its samples (the roll checks read it).
+    s.angularVelocity =
+        fuengine::angularVelocityBetween(a.axes, b.axes, b.time - a.time);
     s.position = glm::dvec3(glm::mix(a.position, b.position, u));
     s.elevator = a.controls[0];
     s.aileron = a.controls[1];

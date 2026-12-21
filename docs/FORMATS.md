@@ -835,9 +835,27 @@ the game frame by frame, through every lesson that uses these steps).
   inverted (13 when not), 5 on a knife edge (6 when not). Slot 5 shows 13 when a roll
   goes the wrong way.
 - The interpreter (`0x545e0`) clears the panel at the start of every frame (`0x2deac`:
-  no items, slots 1–5 zero), then tracks, then runs the step; entering a step clears it
-  too. (It skips the frame while the clock is before `+0x5f`, set to the clock when the
-  lesson starts, `0x543f4`.)
+  no items, slots 1–5 zero), sets the references while on step 0 (`0x564f0`, below),
+  tracks, then runs the step. When the step changed, it enters the new one (`0x54de8`:
+  the entry angles, the clock, the panel cleared, the penalties' count; also after an
+  abort, step `0x40`) and calls itself for it, so a frame runs steps until one waits.
+  (It skips the frame while the clock is before `+0x5f`, set to the clock when the
+  lesson starts, `0x543f4`.) Its flag argument is set only by the demo's mode
+  (`0x544ec`, from `0x4ee28`): then the debriefs are skipped.
+- The steps that go on by themselves: 0 and 3 at once, 1 back one step, 2 (begin) after
+  setting the references (`0x564f0`: the reference track `+0x1a` from the velocity's
+  bearing, the altitude `+0x1e` in whole metres, the loop's curvature `+0x53` and the
+  roll's rate `+0x5b` cleared), 46 (wait) after `value` seconds (`0x5432c`), 47 (say,
+  `0x17530`) once it has spoken, without waiting for the speech, at most once per step
+  (`+0x4` keeps the step that last spoke), skipping a demo-only line outside the demo,
+  52 (start a demo) at once.
+- The debriefs (42–44 `0x54947`, 45 `0x5497d`): for 5 s the exit check (`0x58368`; 45:
+  `0x530e0`), then on. The check is the level test with slot 0 showing 8, and the grade
+  (`0x4f2a8`; 45: `0x4f09c`, the heading alone) run every frame: it takes the altitude
+  off the entry (z less `+0x1e`, whole metres) and the track off the reference less
+  `param` (wrapped to ±180) into the manager's `+0x1b5b` and `+0x1b4b` on the first
+  frame only (they are −9999 until then, from `0x4d679`), and puts its lines of text in
+  slots 2, 3 and 1 (45: 3 and 1), item 38 (the manager's method +0xC, `0x4d9f4`).
 - Remarks: a few checks have the instructor speak up (`0x18aa8`: one of three clips at
   random), at most every so often since the last (`+0x3f`, cleared on entering a step),
   unless the voice is busy (`0x1c254`, `[0x156d4c]`) or a demo is playing (the

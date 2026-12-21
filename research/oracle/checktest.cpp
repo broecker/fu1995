@@ -15,10 +15,12 @@
 // --lower M starts the aircraft M metres lower (for the climb); --lesson N
 // flies lesson N's script from the dump instead of its own; --busy P
 // makes the instructor's voice busy in a share P of the frames.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "fufixed/FixMath.h"
 #include "fuinstructor/Fu1995Checks.h"
@@ -73,6 +75,10 @@ checks::CheckState readState(const Lesson &ls, bool busy = false) {
   st.referenceRate = at(o + 0x5B);
   st.airspeed = at(ls.mgr + 0x58C);
   st.lastRemark = at(o + 0x3F);
+  st.entryAltitude = at(o + 0x1E);
+  st.lastSaid = at(o + 0x4);
+  st.exitAltitude = at(ls.mgr + 0x1B5B);
+  st.exitHeading = at(ls.mgr + 0x1B4B);
   for (int k = 0; k < 6; ++k) {
     st.slots[k] = ls.slot(k);
     st.items[k] = at(ls.mgr + kPanel + kItems + 4 * k);
@@ -118,6 +124,7 @@ int reported = 0;
 bool verbose = false;
 long remarks = 0, busyFrames = 0; // the game's remarks, frames it couldn't
 long restarts = 0; // runs ended by the manager restarting the lesson
+std::map<int, int> unported; // runs ended at a step type not ported, by type
 
 void expect(const std::string &what, bool ok, const char *fmt = nullptr,
             long a = 0, long b = 0, int run = 0, int frame = 0) {
@@ -178,8 +185,12 @@ int main(int argc, char **argv) {
       writeState(*flight.model);
     }
     const int highest = at(uint32_t(oracle::i32(0x1AA17C)) + 0x13C);
-    const checks::CheckContext ctx{ls.number, at(ls.mgr + kTolerance), highest};
+    const checks::CheckContext ctx{ls.number, at(ls.mgr + kTolerance), highest,
+                                   ls.altitude()};
     ls.rewind(fromStep);
+    std::vector<checks::ScriptStep> script(ls.last() + 1);
+    for (int s = 0; s < int(script.size()); ++s)
+      script[s] = {ls.type(s), ls.param(s), ls.value(s), ls.option(s)};
     Pilot pilot;
     pilot.seed = seed * 7919 + run;
     if (run) { // run 0 flies the plain pilot; every third one is rough
@@ -223,6 +234,7 @@ int main(int argc, char **argv) {
 
       // The tracking: run before the step's handler, on this frame's sample.
       checks::CheckState st = before;
+      if (step == 0) checks::begin(st, sample); // every frame on step 0
       checks::track(st, sample);
       // Where the axes are so close to vertical that the game's arcsine
       // reads past the end of its tables, into code (fufixed/FixMath.h:
@@ -244,178 +256,117 @@ int main(int argc, char **argv) {
       else
         expect("tracking: pitch", st.pitch == after.pitch, "%ld", st.pitch,
                after.pitch, run, f);
-      if (after.heading == before.heading && step != 0)
+      if (step == 0 && after.step == 0)
+        expect("begin, on step 0",
+               st.heading == after.heading &&
+                   st.entryAltitude == after.entryAltitude,
+               "%ld", st.heading, after.heading, run, f);
+      if (after.heading == st.heading)
         expect("tracking: off track", st.offTrack == after.offTrack, "%ld",
                st.offTrack, after.offTrack, run, f);
 
-      // The step's handler, on the angles the game tracked this frame (so
-      // that it is checked apart from the tracking).
-      st.bank = after.bank, st.climb = after.climb, st.pitch = after.pitch;
-      st.offTrack = after.offTrack;
-      const int type = ls.type(step);
-      const bool changed = after.step != step;
-      st.option = ls.option(step);
-      st.now = after.now;
-      st.rollRate = portRollRate();
-      st.airspeed = after.airspeed;
-      const int value = ls.value(step) >> 16;
-      checks::Penalties notes = penaltiesBefore;
-      checks::clearPanel(st); // as the interpreter does every frame
-      bool covered = true;
-      switch (type) {
-      case 10:
-        checks::loopCheckpoint(ctx, st, sample, ls.param(step), value);
-        break;
-      case 9:
-        checks::loopStart(ctx, st, sample, value);
-        break;
-      case 7:
-        checks::flyLevel(ctx, st, ls.value(step));
-        break;
-      case 4:
-        checks::climb(ctx, st, sample, ls.altitude());
-        break;
-      case 41:
-        checks::dive(ctx, st, ls.param(step));
-        break;
-      case 11:
-        checks::rollStart(ctx, st);
-        break;
-      case 13:
-        checks::rollCheckpoint(ctx, st, sample, ls.param(step));
-        break;
-      case 12:
-        checks::rollPoint(ctx, st);
-        break;
-      case 15:
-        checks::holdInverted(ctx, st, notes, ls.value(step));
-        break;
-      case 14:
-        checks::holdKnifeEdge(ctx, st, notes, ls.value(step));
-        break;
-      default:
-        covered = false;
-      }
-      if (covered) {
-        const std::string name = "type " + std::to_string(type) + ": ";
-        // A step change runs the next step's handler in the same frame;
-        // compare the decision then, and the errors otherwise.
-        expect(name + "step",
-               st.step == after.step || (changed && st.step != step &&
-                                         after.step != 0x40 && st.step != 0x40),
-               "%ld", st.step, after.step, run, f);
-        if (after.step == 0x40)
-          expect(name + "abort reason", st.abortReason == after.abortReason,
-                 "%ld", st.abortReason, after.abortReason, run, f);
-        // The reports but the new steps', which their handlers made (the
-        // game runs each step it enters in the same frame).
-        auto ranLater = [&](int s) {
-          return changed && s >= std::min(st.step, after.step) &&
-                 s <= after.step;
-        };
-        bool reports = true;
-        for (int k = 0; k < 6; ++k)
-          for (int s = 0; s < 64; ++s)
-            if (!ranLater(s))
-              reports = reports && st.reports[k][s] == after.reports[k][s];
-        expect(name + "reports", reports);
-        if (!reports && verbose)
-          for (int k = 0; k < 6; ++k)
-            for (int s = 0; s < 64; ++s)
-              if (!ranLater(s) && st.reports[k][s] != after.reports[k][s])
-                std::printf("  run %d frame %d: slot %d step %d: %d (port) vs "
-                            "%d (game); was %d; step %d -> %d (port), %d "
-                            "(game)\n",
-                            run, f, k, s, st.reports[k][s], after.reports[k][s],
-                            before.reports[k][s], step, st.step, after.step);
-        if (!changed) {
-          int slot = 0;
-          while (slot < 5 && st.items[slot] == after.items[slot]) ++slot;
-          expect(name + "panel items", st.items == after.items, "%ld",
-                 st.items[slot], after.items[slot], run, f);
-          if (verbose && st.items != after.items)
-            std::printf("  slot %d; before %d; rate %d, start rate %d, roll "
-                        "bank %d\n",
-                        slot, before.items[slot], st.rollRate, st.rollStartRate,
-                        st.bank);
-          expect(name + "remark time", st.lastRemark == after.lastRemark, "%ld",
-                 st.lastRemark, after.lastRemark, run, f);
-          remarks += after.lastRemark != before.lastRemark;
-          busyFrames += before.voiceBusy;
-          for (int k = 1; k <= 3; ++k)
-            expect(name + "slot " + std::to_string(k),
-                   st.slots[k] == after.slots[k], "%ld", st.slots[k],
-                   after.slots[k], run, f);
-          if (type == 10)
-            expect(name + "reference curvature",
-                   st.curvature == after.curvature, "%ld", st.curvature,
-                   after.curvature, run, f);
-          if (type == 11 || type == 12 || type == 13)
-            expect(name + "roll state",
-                   st.referenceRate == after.referenceRate &&
-                       st.rollCapture == after.rollCapture &&
-                       st.rollSign == after.rollSign &&
-                       st.rollStartRate == after.rollStartRate &&
-                       st.rollStartBank == after.rollStartBank,
-                   "%ld", st.referenceRate, after.referenceRate, run, f);
-          if (type == 14 || type == 15)
-            expect(name + "hold",
-                   st.level == after.level && st.wasLevel == after.wasLevel &&
-                       st.started == after.started,
-                   "%ld", st.started, after.started, run, f);
-        } else if (after.step != 0x40 || st.step == 0x40) {
-          // The tables but the new steps', which this frame's mean and the
-          // later steps' handlers went to: the points a hold notes, and an
-          // abort's reach past one table into the next's step 0.
-          auto later = [&](int tb, int s) {
-            return ranLater(s) ||
-                   (changed && st.step != after.step && tb > 0 && s == 0);
-          };
-          bool same = true;
-          for (int tb = 0; tb < 3; ++tb)
-            for (int s = 0; s < 64; ++s)
-              if (!later(tb, s))
-                same =
-                    same && notes.tables[tb][s] == penaltiesAfter.tables[tb][s];
-          expect(name + "penalty points", same);
-          if (!same && verbose)
-            for (int tb = 0; tb < 3; ++tb)
-              for (int s = 0; s < 64; ++s)
-                if (!later(tb, s) &&
-                    notes.tables[tb][s] != penaltiesAfter.tables[tb][s])
-                  std::printf("  run %d frame %d: table %d step %d: %d (port) "
-                              "vs %d (game), was %d; step %d -> %d (port), "
-                              "%d (game)\n",
-                              run, f, tb, s, notes.tables[tb][s],
-                              penaltiesAfter.tables[tb][s],
-                              penaltiesBefore.tables[tb][s], step, st.step,
-                              after.step);
-        }
-      }
-      expect("flight model: roll rate", st.rollRate == gameRollRate(), "%ld",
-             st.rollRate, gameRollRate(), run, f);
+      expect("flight model: roll rate", portRollRate() == gameRollRate(), "%ld",
+             portRollRate(), gameRollRate(), run, f);
       const int32_t mph = checks::airspeedMph(oracle::i32(0x1AC615));
       expect("flight model: airspeed", mph == after.airspeed, "%ld", mph,
              after.airspeed, run, f);
-      // The penalties: this frame's errors into the step's mean.
-      if (!changed) {
-        checks::Penalties pen = notes;
-        checks::accumulate(pen, step, after.slots);
-        bool same = pen.count == penaltiesAfter.count;
-        for (int t = 0; t < 3; ++t)
-          same = same && pen.tables[t][step] == penaltiesAfter.tables[t][step];
-        expect("penalties", same, "%ld", pen.tables[0][step],
-               penaltiesAfter.tables[0][step], run, f);
-        if (!same && std::getenv("DEBUG_PENALTIES"))
-          std::printf(
-              "  step %d count %d -> %d (port %d), slots %d %d %d, "
-              "tables before %d %d %d after %d %d %d port %d %d %d\n",
-              step, penaltiesBefore.count, penaltiesAfter.count, pen.count,
-              after.slots[1], after.slots[2], after.slots[3],
-              penaltiesBefore.tables[0][step], penaltiesBefore.tables[1][step],
-              penaltiesBefore.tables[2][step], penaltiesAfter.tables[0][step],
-              penaltiesAfter.tables[1][step], penaltiesAfter.tables[2][step],
-              pen.tables[0][step], pen.tables[1][step], pen.tables[2][step]);
+      if (!lg::atan2InTables(sample.up[2], sample.right[2]) ||
+          !lg::atan2InTables(-sample.aft[2], sample.up[2])) {
+        // The tracking can't be followed here (above): neither can what
+        // the steps make of it.
+        expect("interpreter: axes near vertical (not compared)", true);
+        continue;
+      }
+
+      // The interpreter's frame (and the manager's accumulation after it),
+      // from the state before it with this frame's inputs, against what the
+      // game's left: every field the port keeps.
+      checks::CheckState port = before;
+      port.now = after.now;
+      port.rollRate = portRollRate();
+      port.airspeed = after.airspeed;
+      checks::Penalties pen = penaltiesBefore;
+      const checks::Frame fr =
+          checks::interpretFrame(ctx, port, pen, sample, script);
+      if (fr.end == checks::Frame::End::Unsupported) {
+        ++unported[ls.type(port.step)];
+        break;
+      }
+      checks::accumulate(pen, port.step, port.slots);
+      remarks += after.lastRemark != before.lastRemark;
+      busyFrames += before.voiceBusy;
+      // By the step types the frame ran.
+      std::vector<int> ran{ls.type(step)};
+      for (int s : fr.entered) ran.push_back(ls.type(s));
+      std::sort(ran.begin(), ran.end());
+      ran.erase(std::unique(ran.begin(), ran.end()), ran.end());
+      const auto &a = after;
+      const auto &q = port;
+      const bool same[] = {
+          q.step == a.step &&
+              (a.step != 0x40 || q.abortReason == a.abortReason),
+          q.slots == a.slots,
+          q.items == a.items,
+          q.reports == a.reports,
+          pen.tables == penaltiesAfter.tables &&
+              pen.count == penaltiesAfter.count,
+          q.started == a.started && q.level == a.level &&
+              q.wasLevel == a.wasLevel && q.lastRemark == a.lastRemark &&
+              q.lastSaid == a.lastSaid,
+          q.heading == a.heading && q.entryAltitude == a.entryAltitude &&
+              q.entryPitch == a.entryPitch && q.entryBank == a.entryBank,
+          // (+0x93, the loop's angle reached, is left out: the start of
+          // the pull also stores a radius estimate there, which isn't
+          // ported, and nothing reads it.)
+          q.curvature == a.curvature && q.loopStart == a.loopStart,
+          q.rollStartBank == a.rollStartBank &&
+              q.rollCapture == a.rollCapture && q.rollSign == a.rollSign &&
+              q.rollStartRate == a.rollStartRate &&
+              q.referenceRate == a.referenceRate,
+          q.exitAltitude == a.exitAltitude && q.exitHeading == a.exitHeading,
+      };
+      static const char *const what[] = {
+          "step",   "panel slots", "panel items", "reports", "penalties",
+          "timing", "references",  "loop",        "roll",    "exit"};
+      for (int type : ran)
+        for (int i = 0; i < 10; ++i)
+          expect("type " + std::to_string(type) + ": " + what[i], same[i],
+                 "%ld", i == 0 ? q.step : 0, i == 0 ? a.step : 0, run, f);
+      if (verbose && !(same[0] && same[1] && same[2] && same[3] && same[4] &&
+                       same[5] && same[6] && same[7] && same[8] && same[9])) {
+        std::printf("  run %d frame %d: steps %d", run, f, step);
+        for (int s : fr.entered) std::printf(" > %d", s);
+        std::printf(" (port), %d (game)\n", a.step);
+        auto field = [&](const char *n, long x, long y) {
+          if (x != y)
+            std::printf("    %s: %ld (port) vs %ld (game)\n", n, x, y);
+        };
+        for (int k = 0; k < 6; ++k) {
+          const std::string n = " " + std::to_string(k);
+          field(("slot" + n).c_str(), q.slots[k], a.slots[k]);
+          field(("item" + n).c_str(), q.items[k], a.items[k]);
+          for (int s = 0; s < 64; ++s)
+            field(("report" + n + " step " + std::to_string(s)).c_str(),
+                  q.reports[k][s], a.reports[k][s]);
+        }
+        for (int tb = 0; tb < 3; ++tb)
+          for (int s = 0; s < 64; ++s)
+            field("penalty", pen.tables[tb][s], penaltiesAfter.tables[tb][s]);
+        field("count", pen.count, penaltiesAfter.count);
+        field("started", q.started, a.started);
+        field("level", q.level, a.level);
+        field("lastRemark", q.lastRemark, a.lastRemark);
+        field("lastSaid", q.lastSaid, a.lastSaid);
+        field("heading", q.heading, a.heading);
+        field("curvature", q.curvature, a.curvature);
+        field("maxAngle", q.maxAngle, a.maxAngle);
+        field("loopStart", q.loopStart, a.loopStart);
+        field("entryAltitude", q.entryAltitude, a.entryAltitude);
+        field("referenceRate", q.referenceRate, a.referenceRate);
+        field("rollCapture", q.rollCapture, a.rollCapture);
+        field("exitAltitude", q.exitAltitude, a.exitAltitude);
+        field("exitHeading", q.exitHeading, a.exitHeading);
+        field("abortReason", q.abortReason, a.abortReason);
       }
       if (after.step >= 64 || at(ls.mgr + kScore) >= 0) break;
     }
@@ -426,8 +377,11 @@ int main(int argc, char **argv) {
     std::printf(" %s %d (%d)", s == 0x40 ? "abort" : "step", s, k);
   std::printf("\n\n%-34s %9s %9s\n", "check", "frames", "differ");
   std::printf("remarks started %ld; frames the voice was busy %ld; runs "
-              "ended by a restart %ld\n\n",
+              "ended by a restart %ld",
               remarks, busyFrames, restarts);
+  for (auto [type, count] : unported)
+    std::printf("; at type %d, not ported: %d", type, count);
+  std::printf("\n\n");
   long bad = 0, past = 0;
   for (auto &[what, t] : tallies) {
     std::printf("%-34s %9ld %9ld\n", what.c_str(), t.frames, t.bad);

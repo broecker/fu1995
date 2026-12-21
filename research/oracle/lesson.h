@@ -117,6 +117,8 @@ struct Lesson {
   }
   // The altitude to climb to above the area's highest ground (+0x581F).
   int altitude() const { return at(object + 0x581F + 4 * number); }
+  // The script's last step (+0x58AB).
+  int last() const { return at(object + 0x58AB + 4 * number); }
   int32_t &slot(int k) const { return at(mgr + kSlots + 4 * k); }
   int32_t &penalty(int table, int s) const {
     return at(mgr + kPenalties[table] + 4 * s);
