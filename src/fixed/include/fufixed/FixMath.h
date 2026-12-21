@@ -143,6 +143,21 @@ inline int32_t atan2Angle(int32_t y, int32_t x) {
   return y < 0 ? ~r : r;
 }
 
+// Whether atan2Angle(y, x) gives the game's bits. For short vectors (both
+// components under about 1/16) the square root's 8 fractional bits can
+// make the arcsine's argument go below -1 or beyond about 2.25, and the
+// game then reads past the end of its tables into the code that follows
+// them; the port clamps instead.
+inline bool atan2InTables(int32_t y, int32_t x) {
+  if (y == 0 || x == 0) return true;
+  const int32_t h =
+      sqrtRaw(int32_t(uint32_t(fixMul(y, y)) + uint32_t(fixMul(x, x))));
+  if (h == 0) return true;
+  int32_t v = fixDiv(y, h);
+  if (!(uint32_t(v) < 0x4000u || uint32_t(v) > 0xFFFFC000u)) v = fixDiv(x, h);
+  return (((v >> 10) + 0x40) & 0xFF) <= kArcsineEntries - 2;
+}
+
 // 0x93F70: sine and cosine of an angle, 16.16.
 inline void sinCosRaw(uint16_t angle, int32_t &sine, int32_t &cosine) {
   const auto &t = sineTable();
@@ -152,6 +167,47 @@ inline void sinCosRaw(uint16_t angle, int32_t &sine, int32_t &cosine) {
       int16_t(t[i + 64] + int16_t(((t[i + 65] - t[i + 64]) * frac) >> 8));
   sine = s * 4;
   cosine = c * 4;
+}
+
+// 0x94008 and 0x94050: the sine and the cosine alone, as 0x93F70 has them.
+inline int32_t sinRaw(uint16_t angle) {
+  int32_t s, c;
+  sinCosRaw(angle, s, c);
+  return s;
+}
+inline int32_t cosRaw(uint16_t angle) {
+  int32_t s, c;
+  sinCosRaw(angle, s, c);
+  return c;
+}
+
+// 0x93788: the length of a 16.16 vector. The components (made positive) are
+// doubled while all of them are below 52.25 and halved while one of them is
+// 104.5 or more, so that the sum of their squares fits and keeps its
+// precision; the square root is shifted back.
+inline int32_t vectorLength(int32_t x, int32_t y, int32_t z) {
+  if ((x | y | z) == 0) return 0;
+  auto magnitude = [](int32_t v) {
+    return v < 0 ? int32_t(0u - uint32_t(v)) : v;
+  };
+  int32_t a[3] = {magnitude(x), magnitude(y), magnitude(z)};
+  constexpr int32_t kSmall = 0x344000, kLarge = 0x688000;
+  int shift = 0;
+  while (kSmall > a[0] && kSmall > a[1] && kSmall > a[2]) {
+    for (int32_t &v : a) v = int32_t(uint32_t(v) << 1);
+    ++shift;
+  }
+  while (kLarge <= a[0] || kLarge <= a[1] || kLarge <= a[2]) {
+    for (int32_t &v : a) v >>= 1;
+    --shift;
+  }
+  const int32_t sum =
+      int32_t(uint32_t(fixMul(a[0], a[0])) + uint32_t(fixMul(a[1], a[1])) +
+              uint32_t(fixMul(a[2], a[2])));
+  const int32_t root = sqrtRaw(sum);
+  if (shift > 0) return root >> (shift & 31);
+  if (shift < 0) return int32_t(uint32_t(root) << (-shift & 31));
+  return root;
 }
 
 // The game turns angles into numbers by sign-extending (angle - 1) and
