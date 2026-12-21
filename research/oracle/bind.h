@@ -9,7 +9,7 @@
 #include "fuengine/Fu1995Model.h"
 #include "oracle.h"
 
-using fuengine::Fixed16;
+using fufixed::Fixed16;
 using S = Fixed16;
 using M = fuengine::fu1995::Model<S>;
 inline S fx(uint32_t a) { return S::fromRaw(oracle::i32(a)); }

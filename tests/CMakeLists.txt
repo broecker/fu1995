@@ -15,9 +15,16 @@ target_link_libraries(fuview_audio_tests PRIVATE fuview_core)
 target_compile_options(fuview_audio_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_audio COMMAND fuview_audio_tests)
 
+# The game's fixed-point arithmetic: Fixed16, the fix library and the templates over
+# the number type.
+add_executable(fuview_fixed_tests test_fixed.cpp)
+target_link_libraries(fuview_fixed_tests PRIVATE fuview_fixed)
+target_compile_options(fuview_fixed_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_fixed COMMAND fuview_fixed_tests)
+
 # The flight engines on made-up flights: controls and input, switching engines, the
-# textbook model's manoeuvres, playback, validation, the threaded host and the
-# fixed-point numbers.
+# textbook model's manoeuvres, playback, validation, the threaded host and the port
+# of the game's flight model.
 add_executable(fuview_engine_tests test_engine.cpp)
 target_link_libraries(fuview_engine_tests PRIVATE fuview_engine)
 target_compile_options(fuview_engine_tests PRIVATE -Wall -Wextra)

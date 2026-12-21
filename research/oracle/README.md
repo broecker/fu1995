@@ -35,13 +35,16 @@ Dumps A and B in `research/` start at 0.
 | `steptest DUMP [STEPS]` | the integrator step (`0x7CCFC`) with everything below it, step by step |
 | `gradetest DUMP [TRIALS]` | the debrief's grade (`0x4F2A8`, `0x4F09C`, `0x4F750`) against `fuview::gradeLesson`, on random penalties, exits and extra points off, for every lesson |
 | `lessontest DUMP FRAMES [PITCH ROLL YAW LEVER]` | the lesson code flown by the game: each frame the aircraft step (`0x60724`), the sample the lesson reads (`0x11FE8`) and the manager's frame (`0x4DA98`); prints the step, the panel and the penalties as they change, then each step's penalties and the grade. `--pilot` flies by the steps' types, `--from-step N` rewinds the lesson first. From a dump taken while the student flies a lesson |
-
-Divide errors are handled as the game's own handler does (saturated and skipped), so the
-flight model flies at full throttle; sound (`0x1D704`, which reads from disk) is stubbed.
-A fault prints the return addresses on the game's stack.
-| `frametest DUMP PARAMS FRAMES PITCH ROLL YAW LEVER` | the frame (`0x36BB4`) with the stick held, against the engine's controls and step, with the parameters from a parameters file |
+| `frametest DUMP PARAMS FRAMES PITCH ROLL YAW LEVER` | the frame (`0x36BB4`) with the stick held, against the engine's controls and step, with the parameters from a parameters file; counts the game's divide errors |
 | `trace DUMP OUT` | the addresses of every instruction one step executes |
 | `fu1995_params DUMP OUT` | **the parameters file** for the `fu1995` engine: runs the game's aircraft set-up (`0x42CC0`) for each of the five aircraft and writes what it sets |
+
+Divide errors are handled as the game's own handler does (skipped, the quotient
+saturated: see [`docs/FLIGHT_MODEL.md`](../../docs/FLIGHT_MODEL.md#the-propeller-0x742fc)),
+so the flight model flies at full throttle. Sound (`0x1D704`, which reads from disk) is
+stubbed in `frametest` and `lessontest`, which stubs the rest of what a lesson reads
+from disk too (see its source); in `frametest` a crash reads more from disk and stops
+the oracle. A fault prints the return addresses on the game's stack.
 
 The parameters file holds numbers from your copy of the game. Keep it with your game
 files; do not commit it. `fu_flight --engine fu1995 --params FILE` flies with it, as
@@ -54,7 +57,10 @@ written to the game's globals, the routine runs, and its results are read back.
 ## What it showed
 
 On dump B the port matches the game to the bit for 300 frames (9 s) with any stick
-position tried. On dump A at full throttle the game itself stops after about 150
-steps with a divide error in the propeller: the blade's speed squared overflows 16.16,
-the square root of the wrapped sum is 0 and the division faults. The port divides by
-zero without faulting (`Fixed16` saturates) and flies on.
+position tried. At full throttle the propeller divides by zero, often: the blade's
+speed squared overflows 16.16 and the square root of the wrapped sum is 0. The game
+does not stop there; its divide-error handler saturates the quotient, and so do the
+oracle and `Fixed16`. On the lesson dumps (loop, two-point and snap rolls) the port
+matches 1,000 to 2,000 frames (30 to 60 s) at full throttle through up to 2,684 of
+them. Still open: with every control at full deflection (−127 on all three axes) at
+full throttle, frame 823 differs, the engine's acceleration first.

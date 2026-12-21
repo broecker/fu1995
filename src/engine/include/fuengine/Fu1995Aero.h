@@ -22,13 +22,14 @@
 #include <functional>
 
 #include "fuengine/Fu1995Math.h"
+#include "fufixed/Scalar.h"
 
 namespace fuengine::fu1995 {
 
-template <Scalar S> struct AeroState {
+template <fufixed::Scalar S> struct AeroState {
   using V = V6<S>;
   using Ops = Vec6<S>;
-  using A = Angles<S>;
+  using A = fufixed::Angles<S>;
 
   // Inputs set each frame (0x36BB4).
   S rudderSin{}, rudderCos{};     // 0x18A178, 0x18A17C

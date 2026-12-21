@@ -345,7 +345,6 @@ The headers are in `src/engine/include/fuengine/`, their sources in `src/engine/
 | `EngineRegistry.h` | engines by id |
 | `Simulation.h` | runs one aircraft; fixed stepping; switching engines in flight |
 | `SimulationThread.h` | the same on a thread of its own |
-| `Fixed.h` | number types for the port: the game's 16.16 fixed point, and templates over it or floats |
 | `SimpleEngine.h`, `BallisticEngine.h`, `ReplayEngine.h` | the engines there are |
 | `Validation.h` | scoring an engine against a recording |
 | `src/tools/fu_engine_cli.cpp` | `engines`, `fly`, `validate` |
@@ -559,10 +558,14 @@ step at a time (microseconds), so there is no need for anything cleverer yet.
 
 #### Number types for the port
 
-`Fixed.h` has `Fixed16`, which multiplies and divides exactly as the game's instructions
-do (`imul` / `shrd 16`; shifted `idiv`), and a `Scalar` concept with helpers so that the
-port can be written once as templates and built with either the game's arithmetic or
-floats:
+The game's arithmetic is a library of its own, `fuview_fixed` (`src/fixed`, header only,
+no dependencies), so that everything ported from the game computes the same way.
+`fufixed/Fixed16.h` has `Fixed16`, which adds, multiplies and divides exactly as the
+game's instructions do (`imul` / `shrd 16`; shifted `idiv`, saturated where the game's
+divide-error handler saturates it). `fufixed/FixMath.h` has Looking Glass's fix library
+as the game has it: square root, sine and cosine, arcsine, atan2. `fufixed/Scalar.h` has
+a `Scalar` concept with helpers so that a port can be written once as templates and
+built with either the game's arithmetic or floats:
 
 ```cpp
 template <Scalar S> S fallen(S gravity, S seconds) {
@@ -667,6 +670,9 @@ src/engine   fuview_engine: the pilot's controls and their input mapping, the fl
              own), the game's flight model (fu1995), the textbook, ballistic and
              playback engines, and scoring an engine against the game's recordings
              (no renderer)
+src/fixed    fuview_fixed: the game's 16.16 fixed point to the bit (Fixed16, Looking
+             Glass's fix library: square root, sine and cosine, arcsine, atan2) and
+             templates that build ported code with it or with floats (header only)
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
@@ -677,6 +683,7 @@ src/flight   fu_flight: flies an aircraft over an area with a flight engine, wit
              small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; the flight engines on made-up flights;
+             the fixed-point arithmetic;
              FU_DATA=<game> also decodes the real files
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon

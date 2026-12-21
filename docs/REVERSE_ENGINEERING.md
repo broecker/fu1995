@@ -94,7 +94,7 @@ data goes into the repository.
   owns, so several aircraft can fly at once and an engine can run on its own thread.
   The address of each global stays in a comment, for checking against dumps.
 - **One source, two number types.** If the model is 16.16 fixed point, it is written as
-  templates over the number type ([`Fixed.h`](../src/engine/include/fuengine/Fixed.h)) and built twice. With `Fixed16` it does the
+  templates over the number type ([`fufixed/Scalar.h`](../src/fixed/include/fufixed/Scalar.h)) and built twice. With `Fixed16` it does the
   game's arithmetic to the bit; that build is the one checked against the oracle. With
   `float` it is the same formulas without the 1/65536 grain or the overflow at 32768;
   that build can only be checked to a tolerance, and in aerobatics it will drift from

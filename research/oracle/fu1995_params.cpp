@@ -13,7 +13,7 @@
 #include <vector>
 
 using namespace oracle;
-using fuengine::Fixed16;
+using fufixed::Fixed16;
 
 int main(int argc, char **argv) {
   if (argc != 3) {
