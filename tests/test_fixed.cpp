@@ -61,10 +61,18 @@ void testArithmetic() {
   CHECK((F::from(1) / F::from(3)).raw() == 0x5555);
   CHECK((F::from(-1) / F::from(3)).raw() == -0x5555);
   CHECK((F::from(7) / F::from(2)).raw() == F::from(3.5).raw());
-  // Where the CPU would fault: saturated.
+  // Where the CPU faults, the game's divide-error handler: 0x7FFFFFFF for
+  // the same signs, 0 counting as positive, 0x80000001 for different ones.
   CHECK((F::from(1) / F()).raw() == INT32_MAX);
-  CHECK((F::from(-1) / F()).raw() == INT32_MIN);
+  CHECK((F() / F()).raw() == INT32_MAX);
+  CHECK((F::from(-1) / F()).raw() == INT32_MIN + 1);
   CHECK((F::from(30000) / F::fromRaw(1)).raw() == INT32_MAX);
+  CHECK((F::from(30000) / F::fromRaw(-1)).raw() == INT32_MIN + 1);
+  CHECK((F::from(-30000) / F::fromRaw(1)).raw() == INT32_MIN + 1);
+  CHECK((F::from(-30000) / F::fromRaw(-1)).raw() == INT32_MAX);
+  // A quotient of exactly -2^31 fits: no fault.
+  CHECK((F::fromRaw(-0x8000) / F::fromRaw(1)).raw() == INT32_MIN);
+  CHECK((F::fromRaw(0x8000) / F::fromRaw(1)).raw() == INT32_MAX);
   // Add and subtract wrap, as 32-bit registers do.
   CHECK((F::fromRaw(INT32_MAX) + F::fromRaw(1)).raw() == INT32_MIN);
   CHECK((F::fromRaw(INT32_MIN) - F::fromRaw(1)).raw() == INT32_MAX);
@@ -79,7 +87,7 @@ void testArithmetic() {
   CHECK(fixMul(0x347AE, 0x640000) == 0x347AE * 100);
   CHECK(fixMul(-1, 1) == -1);
   CHECK(fixDiv(0x10000, 0x30000) == 0x5555);
-  CHECK(fixDiv(-0x10000, 0) == INT32_MIN);
+  CHECK(fixDiv(-0x10000, 0) == INT32_MIN + 1);
   static_assert(F::fromRaw(0x18000) * F::fromRaw(0x20000) ==
                 F::fromRaw(0x30000));
   static_assert(fixDiv(0, 0) == INT32_MAX);

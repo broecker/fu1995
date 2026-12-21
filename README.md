@@ -556,7 +556,8 @@ step at a time (microseconds), so there is no need for anything cleverer yet.
 The game's arithmetic is a library of its own, `fuview_fixed` (`src/fixed`, header only,
 no dependencies), so that everything ported from the game computes the same way.
 `fufixed/Fixed16.h` has `Fixed16`, which adds, multiplies and divides exactly as the
-game's instructions do (`imul` / `shrd 16`; shifted `idiv`). `fufixed/FixMath.h` has Looking Glass's fix library
+game's instructions do (`imul` / `shrd 16`; shifted `idiv`, saturated where the game's
+divide-error handler saturates it). `fufixed/FixMath.h` has Looking Glass's fix library
 as the game has it: square root, sine and cosine, arcsine, atan2. `fufixed/Scalar.h` has
 a `Scalar` concept with helpers so that a port can be written once as templates and
 built with either the game's arithmetic or floats:

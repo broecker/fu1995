@@ -9,8 +9,11 @@
 // - multiply: `imul` to 64 bits, `shrd 16`: the product shifted down, which
 //   rounds towards minus infinity;
 // - divide: the dividend shifted up 16 bits to 64, `idiv`: rounds towards
-//   zero. Where the game's CPU would fault (a zero divisor, a quotient that
-//   doesn't fit), this saturates instead.
+//   zero. Where the CPU faults (a zero divisor, or a quotient that doesn't
+//   fit in 32 bits), the game's divide-error handler (0xC8370, 0xC8449)
+//   skips the instruction and leaves 0x7FFFFFFF if the dividend and the
+//   divisor have the same sign, 0 counting as positive, and 0x80000001 if
+//   they don't. Fixed16 gives the same.
 // fixMul and fixDiv are the multiply and the divide on raw values, for code
 // that keeps the game's integers as they are.
 
@@ -26,14 +29,16 @@ constexpr int32_t fixMul(int32_t a, int32_t b) {
   return static_cast<int32_t>(static_cast<uint32_t>(p >> 16));
 }
 
-// The dividend shifted up 16 bits; idiv. Where that would fault, the end of
-// the range nearest the quotient.
+// The dividend shifted up 16 bits; idiv. Where that faults, what the game's
+// divide-error handler leaves.
 constexpr int32_t fixDiv(int32_t a, int32_t b) {
   constexpr int32_t kMin = std::numeric_limits<int32_t>::min(),
                     kMax = std::numeric_limits<int32_t>::max();
-  if (b == 0) return a < 0 ? kMin : kMax;
-  const int64_t q = static_cast<int64_t>(a) * 65536 / b;
-  return q > kMax ? kMax : q < kMin ? kMin : static_cast<int32_t>(q);
+  if (b != 0) {
+    const int64_t q = static_cast<int64_t>(a) * 65536 / b;
+    if (q >= kMin && q <= kMax) return static_cast<int32_t>(q);
+  }
+  return (a < 0) == (b < 0) ? kMax : kMin + 1;
 }
 
 class Fixed16 {
