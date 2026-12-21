@@ -26,12 +26,23 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 add_compile_options(-O1)
 add_link_options(-no-pie -Wl,-Ttext-segment=0x60000000)
 include_directories(${ROOT}/src/engine/include ${ROOT}/src/core/include
-                    ${ROOT}/src/fixed/include
+                    ${ROOT}/src/fixed/include ${ROOT}/src/instructor/include
                     ${FUVIEW_BUILD}/_deps/glm-src)
 
-foreach(tool mathtest aerotest steptest trace fu1995_params)
+foreach(tool mathtest aerotest steptest trace fu1995_params lessontest)
   add_executable(${tool} ${tool}.cpp oracle.cpp)
 endforeach()
+add_executable(gradetest gradetest.cpp oracle.cpp)
+target_link_libraries(gradetest ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(frametest frametest.cpp oracle.cpp)
 target_link_libraries(frametest ${FUVIEW_BUILD}/lib/libfuview_engine.a
+                      ${FUVIEW_BUILD}/lib/libfuview_core.a)
+# The port of the lesson checks against the game's, frame by frame.
+add_executable(checktest checktest.cpp oracle.cpp
+               ${ROOT}/src/instructor/Fu1995Checks.cpp)
+# The lesson analyzer, fed the fu1995 engine's state, against the game's
+# lesson code on the same flights (needs fuview's build of it).
+add_executable(analyzertest analyzertest.cpp oracle.cpp)
+target_link_libraries(analyzertest ${FUVIEW_BUILD}/lib/libfuview_instructor.a
+                      ${FUVIEW_BUILD}/lib/libfuview_engine.a
                       ${FUVIEW_BUILD}/lib/libfuview_core.a)

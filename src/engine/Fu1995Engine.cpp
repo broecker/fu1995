@@ -151,34 +151,39 @@ void Fu1995Engine::step(const Controls &c, float) {
   if (m.crashed) state_.crashed = true;
 }
 
-void Fu1995Engine::publish() {
-  const auto &m = *model_;
+void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
+                           AircraftState &state) {
   const auto &b = m.body;
   for (int i = 0; i < 3; ++i) {
-    state_.position[i] = b.s[i].x.value();
-    state_.velocity[i] = float(b.s[i].v.value());
+    state.position[i] = b.s[i].x.value();
+    state.velocity[i] = float(b.s[i].v.value());
+    state.acceleration[i] = float(b.s[i].a.value());
   }
   glm::quat q(float(b.q(0).x.value()), float(b.q(1).x.value()),
               float(b.q(2).x.value()), float(b.q(3).x.value()));
   if (glm::length(q) > 0.f) {
     const glm::mat3 body = glm::mat3_cast(glm::normalize(q));
-    state_.axes = glm::mat3(body[1], -body[0], body[2]);
+    state.axes = glm::mat3(body[1], -body[0], body[2]);
   }
   // omega: about (right, aft, up) in the game's order (0x1AC691..699).
-  state_.angularVelocity =
+  state.angularVelocity =
       glm::vec3(float(m.omega[0].value()), -float(m.omega[1].value()),
                 float(m.omega[2].value()));
-  state_.elevator = float(m.elevator.value());
-  state_.aileron = float(m.aileron.value());
-  state_.rudder = float(m.rudder.value());
-  state_.rpm = m.aircraft == 4 ? float(m.throttle.value())
-                               : float(b.s[11].v.value() * kRpmPerRadPerSecond);
-  state_.load = float(m.aero.load.value());
-  state_.airspeed = float(m.aero.air[0].value());
+  state.elevator = float(m.elevator.value());
+  state.aileron = float(m.aileron.value());
+  state.rudder = float(m.rudder.value());
+  state.rpm = m.aircraft == 4 ? float(m.throttle.value())
+                              : float(b.s[11].v.value() * kRpmPerRadPerSecond);
+  state.load = float(m.aero.load.value());
+  state.airspeed = float(m.aero.air[0].value());
   // The eye takes half of each spring (0x38144): slot 7 to the right, slot 8
   // up.
-  state_.head = glm::vec3(float((S::fromRaw(0x8000) * b.s[7].x).value()), 0.f,
-                          float((S::fromRaw(0x8000) * b.s[8].x).value()));
+  state.head = glm::vec3(float((S::fromRaw(0x8000) * b.s[7].x).value()), 0.f,
+                         float((S::fromRaw(0x8000) * b.s[8].x).value()));
+}
+
+void Fu1995Engine::publish() {
+  stateOf(*model_, state_);
   state_.onGround = false;
 }
 

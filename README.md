@@ -56,6 +56,11 @@ Status:
     harness that scores a model against the game's recordings. The game's own flight
     model isn't decoded yet; until it is, a textbook model flies (spins and
     hammerheads included). See [Flight engines](#flight-engines).
+  - **Lesson analyzers** (`src/instructor`): the flight instructor's judgement of a
+    maneuver (where the pilot is along it, what the instructor says and shows, the
+    grade) behind one interface, so the game's own can be replaced by homegrown ones.
+    The game's follows its demos so far; it doesn't grade yet. See
+    [docs/INSTRUCTOR.md](docs/INSTRUCTOR.md).
 - **Scale — the game's own:** metres throughout, 3 m per texel (768 m tiles), and a
   height step of 3·s m with s from each area's header (3–6 m). Found in FLIGHT.EXE and
   confirmed by the recordings; see `docs/FORMATS.md`.
@@ -665,6 +670,9 @@ src/engine   fuview_engine: the pilot's controls and their input mapping, the fl
              own), the game's flight model (fu1995), the textbook, ballistic and
              playback engines, and scoring an engine against the game's recordings
              (no renderer)
+src/instructor
+             fuview_instructor: lesson analyzers, the flight instructor's judgement
+             of a maneuver behind one interface: the game's own, homegrown ones later
 src/fixed    fuview_fixed: the game's 16.16 fixed point to the bit (Fixed16, Looking
              Glass's fix library: square root, sine and cosine, arcsine, atan2) and
              templates that build ported code with it or with floats (header only)
@@ -684,7 +692,8 @@ cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats;
              REVERSE_ENGINEERING.md: the plan for decoding the flight model;
-             FLIGHT_MODEL.md: what the game's flight model does, and the port
+             FLIGHT_MODEL.md: what the game's flight model does, and the port;
+             INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers
 research     Python prototypes used to work the formats out; oracle/: the game's
              own code run natively on a memory dump, to check the port against
 ```

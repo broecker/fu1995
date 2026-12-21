@@ -112,6 +112,18 @@ void testFixMath() {
   CHECK(lg::atan2Angle(0x10000, 0) == 0x4000);
   CHECK(lg::atan2Angle(0, -0x10000) == 0x8000);
   CHECK(std::abs(lg::atan2Angle(0x10000, 0x10000) - 0x2000) <= 2);
+  // The sine and the cosine alone (0x94008, 0x94050).
+  CHECK(lg::sinRaw(0x4000) == 0x10000 && lg::cosRaw(0) == 0x10000);
+  CHECK(lg::cosRaw(0x8000) == -0x10000);
+  // A vector's length, its components scaled to keep the precision: 3-4-5
+  // both small and large.
+  CHECK(lg::vectorLength(0x30000, 0x40000, 0) == 0x50000);
+  CHECK(lg::vectorLength(3000 << 16, -4000 * 65536, 0) == 5000 * 65536);
+  CHECK(lg::vectorLength(0, 0, 0) == 0);
+  // Short vectors make the game's arcsine read past its tables: here
+  // x / h is -1.41, an index of 229.
+  CHECK(lg::atan2InTables(0x10000, 0x10000));
+  CHECK(!lg::atan2InTables(0x80, -0x16A));
   // Half a turn is +0x8000 as a number, three quarters -0x4000.
   CHECK(lg::signedAngle(0x8000) == 0x8000 &&
         lg::signedAngle(0xC000) == -0x4000);

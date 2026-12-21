@@ -566,6 +566,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   s.load = glm::dot(felt, R[2]);
   s.head = head_.update(glm::transpose(R) * felt, dt);
   const glm::vec3 accel = felt - glm::vec3(0, 0, w.gravity);
+  s.acceleration = accel;
 
   // Semi-implicit Euler: rates first, then position and attitude with the
   // new rates. The turning propeller is a gyroscope: turning the aircraft

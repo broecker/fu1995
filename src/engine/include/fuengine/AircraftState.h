@@ -29,6 +29,11 @@ struct AircraftState {
   glm::dvec3 position{0.0}; // m: x east, y north, z up
   glm::mat3 axes{1.f};      // columns: right, forward, up; orthonormal
   glm::vec3 velocity{0.f};  // m/s, world axes
+  // m/s², world axes: the change in velocity, gravity in it (0 in steady
+  // flight). Zero from an engine that doesn't give it, and from a
+  // recording, which doesn't hold it (its load is worked out from the
+  // change in velocity instead).
+  glm::vec3 acceleration{0.f};
   // rad/s about the aircraft's own right, forward and up axes: pitching up,
   // rolling right and yawing left are positive (right-handed).
   glm::vec3 angularVelocity{0.f};

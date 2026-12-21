@@ -33,6 +33,10 @@ Dumps A and B in `research/` start at 0.
 | `mathtest DUMP [N]` | the fix maths (square root, asin, atan2, sin/cos) on random arguments |
 | `aerotest DUMP` | one call of the aerodynamics (`0x6F5A0`): every global the port keeps |
 | `steptest DUMP [STEPS]` | the integrator step (`0x7CCFC`) with everything below it, step by step |
+| `gradetest DUMP [TRIALS]` | the debrief's grade (`0x4F2A8`, `0x4F09C`, `0x4F750`) against `fuview::gradeLesson`, on random penalties, exits and extra points off, for every lesson |
+| `lessontest DUMP FRAMES [PITCH ROLL YAW LEVER]` | the lesson code flown by the game: each frame the aircraft step (`0x60724`), the lesson's feed (`0x51CE8`: the sample it reads, the airspeed, height and load; with the game's clock) and the manager's frame (`0x4DA98`); prints the step, the panel and the penalties as they change, then each step's penalties and the grade. `--pilot` flies by the steps' types, `--from-step N` rewinds the lesson first, `--engine` flies the port of the flight model instead of the game's (the same frames, to the bit). From a dump taken while the student flies a lesson |
+| `checktest DUMP [RUNS] [FRAMES]` | the port of the lesson code (`src/instructor/Fu1995Checks`: the interpreter's frame and its checks) against the game's, frame by frame from the game's state before each: the tracked angles, then everything the port keeps after the frame (the steps run, the errors, aborts, the penalties, what the panel shows and each step's record of it, the instructor's remarks, the references and the exit the grade takes), and the roll rate and airspeed the lesson reads; the port of the flight model flies, with the probe pilot set differently each run. `--from-step N` rewinds first, `--lesson N` flies another lesson's script, `--lower M` starts M metres lower (for the climb), `--busy P` makes the instructor's voice busy in a share P of the frames. A run ends at a crash, an abort, or when the manager restarts the lesson or retries the maneuver |
+| `analyzertest DUMP [RUNS] [FRAMES]` | the lesson analyzer (`src/instructor/Fu1995Analyzer`) fed the `fu1995` engine's `AircraftState` each frame, as a host feeds it, against the game's lesson code on the same flight from the lesson's first step: the steps (and when), the panel, the aborts, the penalties and the grade. `--lesson N`, `--lower M`, `--seed S`, `--run K` (only run K). Needs fuview's build of the instructor, engine and core libraries |
 | `frametest DUMP PARAMS FRAMES PITCH ROLL YAW LEVER` | the frame (`0x36BB4`) with the stick held, against the engine's controls and step, with the parameters from a parameters file; counts the game's divide errors |
 | `trace DUMP OUT` | the addresses of every instruction one step executes |
 | `fu1995_params DUMP OUT` | **the parameters file** for the `fu1995` engine: runs the game's aircraft set-up (`0x42CC0`) for each of the five aircraft and writes what it sets |
@@ -40,8 +44,9 @@ Dumps A and B in `research/` start at 0.
 Divide errors are handled as the game's own handler does (skipped, the quotient
 saturated: see [`docs/FLIGHT_MODEL.md`](../../docs/FLIGHT_MODEL.md#the-propeller-0x742fc)),
 so the flight model flies at full throttle. Sound (`0x1D704`, which reads from disk) is
-stubbed in `frametest`; a crash reads more from disk and stops the oracle. A fault
-prints the return addresses on the game's stack.
+stubbed in `frametest` and `lessontest`, which stubs the rest of what a lesson reads
+from disk too (see its source); in `frametest` a crash reads more from disk and stops
+the oracle. A fault prints the return addresses on the game's stack.
 
 The parameters file holds numbers from your copy of the game. Keep it with your game
 files; do not commit it. `fu_flight --engine fu1995 --params FILE` flies with it, as

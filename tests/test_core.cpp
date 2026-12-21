@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuLessons.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/Lzw.h"
 #include "fuview/MeshIO.h"
@@ -247,6 +248,39 @@ void testMeshRoundTrip() {
   CHECK(png.size() > 50 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
 }
 
+// The debrief's grade in the game's 16.16 arithmetic (checked against the
+// game's own routines on 62,000 random grades, research/oracle/gradetest).
+// A made-up lesson: one scored step, then the debrief.
+void testGrade() {
+  auto lesson = [](int debrief) {
+    LessonScript ls;
+    LessonSegment level;
+    level.type = 7;
+    level.score = 0;
+    level.weight = 0x10000;
+    LessonSegment end;
+    end.type = uint8_t(debrief);
+    ls.segments = {level, end};
+    return ls;
+  };
+  // 46 m low costs 9 points, not 9.2: the game divides whole metres by 5.
+  // With a penalty of 1.8756 that is 93, where exact arithmetic gives 92.98.
+  const std::vector<double> p = {1.8756};
+  LessonGrade g = gradeLesson(lesson(42), p, 0, -46, 1);
+  CHECK(g.score == 93 && g.debrief == 0 && g.exit == 89);
+  CHECK(std::abs(g.items[0] - 1.8756) < 1e-4);
+  // A flawless maneuver far off the entry's altitude: the debrief is the
+  // altitude; 300 m counts as 250.
+  g = gradeLesson(lesson(42), {}, 0, 300, 3);
+  CHECK(g.score == 86 && g.debrief == LessonGrade::kAltitude);
+  // Debrief type 45 judges the heading alone, four points a degree.
+  g = gradeLesson(lesson(45), {}, 0, -400, 9);
+  CHECK(g.exit == 64 && g.score == 91 && g.debrief == LessonGrade::kHeading);
+  // Extra points off come off the maneuver, which stops at 0.
+  g = gradeLesson(lesson(42), std::vector<double>{40}, 10, 0, 0);
+  CHECK(g.maneuver == 0 && g.score == 25);
+}
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(4, 2700.f) == 0.f);
@@ -356,6 +390,7 @@ int main() {
   testRejectsGarbage();
   testMeshRoundTrip();
   testSmoke();
+  testGrade();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

@@ -1,0 +1,626 @@
+// Unit tests for the lesson analyzers (fuinstructor). Everything here runs on
+// made-up lessons and flights: no game files are needed (or used). The game's
+// demos, followed against its own step times, are in test_formats.cpp.
+
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+#include <glm/trigonometric.hpp>
+
+#include "fufixed/Fixed16.h"
+#include "fuinstructor/AnalyzerRegistry.h"
+#include "fuinstructor/Fu1995Analyzer.h"
+#include "fuinstructor/Fu1995Checks.h"
+
+namespace fuinstructor {
+namespace {
+
+int failures = 0;
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__,    \
+                   #cond);                                                     \
+      ++failures;                                                              \
+    }                                                                          \
+  } while (0)
+
+using fuview::LessonScript;
+using fuview::LessonSegment;
+using Kind = LessonEvent::Kind;
+using Status = LessonProgress::Status;
+
+LessonSegment segment(int type, int param = 0, double value = 0,
+                      int option = 0) {
+  LessonSegment g;
+  g.type = uint8_t(type);
+  g.param = param;
+  g.value = int32_t(std::lround(value * 65536));
+  g.option = option;
+  return g;
+}
+
+// A loop lesson as the game's are built: climb, two lines (the first only in
+// the demo), begin, fly level, dive for speed, the pull and eight
+// checkpoints (judged against the reference track + 180, as lesson 6's),
+// the debrief.
+std::shared_ptr<LessonScript> loopLesson() {
+  auto ls = std::make_shared<LessonScript>();
+  ls->minAltitude = 500;
+  ls->segments = {segment(4),          segment(47, 1 | 0x10000),
+                  segment(47, 2),      segment(2),
+                  segment(7, 0, 1.0),  segment(41, 100),
+                  segment(9, 160, 180)};
+  for (int k = 0; k < 8; ++k) ls->segments.push_back(segment(10, k, 180));
+  ls->segments.push_back(segment(42));
+  return ls;
+}
+
+// Level at 60 m/s and 1000 m for 3 s, then an inside loop at 60 degrees a
+// second (no speed change), then level again; sampled 4 times a second, as
+// the game records, with the load the game's playback works out (the
+// centripetal acceleration and gravity along the up axis).
+// With `slowAfter` >= 0 the loop opens out that many seconds in, to 45
+// degrees a second.
+std::vector<fuview::RecordingSample> loopFlight(float startZ = 1000,
+                                                float slowAfter = -1) {
+  std::vector<fuview::RecordingSample> out;
+  const float fast = glm::radians(60.f), slow = glm::radians(45.f);
+  const float speed = 60;
+  glm::vec3 pos(0, 0, startZ);
+  for (float t = 0; t <= 12.f; t += 0.25f) {
+    const float in = std::max(0.f, t - 3);
+    const float a = std::min(slowAfter < 0 || in < slowAfter
+                                 ? in * fast
+                                 : slowAfter * fast + (in - slowAfter) * slow,
+                             6.2831853f);
+    const float rate = slowAfter < 0 || in < slowAfter ? fast : slow;
+    const bool looping = t > 3 && a < 6.2831853f;
+    glm::vec3 fwd(0, std::cos(a), std::sin(a)),
+        up(0, -std::sin(a), std::cos(a));
+    pos += fwd * speed * 0.25f;
+    fuview::RecordingSample s;
+    s.time = t;
+    s.position = pos;
+    s.axes = glm::mat3(glm::vec3(1, 0, 0), fwd, up);
+    s.velocity = fwd * speed;
+    s.load = (looping ? speed * rate : 0.f) + 9.8f * up.z;
+    out.push_back(s);
+  }
+  return out;
+}
+
+double stepTime(const std::vector<LessonEvent> &events, int step) {
+  for (const auto &e : events)
+    if (e.kind == Kind::Step && e.step == step) return e.time;
+  return -1;
+}
+
+void testRegistry() {
+  AnalyzerRegistry r;
+  registerBuiltinAnalyzers(r);
+  CHECK(r.contains("fu1995") && r.analyzers().size() == 1);
+  const auto a = r.create("fu1995");
+  CHECK(a && a->info().step == Fu1995Analyzer::kStep && a->info().grades);
+  bool threw = false;
+  try {
+    r.create("nope");
+  } catch (const std::out_of_range &) {
+    threw = true;
+  }
+  CHECK(threw);
+  // Replacing by id keeps one entry.
+  r.add([] { return std::make_unique<Fu1995Analyzer>(); });
+  CHECK(r.analyzers().size() == 1);
+  // A script is needed.
+  threw = false;
+  try {
+    a->reset({});
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
+void testDemo() {
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.lesson = 6;
+  setup.script = loopLesson();
+  setup.flyer = LessonSetup::Flyer::Instructor;
+  const auto flight = loopFlight();
+  const auto events = analyzeRecording(a, setup, flight);
+
+  CHECK(a.progress().status == Status::Ended);
+  CHECK(a.progress().maneuver == 1.f);
+  CHECK(!a.grade()); // the game doesn't grade its demos
+  CHECK(!events.empty() && events.back().kind == Kind::Debrief);
+  // Both lines, in the demonstration's run.
+  std::vector<int> lines;
+  for (const auto &e : events)
+    if (e.kind == Kind::Say) {
+      CHECK(e.run == 2);
+      lines.push_back(e.line);
+    }
+  CHECK((lines == std::vector<int>{1, 2}));
+  // Level from the start: the level step is held for a second, the dive
+  // passes at once (60 m/s is 134 mph), the pull takes 16 degrees after the
+  // loop starts at 3 s, and checkpoint k comes at 45 (k + 1) less twice the
+  // tolerance round (three times at checkpoint 3: 156 degrees).
+  CHECK(std::abs(stepTime(events, 5) - 1.05) < 0.06);
+  CHECK(stepTime(events, 6) == stepTime(events, 5));
+  CHECK(std::abs(stepTime(events, 7) - (3 + 16 / 60.0)) < 0.06);
+  for (int k = 0; k < 8; ++k) {
+    const double want = 3 + (k == 3 ? 156 : 45 * k + 29) / 60.0;
+    CHECK(std::abs(stepTime(events, 8 + k) - want) < 0.06);
+  }
+  // Every step in order; none guessed in a demo's climb.
+  int last = -1;
+  for (const auto &e : events)
+    if (e.kind == Kind::Step) {
+      CHECK(e.step == last + 1);
+      last = e.step;
+      CHECK(!e.guessed);
+    }
+  CHECK(last == 15); // the debrief
+}
+
+void testProgress() {
+  // Followed by hand, one update at a time: the maneuver's share before
+  // "begin" is -1, then the steps from begin to the debrief.
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.script = loopLesson();
+  setup.flyer = LessonSetup::Flyer::Instructor;
+  a.reset(setup);
+  CHECK(a.progress().status == Status::Waiting && a.events().empty());
+  fuengine::AircraftState s;
+  s.position.z = 1000;
+  s.axes = glm::mat3(1.f);
+  s.velocity = {0, 30, 0}; // 67 mph: too slow for the dive
+  s.airspeed = 30;
+  s.load = 9.8f;
+  a.update(s, {});
+  CHECK(a.progress().status == Status::Running);
+  // At the level step: 1 of the 12 from begin (3) to the debrief (15).
+  CHECK(a.progress().step == 4 && a.progress().maneuver == 1.f / 12);
+  s.time = 1.1;
+  a.update(s, {});
+  // The level hold is done; waiting for the speed.
+  CHECK(a.progress().step == 5);
+  CHECK(a.progress().maneuver == 2.f / 12);
+  CHECK(a.events()[0].kind == Kind::Step && a.events()[0].step == 5);
+  // The panel says what is checked now: the dive (26).
+  CHECK(a.progress().panel[kPhase] == 26);
+  s.time = 1.15;
+  s.velocity = {0, 60, 0};
+  s.airspeed = 60;
+  a.update(s, {});
+  CHECK(a.progress().step == 6);
+}
+
+// A lesson's steps weighted and scored as lesson 6's: fly level (item 0),
+// the pull (1), the checkpoints in pairs (2..5), the climb and the dive
+// with weight 1 and no item.
+std::shared_ptr<LessonScript> scoredLoopLesson() {
+  auto ls = loopLesson();
+  auto &g = ls->segments;
+  auto weigh = [&](int step, int item, double weight) {
+    g[step].score = item;
+    g[step].weight = int32_t(weight * 65536);
+  };
+  weigh(0, -1, 1), weigh(4, 0, 1), weigh(5, -1, 1), weigh(6, 1, 1);
+  for (int k = 0; k < 8; ++k) weigh(7 + k, 2 + k / 2, 2);
+  return ls;
+}
+
+void testStudent() {
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.lesson = 6;
+  setup.script = scoredLoopLesson();
+  setup.flyer = LessonSetup::Flyer::Student;
+  setup.run = 1;
+  setup.highestGround = 200;
+  // Too low, even at the loop's top (115 m up): the climb is to the larger
+  // of 100 m and the lesson's 500 m above the highest ground, 700 m.
+  auto events = analyzeRecording(a, setup, loopFlight(500));
+  CHECK(a.progress().status == Status::Running && a.progress().step == 0);
+  CHECK(a.progress().maneuver == -1.f);
+  CHECK(a.progress().panel[kPhase] == 17); // "climbing"
+  CHECK(!a.grade());
+  // Climbing for 2 s, the instructor speaks up (the clips from 0x239E).
+  bool remark = false;
+  for (const auto &e : events)
+    if (e.kind == Kind::Remark)
+      remark = remark || (e.item == 0x239E && std::abs(e.time - 2.05) < 0.06);
+  CHECK(remark);
+  // High enough: the climb is done at once; the demo's line is not said,
+  // the other is, in the student's run; at the debrief, the grade.
+  events = analyzeRecording(a, setup, loopFlight(900));
+  CHECK(a.progress().status == Status::Ended);
+  std::vector<int> lines;
+  for (const auto &e : events) {
+    if (e.kind == Kind::Say) {
+      CHECK(e.run == 1);
+      lines.push_back(e.line);
+    }
+    CHECK(!e.guessed);
+  }
+  CHECK((lines == std::vector<int>{2}));
+  CHECK(!events.empty() && events.back().kind == Kind::Debrief &&
+        events.back().text.empty());
+  // A round loop, back at the entry's altitude and heading.
+  const auto round = a.grade();
+  CHECK(round && round->score >= 95 && round->exit == 100);
+  CHECK(a.checks().exitAltitude == 0 && a.checks().exitHeading == 0);
+
+  // A loop that opens out after the reference is taken (a radian in) is off
+  // by 3 * (60 * 60 - 60 * 45) degrees/s * pi / 180 = 47 m/s^2 along the
+  // up axis: the checkpoints from then on take the most, 45 a frame.
+  events = analyzeRecording(a, setup, loopFlight(900, 1.5f));
+  const auto wide = a.grade();
+  CHECK(a.progress().status == Status::Ended && wide);
+  CHECK(wide && round && wide->score < round->score - 20);
+  CHECK(std::abs(a.penalty(12) - 45) < 1); // checkpoint 5
+  double penalties = 0;
+  for (const auto &e : events)
+    if (e.kind == Kind::Penalty) penalties += e.value;
+  CHECK(penalties > 200);
+}
+
+// Level at 60 m/s heading north for 3 s, then rolling right at 90 degrees a
+// second, one turn, then level; sampled 4 times a second.
+std::vector<fuview::RecordingSample> rollFlight() {
+  std::vector<fuview::RecordingSample> out;
+  const float rate = glm::radians(90.f);
+  for (float t = 0; t <= 9.f; t += 0.25f) {
+    const float b = std::clamp((t - 3) * rate, 0.f, 6.2831853f);
+    fuview::RecordingSample s;
+    s.time = t;
+    s.position = {0, 60 * t, 1000};
+    s.axes =
+        glm::mat3(glm::vec3(std::cos(b), 0, -std::sin(b)), glm::vec3(0, 1, 0),
+                  glm::vec3(std::sin(b), 0, std::cos(b)));
+    s.velocity = {0, 60, 0};
+    s.load = 9.8f * std::cos(b);
+    out.push_back(s);
+  }
+  return out;
+}
+
+void testRolls() {
+  // A slow roll as the game judges it: the start once 24 degrees round
+  // (three tolerances) at over 0.2 rad/s, the rate from the recording's
+  // attitudes, counted from the first bank that isn't 0 (0 is "not yet"
+  // to the game: 4 degrees, a frame in); checkpoint k at 45 (k + 1) less
+  // the tolerance of bank.
+  auto ls = std::make_shared<LessonScript>();
+  ls->segments = {segment(2), segment(11)};
+  for (int k = 0; k < 8; ++k) ls->segments.push_back(segment(13, k));
+  ls->segments.push_back(segment(43));
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.script = ls;
+  setup.flyer = LessonSetup::Flyer::Instructor;
+  const auto events = analyzeRecording(a, setup, rollFlight());
+  CHECK(a.progress().status == Status::Ended);
+  CHECK(std::abs(stepTime(events, 2) - (3 + 29 / 90.0)) < 0.06);
+  for (int k = 0; k < 8; ++k)
+    CHECK(std::abs(stepTime(events, 3 + k) - (3 + (45 * (k + 1) - 8) / 90.0)) <
+          0.06);
+  // Rolling, the panel says so (11); no warning (slot 5).
+  for (const auto &e : events)
+    if (e.kind == Kind::Panel) CHECK(e.slot != 5);
+}
+
+void testUnsupported() {
+  // A snap's checks aren't followed yet: it stops there, and says so.
+  auto ls = std::make_shared<LessonScript>();
+  ls->segments = {segment(2), segment(30), segment(42)};
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.script = ls;
+  const auto events = analyzeRecording(a, setup, loopFlight());
+  CHECK(a.progress().status == Status::Unsupported && a.progress().step == 1);
+  CHECK(!events.empty() && events.back().kind == Kind::Step);
+  // No samples: no events, not started.
+  CHECK(analyzeRecording(a, setup, {}).empty());
+  CHECK(a.progress().status == Status::Waiting);
+}
+
+// The game's lesson checks on made-up samples (Fu1995Checks; research/
+// oracle/checktest checks them against the game frame by frame).
+void testChecks() {
+  namespace c = fu1995;
+  auto raw = [](double v) { return fufixed::Fixed16::from(v).raw(); };
+  const double d = 3.14159265358979 / 180;
+  // Heading east, the nose `pitch` degrees up, wings level, at 50 m/s
+  // along the nose, the acceleration `normal` m/s^2 along the up axis.
+  auto flying = [&](double pitch, double normal = 0) {
+    c::Sample s;
+    const double cp = std::cos(pitch * d), sp = std::sin(pitch * d);
+    s.velocity = {raw(50 * cp), 0, raw(50 * sp)};
+    s.aft = {raw(-cp), 0, raw(-sp)};
+    s.right = {0, raw(-1), 0};
+    s.up = {raw(-sp), 0, raw(cp)};
+    s.acceleration = {raw(-sp * normal), 0, raw(cp * normal)};
+    return s;
+  };
+  c::CheckState st;
+  c::track(st, flying(0));
+  CHECK(st.pitch == 0 && st.climb == 0 && st.bank == 0);
+  c::track(st, flying(30));
+  CHECK(std::abs(st.pitch - 30) <= 1 && std::abs(st.climb - 30) <= 1);
+  c::track(st, flying(135)); // past vertical: the loop's pitch goes on
+  CHECK(std::abs(st.pitch - 135) <= 1);
+  // Rolled right 30 degrees: the bank is positive.
+  c::Sample banked = flying(0);
+  banked.right = {0, raw(-std::cos(30 * d)), raw(-0.5)};
+  banked.up = {0, raw(-0.5), raw(std::cos(30 * d))};
+  c::track(st, banked);
+  CHECK(std::abs(st.bank - 30) <= 1);
+
+  // The level test: the climb angle off level into slot 2 (doubled), the
+  // bank into slot 1; level within the tolerance.
+  const c::CheckContext ctx{6, 8};
+  st = {};
+  st.climb = 10;
+  CHECK(!c::levelTest(ctx, st) && st.slots[2] == 20 && st.slots[3] == 0 &&
+        st.slots[1] == 0);
+  st.climb = 5;
+  CHECK(c::levelTest(ctx, st));
+  st.bank = 20;
+  CHECK(!c::levelTest(ctx, st) && st.slots[1] == 20);
+
+  // Staying in the plane: level, the bank is the error; over 90 aborts.
+  st = {};
+  st.bank = 10;
+  c::planeCheck(ctx, st, flying(0), 180);
+  CHECK(st.slots[1] == 10 && st.step == 0);
+  st.bank = 100;
+  c::planeCheck(ctx, st, flying(0), 180);
+  CHECK(st.step == 0x40 && st.abortReason == 3);
+
+  // Roundness: 25 m/s^2 at 50 m/s is a 100 m circle. Without a reference
+  // yet, the current curvature is the reference: no error.
+  st = {};
+  c::loopCheckpoint(ctx, st, flying(20, 25), 0, 180);
+  CHECK(std::abs(st.slots[2]) <= 1);
+  // Against a 100 m reference, pulling 5 m/s^2 harder is 3 * 5 = 15 off,
+  // and too hard is 45 at most.
+  st = {};
+  st.curvature = raw(0.01);
+  c::loopCheckpoint(ctx, st, flying(20, 30), 0, 180);
+  CHECK(std::abs(st.slots[2] - 15) <= 1);
+  c::loopCheckpoint(ctx, st, flying(20, 60), 0, 180);
+  CHECK(st.slots[2] == 45);
+  // A 500 m loop is wider than this lesson allows (200 m): 5 m/s^2 against
+  // the 12.5 a 200 m circle needs.
+  st = {};
+  c::loopCheckpoint(ctx, st, flying(20, 5), 0, 180);
+  CHECK(std::abs(st.slots[2] + 22) <= 1);
+  // Checkpoint 0 is passed at 45 degrees less twice the tolerance; jumping
+  // past checkpoint 1 as well aborts (reason 7).
+  st = {};
+  CHECK(c::loopCheckpoint(ctx, st, flying(20, 25), 0, 180) == 0 &&
+        st.step == 0);
+  CHECK(c::loopCheckpoint(ctx, st, flying(50, 25), 0, 180) == 1 &&
+        st.step == 1);
+  st = {};
+  c::loopCheckpoint(ctx, st, flying(80, 25), 0, 180);
+  CHECK(st.step == 0x40 && st.abortReason == 7);
+  // The start of the pull: on once the pitch has moved 2 * 8 degrees.
+  st = {};
+  st.pitch = 10;
+  c::loopStart(ctx, st, flying(10), 180);
+  CHECK(st.step == 0);
+  st.pitch = 17;
+  c::loopStart(ctx, st, flying(17), 180);
+  CHECK(st.step == 1 && st.curvature == 0);
+
+  // The penalties: each step's mean of |error| a frame, errors up to 3 as
+  // 0. Table 0 comes from slot 2, table 1 from slot 1, table 2 from slot 3.
+  c::Penalties p;
+  c::accumulate(p, 5, {0, -3, 10, -4, 0, 0});
+  CHECK(p.count == 1 && p.tables[0][5] == raw(10) && p.tables[1][5] == 0 &&
+        p.tables[2][5] == raw(4));
+  c::accumulate(p, 5, {0, 0, 0, 0, 0, 0});
+  CHECK(p.count == 2 && p.tables[0][5] == raw(5) && p.tables[2][5] == raw(2));
+
+  // What the checks show: slot 0 what is checked, kept in the step's
+  // record; the interpreter clears the panel every frame, a step's entry
+  // too.
+  const c::CheckContext lesson5{5, 8, 600}; // the highest ground at 600 m
+  st = {};
+  st.step = 3;
+  st.climb = 10;
+  c::levelTest(lesson5, st);
+  CHECK(st.items[0] == 3 && st.reports[0][3] == 3 && st.reports[0][2] == -1);
+  st.climb = 0;
+  c::levelTest(lesson5, st);
+  CHECK(st.items[0] == 4 && st.reports[0][3] == 4);
+  c::clearPanel(st);
+  CHECK(st.items[0] == -1 && st.reports[0][3] == 4);
+  st.lastRemark = raw(3);
+  c::enterStep(st, p);
+  CHECK(st.items[0] == -1 && st.lastRemark == 0 && p.count == 0);
+
+  // Flying level for a second: held that long, the step goes on.
+  st = {};
+  st.now = st.started = raw(10);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.level && st.step == 0);
+  st.now = raw(11.5);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 1 && st.started == raw(11.5));
+  // Off level for over 4 s, the instructor speaks up (at most every 12 s);
+  // with under 0.5 s to hold, the step goes on anyway, unless the voice is
+  // busy.
+  st = {};
+  st.climb = 20;
+  st.now = raw(4.5);
+  st.voiceBusy = true;
+  c::flyLevel(lesson5, st, raw(0.1));
+  CHECK(st.step == 0 && st.remark == 0);
+  st.voiceBusy = false;
+  c::flyLevel(lesson5, st, raw(0.1));
+  CHECK(st.step == 1 && st.remark == 0x239A && st.lastRemark == raw(4.5));
+  st.step = st.remark = 0;
+  st.now = raw(10);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 0 && st.remark == 0);
+  st.now = raw(17);
+  c::flyLevel(lesson5, st, raw(1));
+  CHECK(st.step == 0 && st.lastRemark == raw(17));
+
+  // The climb to 500 m above the highest ground: at 1,050 m the 20 degree
+  // climb is checked, past 1,100 m the step goes on. Below 100 m above it,
+  // the climb goes on whatever the lesson's altitude.
+  st = {};
+  st.climb = 20;
+  c::Sample high = flying(20);
+  high.position = {0, 0, raw(1050)};
+  c::climb(lesson5, st, high, 500);
+  CHECK(st.step == 0 && st.slots[2] == 0 && st.items[0] == 17);
+  high.position[2] = raw(1101);
+  c::climb(lesson5, st, high, 500);
+  CHECK(st.step == 1);
+  st = {};
+  high.position[2] = raw(650);
+  st.now = raw(2.5); // 2 s in: the instructor speaks up
+  c::climb(lesson5, st, high, 0);
+  CHECK(st.step == 0 && st.remark == 0x239E);
+  high.position[2] = raw(701);
+  c::climb(lesson5, st, high, 0);
+  CHECK(st.step == 1);
+
+  // The dive: on past the speed; inverted (option 1), the bank's off 180.
+  st = {};
+  st.option = 1;
+  st.bank = 175;
+  st.climb = -30;
+  st.airspeed = raw(130);
+  c::dive(lesson5, st, 140);
+  CHECK(st.step == 0 && st.slots[1] == -5 && st.slots[2] == 0 &&
+        st.items[0] == 26);
+  st.airspeed = raw(150);
+  c::dive(lesson5, st, 140);
+  CHECK(st.step == 1);
+
+  // What the lesson code reads of the flight model: the roll rate from the
+  // body's quaternion (negated), the airspeed in mph.
+  CHECK(c::rollRate({raw(1), 0, 0, 0}, {0, raw(0.5), 0, 0}) == -raw(1));
+  CHECK(c::airspeedMph(raw(10)) == 10 * 0x23B64); // 2.232 mph per m/s
+
+  // A roll from the bank it started at (5): on once three tolerances (24
+  // degrees) round, at over 0.2 rad/s.
+  st = {};
+  st.bank = 5;
+  st.rollRate = raw(1);
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 0 && st.rollStartBank == 5 && st.referenceRate == raw(1));
+  st.bank = 30;
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 1 && st.rollSign == 512 && st.rollStartRate == 512 &&
+        st.rollCapture == 5 && st.items[0] == 9);
+  st.step = 0;
+  st.rollRate = raw(0.1);
+  c::rollStart(lesson5, st);
+  CHECK(st.step == 0);
+
+  // Its checkpoints, every 45 degrees less the tolerance: the first passed
+  // at 40. From 65 degrees past the start the rate is held: half of it is
+  // 8 off; rolling back shows the warning (slot 5).
+  auto rolled = [&](double bank) {
+    c::Sample s = flying(0);
+    s.right = {0, raw(-std::cos(bank * d)), raw(-std::sin(bank * d))};
+    s.up = {0, raw(-std::sin(bank * d)), raw(std::cos(bank * d))};
+    return s;
+  };
+  st = {};
+  st.rollCapture = 0;
+  st.rollSign = st.rollStartRate = 512;
+  st.rollRate = raw(1);
+  CHECK(c::rollCheckpoint(lesson5, st, rolled(40), 0) == 1 && st.step == 1);
+  CHECK(st.rollCapture == 0 && st.items[0] == 11);
+  CHECK(c::rollCheckpoint(lesson5, st, rolled(70), 1) == 1);
+  CHECK(st.rollCapture == -1 && st.referenceRate == raw(1));
+  st.rollRate = raw(0.5);
+  c::rollCheckpoint(lesson5, st, rolled(75), 1);
+  CHECK(st.slots[1] == -8 && st.items[5] == -1);
+  st.rollRate = raw(-0.1);
+  c::rollCheckpoint(lesson5, st, rolled(75), 1);
+  CHECK(st.items[5] == 13);
+
+  // The point: rolling back past the tolerance shows the warning, past 90
+  // degrees it aborts.
+  st = {};
+  st.entryBank = 90;
+  st.rollStartRate = 512;
+  st.rollRate = raw(-0.5);
+  st.bank = 85;
+  c::rollPoint(lesson5, st);
+  CHECK(st.items[5] == -1 && st.items[0] == 9 && st.step == 0);
+  st.bank = 70;
+  c::rollPoint(lesson5, st);
+  CHECK(st.items[5] == 13 && st.step == 0);
+  st.bank = -10;
+  c::rollPoint(lesson5, st);
+  CHECK(st.step == 0x40 && st.abortReason == 7);
+
+  // Inverted for a second: held, the step goes on. 40 degrees off in a
+  // short hold (0.4 s): 15 points and on.
+  c::Penalties held;
+  st = {};
+  st.bank = 180;
+  st.now = raw(1);
+  c::holdInverted(lesson5, st, held, raw(1));
+  CHECK(st.level && st.started == raw(1) && st.step == 0 && st.items[0] == 14);
+  st.now = raw(2.5);
+  c::holdInverted(lesson5, st, held, raw(1));
+  CHECK(st.step == 1);
+  st = {};
+  st.bank = 140;
+  c::holdInverted(lesson5, st, held, raw(0.4));
+  CHECK(st.step == 1 && held.tables[0][0] == raw(15) &&
+        held.tables[2][0] == raw(15) && st.items[0] == 13);
+
+  // On a knife edge for a second, the right one; 81 degrees off the left
+  // one is over 9 tolerances: the maneuver aborts.
+  st = {};
+  st.bank = 85;
+  st.now = raw(1);
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.level && st.items[0] == 5 && st.step == 0);
+  st.now = raw(2.5);
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.step == 1);
+  st = {};
+  st.bank = -9;
+  c::holdKnifeEdge(lesson5, st, held, raw(1));
+  CHECK(st.step == 0x40 && st.abortReason == 7 && st.items[0] == 6);
+}
+
+} // namespace
+} // namespace fuinstructor
+
+int main() {
+  using namespace fuinstructor;
+  testRegistry();
+  testDemo();
+  testProgress();
+  testStudent();
+  testRolls();
+  testUnsupported();
+  testChecks();
+  if (failures) {
+    std::fprintf(stderr, "%d check(s) failed\n", failures);
+    return 1;
+  }
+  std::printf("all instructor tests passed\n");
+  return 0;
+}

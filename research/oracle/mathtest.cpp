@@ -79,5 +79,34 @@ int main(int argc, char **argv) {
                   s, c);
     }
   }
+  for (uint32_t a = 0; a < 0x10000 && bad < 50; ++a) {
+    Regs r;
+    r.eax = a;
+    const int32_t s = int32_t(call(0x94008, r).eax);
+    r.eax = a;
+    const int32_t c = int32_t(call(0x94050, r).eax);
+    if (s != lg::sinRaw(uint16_t(a)) || c != lg::cosRaw(uint16_t(a))) {
+      ++bad;
+      std::printf("sin/cos(%#x): game %#x %#x port %#x %#x\n", a, s, c,
+                  lg::sinRaw(uint16_t(a)), lg::cosRaw(uint16_t(a)));
+    }
+  }
+  int32_t *v = reinterpret_cast<int32_t *>(uintptr_t(0x50000000));
+  for (int k = 0; k < n && bad < 60; ++k) {
+    for (int i = 0; i < 3; ++i) {
+      v[i] = pick() >> (rng() % 16);
+      if (rng() % 8 == 0) v[i] = 0;
+    }
+    Regs r;
+    r.eax = 0x50000000;
+    r.edx = 0x5000000C;
+    call(0x93788, r);
+    const int32_t want = v[3], got = lg::vectorLength(v[0], v[1], v[2]);
+    if (want != got) {
+      ++bad;
+      std::printf("length(%#x, %#x, %#x): game %#x port %#x\n", v[0], v[1],
+                  v[2], want, got);
+    }
+  }
   std::printf("%s (%d mismatches)\n", bad ? "FAIL" : "all identical", bad);
 }

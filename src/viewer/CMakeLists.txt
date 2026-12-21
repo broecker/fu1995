@@ -10,7 +10,7 @@ add_executable(fu_viewer
     Viewer.cpp
     GameCatalog.cpp
 )
-target_link_libraries(fu_viewer PRIVATE fuview_render)
+target_link_libraries(fu_viewer PRIVATE fuview_render fuview_instructor)
 target_compile_options(fu_viewer PRIVATE -Wall -Wextra)
 
 if(FUVIEW_WITH_FIXES)
