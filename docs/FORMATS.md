@@ -763,8 +763,9 @@ named here after the lessons that use them: 9–10 loops, 11 and 13–15 rolls, 
 rolls (`param` the bank, 90/180/270), 16–17 vertical lines, 20 tail slide, 21–23
 hammerheads, 24–26 45° lines (`param` ±45), 27–29 turns, 30–31 snaps, 32–36 spins,
 37–38 the vertical roll, 39–40 the rolling turn. Most come as a start and then
-checkpoints `param` 0–7, each with its score item and weight; their exact tests are not
-decoded yet.
+checkpoints `param` 0–7, each with its score item and weight. "What the checks measure"
+has the tests of those decoded; not yet: the level game (5, 6, 51), 8, the tail slide,
+the turns, the snaps, the vertical roll and the rolling turn.
 
 **What the checks watch.** The airplane's state, not the controls, with one exception:
 - The roll checkpoints (type 13, `0x593d8`) take the bank angle from the aircraft's
@@ -806,15 +807,16 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   ("maneuver done"). Slots 1–5 had no items: the errors go into the slots' values,
   which the penalties are made of (below).
 
-**What the checks measure** (decoded from the loop and two-point roll lessons;
+**What the checks measure** (decoded from the loop, two-point roll,
+hammerhead, spin and 45° climbing roll lessons;
 `fuinstructor/Fu1995Checks.h` is the port, which `research/oracle/checktest` compares with
 the game frame by frame, through every lesson that uses these steps).
 - The samples: the manager keeps the aircraft's recent states in a history at `+0x1d4`,
-  0x68-byte records filled by `0x11d80`: the time, the position (`+0x10`), the velocity
+  0x68-byte records filled by `0x11d80`: the length of the frame, the position (`+0x10`), the velocity
   (`+0x1c`) and the acceleration (`+0x58`) from the flight model's body, and the attitude
   matrix transposed (`+0x28`: the aft, right and up axes). The main loop (`0x6037c`)
-  feeds them each frame through `0x51ce8` (the position, the matrix and the game's
-  clock, `[0x1aa138]`), which also copies the airspeed in mph (`+0x58c`, the flight
+  feeds them each frame through `0x51ce8` (the position, the matrix and the frame's
+  length), which also copies the airspeed in mph (`+0x58c`, the flight
   model's m/s at `[0x1ac615]` × 2.232), the height in feet (`+0x590`) and the load in g
   (`+0x594`). Besides these, the lesson code reads only the flight model's roll rate
   (`0x551a0` → `0x387c4`: −2 (q₀q₁′ + q₃q₂′ − q₂q₃′ − q₁q₀′) from the body's
@@ -836,7 +838,10 @@ the game frame by frame, through every lesson that uses these steps).
   goes the wrong way.
 - The interpreter (`0x545e0`) clears the panel at the start of every frame (`0x2deac`:
   no items, slots 1–5 zero), sets the references while on step 0 (`0x564f0`, below),
-  tracks, then runs the step. When the step changed, it enters the new one (`0x54de8`:
+  tracks, then runs the step. (The manager's frame, `0x4da98`, has tracked and run the
+  level test before it, `0x4db00` and `0x4db0b`. The panel is cleared after that, but the
+  step's record keeps the level test's item, 3 or 4, for good if the step ends before it
+  reports anything itself.) When the step changed, it enters the new one (`0x54de8`:
   the entry angles, the clock, the panel cleared, the penalties' count; also after an
   abort, step `0x40`) and calls itself for it, so a frame runs steps until one waits.
   (It skips the frame while the clock is before `+0x5f`, set to the clock when the
@@ -911,6 +916,54 @@ the game frame by frame, through every lesson that uses these steps).
   step, `0x55f2c`) and goes on; else inverted, the wings past 90° abort (reason 3), and
   on a knife edge off by more than 9 tolerances (reason 7). An inverted hold of under a
   second that aborts adds 40 points and goes on to the next step.
+- A line at an angle (type 24, `0x52880`): the nose's angle round the loop off `param`
+  (option 1, inverted: 180 − `param`) into slot 2, and the bank off 0 (180) into slot 1,
+  each within 1.5 tolerances, so 12°. It is the nose that counts, not the flight path,
+  except with the bank between 45 and 135°, where it is the path (`0x59b20`). On once
+  held for longer than `value` seconds; with `value` 0.5 or less, being more than 3 of
+  those off goes on too. Off by over 60° aborts (reason 0), a bank off by over 90 too
+  (reason 3). Shows 30 on the line, 29 off it.
+- Rolls on a line: the start (25, `0x59174`) and the checkpoints (26, `0x591b0`) are types
+  11 and 13 with the climb held at an angle other than 0 (`param` for 25, `value` for
+  26, whose `param` is the checkpoint).
+- Vertical lines: the nose off straight up or down into slot 2, the wings (the right
+  axis's angle to the horizon) into slot 3, and the bearing of the aircraft's top
+  against the reference track + `param` into slot 1 (721: not judged). Up (16,
+  `0x56674`) and down (17, `0x56818`) last `value` seconds from the start of the step,
+  vertical or not. Sinking on the way up aborts, and so does climbing on the way down
+  (reason 7), or being more than 60° off straight down (reason 0). Up shows 18 when
+  vertical and 28 when not, down 19.
+- The hammerhead. Up the line (22, `0x52da4`) is type 16 until the **climb rate** is under
+  `param` m/s (20), with `value` the facing. The pivot (21, `0x52df4`) judges, by the
+  nose's angle from straight down: over 135° the nose off straight up and the facing,
+  between 135 and 45° the bank off the nearer knife edge (off by over 90: reason 3),
+  under 45° the nose off straight down and the facing. On once it is under 60° at more
+  than `param` mph. Down the line (23, `0x529c8`), the wings and the facing only, until
+  faster than `param` mph (150). They show 28 or 18, 32 and 19 in slot 0.
+- Spins take two measures: the angle between the nose and the flight path (`0x82e8c`),
+  over 22° (inverted 20) being stalled, and the roll rate, over 0.14 rad/s being
+  spinning.
+  - Slowing to the stall (32, `0x536dc`): the level test (option 1: the bank off 180 and
+    the climb), until stalled at under 80 mph (90).
+  - The entry (34, `0x53798`): until stalled and spinning; the roll rate then gives the
+    spin's direction. It also means to ask that the track has turned two tolerances
+    since the step began, but reads the present bearing from a vector on the stack
+    that it never sets (`0x5383e`). What lies there are the interpreter's registers: the
+    lesson's start time (`+0x5f`) and the step's index. As a bearing that is due east
+    (due north if the time is 0 or its square overflows). **So a spin entered on a
+    track within 16° of due east never counts as started**, and the lesson stays on
+    that step. The port does the same.
+  - The checkpoints (35, `0x53990`): checkpoint k at (k + 1) · 45° of turn less the
+    tolerance, by the bearing of the nose and the top together, from the reference
+    track; skipping one or two is allowed. They write no errors, so **a spin's
+    checkpoints cost no points**. Out of the spin for over 1 s aborts (reason 7),
+    except at the last, which then just goes on.
+  - The stop (36, `0x54108`): the facing into slot 1, until the nose turns at under
+    0.14 rad/s (or it is within 20° of the path) and is within 60° of straight down.
+    Sinking at under 10 m/s aborts (reason 7). The turn rate is the mean over the
+    history's samples without the largest and smallest step (`0x65ec8`). Another slip:
+    the 22 or 20° is picked by the option table's address, not the option, so it is
+    always 20.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
 - After an abort the manager may restart the lesson or retry the maneuver from its
@@ -944,33 +997,15 @@ LESSRES.RES has no other marker: a lesson has a demo if it has that line and a
 `DEMO.nn`.
 
 **Following a demo** (`fuinstructor::Fu1995Analyzer`, see [INSTRUCTOR.md](INSTRUCTOR.md);
-the viewer does it while replaying
-`DEMO.nn`). The script runs every frame on the replay. Dumps at the step changes
-(breakpoint `0x546a8`) of five demos give the conditions. The demo's time comes from
-matching the replay's speed and climb to the recording; the lesson object holds the
-game's whole-degree bank (`+0x0a`), flight path (`+0x0e`) and angle round a loop
-(`+0x12`, atan2 of the nose's and the top's heights).
-- Fly level (`0x58b20`, `0x56294`): the flight path and the wings within 7 whole
-  degrees (tolerance 8, the manager's `+0x1b33`), held for `value` seconds; the timer
-  restarts whenever it isn't level. A 45° line (24): the path within 7° of `param`, the
-  wings level (option 1: inverted), held.
-- Loops: the pull (9) is done 16° round from where it began (the hammerhead: −6 → 10,
-  −93 → −77); checkpoint k (10) past 45 k + 29° round (29, 74, 119, 209, 299, 344
-  seen).
-- Rolls: the start (11, 25) after 27° of roll; checkpoint k (13, 26) past 45 k + 38.5°,
-  counted from 180 when the roll starts inverted (the half Cuban's half roll is
-  checkpoints 4–7).
-- Hammerheads: up the line until the speed is down to `param` m/s (22: 20); after the
-  pivot, down the line to `param` mph (23: 150). Guessed from one demo: the pivot (21)
-  ends with the path within 15° of straight down, a vertical line (16, 17) is the path
-  past ±66° held for `value` seconds.
-- Climb passes at once (the game lifts the airplane first), dive for speed waits for
-  `param` mph, and the "say" steps don't wait for the speech.
-- Not yet: the spins (32–36; the checkpoints come at uneven amounts of rotation),
-  snaps, point rolls and the other types.
-Followed at 20 Hz between the samples, the loop's and slow roll's demos change steps
-within 0.07 s of the game, the hammerhead's and half Cuban's within 0.3 s, and 15 of
-the 35 demos run to their debrief.
+the viewer does it while replaying `DEMO.nn`). The script runs every frame on the replay,
+with the checks above. The climb passes at once (the game lifts the airplane first) and
+the "say" steps don't wait for the speech. Dumps at the step changes (breakpoint
+`0x546a8`) of five demos, their times found by matching the replay's speed and climb to
+the recording, are what `tests/test_formats.cpp` checks this against. Before the checks
+were decoded, rules fitted to those dumps followed the loop's and slow roll's demos within
+0.07 s of the game, and the hammerhead's and half Cuban's within 0.3 s. The last two now
+run on the ported checks as well; their times have not been compared with the game's
+since, which needs the game's files.
 
 The demo is not graded. A dump after the slow roll's demo (lesson 9) had the script run
 to its end, every step's panel report in place (start roll, rolling..., level), but the

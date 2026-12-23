@@ -67,7 +67,9 @@ the aircraft, runs the step's check and every step it goes on to, and the manage
 accumulates the penalties. Ported: the steps that go on by themselves (begin, say,
 wait, back), the climb, the dive for speed, fly level, the loop (the pull and its
 checkpoints), rolls (the start, the checkpoints, the point of a point roll), the holds
-(inverted, knife edge) and the debriefs with their exit. So for those it follows the
+(inverted, knife edge), 45° lines and the rolls on them, vertical lines, the hammerhead,
+the spins and the debriefs with their exit. Every step of 22 of the 35 lessons is ported:
+0, 4–7, 9–14, 16–20, 22, 24–27 and 31. So for those it follows the
 lesson as the game does, shows what the game's panel shows (Panel events), says what
 it says (Say; Remark for the instructor speaking up), records the step penalties
 (Penalty, as each step is left), aborts as it aborts (Abort, with the reason), and
@@ -87,11 +89,9 @@ debrief (the interpreter's flag, `0x544EC` from mode 13), so it isn't graded.
 
 Not in yet, and what the student's side needs:
 
-1. **The other maneuvers' checks.** Hammerheads (16, 17, 21–23) and 45° lines (24–26)
-   are followed by rules fitted to the demos, with no penalties: a lesson with any of
-   them isn't graded (the Debrief event says so). Spins (32–36), snaps (30, 31), the
-   tail slide (20), turns (27–29), the vertical roll (37, 38) and the rolling turn
-   (39, 40) it can't follow: there it turns Unsupported.
+1. **The other maneuvers' checks.** Snaps (30, 31), turns (27–29), the tail slide (20),
+   the vertical roll (37, 38), the rolling turn (39, 40), the level game (5, 6, 51) and
+   type 8: at any of them it turns Unsupported, so those lessons aren't graded.
 2. **The panel's hints**: which condition puts "push forward more", "pull back more"
    and the others in which slot. What the ported checks show is known (slot 0 says
    what is checked, slot 5 warns of a roll the wrong way, the debrief's lines of text
@@ -117,11 +117,11 @@ game's own flight model, frame by frame, as the main loop does:
    `0x621FD`): the flight model's frame `0x36BB4`, then the position, velocity and
    attitude matrix (`0x156BA0`) out;
 2. the sample the lesson reads: the manager keeps the aircraft's recent samples in a
-   history at `+0x1D4` (0x68-byte records: time, position `+0x10`, the body's velocity
+   history at `+0x1D4` (0x68-byte records: the frame's length, position `+0x10`, the body's velocity
    `+0x1C`, the matrix transposed `+0x28`, the body's acceleration `+0x58`; filled by
    `0x11D80`; count `+0x364`, current `+0x368`, so `+0x53C` from the manager). The main
-   loop's `0x51CE8` (eax the manager, edx the position, ebx the matrix, ecx the game's
-   clock's address) adds one and copies the airspeed, height and load into the manager;
+   loop's `0x51CE8` (eax the manager, edx the position, ebx the matrix, ecx the
+   address of the frame's length) adds one and copies the airspeed, height and load into the manager;
    with the flight model's roll rate, that is all the lesson code knows of the aircraft;
 3. the manager's frame `0x4DA98(manager, &clock)` (the lesson's own clock, `+0x3B` of the
    lesson object): the tracking (`0x56344`, `0x56294`), the panel, the mode's handler,
@@ -198,6 +198,24 @@ flights graded by both, 138 with the same score and 21 one point apart (the loop
 roundness takes the most from the engine's axes), the same debrief line in all;
 aborts the same, with the same reason, but one in 22.
 
+**The hammerhead, spins and 45° lines, to the bit** (2026-12-23). From three more dumps
+(the hammerhead at "begin pull", the spin in level flight, the 45° climbing roll at the
+start of its roll): types 16, 17, 21–26, 32 and 34–36, with the sample history the end of
+a spin reads. The rules fitted to the demos are gone. The probe pilot now flies vertical
+lines, the pivot, 45° lines with rolls, and the stall, spin and recovery. `checktest`, 19
+settings through lessons 5, 6, 9, 12, 14, 16–20, 22, 24–27 and 31: 2,120 flights, about 2.4
+million frames, identical apart from the frames past the arcsine's tables. The inverted
+hammerhead and vertical parts of lessons 26 and 27 were not reached: the pilot aborts in
+the loop before them. `analyzertest`, 270 flights through 8 lessons: 107 graded by both,
+102 with the same score and 5 one point apart, the same debrief line in all, and all 32
+aborts the same. One flight the game graded the analyzer did not finish: a hold's timer
+started over on the engine's slightly different axes.
+
+What came out of the code (FORMATS.md has the tests): the hammerhead's line ends on the
+climb rate, not the airspeed; a 45° line is judged by the nose, not the flight path; a
+spin's checkpoints cost no points; and the game never counts a spin as started if it is
+entered heading within 16° of due east, which the port reproduces.
+
 ## Plan
 
 **Run the game's lesson code on a dump.** The flight model was ported to the bit by
@@ -214,8 +232,8 @@ drawing are hooked out, as `bind.h` does for the flight model.
 What it needs: a dump that starts at linear 0 (like dumps A and B), taken in a lesson
 while the student flies (the manager's mode 3), ideally the loop lesson at its
 "fly level" step before the pull. Other lessons' scripts are loaded with it (the
-loader copies all 35), so one dump may serve them all; a spin or snap lesson's dump is
-the fallback if their checks keep state the loop's doesn't set up.
+loader copies all 35), so one dump may serve them all; the hammerhead, spin and 45°
+climbing roll were decoded from dumps of their own lessons.
 
 **Collect graded flights.** Recordings of lesson attempts with the game's score and
 debrief line (or a dump at the debrief) are to the analyzers what the recorded tracks
