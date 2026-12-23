@@ -137,6 +137,10 @@ int main(int argc, char **argv) {
                       std::min(127.0, 40 + 40 * rough * (pilot.random() + 1));
       pilot.rollPitch = 10 * rough * pilot.random();
       pilot.rollYaw = std::min(127.0, 30 * rough) * pilot.random();
+      pilot.line = 6 * rough * pilot.random();
+      pilot.wings = 6 * rough * pilot.random();
+      pilot.kick = 127 - 20 * rough * (pilot.random() + 1) / 2;
+      if (pilot.random() < 0) pilot.kick = -pilot.kick;
     }
     setInputs(0, 0, 0, 127);
     std::map<int, int> gameEntered, portEntered; // step -> frame
@@ -146,10 +150,10 @@ int main(int argc, char **argv) {
     int gameScore = -1, gameDebrief = -1, waited = -1;
     int gameAbort = -1, gameAbortStep = -1, abortWait = -1;
     for (int f = 0; f < frames; ++f) {
-      int p = 0, r = 0, y = 0;
-      pilot.fly(ls.type(ls.step()), attitude(), real(oracle::i32(0x156BDC)),
-                real(kFrame), p, r, y);
-      setInputs(p, r, y, 127);
+      int p = 0, r = 0, y = 0, lever = 127;
+      pilot.fly(ls, attitude(), real(oracle::i32(0x156BDC)), real(kFrame), p, r,
+                y, lever);
+      setInputs(p, r, y, lever);
       const int before = ls.step();
       flight.aircraft();
       flight.manager();

@@ -115,10 +115,10 @@ int main(int argc, char **argv) {
   for (int f = 0; f < frames; ++f) {
     const int now = at(lesson);
     if (piloted && !frozen) {
-      int p = 0, r = 0, y = 0;
-      pilot.fly(typeOf(now), attitude(), real(oracle::i32(0x156BDC)),
-                real(kFrame), p, r, y);
-      setInputs(p, r, y, stick[3]);
+      int p = 0, r = 0, y = 0, lever = 127;
+      pilot.fly(ls, attitude(), real(oracle::i32(0x156BDC)), real(kFrame), p, r,
+                y, lever);
+      setInputs(p, r, y, std::min(lever, stick[3]));
       lastStick[0] = p, lastStick[1] = r;
     }
     if (!frozen) flight.aircraft();
