@@ -446,7 +446,7 @@ void testChecks() {
   c::clearPanel(st);
   CHECK(st.items[0] == -1 && st.reports[0][3] == 4);
   st.lastRemark = raw(3);
-  c::enterStep(st, p);
+  c::enterStep(st, p, flying(0));
   CHECK(st.items[0] == -1 && st.lastRemark == 0 && p.count == 0);
 
   // Flying level for a second: held that long, the step goes on.
@@ -605,6 +605,178 @@ void testChecks() {
   CHECK(st.step == 0x40 && st.abortReason == 7 && st.items[0] == 6);
 }
 
+// The checks of lines, hammerheads and spins (lessons 14, 16-20, 22, 24-27).
+void testLines() {
+  namespace c = fu1995;
+  auto raw = [](double v) { return fufixed::Fixed16::from(v).raw(); };
+  const double d = 3.14159265358979 / 180;
+  const c::CheckContext ctx{24, 8};
+  // Heading east with the nose `pitch` degrees round a loop (90 straight up,
+  // -90 straight down), wings level, at `speed` m/s along the path `path`
+  // degrees up. On a vertical line up the top faces west, down it east.
+  auto flying = [&](double pitch, double path, double speed) {
+    c::Sample s;
+    s.velocity = {raw(speed * std::cos(path * d)), 0,
+                  raw(speed * std::sin(path * d))};
+    s.aft = {raw(-std::cos(pitch * d)), 0, raw(-std::sin(pitch * d))};
+    s.right = {0, raw(-1), 0};
+    s.up = {raw(-std::sin(pitch * d)), 0, raw(std::cos(pitch * d))};
+    return s;
+  };
+  auto tracked = [&](const c::Sample &s) {
+    c::CheckState st;
+    st.heading = 90;
+    c::track(st, s);
+    return st;
+  };
+
+  // A 45-degree line: the nose, not the path, within 12 (1.5 tolerances),
+  // and the wings; held for a second.
+  c::Sample s = flying(45, 38, 60);
+  c::CheckState st = tracked(s);
+  st.now = raw(1);
+  c::line(ctx, st, 45, raw(1));
+  CHECK(st.level && std::abs(st.slots[2]) <= 1 && st.items[0] == 30 &&
+        st.step == 0 && st.started == raw(1));
+  st.now = raw(2.5);
+  c::line(ctx, st, 45, raw(1));
+  CHECK(st.step == 1);
+  s = flying(65, 60, 60);
+  st = tracked(s);
+  c::line(ctx, st, 45, raw(1));
+  CHECK(!st.level && std::abs(st.slots[2] - 20) <= 1 && st.items[0] == 29);
+  // Over 60 off it aborts.
+  st = tracked(flying(-20, -20, 60));
+  c::line(ctx, st, 45, raw(1));
+  CHECK(st.step == 0x40 && st.abortReason == 0);
+  // Inverted, going up at 45: 135 round the loop.
+  st = tracked(flying(135, 135, 60));
+  st.option = 1;
+  c::line(ctx, st, 45, raw(1));
+  CHECK(st.level && std::abs(st.slots[2]) <= 1 && std::abs(st.slots[1]) <= 1);
+
+  // Up a vertical line for a second, judged but not waited for: 20 degrees
+  // off it still goes on. Sinking aborts.
+  s = flying(90, 90, 40);
+  st = tracked(s);
+  c::verticalUp(ctx, st, s, 180, raw(1));
+  CHECK(st.level && st.step == 0 && st.items[0] == 18 &&
+        std::abs(st.slots[1]) <= 1 && std::abs(st.slots[2]) <= 1 &&
+        std::abs(st.slots[3]) <= 1);
+  s = flying(70, 70, 40);
+  st = tracked(s);
+  st.now = raw(1.5);
+  c::verticalUp(ctx, st, s, 180, raw(1));
+  CHECK(!st.level && st.step == 1 && st.items[0] == 28 &&
+        std::abs(st.slots[2] + 20) <= 1);
+  s = flying(90, -90, 5);
+  st = tracked(s);
+  c::verticalUp(ctx, st, s, 180, raw(1));
+  CHECK(st.step == 0x40 && st.abortReason == 7);
+
+  // The hammerhead: up until the climb is under 20 m/s (the speed is not
+  // asked); the pivot past sideways with the bank off a knife edge; done
+  // near straight down at over 60 mph; then down to 150 mph.
+  s = flying(90, 90, 25);
+  st = tracked(s);
+  c::hammerheadUp(ctx, st, s, 20, 180);
+  CHECK(st.step == 0 && st.items[5] == 4);
+  s = flying(90, 90, 19);
+  c::hammerheadUp(ctx, st, s, 20, 180);
+  CHECK(st.step == 1);
+  s = flying(0, 0, 10);
+  st = tracked(s);
+  st.bank = -80;
+  c::hammerheadPivot(ctx, st, s, 60, 180);
+  CHECK(st.slots[1] == 10 && st.items[0] == 32 && st.items[3] == 19 &&
+        st.step == 0);
+  s = flying(-90, -90, 30);
+  st = tracked(s);
+  st.airspeed = raw(55);
+  c::hammerheadPivot(ctx, st, s, 60, 180);
+  CHECK(st.step == 0 && st.items[3] == -1 && std::abs(st.slots[2]) <= 1);
+  st.airspeed = raw(61);
+  c::hammerheadPivot(ctx, st, s, 60, 180);
+  CHECK(st.step == 1);
+  st = tracked(s);
+  st.airspeed = raw(151);
+  c::hammerheadDown(ctx, st, s, 150, 180);
+  CHECK(st.step == 1 && st.items[0] == 19 && st.items[5] == 5);
+
+  // The spin: the stall is the nose 22 degrees off the path, below 80 mph.
+  s = flying(10, -10, 30);
+  st = tracked(s);
+  st.airspeed = raw(70);
+  c::spinStall(ctx, st, s);
+  CHECK(st.step == 0 && st.items[0] == 3 && st.items[5] == 4);
+  s = flying(10, -20, 30);
+  c::spinStall(ctx, st, s);
+  CHECK(st.step == 1);
+  // Started once it rolls too, unless the step began on a track within 16
+  // degrees of east (the game's slip).
+  st = tracked(s);
+  st.waitUntil = raw(20);
+  st.entryTrack = 270;
+  st.rollRate = raw(0.1);
+  c::spinStart(ctx, st, s, false);
+  CHECK(st.step == 0 && st.items[0] == 24);
+  st.rollRate = raw(-1);
+  c::spinStart(ctx, st, s, false);
+  CHECK(st.step == 1 && st.referenceRate == raw(-1));
+  st.step = 0;
+  st.entryTrack = 80;
+  c::spinStart(ctx, st, s, false);
+  CHECK(st.step == 0);
+  // Its checkpoints, by the turn from the reference track: at 40 the first.
+  // Out of the spin for over a second aborts.
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(1);
+  CHECK(c::spinCheckpoint(ctx, st, s, 0, false) == 0 && st.step == 0);
+  st.heading = 45; // 45 degrees of turn
+  CHECK(c::spinCheckpoint(ctx, st, s, 0, false) == 1 && st.step == 1);
+  st = tracked(s);
+  st.now = raw(1.5);
+  c::spinCheckpoint(ctx, st, s, 0, false);
+  CHECK(st.step == 0x40 && st.abortReason == 7);
+  // Stopped: not turning, the nose within 60 degrees of straight down.
+  s = flying(-80, -80, 40);
+  st = tracked(s);
+  c::spinStop(ctx, st, s, 180);
+  CHECK(st.step == 1 && st.items[0] == 25);
+  s = flying(-20, -20, 40);
+  st = tracked(s);
+  c::spinStop(ctx, st, s, 180);
+  CHECK(st.step == 0);
+
+  // The turn rate over the history: turning right at 0.5 rad/s, in 0.05 s
+  // frames.
+  c::SampleHistory h;
+  for (int i = 0; i < 20; ++i) {
+    c::Sample turning = flying(0, 0, 40);
+    turning.time = raw(0.05);
+    const double b = 0.025 * i; // the nose's bearing
+    turning.aft = {raw(-std::sin(b)), raw(-std::cos(b)), 0};
+    h.add(turning);
+  }
+  CHECK(std::abs(std::abs(h.turnRate()) - raw(0.5)) < raw(0.05));
+}
+
+// A lesson with a 45-degree line is graded.
+void testGradedLine() {
+  auto ls = std::make_shared<LessonScript>();
+  ls->segments = {segment(2), segment(24, 0, 1.0), segment(43)};
+  ls->segments[1].weight = 65536;
+  ls->segments[1].score = 0;
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.script = ls;
+  setup.flyer = LessonSetup::Flyer::Student;
+  const auto events = analyzeRecording(a, setup, rollFlight());
+  CHECK(a.progress().status == Status::Ended);
+  CHECK(a.grade() && a.grade()->score == 100);
+  for (const auto &e : events) CHECK(!e.guessed);
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -617,6 +789,8 @@ int main() {
   testRolls();
   testUnsupported();
   testChecks();
+  testLines();
+  testGradedLine();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

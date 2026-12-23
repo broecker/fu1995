@@ -179,6 +179,74 @@ void rollProgress(const CheckContext &c, CheckState &st, int start, int bank) {
   }
 }
 
+// The compass bearing of a horizontal vector, degrees in 16.16 (inline
+// everywhere: 0x94194, 0x54360).
+int32_t bearing(int32_t east, int32_t north) {
+  const int32_t r = radians(static_cast<uint16_t>(lg::atan2Angle(east, north)));
+  return fixDiv(fixMul(r, kDegrees180), kPi);
+}
+
+// The angle of a vector above the horizon, degrees in 16.16 (0x82D68; with
+// the nose inline in 0x52DF4).
+int32_t elevation(const std::array<int32_t, 3> &v) {
+  const int32_t horizontal =
+      lg::sqrtRaw(add(fixMul(v[0], v[0]), fixMul(v[1], v[1])));
+  return fixDiv(fixMul(radians(lg::atan2Angle(v[2], horizontal)), kDegrees180),
+                kPi);
+}
+
+int32_t dot(const std::array<int32_t, 3> &a, const std::array<int32_t, 3> &b) {
+  return add(add(fixMul(a[0], b[0]), fixMul(a[1], b[1])), fixMul(a[2], b[2]));
+}
+
+std::array<int32_t, 3> forward(const Sample &s) {
+  return {neg(s.aft[0]), neg(s.aft[1]), neg(s.aft[2])};
+}
+
+// The nose off its angle in a loop (`+0x12`) into slot 2, in tolerances
+// (0x57AAC); with `abortBeyond60`, off by more than 60 aborts (reason 0)
+// first (0x579C4).
+int pitchCheck(CheckState &st, int tolerance, int target, bool abortBeyond60) {
+  const int e = wrap180(static_cast<int>(sub(st.pitch, target)));
+  if (abortBeyond60 && magnitude(e) > 60) abort(st, 0);
+  setSlot(st, 2, e);
+  return ratio(shl16(e), shl16(tolerance));
+}
+
+// The wings off the horizon into slot 3, in tolerances (0x5A130, 0x59FAC).
+int wingsCheck(CheckState &st, const Sample &s, int tolerance) {
+  int e = elevation(s.right) >> 16;
+  if (st.pitch > 0) e = -e;
+  setSlot(st, 3, e);
+  return ratio(shl16(e), shl16(tolerance));
+}
+
+// Which way the aircraft's top faces on a vertical line, against the
+// compass bearing `target` into slot 1: going up (0x5891C), and going down,
+// where it faces the other way (0x58938).
+void facingUp(CheckState &st, const Sample &s, int target) {
+  setSlot(st, 1, wrap180(target - (bearing(s.up[0], s.up[1]) >> 16)));
+}
+void facingDown(CheckState &st, const Sample &s, int target) {
+  setSlot(st, 1, wrap180((bearing(s.up[0], s.up[1]) >> 16) - (target + 180)));
+}
+
+// The angle between the flight path and the nose, whole degrees (0x82E8C):
+// the stall's measure in the spins.
+int angleOffPath(const Sample &s) {
+  const std::array<int32_t, 3> nose = forward(s);
+  const int32_t speed = lg::sqrtRaw(dot(s.velocity, s.velocity));
+  const int32_t length = lg::sqrtRaw(dot(nose, nose));
+  const int32_t cosine = fixDiv(fixDiv(dot(s.velocity, nose), speed), length);
+  return fixDiv(fixMul(radians(lg::acosAngle(cosine)), kDegrees180), kPi) >> 16;
+}
+
+// Half as much again as the tolerance.
+int wideTolerance(const CheckContext &c) { return 3 * c.tolerance / 2; }
+
+// Rotating (a spin's yaw or roll) faster than this, radians a second.
+constexpr int32_t kSpinning = 0x23D7; // 0.14
+
 // The x87 sums the roll's checkpoints are made of (0x596D7).
 int32_t rollMark(int k, int32_t tolerance) {
   return sub(chop(static_cast<long double>(2 * k) * kX87Pi * 0.125 * 65536.0),
@@ -207,9 +275,7 @@ int bankDegrees(const Sample &s) {
 }
 
 int32_t trackBearing(const Sample &s) {
-  const int32_t r = radians(
-      static_cast<uint16_t>(lg::atan2Angle(s.velocity[0], s.velocity[1])));
-  return fixDiv(fixMul(r, kDegrees180), kPi);
+  return bearing(s.velocity[0], s.velocity[1]);
 }
 
 int wrap180(int d) {
@@ -235,10 +301,7 @@ void planeCheck(const CheckContext &, CheckState &st, const Sample &s,
                 int value) {
   const int reference = value + st.heading;
   const int p = st.pitch;
-  // The up axis's compass bearing.
-  const int32_t r =
-      radians(static_cast<uint16_t>(lg::atan2Angle(s.up[0], s.up[1])));
-  int upBearing = fixDiv(fixMul(r, kDegrees180), kPi) >> 16;
+  const int upBearing = bearing(s.up[0], s.up[1]) >> 16;
   // 1 with the nose level, 0 straight up or down.
   int32_t w = fixDiv(shl16(magnitude(magnitude(p) - 90)), 0x5A0000);
   int headingError;
@@ -408,6 +471,36 @@ int32_t airspeedMph(int32_t metresPerSecond) {
   return fixMul(metresPerSecond, 0x23B64);
 }
 
+void SampleHistory::add(const Sample &s) {
+  if (next == 0) {
+    entries[0] = entries[7];
+    next = 1;
+  }
+  entries[next] = {s.time, s.aft};
+  next = next == 7 ? 0 : next + 1;
+}
+
+int32_t SampleHistory::turnRate() const {
+  int32_t sum = 0, time = 0;
+  int32_t largest = static_cast<int32_t>(0x83000000), smallest = 0x7D000000;
+  int n = 0;
+  auto pair = [&](int i) { // from the entry before to this one (0x65CEC)
+    const auto &a = entries[i - 1].aft, &b = entries[i].aft;
+    const int32_t turned =
+        wrap180Fixed(sub(bearing(a[0], a[1]), bearing(b[0], b[1])));
+    const int32_t r = wrapPi(fixDiv(fixMul(turned, kPi), kDegrees180));
+    if (r > largest) largest = r;
+    if (r < smallest) smallest = r;
+    sum = sum + r;
+    time = time + entries[i].time;
+    ++n;
+  };
+  for (int i = next + 1; i < 8; ++i) pair(i);
+  for (int i = 1; i < next; ++i) pair(i);
+  const int32_t scale = fixDiv(shl16(n), shl16(n - 2));
+  return fixDiv(fixMul(sub(sub(sum, largest), smallest), scale), time);
+}
+
 void begin(CheckState &st, const Sample &s) {
   st.heading = trackBearing(s) >> 16;
   st.entryAltitude = s.position[2] >> 16;
@@ -438,9 +531,10 @@ void clearPanel(CheckState &st) {
   for (int k = 1; k < 6; ++k) st.slots[k] = 0;
 }
 
-void enterStep(CheckState &st, Penalties &p) {
+void enterStep(CheckState &st, Penalties &p, const Sample &s) {
   st.entryPitch = st.pitch;
   st.entryBank = st.bank;
+  st.entryTrack = trackBearing(s) >> 16;
   st.rollStartBank = 0;
   st.maxAngle = 0;
   st.started = st.now;
@@ -472,9 +566,9 @@ void dive(const CheckContext &c, CheckState &st, int mph) {
   if (st.step != 0x40 && (st.airspeed >> 16) > mph) ++st.step;
 }
 
-void rollStart(const CheckContext &c, CheckState &st) {
+void rollStart(const CheckContext &c, CheckState &st, int climb) {
   if (st.rollStartBank == 0) st.rollStartBank = st.bank;
-  climbCheck(c, st, c.tolerance, 0, true);
+  climbCheck(c, st, c.tolerance, climb, true);
   rollProgress(c, st, st.rollStartBank, st.bank);
 }
 
@@ -484,10 +578,15 @@ int rollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
     abort(st, 0);
     return 0;
   }
+  return lineRollCheckpoint(c, st, s, checkpoint, 0);
+}
+
+int lineRollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                       int checkpoint, int climb) {
   int32_t bank = rollBank(s);
-  // 0x593D8: the climb again, a roll the wrong way, then the rate.
+  // 0x593D8: the climb, a roll the wrong way, then the rate.
   report(st, 0, 11);
-  climbCheck(c, st, c.tolerance, 0, true);
+  climbCheck(c, st, c.tolerance, climb, true);
   if (fixDiv(st.rollRate, shl16(st.rollStartRate)) < 0 &&
       magnitude(st.rollRate) > 0xCCC)
     report(st, 5, 13);
@@ -576,8 +675,7 @@ void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
                                                                         : -90;
   const int bankOff = bankCheck(st, c.tolerance, side, true);
   st.level = bankOff == 0;
-  const int wider = (3 * c.tolerance - ((3 * c.tolerance) >> 31)) >> 1;
-  const int climbOff = climbCheck(c, st, wider, 0, true);
+  const int climbOff = climbCheck(c, st, wideTolerance(c), 0, true);
   const bool wasLevel = st.wasLevel;
   st.level = climbOff == 0 && st.level;
   if (!wasLevel && st.level) st.started = st.now;
@@ -595,11 +693,186 @@ void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
   st.wasLevel = st.level;
 }
 
+void line(const CheckContext &c, CheckState &st, int angle, int32_t seconds) {
+  const int tolerance = wideTolerance(c);
+  const bool inverted = st.option == 1;
+  const int target = inverted ? wrap180(180 - angle) : angle;
+  // The nose, or in a steep bank the flight path (0x59B20).
+  const int bank = magnitude(st.bank);
+  const int off = bank < 45 || bank > 135
+                      ? pitchCheck(st, tolerance, target, true)
+                      : climbCheck(c, st, tolerance, target, true);
+  const int bankOff = bankCheck(st, tolerance, inverted ? 180 : 0, true);
+  st.level = off == 0 && bankOff == 0;
+  report(st, 0, st.level ? 30 : 29);
+  if (st.wasLevel && st.level) {
+    if (sub(st.now, st.started) > seconds) ++st.step;
+  } else {
+    st.started = st.now;
+    if (seconds <= 0x8000 && magnitude(off) > 3) ++st.step;
+  }
+  st.wasLevel = st.level;
+}
+
+void verticalUp(const CheckContext &c, CheckState &st, const Sample &s,
+                int facing, int32_t seconds) {
+  st.level = pitchCheck(st, c.tolerance, 90, false) == 0;
+  st.level = wingsCheck(st, s, c.tolerance) == 0 && st.level;
+  if (facing != 721) facingUp(st, s, facing + st.heading);
+  if (sub(st.now, st.started) > seconds) ++st.step;
+  st.wasLevel = st.level;
+  report(st, 0, st.level ? 18 : 28);
+  if (s.velocity[2] < 0) abort(st, 7);
+}
+
+void verticalDown(const CheckContext &c, CheckState &st, const Sample &s,
+                  int facing, int32_t seconds) {
+  report(st, 0, 19);
+  st.level = pitchCheck(st, c.tolerance, -90, true) == 0;
+  st.level = wingsCheck(st, s, c.tolerance) == 0 && st.level;
+  if (facing != 721) facingDown(st, s, facing + st.heading);
+  if (sub(st.now, st.started) > seconds) ++st.step;
+  st.wasLevel = st.level;
+  if (s.velocity[2] > 0) abort(st, 7);
+}
+
+void hammerheadUp(const CheckContext &c, CheckState &st, const Sample &s,
+                  int climbRate, int facing) {
+  verticalUp(c, st, s, facing, 0xE100000); // an hour: never on by time
+  report(st, 5, 4);
+  if (climbRate > s.velocity[2] >> 16) ++st.step;
+}
+
+void hammerheadPivot(const CheckContext &c, CheckState &st, const Sample &s,
+                     int mph, int facing) {
+  const int target = facing + st.heading;
+  // The nose off straight down, 0..180.
+  const int fromDown =
+      magnitude(wrap180Fixed(add(elevation(forward(s)), 0x5A0000))) >> 16;
+  if (fromDown > 135) {
+    pitchCheck(st, c.tolerance, 90, false);
+    facingUp(st, s, target);
+  } else if (fromDown < 45) {
+    pitchCheck(st, c.tolerance, -90, false);
+    facingDown(st, s, target + 180);
+  } else { // sideways: on a knife edge, the nearer one
+    const bool right =
+        magnitude(wrap180Fixed(sub(shl16(st.bank), 0x5A0000))) < 0x5A0000;
+    bankCheck(st, c.tolerance, right ? 90 : -90, true);
+  }
+  if (fromDown > 30) report(st, 3, 19);
+  report(st, 0, 32);
+  if (fromDown < 60 && (st.airspeed >> 16) > mph) ++st.step;
+}
+
+void hammerheadDown(const CheckContext &c, CheckState &st, const Sample &s,
+                    int mph, int facing) {
+  wingsCheck(st, s, c.tolerance);
+  facingDown(st, s, facing + st.heading);
+  report(st, 5, 5);
+  report(st, 0, 19);
+  if ((st.airspeed >> 16) > mph) ++st.step;
+}
+
+void spinStall(const CheckContext &c, CheckState &st, const Sample &s) {
+  report(st, 0, 23);
+  report(st, 5, 4);
+  const int off = angleOffPath(s);
+  int stalled = 22, mph = 80;
+  if (st.option == 1) {
+    stalled = 20, mph = 90;
+    bankCheck(st, c.tolerance, 180, true);
+    climbCheck(c, st, c.tolerance, 0, true);
+  } else {
+    levelTest(c, st);
+  }
+  if (off > stalled && (st.airspeed >> 16) < mph) ++st.step;
+}
+
+void spinStart(const CheckContext &c, CheckState &st, const Sample &s,
+               bool inverted) {
+  report(st, 0, 24);
+  report(st, 3, 19);
+  const int off = angleOffPath(s);
+  st.referenceRate = st.rollRate;
+  // Meant to be how far the turn has gone from where the step began, but
+  // the game takes the bearing from a vector it never sets (0x5383E): on
+  // the stack there lie the interpreter's registers, the time the lesson
+  // waited for (+0x5F) and the step. That bearing is 90, or 0 for a lesson
+  // that began at 0 (or when the time's square overflows), so a spin
+  // entered on a track within two tolerances of it never counts as started.
+  const int32_t stray = bearing(st.waitUntil, st.step);
+  const int32_t turned =
+      magnitude(wrap180Fixed(sub(shl16(st.entryTrack), stray)));
+  if (shl16(2 * c.tolerance) < turned && off > (inverted ? 20 : 22) &&
+      magnitude(st.referenceRate) > kSpinning)
+    ++st.step;
+}
+
+int spinCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, bool inverted) {
+  if (angleOffPath(s) > (inverted ? 20 : 22) &&
+      magnitude(st.rollRate) > kSpinning) {
+    clearPanel(st);
+    st.started = st.now;
+  } else {
+    report(st, 5, 6);
+    if (checkpoint > 6)
+      ++st.step; // the last one: out of the spin is fine
+    else if (sub(st.now, st.started) > 0x10000)
+      abort(st, 7);
+  }
+  report(st, 0, 31);
+
+  // The turn: the bearing of the nose and the top (the bottom inverted)
+  // taken together, from the reference track, in the spin's direction.
+  const std::array<int32_t, 3> nose = forward(s);
+  std::array<int32_t, 2> v;
+  for (int i = 0; i < 2; ++i)
+    v[i] =
+        fixDiv(st.option == 1 ? sub(nose[i], s.up[i]) : add(s.up[i], nose[i]),
+               0x20000);
+  int32_t turn = sub(bearing(v[0], v[1]), shl16(st.heading));
+  while (turn < 0) turn = add(turn, 0x1680000);
+  while (turn >= 0x1680000) turn = sub(turn, 0x1680000);
+  if (st.referenceRate < 0) turn = sub(0x1680000, turn);
+  auto mark = [&](int k) { return shl16(45 * (k + 1) - c.tolerance); };
+  if (turn > mark(checkpoint)) {
+    for (int skip = 1; skip <= 3; ++skip)
+      if (turn < mark(checkpoint + skip)) {
+        st.step += skip;
+        return checkpoint + skip;
+      }
+  } else if (checkpoint > 5 && turn < 0x2D0000) {
+    ++st.step; // round past 360 degrees
+  }
+  return checkpoint;
+}
+
+void spinStop(const CheckContext &, CheckState &st, const Sample &s,
+              int facing) {
+  report(st, 0, 25);
+  const int off = angleOffPath(s);
+  facingDown(st, s, facing + st.heading);
+  // (The game means to tell upright spins (22) from inverted ones (20)
+  // here, but tests the option table's address: always 20.)
+  const bool spinning = off > 20 && magnitude(st.turnRate) > kSpinning;
+  if (!spinning &&
+      magnitude(wrap180Fixed(add(shl16(st.pitch), 0x5A0000))) < 0x3C0000)
+    ++st.step;
+  if (s.velocity[2] > -0xA0000) abort(st, 7);
+}
+
 Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
                      const Sample &s, std::span<const ScriptStep> script,
                      const OtherStep &other) {
   Frame f;
   const int last = static_cast<int>(script.size()) - 1;
+  // The manager tracks and tests for level flight first (0x4DB00,
+  // 0x4DB0B): the panel is cleared again below, but the step's record keeps
+  // it, for good if the step ends this frame before reporting.
+  track(st, s);
+  levelTest(c, st);
   // Each step entered runs in the same frame (0x546AC calls the
   // interpreter again); the guard only stops a script that never waits.
   for (int guard = 0; guard < 256; ++guard) {
@@ -644,7 +917,7 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
       loopCheckpoint(c, st, s, g.param, g.value >> 16);
       break;
     case 11:
-      rollStart(c, st);
+      rollStart(c, st, 0);
       break;
     case 12:
       rollPoint(c, st);
@@ -657,6 +930,44 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
       break;
     case 15:
       holdInverted(c, st, p, g.value);
+      break;
+    case 16:
+      verticalUp(c, st, s, g.param, g.value);
+      break;
+    case 17:
+      verticalDown(c, st, s, g.param, g.value);
+      break;
+    case 21:
+      hammerheadPivot(c, st, s, g.param, g.value >> 16);
+      break;
+    case 22:
+      hammerheadUp(c, st, s, g.param, g.value >> 16);
+      break;
+    case 23:
+      hammerheadDown(c, st, s, g.param, g.value >> 16);
+      break;
+    case 24:
+      st.option = static_cast<uint8_t>(g.option);
+      line(c, st, g.param, g.value);
+      break;
+    case 25:
+      rollStart(c, st, g.param);
+      break;
+    case 26:
+      lineRollCheckpoint(c, st, s, g.param, g.value >> 16);
+      break;
+    case 32:
+      st.option = static_cast<uint8_t>(g.option);
+      spinStall(c, st, s);
+      break;
+    case 34:
+      spinStart(c, st, s, static_cast<uint8_t>(g.option) != 0);
+      break;
+    case 35:
+      spinCheckpoint(c, st, s, g.param, static_cast<uint8_t>(g.option) != 0);
+      break;
+    case 36:
+      spinStop(c, st, s, g.param);
       break;
     case 41:
       st.option = static_cast<uint8_t>(g.option);
@@ -692,7 +1003,7 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
       }
     }
     if (st.step == step) return f;
-    enterStep(st, p);
+    enterStep(st, p, s);
     if (st.step != 0x40) f.entered.push_back(st.step);
   }
   return f;
