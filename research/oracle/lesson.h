@@ -126,6 +126,7 @@ struct Lesson {
   // Rewinds to step n: its penalties and reports from n on cleared.
   void rewind(int n) const {
     at(object) = n;
+    at(object + 4) = -1; // the "say" step that last spoke
     at(object + kStepStarted) = at(object + kNow);
     for (int s = n; s < 64; ++s) {
       for (uint32_t t : kPenalties) at(mgr + t + 4 * s) = 0;
@@ -185,6 +186,8 @@ struct Pilot {
   double levelPitch = 0, levelBank = 0;             // probes
   double aileron = 70, rollPitch = 0, rollYaw = 0;  // probes
   double line = 0, wings = 0, kick = 127;           // probes
+  double snap = 127, turnYaw = 90;                  // probes
+  double rollOut = 0; // out of a turn: the aileron the other way
   double lastPitch = 0, lastBank = 0, lastLoop = 0, lastWings = 0;
   double pitchStick = 0, rollStick = 0;
   double wander = 0;
@@ -247,6 +250,22 @@ struct Pilot {
       wantPitch = holdNose(angle + rollPitch);
       wantRoll = aileron;
       yaw = clampStick(rollYaw);
+    } else if (type == 30 || type == 31) { // a snap: stick and rudder
+      wantPitch = inverse ? -snap : snap;
+      wantRoll = 0;
+      yaw = clampStick(kick);
+    } else if (type == 27) { // rolling into a turn, on from the roll
+      const double bank = std::copysign(std::abs(ls.param(step)), a.bank);
+      wantPitch = holdNose(4 + rollPitch);
+      wantRoll = -2.0 * (a.bank - bank - levelBank) - 0.3 * bankRate;
+    } else if (type == 28 || type == 29) { // turning, flat by the rudder
+      const double angle = type == 28 ? ls.param(step) : real(ls.value(step));
+      const double bank = std::copysign(angle, a.bank);
+      rollOut = angle > 20 ? -std::copysign(aileron, a.bank) : 0;
+      wantPitch = 2.0 * (4 + levelPitch - a.pitch) - 0.15 * pitchRate +
+                  (angle > 20 ? 25 : 0);
+      wantRoll = -2.0 * (a.bank - bank - levelBank) - 0.3 * bankRate;
+      yaw = angle > 20 ? 0 : clampStick(turnYaw);
     } else if (type == 32) { // slowing to the stall
       lever = 0;
       if (a.speed > 38)
@@ -273,7 +292,7 @@ struct Pilot {
       yaw = clampStick(loopYaw);
     } else if (type == 11 || type == 13 || type == 12) { // rolling
       wantPitch = holdNose(4 + rollPitch);
-      wantRoll = aileron;
+      wantRoll = rollOut != 0 ? rollOut : aileron;
       yaw = clampStick(rollYaw);
     } else if (type == 15) { // holding inverted
       wantPitch = holdNose(4 + rollPitch);

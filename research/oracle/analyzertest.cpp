@@ -141,6 +141,9 @@ int main(int argc, char **argv) {
       pilot.wings = 6 * rough * pilot.random();
       pilot.kick = 127 - 20 * rough * (pilot.random() + 1) / 2;
       if (pilot.random() < 0) pilot.kick = -pilot.kick;
+      pilot.snap = 127 - 30 * rough * (pilot.random() + 1) / 2;
+      pilot.turnYaw = (pilot.random() < 0 ? -1 : 1) *
+                      std::min(127.0, 60 + 30 * rough * (pilot.random() + 1));
     }
     setInputs(0, 0, 0, 127);
     std::map<int, int> gameEntered, portEntered; // step -> frame

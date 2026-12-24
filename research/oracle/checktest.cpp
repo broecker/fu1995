@@ -5,7 +5,7 @@
 // the game's lesson code runs, and the port computes from the frame's
 // sample and the lesson's state before the frame what the game should have
 // written: the tracked angles, the panel's errors and the step changes of
-// the steps it covers (types 4, 7, 9-17, 21-26, 32, 34-36 and 41), the penalties, and what
+// the steps it covers (types 4, 7, 9-17, 21-32, 34-36 and 41), the penalties, and what
 // the lesson code reads from the flight model (the roll rate, the
 // airspeed).
 //
@@ -78,6 +78,7 @@ checks::CheckState readState(const Lesson &ls, int busy = -1) {
   st.rollSign = at(o + 0x27);
   st.rollStartRate = at(o + 0x47);
   st.referenceRate = at(o + 0x5B);
+  st.turnReference = at(o + 0x57);
   st.airspeed = at(ls.mgr + 0x58C);
   st.lastRemark = at(o + 0x3F);
   st.entryAltitude = at(o + 0x1E);
@@ -257,6 +258,9 @@ int main(int argc, char **argv) {
       pilot.wings = 6 * rough * pilot.random();
       pilot.kick = 127 - 20 * rough * (pilot.random() + 1) / 2;
       if (pilot.random() < 0) pilot.kick = -pilot.kick;
+      pilot.snap = 127 - 30 * rough * (pilot.random() + 1) / 2;
+      pilot.turnYaw = (pilot.random() < 0 ? -1 : 1) *
+                      std::min(127.0, 60 + 30 * rough * (pilot.random() + 1));
     }
     setInputs(0, 0, 0, 127);
     for (int f = 0; f < frames; ++f) {
@@ -359,6 +363,7 @@ int main(int argc, char **argv) {
       port.rollRate = portRollRate();
       port.airspeed = after.airspeed;
       port.turnRate = turnRate;
+      port.elevator = oracle::i32(0x18A19C);
       checks::Penalties pen = penaltiesBefore;
       const checks::Frame fr =
           checks::interpretFrame(ctx, port, pen, sample, script);
@@ -397,7 +402,8 @@ int main(int argc, char **argv) {
           q.rollStartBank == a.rollStartBank &&
               q.rollCapture == a.rollCapture && q.rollSign == a.rollSign &&
               q.rollStartRate == a.rollStartRate &&
-              q.referenceRate == a.referenceRate,
+              q.referenceRate == a.referenceRate &&
+              q.turnReference == a.turnReference,
           q.exitAltitude == a.exitAltitude && q.exitHeading == a.exitHeading,
       };
       static const char *const what[] = {

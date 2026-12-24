@@ -133,6 +133,9 @@ inline void writeState(const M &m) {
   for (auto &b : aeroBindings(const_cast<M &>(m)))
     for (int i = 0; i < b.count; ++i) put(b.address + 4 * i, b.p[i]);
   put(0x18A194, m.throttle);
+  put(0x18A19C, m.elevator); // the snap roll's check reads it
+  put(0x18A198, m.aileron);
+  put(0x18A190, m.rudder);
   i32(0x1AF108) = m.crashed;
 }
 
