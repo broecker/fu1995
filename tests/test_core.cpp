@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuSmoke.h"
@@ -283,6 +284,65 @@ void testGrade() {
 }
 
 // The arrow points against the errors: where to go, not where it is.
+void testFlightTrail() {
+  FlightTrail trail;
+  CHECK(trail.crumbs().empty());
+  // North at 50 m/s for 20 s, the last 5 of them badly.
+  for (int i = 0; i <= 2000; ++i)
+    trail.add({1000, i * 0.5, 200}, i * 0.01, i <= 1500);
+  auto crumbs = trail.crumbs();
+  CHECK(crumbs.size() == size_t(FlightTrail::kCrumbs) + 1);
+  CHECK(crumbs.front().offset == glm::vec3(0.f) && !crumbs.front().good);
+  CHECK(crumbs.back().good);
+  CHECK(std::abs(crumbs.back().offset.y + 745.f) < 6.f); // 14.9 s ago
+  CHECK(crumbs.back().offset.x == 0.f && crumbs.back().offset.z == 0.f);
+  CHECK(!crumbs[45].good && crumbs[55].good);
+
+  // Seen from the east, north is to the right: the airplane at the cube's
+  // right end, half way up, the trail to its left.
+  const auto is = [](const uint8_t *p, int r, int g, int b) {
+    return p[0] == r && p[1] == g && p[2] == b && p[3] == 255;
+  };
+  const Image img = trailPicture(crumbs, glm::mat3(1.f), 0.f);
+  CHECK(img.width == kTrailWidth && img.height == kTrailHeight);
+  int red = 0, green = 0, white = 0, left = img.width, right = 0;
+  int top = img.height, bottom = 0;
+  for (int y = 0; y < img.height; ++y)
+    for (int x = 0; x < img.width; ++x) {
+      const uint8_t *p = img.pixel(x, y);
+      red += p[0] && !p[1];
+      green += p[1] && !p[0];
+      if (!is(p, 255, 255, 255)) continue;
+      ++white;
+      left = std::min(left, x), right = std::max(right, x);
+      top = std::min(top, y), bottom = std::max(bottom, y);
+    }
+  CHECK(red > 30 && green > 5 && white > 200);
+  // The near edges: 150 m at 458 - 150 m, by the focal length of 100.
+  CHECK(std::abs((right - left) - 97) <= 2);
+  CHECK(std::abs((bottom - top) - 97) <= 2);
+  CHECK(std::abs(right + left - 118) <= 2 && std::abs(top + bottom - 200) <= 2);
+  // 200 m back: 4 s, still red; it is left of the cube's middle.
+  CHECK(img.pixel(59 - 11, 100)[0] > 0);
+  CHECK(img.pixel(59 + 40, 100)[0] == 0);
+  // From the west it is the other way round.
+  const Image back = trailPicture(crumbs, glm::mat3(1.f), 3.14159265f);
+  CHECK(back.pixel(59 + 11, 100)[0] > 0 && back.pixel(59 - 40, 100)[0] == 0);
+
+  // A flight that starts over has a new trail, and so has a cleared one.
+  trail.add({0, 0, 0}, 1.0, true);
+  CHECK(trail.crumbs().size() == 2);
+  // After a long step one crumb, not all those missed.
+  trail.add({0, 90, 0}, 9.0, true);
+  trail.add({0, 91, 0}, 9.01, true);
+  CHECK(trail.crumbs().size() == 3);
+  trail.clear();
+  CHECK(trail.crumbs().empty());
+  // Nothing flown: black.
+  const Image none = trailPicture({}, glm::mat3(1.f), 0.f);
+  CHECK(is(none.pixel(59, 100), 0, 0, 0));
+}
+
 void testLessonArrow() {
   const glm::vec3 nose(0, 0, -1), right(1, 0, 0);
   CHECK(lessonArrowTurn(0, 0, 0) == glm::mat3(1.f));
@@ -466,6 +526,7 @@ int main() {
   testMeshRoundTrip();
   testSmoke();
   testGrade();
+  testFlightTrail();
   testLessonArrow();
   testStickPictures();
   if (failures) {

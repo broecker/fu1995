@@ -160,6 +160,9 @@ struct LessonProgress {
   std::vector<LessonHint> hints;
   // The same as an attitude; none if the step isn't judged by one.
   std::optional<LessonGuidance> guidance;
+  // The largest error in the panel's slots, whatever its unit (degrees, mostly):
+  // the game's trail is green up to 8 (fuview/FuFlightTrail.h).
+  int worstError = 0;
 };
 
 class LessonAnalyzer {

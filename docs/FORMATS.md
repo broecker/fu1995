@@ -861,6 +861,27 @@ part in both, and lessons 3 and 34 don't have them.
   u16 count, RGB) is used for all. The file is `SCRNRES.RES`, by its size: in the dumps
   the resource comes from more than 25 MB into its file.
 
+**The flight path's view** (`fuview/FuFlightTrail.h`), the black box at the left of the
+screen. An object at `[0x1aa178]` (made at `0x61b8a` by `0x849a4`); the main loop
+(`0x63861`) calls `0x85d24` with it every frame, which adds to the trail and draws it, if
+the screen shown has the box (its virtual function, `0x26238`).
+- The trail is a ring of 150 crumbs (`0x84428`): every fourth frame, how far the airplane
+  moved since the last one, and a flag. The flag is set if all six errors of the panel
+  (`+0x642`) are within ±8 (`0x2e114`). `0x8447c` adds the moves up from the airplane
+  backwards. The lesson interpreter clears it (`0x85d04`) when a try starts (`0x54762`).
+- A crumb is green (ramp `0xd`) with the flag, else red (ramp 3), and so is one at the
+  airplane, with the flag of now (`0x84650`). Each is shared out over 2 × 2 pixels, at full
+  brightness from half a share up (`0x84168`; the shades at `0x1afdaa`).
+- The airplane (`0x846e4`) is five green lines (`0x1afe5a`): the body, two wings, the fin
+  and the tailplane on top of it; three times the size (`0x1afe4a`), 1.5 m aft, with the
+  airplane's attitude.
+- White lines are the floor and the ceiling of a cube along the world's axes (`0x85ab4`).
+  Its edge is 100 m, 300 in a lesson. Its middle is half an edge from the airplane,
+  towards the newest crumb further away than an edge, else the oldest one.
+- The camera (`0x85178`) circles the cube's middle, level with it, by 1 radian a second
+  (6.3 s a turn), anticlockwise from above. The picture is 118 × 200 pixels, 90° high, and
+  the camera 1.8 times as far away as where an edge would fill its width: 458 m.
+
 **What the checks measure** (decoded from the loop, two-point roll,
 hammerhead, spin, 45° climbing roll, snap and rudder turn lessons, and
 the rest from the code alone;

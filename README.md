@@ -249,7 +249,7 @@ airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and 
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 S takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
-window. Drag to look or turn the camera, the wheel zooms.
+window, F3 the view of the flight path. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -300,6 +300,11 @@ the nose should go and rolls the way to roll. Seen straight from behind (a blue 
 between green on the left and red on the right) there is nothing to correct. From 8
 degrees off, symbols of the stick and the pedals show what to do. "arrow and stick
 symbols" in the window turns both off.
+
+The black box at the lower left (F3) is the game's view of the path you flew, the last 15
+seconds of it, from a camera that circles it: green where all the errors were small (or nothing is judged), red
+where not, in a cube of 300 m (its floor and ceiling are the white squares) with the
+airplane in green lines. It starts afresh with every try.
 
 After a failed maneuver the lesson starts again from its first step after a moment, with a
 tip from the instructor, wherever you are; so it does once you have climbed back when you

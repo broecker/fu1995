@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "fuengine/AircraftState.h"
@@ -502,6 +503,7 @@ void Flight::startDemo() {
   loadMin = loadMax = 1;
   snap_ = true;
   smoke.clear();
+  trail.clear();
   place(0.f);
 }
 
@@ -517,6 +519,7 @@ void Flight::endDemo() {
   loadMin = loadMax = 1;
   snap_ = true;
   smoke.clear();
+  trail.clear();
   place(0.f);
 }
 
@@ -552,6 +555,7 @@ void Flight::startOver(float above, bool hush) {
   steps = 0;
   loadMin = loadMax = 1;
   snap_ = true;
+  trail.clear();
   place(0.f);
 }
 
@@ -572,6 +576,11 @@ void Flight::update(float dt) {
     controls = instructors(now);
   }
   lesson.feed(flown, instructorVoice.busy());
+  if (lesson.takeFresh()) trail.clear();
+  for (const fuengine::FlownStep &s : flown)
+    trail.add(s.state.position, s.state.time, lesson.onCourse());
+  // Real time, also while paused: it helps to look around.
+  trailTurn = std::fmod(trailTurn + dt, glm::two_pi<float>());
   if (!now.crashed)
     lesson.watchGround(now.position.z -
                            world->ground(now.position.x, now.position.y),

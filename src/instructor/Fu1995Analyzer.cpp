@@ -128,10 +128,13 @@ void Fu1995Analyzer::updateHints() {
   auto &hints = progress_.hints;
   hints.clear();
   progress_.guidance.reset();
+  progress_.worstError = 0;
   const int step = st_.step;
   if (progress_.status != Status::Running || step < 0 ||
       step >= int(script_.size()))
     return;
+  for (const int32_t e : st_.slots)
+    progress_.worstError = std::max(progress_.worstError, std::abs(e));
   const int type = script_[step].type;
   auto hint = [&](int error, const char *over, const char *under) {
     if (std::abs(error) > 3)
@@ -209,6 +212,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   if (progress_.status != Status::Running) return;
   progress_.hints.clear();
   progress_.guidance.reset();
+  progress_.worstError = 0;
 
   // The manager's frame: the clock and what the lesson reads of the flight
   // model, the interpreter, the penalties.

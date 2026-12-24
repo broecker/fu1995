@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "fuview/FuFlightTrail.h"
 #include "fuview/FuSound.h"
 
 namespace fuview {
@@ -307,6 +308,7 @@ void FlightLesson::clear() {
   crashed_ = false;
   break_.clear();
   hush_ = warned_ = false;
+  fresh_ = true;
   noted_ = 0;
   clips_.clear();
   log_.clear();
@@ -413,6 +415,7 @@ void FlightLesson::again() {
   follower_.restart();
   noted_ = 0;
   steps_.clear();
+  fresh_ = true;
 }
 
 void FlightLesson::add(Line::Kind kind, double time, std::string text) {
@@ -513,6 +516,11 @@ std::string FlightLesson::phase() const {
 std::optional<fuinstructor::LessonGuidance> FlightLesson::guidance() const {
   if (!guide || !following()) return std::nullopt;
   return follower_.progress().guidance;
+}
+
+bool FlightLesson::onCourse() const {
+  return !following() ||
+         follower_.progress().worstError <= FlightTrail::kGoodError;
 }
 
 std::vector<std::string> FlightLesson::panel() const {

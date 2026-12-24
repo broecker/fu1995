@@ -126,6 +126,7 @@ FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
 FlightPanel::~FlightPanel() {
   for (SDL_Texture *t : stickTextures_)
     if (t) SDL_DestroyTexture(t);
+  if (trailTexture_) SDL_DestroyTexture(trailTexture_);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -136,7 +137,8 @@ void FlightPanel::processEvent(const SDL_Event &e) {
 }
 
 bool FlightPanel::wantsMouse() const {
-  return (visible || lessonVisible) && ImGui::GetIO().WantCaptureMouse;
+  return (visible || lessonVisible || trailVisible) &&
+         ImGui::GetIO().WantCaptureMouse;
 }
 
 bool FlightPanel::wantsKeyboard() const {
@@ -205,12 +207,13 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "R: restart   P: pause   M: sound   S: screenshot\n"
             "T: start the lesson, start it over, or take over from the "
             "demo\n"
-            "F1: panel   F2: lesson   Esc: quit");
+            "F1: panel   F2: lesson   F3: flight path   Esc: quit");
       }
     }
     ImGui::End();
   }
   if (lessonVisible) lesson(f);
+  if (trailVisible) trail(f);
   if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
   stickSymbols(f);
   ImGui::Render();
@@ -570,6 +573,36 @@ void FlightPanel::stickSymbols(const Flight &f) {
     }
     drawStickSymbol(draw, at, scale, s);
   }
+}
+
+// The game's box at the left of its screen: the trail in its cube, in pixels as
+// large as there.
+void FlightPanel::trail(const Flight &f) {
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float scale = std::max(1.f, std::floor(display.y / 400.f));
+  ImGui::SetNextWindowPos(ImVec2(10, display.y - 10), ImGuiCond_FirstUseEver,
+                          ImVec2(0, 1));
+  ImGui::SetNextWindowBgAlpha(0.7f);
+  if (ImGui::Begin("Path  (F3)", nullptr,
+                   ImGuiWindowFlags_AlwaysAutoResize |
+                       ImGuiWindowFlags_NoFocusOnAppearing)) {
+    const Image img = trailPicture(f.trail.crumbs(), f.now.axes, f.trailTurn);
+    if (!trailTexture_)
+      trailTexture_ =
+          SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
+                            SDL_TEXTUREACCESS_STREAMING, img.width, img.height);
+    if (trailTexture_) {
+      SDL_SetTextureScaleMode(trailTexture_, SDL_ScaleModeNearest);
+      SDL_UpdateTexture(trailTexture_, nullptr, img.rgba.data(), img.width * 4);
+      ImGui::Image(reinterpret_cast<ImTextureID>(trailTexture_),
+                   ImVec2(img.width * scale, img.height * scale));
+      ImGui::SetItemTooltip(
+          "The last 15 seconds, as in the game: green where all the errors\n"
+          "were small, red where not. The white squares are the floor and\n"
+          "the ceiling of a cube of 300 m.");
+    }
+  }
+  ImGui::End();
 }
 
 void FlightPanel::sound(Flight &f) {

@@ -20,6 +20,7 @@
 #include "fuinstructor/InstructorVoice.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
+#include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuSmoke.h"
@@ -140,6 +141,10 @@ struct Flight {
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
   float highestGround = 0; // game metres
+  // The path flown, for the window's view of it, and how far round its camera
+  // is (radians).
+  FlightTrail trail;
+  float trailTurn = 0;
 
   // The view.
   SceneRenderer renderer;
