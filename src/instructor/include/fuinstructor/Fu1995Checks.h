@@ -16,8 +16,10 @@
 // (42-45); the climb (type 4) and the dive for speed (41); the loop (the
 // start of the pull, 9, and its checkpoints, 10); rolls (the start, 11,
 // the checkpoints, 13, the point of a point roll, 12, and the holds,
-// inverted, 15, and on a knife edge, 14); fly level (7) and the
-// level-flight test it and others use. Angles are whole degrees unless they
+// inverted, 15, and on a knife edge, 14); lines at an angle (24) and rolls
+// on them (25, 26); vertical lines (16, 17) and the hammerhead (21-23); the
+// spins (32, 34-36); snaps (30, 31); turns (27-29); fly level (7) and the level-flight test it and others
+// use. Angles are whole degrees unless they
 // say radians (16.16).
 
 #include <array>
@@ -31,7 +33,7 @@ namespace fuinstructor::fu1995 {
 // One of the aircraft samples the lesson code keeps (0x11D80), 16.16 in
 // world axes (x east, y north, z up).
 struct Sample {
-  int32_t time = 0;                      // +0x00
+  int32_t time = 0;                      // +0x00: the frame's length, s
   std::array<int32_t, 3> position{};     // +0x10
   std::array<int32_t, 3> velocity{};     // +0x1C
   std::array<int32_t, 3> aft{};          // +0x28: the attitude matrix,
@@ -63,6 +65,21 @@ int32_t wrap180Fixed(int32_t degrees);
 // quaternion (q0..q3) and its rate, the flight model's body slots 3..6.
 int32_t rollRate(const std::array<int32_t, 4> &q,
                  const std::array<int32_t, 4> &qRate);
+// The manager's history of the samples (its +0x1D4, 0x12294): a ring of
+// eight, of which the lesson code reads the current one and, in turns and at
+// the end of a spin, how fast the nose turned over them all.
+struct SampleHistory {
+  struct Entry {
+    int32_t time = 0;
+    std::array<int32_t, 3> aft{};
+  };
+  std::array<Entry, 8> entries{};
+  int next = 0; // +0x364
+  void add(const Sample &s);
+  // The mean turn rate, radians a second, without the largest and the
+  // smallest step (0x551E0, 0x65EC8).
+  int32_t turnRate() const;
+};
 // The airspeed in mph (0x4FC44) from the flight model's in m/s (0x1AC615),
 // as the manager keeps it (+0x58C).
 int32_t airspeedMph(int32_t metresPerSecond);
@@ -90,6 +107,8 @@ struct CheckState {
   int entryAltitude = 0; // +0x1E: whole metres, set there too
   int entryPitch = 0;    // +0x7F: the pitch the step started with
   int entryBank = 0;     // +0x8B: the bank the step started with
+  int entryTrack = 0;    // +0x87: the track's bearing it started with
+  int32_t waitUntil = 0; // +0x5F: the lesson's start, 16.16 s
   int32_t curvature = 0; // +0x53: the loop's reference curvature, 0 unset
   int32_t maxAngle = 0;  // +0x93: the loop angle reached (nothing reads it)
   int32_t loopStart = 0; // +0x9B: the loop angle the pull started from
@@ -102,7 +121,14 @@ struct CheckState {
                          // past it, then -1
   int rollSign = 0;      // +0x27: the roll rate when it started, * 512
   int rollStartRate = 0; // +0x47: the same
-  int32_t referenceRate = 0;      // +0x5B: the roll rate to keep
+  int32_t referenceRate = 0; // +0x5B: the roll rate to keep
+  // The level game's targets (type 5): the heading as degrees left of the
+  // reference track (+0x22), the airspeed in mph (+0x33), the altitude in
+  // feet as the altimeter shows it (+0x2F). Its picks come from the C
+  // library's random numbers, whose state this is (0x13B860).
+  int gameHeading = 0, gameSpeed = 0, gameAltitude = 0;
+  uint32_t random = 1;
+  int32_t turnReference = 0;      // +0x57: the turn rate when a turn started
   std::array<int32_t, 6> slots{}; // the panel's error slots (+0x642 of it)
   // What the panel's slots show (+0x5D0 of it), -1 nothing: slot 0 what
   // the step checks, 5 a warning (13, rolling the wrong way).
@@ -120,6 +146,9 @@ struct CheckState {
                           // this step, 0 not yet
   // Set each frame from the flight model (see above).
   int32_t rollRate = 0; // radians a second
+  int32_t turnRate = 0; // SampleHistory::turnRate(), for turns and the
+                        // spin's end
+  int32_t elevator = 0; // [0x18A19C], its sign only: > 0 pitches up
   int32_t airspeed = 0; // mph, 16.16 (the manager's +0x58C)
   // Set each frame: no remark can start, the instructor's voice busy
   // (0x1C254, [0x156D4C] != 0) or a demo playing (the recorder's state,
@@ -136,6 +165,8 @@ struct CheckContext {
   int tolerance = 8;     // degrees, the manager's +0x1B33
   int highestGround = 0; // the area's highest ground, whole metres
   int altitude = 500;    // the lesson's, above that (+0x581F + lesson * 4)
+  int32_t altimeterOffset = 0; // [0x19E04C], 16.16 feet: the altimeter
+                               // shows z * 3.28 less this
   // The instructor's demonstration (mode 13; the interpreter's flag): no
   // debrief, demo-only lines said.
   bool demo = false;
@@ -158,7 +189,7 @@ void clearPanel(CheckState &st);
 
 // Entering a step (0x54DE8): where it starts from, the panel cleared, the
 // penalties' count restarted.
-void enterStep(CheckState &st, Penalties &p);
+void enterStep(CheckState &st, Penalties &p, const Sample &s);
 
 // Every check below shows what it checks in the panel's slot 0 (and keeps
 // it in `reports`): 4 level (3 when not), 17 the climb, 26 the dive, 36
@@ -216,7 +247,9 @@ int loopCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
 // (beyond, the maneuver aborts, reason 7) into slots 2 and 3, until the
 // bank has moved three times the tolerance from where it started, rolling
 // at more than 0.2 rad/s.
-void rollStart(const CheckContext &c, CheckState &st);
+// Type 25, on a climbing or diving line (0x59174), is the same with the
+// climb at `climb` degrees.
+void rollStart(const CheckContext &c, CheckState &st, int climb = 0);
 
 // Type 13, a roll's checkpoint (0x59120, 0x593D8): the climb, and from 65
 // degrees into the roll a steady roll rate, (1 - rate / the rate then) *
@@ -226,6 +259,9 @@ void rollStart(const CheckContext &c, CheckState &st);
 // (slot 5, 13). Returns the checkpoint the step is at afterwards.
 int rollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
                    int checkpoint);
+// Type 26, the same on a line at `climb` degrees (0x591B0).
+int lineRollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                       int checkpoint, int climb);
 
 // Type 12, the point of a point roll (0x5903C): on once the roll goes on
 // the same way past three times the tolerance. Rolling back past the
@@ -244,6 +280,129 @@ void holdInverted(const CheckContext &c, CheckState &st, Penalties &p,
                   int32_t seconds);
 void holdKnifeEdge(const CheckContext &c, CheckState &st, Penalties &p,
                    int32_t seconds);
+
+// Type 24, a line at `angle` degrees, wings level or (option 1) inverted,
+// held for `seconds` (0x52880): the nose's angle (in a bank of 45..135 the
+// flight path's) into slot 2 and the bank into slot 1, both within 1.5
+// tolerances; off by over 60 or 90 the maneuver aborts (reason 0, 3). To be
+// held for 0.5 s or less, a line more than three (wider) tolerances off goes
+// on too.
+void line(const CheckContext &c, CheckState &st, int angle, int32_t seconds);
+
+// The vertical lines and the hammerhead. On all of them slot 2 has the
+// nose off the vertical, slot 3 the wings off the horizon, and slot 1 which
+// way the aircraft's top faces against the reference track + `facing`.
+//
+// Type 16, up for `seconds`, on whether it was vertical or not (0x56674);
+// sinking aborts (reason 7).
+void verticalUp(const CheckContext &c, CheckState &st, const Sample &s,
+                int facing, int32_t seconds);
+// Type 17, down for `seconds` (0x56818); more than 60 degrees off aborts
+// (reason 0), and so does climbing (reason 7).
+void verticalDown(const CheckContext &c, CheckState &st, const Sample &s,
+                  int facing, int32_t seconds);
+// Type 22, up a hammerhead's line until the climb is under `climbRate` m/s
+// (0x52DA4), checked as type 16.
+void hammerheadUp(const CheckContext &c, CheckState &st, const Sample &s,
+                  int climbRate, int facing);
+// Type 21, the pivot (0x52DF4): over the top the nose off straight up, then
+// between 45 and 135 degrees the bank off a knife edge (over 90 aborts,
+// reason 3), then the nose off straight down; on once it is within 60
+// degrees of straight down and faster than `mph`.
+void hammerheadPivot(const CheckContext &c, CheckState &st, const Sample &s,
+                     int mph, int facing);
+// Type 23, down the line until faster than `mph` (0x529C8): the wings and
+// the facing only.
+void hammerheadDown(const CheckContext &c, CheckState &st, const Sample &s,
+                    int mph, int facing);
+
+// The spins. The wing counts as stalled with the nose over 22 degrees off
+// the flight path (inverted 20), and the aircraft as spinning when its roll
+// rate is over 0.14 rad/s too.
+//
+// Type 32, slowing to the stall (0x536DC): the level test, inverted (option
+// 1) the bank and the climb; on once stalled below 80 mph (inverted 90).
+void spinStall(const CheckContext &c, CheckState &st, const Sample &s);
+// Type 34, the entry (0x53798): on once spinning. Entered on a track within
+// two tolerances of due east it never is (a slip in the game: see the
+// source).
+void spinStart(const CheckContext &c, CheckState &st, const Sample &s,
+               bool inverted);
+// Type 35, the spin's checkpoint `checkpoint` (0..7; 0x53990), at every 45
+// degrees of turn less the tolerance; skipping one or two is allowed. Not
+// spinning for a second aborts (reason 7), except at the last. It judges
+// nothing: no errors. Returns the checkpoint the step is at afterwards.
+int spinCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, bool inverted);
+// Type 36, stopping the spin (0x54108): the facing into slot 1, on once it
+// has stopped with the nose within 60 degrees of straight down. Falling at
+// under 10 m/s aborts (reason 7).
+void spinStop(const CheckContext &c, CheckState &st, const Sample &s,
+              int facing);
+
+// Type 30, the start of a snap roll (0x53138): nothing is judged; on once the
+// bank is three tolerances from where the step began, rolling at more than
+// 0.5 rad/s. `outside` (the option) pushes instead of pulling.
+void snapStart(const CheckContext &c, CheckState &st, bool outside);
+// Type 31, a snap roll's checkpoint `checkpoint` (0..7; 0x53260), at every
+// 45 degrees of bank as in a roll (an outside snap's from inverted), up to
+// two skipped. A wing that isn't stalled (the nose under 22 degrees off the
+// flight path, outside 20) gives errors in slots 2 and 3; the climb, within
+// 60 degrees of `climb` (beyond, reason 7), gives none. Returns the
+// checkpoint the step is at afterwards.
+int snapCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int climb, bool outside);
+
+// The turns. A bank of 721 isn't judged.
+constexpr int kAnyBank = 721;
+// Type 27, rolling into a turn at `bank` degrees (0x589C0). The game takes
+// the test the wrong way round (see the source): on after two frames off
+// that bank, waiting while on it.
+void turnBank(const CheckContext &c, CheckState &st, int bank);
+// Type 28, the start of a turn (0x521B0): the climb and the bank off `bank`
+// to the side it is on; on once the track is two tolerances off the
+// reference and still turning away. Against the roll before it, a warning
+// instead (slot 3, 40).
+void turnStart(const CheckContext &c, CheckState &st, const Sample &s,
+               int bank);
+// Type 29, a turn's checkpoint `checkpoint` (0x523A8): the same checks, on
+// at every 45 degrees of turn less the tolerance, none skipped. Turning
+// back shows the warning. Returns the checkpoint the step is at afterwards.
+int turnCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int bank);
+
+// Type 20, the tail slide (0x52AC8), judged by the nose's angle from
+// straight down: over 135 the wings and the facing going up, under 45 the
+// same going down, between them the bank off level or inverted, the nearer.
+// On once under 45 and sinking faster than `sink` m/s.
+void tailSlide(const CheckContext &c, CheckState &st, const Sample &s, int sink,
+               int facing);
+// Type 37, the start of a roll on a vertical line (0x591D8): the line as
+// type 16, and the roll as type 11 by the bearing of the aircraft's top.
+void verticalRollStart(const CheckContext &c, CheckState &st, const Sample &s);
+// Type 38, its checkpoint (0x59300): as a roll's on a line at 90 degrees.
+int verticalRollCheckpoint(const CheckContext &c, CheckState &st,
+                           const Sample &s, int checkpoint);
+// Types 39 and 40, a rolling turn's start (0x58C5C) and checkpoints
+// (0x58D5C): a turn's at any bank, and then the bank off four times the
+// turn so far, a whole roll in 90 degrees.
+void rollingTurnStart(const CheckContext &c, CheckState &st, const Sample &s);
+int rollingTurnCheckpoint(const CheckContext &c, CheckState &st,
+                          const Sample &s, int checkpoint);
+
+// Type 8 (0x57D64): fly level for `seconds` as type 7, at under -`mph` (or,
+// positive, over `mph`) within 1.5 tolerances.
+void flyLevelAt(const CheckContext &c, CheckState &st, int mph,
+                int32_t seconds);
+
+// The level game. Type 5 (0x5F930) picks a heading, an airspeed and an
+// altitude, and goes on once all three are held for 9 s: within 10 degrees,
+// 19 mph and 99 ft.
+void levelGame(const CheckContext &c, CheckState &st, const Sample &s);
+// Type 6 (0x60180): its end, shown for 5 s; the score is always 100.
+void levelGameOver(CheckState &st);
+// Type 51 (0x54300): "Under construction!", for good.
+void underConstruction(CheckState &st);
 
 // The references a maneuver is judged against (0x564F0): the track, the
 // altitude; the loop's curvature and the roll's rate cleared. Type 2, the

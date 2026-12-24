@@ -73,6 +73,8 @@ struct LessonSetup {
   // The lesson's demonstration, for analyzers that compare the student's
   // flight with it. May be null.
   std::shared_ptr<const fuview::Recording> demo;
+  // Picks what a lesson draws at random: the level game's targets.
+  uint32_t seed = 1;
 };
 
 // Something the instructor does or notices. Times are the flight's.

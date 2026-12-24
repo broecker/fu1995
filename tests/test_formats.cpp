@@ -1688,9 +1688,13 @@ void testGameData() {
         CHECK(std::abs(r.samples.front().position.z + dz - 481.4f) < 0.5f);
         CHECK(replayHeightOffset("DEMO.06", 532.f) == 0.f);
       }
-      // The split-S starts with a type not followed yet.
+      // The split-S (a roll to inverted, then the half loop down) is followed
+      // to its end. No step times were taken from the game for this one.
       const Followed split = follow(8, "DEMO.08");
-      CHECK(split.stopped() && split.end.step == 4);
+      CHECK(split.ended());
+      if (!split.ended())
+        std::printf("  split-S: status %d at step %d\n", int(split.end.status),
+                    split.end.step);
     }
     // A loop flown in DOSBox: the penalties its checks recorded (from a memory
     // dump at the debrief), 515 m low and 1 degree left. The game said "Score

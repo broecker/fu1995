@@ -5,7 +5,7 @@
 // the game's lesson code runs, and the port computes from the frame's
 // sample and the lesson's state before the frame what the game should have
 // written: the tracked angles, the panel's errors and the step changes of
-// the steps it covers (types 4, 7, 9-15 and 41), the penalties, and what
+// the steps it covers (types 4-17, 20-32, 34-41 and 51), the penalties, and what
 // the lesson code reads from the flight model (the roll rate, the
 // airspeed).
 //
@@ -14,7 +14,8 @@
 //
 // --lower M starts the aircraft M metres lower (for the climb); --lesson N
 // flies lesson N's script from the dump instead of its own; --busy P
-// makes the instructor's voice busy in a share P of the frames.
+// makes the instructor's voice busy in a share P of the frames; --turned D
+// turns the aircraft and its flight path D degrees to the left first.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -45,7 +46,9 @@ checks::Sample readSample(uint32_t r) {
   return s;
 }
 
-checks::CheckState readState(const Lesson &ls, bool busy = false) {
+// `busy`: whether 0x1C254 is stubbed to say the voice is busy (1) or free
+// (0); -1, it isn't stubbed and reads its flag.
+checks::CheckState readState(const Lesson &ls, int busy = -1) {
   checks::CheckState st;
   const uint32_t o = ls.object;
   st.step = at(o);
@@ -68,11 +71,18 @@ checks::CheckState readState(const Lesson &ls, bool busy = false) {
   st.level = byte(0x8) != 0;
   st.wasLevel = byte(0x9) != 0;
   st.entryBank = at(o + 0x8B);
+  st.entryTrack = at(o + 0x87);
+  st.waitUntil = at(o + 0x5F);
   st.rollStartBank = at(o + 0x8F);
   st.rollCapture = at(o + 0x97);
   st.rollSign = at(o + 0x27);
   st.rollStartRate = at(o + 0x47);
   st.referenceRate = at(o + 0x5B);
+  st.turnReference = at(o + 0x57);
+  st.gameHeading = at(o + 0x22);
+  st.gameSpeed = at(o + 0x33);
+  st.gameAltitude = at(o + 0x2F);
+  st.random = uint32_t(oracle::i32(0x13B860));
   st.airspeed = at(ls.mgr + 0x58C);
   st.lastRemark = at(o + 0x3F);
   st.entryAltitude = at(o + 0x1E);
@@ -87,9 +97,29 @@ checks::CheckState readState(const Lesson &ls, bool busy = false) {
   }
   // The instructor's voice busy (0x1C254's flag), a demo playing (the
   // recorder's state).
-  st.voiceBusy = busy || oracle::i32(0x156D4C) != 0 ||
+  st.voiceBusy = (busy >= 0 ? busy != 0 : oracle::i32(0x156D4C) != 0) ||
                  at(uint32_t(oracle::i32(0x1AA180)) + 0x23) == 1;
   return st;
+}
+
+// The manager's history of samples.
+checks::SampleHistory readHistory(const Lesson &ls) {
+  checks::SampleHistory h;
+  const uint32_t at0 = ls.mgr + kHistory;
+  for (int i = 0; i < 8; ++i) {
+    h.entries[i].time = at(at0 + 0x68 * i);
+    for (int k = 0; k < 3; ++k)
+      h.entries[i].aft[k] = at(at0 + 0x68 * i + 0x28 + 4 * k);
+  }
+  h.next = at(at0 + 0x364);
+  return h;
+}
+int32_t gameTurnRate(const Lesson &ls) {
+  oracle::Regs r;
+  r.edx = ls.mgr + kHistory;
+  r.ebx = kScratch + 0x40;
+  oracle::call(0x65EC8, r);
+  return at(kScratch + 0x40);
 }
 
 // The roll rate from the game's body (slots 3..6: q0..q3 and their rates).
@@ -123,7 +153,7 @@ std::map<std::string, Tally> tallies;
 int reported = 0;
 bool verbose = false;
 long remarks = 0, busyFrames = 0; // the game's remarks, frames it couldn't
-long restarts = 0; // runs ended by the manager restarting the lesson
+long restarts = 0;           // runs ended by the manager restarting the lesson
 std::map<int, int> unported; // runs ended at a step type not ported, by type
 
 void expect(const std::string &what, bool ok, const char *fmt = nullptr,
@@ -140,6 +170,26 @@ void expect(const std::string &what, bool ok, const char *fmt = nullptr,
                     : "differs");
 }
 
+// Turns the aircraft about the vertical, D degrees to the left: the
+// velocity, and the attitude quaternion and its rate.
+void turn(M &m, double degrees) {
+  auto rotate = [](S &x, S &y, double by) {
+    const double a = x.value(), b = y.value();
+    x = S::from(std::cos(by) * a - std::sin(by) * b);
+    y = S::from(std::sin(by) * a + std::cos(by) * b);
+  };
+  const double by = degrees / kDegrees;
+  auto &b = m.body;
+  rotate(b.s[0].v, b.s[1].v, by);
+  auto quaternion = [&](S &w, S &x, S &y, S &z) {
+    rotate(w, z, by / 2);
+    rotate(x, y, by / 2);
+  };
+  quaternion(b.q(0).x, b.q(1).x, b.q(2).x, b.q(3).x);
+  quaternion(b.q(0).v, b.q(1).v, b.q(2).v, b.q(3).v);
+  writeState(m);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -150,7 +200,7 @@ int main(int argc, char **argv) {
   }
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   int runs = 20, frames = 700, fromStep = 4, n = 0, lesson = -1;
-  double lower = 0, busy = 0;
+  double lower = 0, busy = 0, turned = 0;
   uint64_t seed = 1;
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
@@ -158,6 +208,8 @@ int main(int argc, char **argv) {
       fromStep = std::atoi(argv[++i]);
     else if (a == "--lower" && i + 1 < argc)
       lower = std::atof(argv[++i]);
+    else if (a == "--turned" && i + 1 < argc)
+      turned = std::atof(argv[++i]);
     else if (a == "--busy" && i + 1 < argc)
       busy = std::atof(argv[++i]);
     else if (a == "--lesson" && i + 1 < argc)
@@ -180,13 +232,14 @@ int main(int argc, char **argv) {
       at(uint32_t(oracle::i32(kManager)) + kLessonNumber) = lesson;
     Flight flight(true);
     const Lesson &ls = flight.lesson;
+    if (turned != 0) turn(*flight.model, turned);
     if (lower > 0) {
       flight.model->body.s[2].x -= S::from(lower);
       writeState(*flight.model);
     }
     const int highest = at(uint32_t(oracle::i32(0x1AA17C)) + 0x13C);
     const checks::CheckContext ctx{ls.number, at(ls.mgr + kTolerance), highest,
-                                   ls.altitude()};
+                                   ls.altitude(), oracle::i32(0x19E04C)};
     ls.rewind(fromStep);
     std::vector<checks::ScriptStep> script(ls.last() + 1);
     for (int s = 0; s < int(script.size()); ++s)
@@ -194,6 +247,7 @@ int main(int argc, char **argv) {
     Pilot pilot;
     pilot.seed = seed * 7919 + run;
     if (run) { // run 0 flies the plain pilot; every third one is rough
+      oracle::i32(0x13B860) = int32_t(pilot.seed); // rand()'s, for lesson 2
       const double rough = run % 3 == 0 ? 3 : 1;
       pilot.pull = std::min(127.0, 40 + 50 * rough * (pilot.random() + 1) / 2);
       pilot.loopRoll = 12 * rough * pilot.random();
@@ -205,20 +259,30 @@ int main(int argc, char **argv) {
                       std::min(127.0, 40 + 40 * rough * (pilot.random() + 1));
       pilot.rollPitch = 10 * rough * pilot.random();
       pilot.rollYaw = std::min(127.0, 30 * rough) * pilot.random();
+      pilot.line = 6 * rough * pilot.random();
+      pilot.wings = 6 * rough * pilot.random();
+      pilot.kick = 127 - 20 * rough * (pilot.random() + 1) / 2;
+      if (pilot.random() < 0) pilot.kick = -pilot.kick;
+      pilot.snap = 127 - 30 * rough * (pilot.random() + 1) / 2;
+      pilot.turnYaw = (pilot.random() < 0 ? -1 : 1) *
+                      std::min(127.0, 60 + 30 * rough * (pilot.random() + 1));
     }
     setInputs(0, 0, 0, 127);
     for (int f = 0; f < frames; ++f) {
-      int p = 0, r = 0, y = 0;
-      pilot.fly(ls.type(ls.step()), attitude(), real(oracle::i32(0x156BDC)),
-                real(kFrame), p, r, y);
-      setInputs(p, r, y, 127);
+      int p = 0, r = 0, y = 0, lever = 127;
+      pilot.fly(ls, attitude(), real(oracle::i32(0x156BDC)), real(kFrame), p, r,
+                y, lever);
+      setInputs(p, r, y, lever);
       // The voice busy at random: 0x1C254, which reads its flag, answers
       // yes (the flag itself would make the speech code look for a clip).
       const bool busyNow = busy > 0 && 0.5 * (pilot.random() + 1) < busy;
       if (busy > 0) oracle::stub(0x1C254, busyNow);
-      const checks::CheckState before = readState(ls, busyNow);
+      const checks::CheckState before =
+          readState(ls, busy > 0 ? int(busyNow) : -1);
       const checks::Penalties penaltiesBefore = readPenalties(ls);
+      checks::SampleHistory history = readHistory(ls);
       flight.aircraft();
+      const uint32_t random = uint32_t(oracle::i32(0x13B860));
       flight.manager();
       const checks::CheckState after = readState(ls);
       const checks::Penalties penaltiesAfter = readPenalties(ls);
@@ -267,6 +331,25 @@ int main(int argc, char **argv) {
 
       expect("flight model: roll rate", portRollRate() == gameRollRate(), "%ld",
              portRollRate(), gameRollRate(), run, f);
+      history.add(sample);
+      const checks::SampleHistory gameHistory = readHistory(ls);
+      bool sameHistory = history.next == gameHistory.next;
+      for (int i = 0; i < 8; ++i)
+        sameHistory = sameHistory &&
+                      history.entries[i].time == gameHistory.entries[i].time &&
+                      history.entries[i].aft == gameHistory.entries[i].aft;
+      expect("samples: the history", sameHistory);
+      const int32_t turnRate = history.turnRate();
+      // (With the nose near vertical in one of them, the same tables.)
+      bool inTables = true;
+      for (const auto &e : history.entries)
+        inTables = inTables && fufixed::lg::atan2InTables(e.aft[0], e.aft[1]);
+      if (inTables)
+        expect("samples: turn rate", turnRate == gameTurnRate(ls), "%ld",
+               turnRate, gameTurnRate(ls), run, f);
+      else
+        expect("samples: turn rate, axes near vertical",
+               turnRate == gameTurnRate(ls));
       const int32_t mph = checks::airspeedMph(oracle::i32(0x1AC615));
       expect("flight model: airspeed", mph == after.airspeed, "%ld", mph,
              after.airspeed, run, f);
@@ -285,6 +368,9 @@ int main(int argc, char **argv) {
       port.now = after.now;
       port.rollRate = portRollRate();
       port.airspeed = after.airspeed;
+      port.turnRate = turnRate;
+      port.random = random;
+      port.elevator = oracle::i32(0x18A19C);
       checks::Penalties pen = penaltiesBefore;
       const checks::Frame fr =
           checks::interpretFrame(ctx, port, pen, sample, script);
@@ -314,7 +400,8 @@ int main(int argc, char **argv) {
               q.wasLevel == a.wasLevel && q.lastRemark == a.lastRemark &&
               q.lastSaid == a.lastSaid,
           q.heading == a.heading && q.entryAltitude == a.entryAltitude &&
-              q.entryPitch == a.entryPitch && q.entryBank == a.entryBank,
+              q.entryPitch == a.entryPitch && q.entryBank == a.entryBank &&
+              q.entryTrack == a.entryTrack,
           // (+0x93, the loop's angle reached, is left out: the start of
           // the pull also stores a radius estimate there, which isn't
           // ported, and nothing reads it.)
@@ -322,18 +409,24 @@ int main(int argc, char **argv) {
           q.rollStartBank == a.rollStartBank &&
               q.rollCapture == a.rollCapture && q.rollSign == a.rollSign &&
               q.rollStartRate == a.rollStartRate &&
-              q.referenceRate == a.referenceRate,
+              q.referenceRate == a.referenceRate &&
+              q.turnReference == a.turnReference,
           q.exitAltitude == a.exitAltitude && q.exitHeading == a.exitHeading,
+          (ls.type(step) != 5 && ls.type(step) != 6) ||
+              (q.gameHeading == a.gameHeading && q.gameSpeed == a.gameSpeed &&
+               q.gameAltitude == a.gameAltitude && q.random == a.random),
       };
       static const char *const what[] = {
-          "step",   "panel slots", "panel items", "reports", "penalties",
-          "timing", "references",  "loop",        "roll",    "exit"};
+          "step",      "panel slots", "panel items", "reports",
+          "penalties", "timing",      "references",  "loop",
+          "roll",      "exit",        "level game"};
       for (int type : ran)
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 11; ++i)
           expect("type " + std::to_string(type) + ": " + what[i], same[i],
                  "%ld", i == 0 ? q.step : 0, i == 0 ? a.step : 0, run, f);
-      if (verbose && !(same[0] && same[1] && same[2] && same[3] && same[4] &&
-                       same[5] && same[6] && same[7] && same[8] && same[9])) {
+      if (verbose &&
+          !(same[0] && same[1] && same[2] && same[3] && same[4] && same[5] &&
+            same[6] && same[7] && same[8] && same[9] && same[10])) {
         std::printf("  run %d frame %d: steps %d", run, f, step);
         for (int s : fr.entered) std::printf(" > %d", s);
         std::printf(" (port), %d (game)\n", a.step);

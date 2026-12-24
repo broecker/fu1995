@@ -33,11 +33,11 @@ constexpr uint32_t kStepStarted = 0x37, kNow = 0x3B, kTypes = 0x9F,
                    kOptions = 0x95F, kValues = 0x121F, kParams = 0x351F;
 constexpr uint32_t kScratch = 0x50000000;
 // The manager keeps the aircraft's recent samples: a history object at
-// +0x1D4, 0x68-byte records (the time, position +0x10, velocity +0x1C, the
+// +0x1D4, 0x68-byte records (the frame's length, position +0x10, velocity +0x1C, the
 // matrix transposed +0x28, the acceleration +0x58; filled by 0x11D80), the
 // current one's index at +0x368 of it. Each frame the main loop (0x6037C)
 // calls 0x51CE8 (eax the manager, edx the position, ebx the matrix, ecx a
-// pointer to the game's clock), which adds one (0x12294) and copies the
+// pointer to the frame's length), which adds one (0x12294) and copies the
 // airspeed in mph (+0x58C), the height in feet (+0x590) and the load in g
 // (+0x594) from the flight model: all the lesson code knows of the
 // aircraft.
@@ -126,6 +126,7 @@ struct Lesson {
   // Rewinds to step n: its penalties and reports from n on cleared.
   void rewind(int n) const {
     at(object) = n;
+    at(object + 4) = -1; // the "say" step that last spoke
     at(object + kStepStarted) = at(object + kNow);
     for (int s = n; s < 64; ++s) {
       for (uint32_t t : kPenalties) at(mgr + t + 4 * s) = 0;
@@ -144,6 +145,8 @@ struct Lesson {
 // 0x156BD4.
 struct Attitude {
   double pitch, bank, upZ, speed; // degrees, degrees, -, m/s
+  double loop, wings;             // degrees: the pitch round a loop, the
+                                  // right wing above the horizon
 };
 inline Attitude attitude() {
   auto m = [](int r, int c) {
@@ -154,8 +157,11 @@ inline Attitude attitude() {
                vy = real(oracle::i32(0x156BD8)),
                vz = real(oracle::i32(0x156BDC));
   return {std::asin(std::clamp(fz, -1.0, 1.0)) * kDegrees,
-          std::atan2(-rz, uz) * kDegrees, uz,
-          std::sqrt(vx * vx + vy * vy + vz * vz)};
+          std::atan2(-rz, uz) * kDegrees,
+          uz,
+          std::sqrt(vx * vx + vy * vy + vz * vz),
+          std::atan2(fz, uz) * kDegrees,
+          std::asin(std::clamp(rz, -1.0, 1.0)) * kDegrees};
 }
 
 inline int clampStick(double v) {
@@ -169,13 +175,21 @@ inline int clampStick(double v) {
 // in about half a second), as a pilot's would: this flight model answers a
 // full-stick jump within a frame. The probe settings make it fly worse on
 // purpose: aileron and rudder held in the loop, the pull wandering, level
-// flight held off level, the roll faster or slower and its nose off.
+// flight held off level, the roll faster or slower and its nose off, lines
+// off their angle, the hammerhead kicked softer. Vertical lines are flown
+// by the pitch round a loop and the wings with the rudder; the hammerhead's
+// pivot with full rudder; the spin at idle with the stick back and full
+// rudder, and stopped with the other one.
 struct Pilot {
   double pull = 60, slew = 12;
   double loopRoll = 0, loopYaw = 0, pullWander = 0; // probes
   double levelPitch = 0, levelBank = 0;             // probes
   double aileron = 70, rollPitch = 0, rollYaw = 0;  // probes
-  double lastPitch = 0, lastBank = 0, pitchStick = 0, rollStick = 0;
+  double line = 0, wings = 0, kick = 127;           // probes
+  double snap = 127, turnYaw = 90;                  // probes
+  double rollOut = 0; // out of a turn: the aileron the other way
+  double lastPitch = 0, lastBank = 0, lastLoop = 0, lastWings = 0;
+  double pitchStick = 0, rollStick = 0;
   double wander = 0;
   uint64_t seed = 1;
   bool started = false;
@@ -183,9 +197,19 @@ struct Pilot {
     seed = seed * 6364136223846793005ull + 1442695040888963407ull;
     return double(seed >> 11) / double(1ull << 52) - 1.0;
   }
-  void fly(int type, const Attitude &a, double vz, double dt, int &pitch,
-           int &roll, int &yaw) {
-    if (!started) lastPitch = a.pitch, lastBank = a.bank, started = true;
+  void fly(const Lesson &ls, const Attitude &a, double vz, double dt,
+           int &pitch, int &roll, int &yaw, int &lever) {
+    const int step = ls.step(), type = ls.type(step);
+    const bool inverse = step >= 0 && step < 64 && ls.option(step) == 1;
+    lever = 127;
+    if (!started) {
+      lastPitch = a.pitch, lastBank = a.bank;
+      lastLoop = a.loop, lastWings = a.wings;
+      started = true;
+    }
+    const double loopRate = std::remainder(a.loop - lastLoop, 360.0) / dt;
+    const double wingsRate = (a.wings - lastWings) / dt;
+    lastLoop = a.loop, lastWings = a.wings;
     const double pitchRate = (a.pitch - lastPitch) / dt;
     const double bankRate = std::remainder(a.bank - lastBank, 360.0) / dt;
     lastPitch = a.pitch, lastBank = a.bank;
@@ -195,14 +219,113 @@ struct Pilot {
     auto holdNose = [&](double target) {
       return inverted * (2.0 * (target - a.pitch) - 0.15 * pitchRate);
     };
-    if (type == 9 || type == 10) { // the loop: a steady pull
+    // On a vertical line (up, 90; down, -90): the stick for the pitch round
+    // the loop, the rudder for the wings.
+    auto vertical = [&](double target) {
+      wantPitch =
+          3.0 * std::remainder(target + line - a.loop, 360.0) - 0.3 * loopRate;
+      wantRoll = 0;
+      yaw = clampStick((target > 0 ? 1 : -1) *
+                       (4.0 * (a.wings - wings) + 0.4 * wingsRate));
+    };
+    if (type == 5) { // the level game: its heading, airspeed and altitude
+      const double turn =
+          std::remainder(at(ls.object + 0x16) - at(ls.object + 0x22), 360.0);
+      const double bank = std::clamp(1.5 * turn, -40.0, 40.0) + levelBank / 3;
+      const double feet =
+          real(oracle::i32(0x189640)) * 3.28 - real(oracle::i32(0x19E04C));
+      const double climb =
+          std::clamp((at(ls.object + 0x2F) - feet) / 15, -12.0, 8.0);
+      const double fast = a.speed * 2.232 - at(ls.object + 0x33);
+      wantPitch = 2.0 * (std::clamp(climb - vz, -10.0, 10.0) + 3 - a.pitch) -
+                  0.15 * pitchRate + std::abs(bank) / 2;
+      wantRoll = -2.0 * (a.bank - bank) - 0.3 * bankRate;
+      lever = int(std::clamp(70 - 6 * fast, 0.0, 127.0));
+    } else if (type == 8) { // level, slowly
+      wantPitch = 2.0 * (3 + levelPitch - std::clamp(vz, -8.0, 8.0) - a.pitch) -
+                  0.15 * pitchRate;
+      wantRoll = -2.0 * (a.bank - levelBank) - 0.3 * bankRate;
+      lever = a.speed * 2.232 > 125 ? 0 : 70;
+    } else if (type == 20) { // sliding back off a vertical line, at idle
+      vertical(a.loop > 0 ? 90 : -90);
+      lever = 0;
+    } else if (type == 37 || type == 38) { // rolling on a vertical line
+      vertical(90);
+      wantRoll = aileron;
+    } else if (type == 39 ||
+               type == 40) { // a rolling turn, rolling the way it turns
+      const double side = kick > 0 ? 1 : -1;
+      const double bank = -4.0 * at(ls.object + 0x16) + levelBank;
+      const double sine = std::sin(a.bank / kDegrees);
+      wantPitch = holdNose(4 + rollPitch) + side * pull * sine;
+      wantRoll = -2.0 * std::remainder(a.bank - bank, 360.0) - 0.3 * bankRate;
+      yaw = clampStick(side * turnYaw * inverted -
+                       3.0 * sine * (4 + rollPitch - a.pitch));
+    } else if (type == 16 || type == 22) {
+      vertical(90);
+    } else if (type == 17 || type == 23) {
+      vertical(-90);
+    } else if (type == 21) { // the pivot: the rudder until nearly down
+      if (a.pitch > -60) {
+        wantPitch = wantRoll = 0;
+        yaw = clampStick(-kick);
+      } else {
+        vertical(-90);
+      }
+    } else if (type == 24) { // a line at an angle
+      const double angle = ls.param(step) + line;
+      wantPitch = holdNose(angle);
+      wantRoll =
+          -2.0 * std::remainder(a.bank - (inverse ? 180 : levelBank), 360.0) -
+          0.3 * bankRate;
+    } else if (type == 25 || type == 26) { // rolling on it
+      const double angle = type == 25 ? ls.param(step) : real(ls.value(step));
+      wantPitch = holdNose(angle + rollPitch);
+      wantRoll = aileron;
+      yaw = clampStick(rollYaw);
+    } else if (type == 30 || type == 31) { // a snap: stick and rudder
+      wantPitch = inverse ? -snap : snap;
+      wantRoll = 0;
+      yaw = clampStick(kick);
+    } else if (type == 27) { // rolling into a turn, on from the roll
+      const double bank = std::copysign(std::abs(ls.param(step)), a.bank);
+      wantPitch = holdNose(4 + rollPitch);
+      wantRoll = -2.0 * (a.bank - bank - levelBank) - 0.3 * bankRate;
+    } else if (type == 28 || type == 29) { // turning, flat by the rudder
+      const double angle = type == 28 ? ls.param(step) : real(ls.value(step));
+      const double bank = std::copysign(angle, a.bank);
+      rollOut = angle > 20 ? -std::copysign(aileron, a.bank) : 0;
+      wantPitch = 2.0 * (4 + levelPitch - a.pitch) - 0.15 * pitchRate +
+                  (angle > 20 ? 25 : 0);
+      wantRoll = -2.0 * (a.bank - bank - levelBank) - 0.3 * bankRate;
+      yaw = angle > 20 ? 0 : clampStick(turnYaw);
+    } else if (type == 32) { // slowing to the stall
+      lever = 0;
+      if (a.speed > 38)
+        wantPitch = inverted * (8.0 * (10 - a.pitch) - 0.5 * pitchRate);
+      else // the stick held back (inverted, forward)
+        wantPitch = inverse ? -127 : 127;
+      wantRoll =
+          -2.0 * std::remainder(a.bank - (inverse ? 180 : levelBank), 360.0) -
+          0.3 * bankRate;
+    } else if (type == 34 || type == 35) { // spinning
+      lever = 0;
+      wantPitch = inverse ? -127 : 127;
+      wantRoll = 0;
+      yaw = clampStick(kick);
+    } else if (type == 36) { // out of it
+      lever = 0;
+      wantPitch = inverse ? 40 : -40;
+      wantRoll = 0;
+      yaw = clampStick(-kick);
+    } else if (type == 9 || type == 10) { // the loop: a steady pull
       wander = std::clamp(wander + pullWander * random(), -60.0, 60.0);
       wantPitch = pull + wander;
       wantRoll = loopRoll;
       yaw = clampStick(loopYaw);
     } else if (type == 11 || type == 13 || type == 12) { // rolling
       wantPitch = holdNose(4 + rollPitch);
-      wantRoll = aileron;
+      wantRoll = rollOut != 0 ? rollOut : aileron;
       yaw = clampStick(rollYaw);
     } else if (type == 15) { // holding inverted
       wantPitch = holdNose(4 + rollPitch);
@@ -243,7 +366,7 @@ struct Flight {
   Lesson lesson;
   std::unique_ptr<M> model;
   int32_t clock = 0;    // the lesson's (its +0x3B)
-  int32_t gameTime = 0; // the game's (0x3AB138), which the samples carry
+  int32_t gameTime = 0; // the game's (0x3AB138)
   explicit Flight(bool engine) {
     clock = at(lesson.object + kNow);
     gameTime = oracle::i32(kGameTime);
@@ -271,7 +394,7 @@ struct Flight {
     gameTime += kFrame;
     oracle::i32(kGameTime) = gameTime;
     oracle::i32(kFrameTime) = kFrame;
-    at(kScratch + 0x14) = gameTime;
+    at(kScratch + 0x14) = kFrame;
     oracle::Regs h;
     h.eax = lesson.mgr;
     h.edx = oracle::live(0x156BC8);
