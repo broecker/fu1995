@@ -72,6 +72,8 @@ public:
   // Said when a maneuver fails (0x4d8dc): "Maneuver aborted." (by ear; the
   // game has no text for it).
   static constexpr uint16_t kFailedClip = 0x2356;
+  // A scream: the airplane crashed in a lesson (0x4fb68).
+  static constexpr uint16_t kCrashClip = 0x2357;
 
   // The debrief line about a lesson's score item (LessonGrade::debrief):
   // 0x258, from the lesson's first (0x139734) plus the item; the heading and

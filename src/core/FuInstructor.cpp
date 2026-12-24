@@ -223,7 +223,7 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
   case InstructorScript::kFailedClip:
     c.note = "by ear \"Maneuver aborted.\": a maneuver failed";
     break;
-  case 0x2357:
+  case InstructorScript::kCrashClip:
     c.note = "a scream: the airplane crashed";
     break;
   case 0x2358:

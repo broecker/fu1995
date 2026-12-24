@@ -320,7 +320,7 @@ std::vector<uint16_t> FlightLesson::takeClips() {
 void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
                         bool voiceBusy) {
   if (!flown.empty()) now_ = flown.back().state.time;
-  if (crashed_ || !(follower_.following() || break_.on())) return;
+  if (crashed_ || !active()) return;
   follower_.setVoiceBusy(voiceBusy);
   const float ground = follower_.setup().highestGround;
   // The landing demo goes down to the runway; no demo is flown too low.
@@ -330,8 +330,13 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       crashed_ = true;
       add(Line::Kind::Bad, s.state.time, "Crashed.");
       break_.clear();
+      // Over whatever was being said, as in the game.
+      hush_ = true;
+      clips_.clear();
+      if (script_) clips_.push_back(InstructorScript::kCrashClip);
       break;
     }
+    if (!follower_.following() && !break_.on()) continue; // over
     const double now = s.state.time, z = s.state.position.z;
     if (!break_.on()) {
       if (retrying && Break::tooLow(z, ground)) {

@@ -603,8 +603,7 @@ void Flight::handOver() {
 void Flight::updateVoice() {
   const std::vector<uint16_t> said = lesson.takeClips();
   if (!mixer) return;
-  if (!instructor || !sound || !lesson.voice || !lesson.active() ||
-      lesson.crashed()) {
+  if (!instructor || !sound || !lesson.voice || !lesson.active()) {
     instructorVoice.clear(*mixer);
     return;
   }

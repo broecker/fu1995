@@ -97,7 +97,7 @@ public:
   // Between two tries (None: it isn't).
   using Break = fuinstructor::LessonBreak;
   Break::Phase pause() const { return break_.phase(); }
-  // The instructor broke off what was being said, since the last call.
+  // The instructor breaks off what is being said, since the last call.
   bool takeHush() { return std::exchange(hush_, false); }
   // The instructor flies: nothing is graded.
   bool demonstrating() const {
