@@ -318,9 +318,9 @@ void testRolls() {
 }
 
 void testUnsupported() {
-  // A snap's checks aren't followed yet: it stops there, and says so.
+  // A tail slide's checks aren't followed yet: it stops there, and says so.
   auto ls = std::make_shared<LessonScript>();
-  ls->segments = {segment(2), segment(30), segment(42)};
+  ls->segments = {segment(2), segment(20), segment(42)};
   Fu1995Analyzer a;
   LessonSetup setup;
   setup.script = ls;
@@ -777,6 +777,124 @@ void testGradedLine() {
   for (const auto &e : events) CHECK(!e.guessed);
 }
 
+// The snap roll (30, 31) and the turns (27-29).
+void testSnapsAndTurns() {
+  namespace c = fu1995;
+  auto raw = [](double v) { return fufixed::Fixed16::from(v).raw(); };
+  const double d = 3.14159265358979 / 180;
+  const c::CheckContext ctx{15, 8};
+  // Flying level towards the bearing `track` (from east to north), banked
+  // `bank` degrees right, the nose `off` degrees above the path.
+  auto flying = [&](double track, double bank, double off) {
+    const double ct = std::cos(track * d), st = std::sin(track * d);
+    const double cb = std::cos(bank * d), sb = std::sin(bank * d);
+    const double co = std::cos(off * d), so = std::sin(off * d);
+    c::Sample s;
+    s.velocity = {raw(60 * ct), raw(60 * st), 0};
+    s.aft = {raw(-ct * co), raw(-st * co), raw(-so)};
+    // Level: right (st, -ct, 0), up (-ct so, -st so, co).
+    const double r[3] = {st, -ct, 0}, u[3] = {-ct * so, -st * so, co};
+    for (int i = 0; i < 3; ++i) {
+      s.right[i] = raw(cb * r[i] - sb * u[i]);
+      s.up[i] = raw(sb * r[i] + cb * u[i]);
+    }
+    return s;
+  };
+  const c::Sample east = flying(0, 0, 0);
+  auto tracked = [&](const c::Sample &s) {
+    c::CheckState st;
+    c::begin(st, east);
+    c::track(st, s);
+    return st;
+  };
+
+  // A snap starts three tolerances round at over 0.5 rad/s.
+  c::CheckState st = tracked(flying(0, 30, 25));
+  st.rollRate = raw(0.4);
+  c::snapStart(ctx, st, false);
+  CHECK(st.step == 0 && st.items[0] == 22 && st.items[2] == 9);
+  st.rollRate = raw(2);
+  c::snapStart(ctx, st, false);
+  CHECK(st.step == 1 && st.referenceRate == raw(2) &&
+        st.rollStartRate == st.bank);
+
+  // Its checkpoints: stalled no error; not stalled one, in slots 2 and 3.
+  c::Sample s = flying(0, 30, 25);
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(2);
+  CHECK(c::snapCheckpoint(ctx, st, s, 0, 0, false) == 0);
+  CHECK(st.slots[2] == 0 && st.slots[3] == 0 && st.items[0] == 21);
+  st.elevator = -1; // pushing
+  c::snapCheckpoint(ctx, st, s, 0, 0, false);
+  CHECK(st.items[2] == 11 && st.slots[2] == 0);
+  s = flying(0, 40, 10);
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(2);
+  CHECK(c::snapCheckpoint(ctx, st, s, 0, 0, false) == 1 && st.step == 1);
+  CHECK(std::abs(st.slots[2] + 64) <= 2 && st.slots[3] == st.slots[2]);
+  // One skipped; the other way round; past the last one.
+  s = flying(0, 100, 25);
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(2);
+  CHECK(c::snapCheckpoint(ctx, st, s, 0, 0, false) == 2 && st.step == 2);
+  s = flying(0, -40, 25);
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(-2);
+  CHECK(c::snapCheckpoint(ctx, st, s, 0, 0, false) == 1);
+  s = flying(0, 5, 25);
+  st = tracked(s);
+  st.rollRate = st.referenceRate = raw(2);
+  CHECK(c::snapCheckpoint(ctx, st, s, 7, 0, false) == 8 && st.step == 1);
+
+  // Rolling into a turn: on once off the bank for two frames, as the game
+  // has it.
+  st = tracked(flying(0, 60, 0));
+  st.rollSign = 1;
+  c::turnBank(ctx, st, 60);
+  c::turnBank(ctx, st, 60);
+  CHECK(st.step == 0 && std::abs(st.slots[1]) <= 1);
+  st = tracked(flying(0, 40, 0));
+  st.rollSign = 1;
+  c::turnBank(ctx, st, 60);
+  CHECK(st.step == 0 && std::abs(st.slots[1] + 20) <= 1);
+  c::turnBank(ctx, st, 60);
+  CHECK(st.step == 1);
+
+  // A turn starts 16 degrees round, still turning that way, and not against
+  // the roll before it. (The turn rate and the bearing count opposite ways.)
+  s = flying(-20, 60, 0); // to the right
+  st = tracked(s);
+  const int32_t turned = c::wrap180Fixed(
+      c::trackBearing(s) - static_cast<int32_t>(st.heading * 65536));
+  const int away = turned > 0 ? -1 : 1;
+  st.turnRate = away * raw(0.2);
+  c::turnStart(ctx, st, s, 60);
+  CHECK(st.step == 1 && st.turnReference == st.turnRate);
+  CHECK(std::abs(st.slots[1]) <= 1 && st.items[0] == 7);
+  st = tracked(s);
+  st.turnRate = away * raw(0.2);
+  st.rollSign = away; // the other way
+  c::turnStart(ctx, st, s, 60);
+  CHECK(st.step == 0 && st.items[3] == 40);
+  st = tracked(flying(-10, 60, 0));
+  st.turnRate = away * raw(0.2);
+  c::turnStart(ctx, st, flying(-10, 60, 0), 60);
+  CHECK(st.step == 0);
+
+  // Its checkpoints, every 45 degrees less the tolerance; none skipped.
+  auto checkpoint = [&](double track, int k) {
+    const c::Sample at = flying(track, 60, 0);
+    st = tracked(at);
+    st.turnRate = st.turnReference = away * raw(0.2);
+    return c::turnCheckpoint(ctx, st, at, k, c::kAnyBank);
+  };
+  CHECK(checkpoint(-30, 0) == 0);
+  CHECK(checkpoint(-40, 0) == 1 && st.step == 1 && st.items[0] == 15);
+  CHECK(st.slots[1] == 0);
+  CHECK(checkpoint(-100, 0) == 0);
+  CHECK(checkpoint(-100, 1) == 2);
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -791,6 +909,7 @@ int main() {
   testChecks();
   testLines();
   testGradedLine();
+  testSnapsAndTurns();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

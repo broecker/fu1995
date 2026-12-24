@@ -252,6 +252,10 @@ int32_t rollMark(int k, int32_t tolerance) {
   return sub(chop(static_cast<long double>(2 * k) * kX87Pi * 0.125 * 65536.0),
              tolerance);
 }
+// The tolerance in radians for them, with 0x32438 for pi here.
+int32_t rollTolerance(const CheckContext &c) {
+  return fixDiv(fixMul(shl16(c.tolerance), 0x32438), kDegrees180);
+}
 
 } // namespace
 
@@ -611,9 +615,7 @@ int lineRollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
     setSlot(st, 1, error >> 16);
   }
   if (st.rollSign < 0) bank = sub(kTwoPi, bank);
-  // The tolerance in radians, with 0x32438 for pi here.
-  const int32_t tolerance =
-      fixDiv(fixMul(shl16(c.tolerance), 0x32438), kDegrees180);
+  const int32_t tolerance = rollTolerance(c);
   if (bank > rollMark(checkpoint + 1, tolerance)) {
     for (int skip = 1; skip <= 3; ++skip)
       if (bank < rollMark(checkpoint + 1 + skip, tolerance)) {
@@ -863,6 +865,136 @@ void spinStop(const CheckContext &, CheckState &st, const Sample &s,
   if (s.velocity[2] > -0xA0000) abort(st, 7);
 }
 
+void snapStart(const CheckContext &c, CheckState &st, bool outside) {
+  clearPanel(st);
+  const int start = st.entryBank;
+  report(st, 0, 22);
+  report(st, 2, outside ? 8 : 9);
+  report(st, 3, 19);
+  st.referenceRate = st.rollRate;
+  const int32_t moved =
+      magnitude(wrap180Fixed(sub(shl16(start), shl16(st.bank))));
+  if (shl16(3 * c.tolerance) <= moved && magnitude(st.referenceRate) > 0x8000) {
+    // (Where a roll keeps its rate, a snap keeps how far it has rolled.)
+    st.rollStartRate = st.rollSign = st.bank - start;
+    ++st.step;
+    st.rollCapture = start == -1 ? 0 : start;
+  }
+}
+
+int snapCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int climb, bool outside) {
+  clearPanel(st);
+  report(st, 0, 21);
+  const int off = angleOffPath(s);
+  climbCheck(c, st, c.tolerance, climb, true); // its errors overwritten below
+  const bool wrongWay = fixDiv(st.rollRate, st.referenceRate) < 0;
+  if (wrongWay) report(st, 5, 13);
+
+  // The whole-degree bank, in radians on the x87; an outside snap's from
+  // inverted. Not stalled, twice the degrees short: the game means that, but
+  // inside it takes -22 - off for off - 22, so the error grows towards the
+  // stall. (Slot 2 has no text for items 10 and 11.)
+  int32_t bank =
+      chop(static_cast<long double>(st.bank) / 57.29582790879778 * 65536.0);
+  int error = 0;
+  if (!outside) {
+    if (off < 22) {
+      report(st, 2, 11);
+      report(st, 3, 19);
+      error = 2 * (-22 - off);
+    } else if (st.elevator < 0) {
+      report(st, 2, 11);
+    }
+  } else {
+    bank = add(bank, kPi);
+    if (off < 20) {
+      report(st, 2, 10);
+      report(st, 3, 19);
+      error = 2 * (20 - off);
+    } else if (st.elevator > 0) {
+      report(st, 2, 10);
+    }
+  }
+  if (wrongWay) report(st, 1, 40);
+  while (bank < 0) bank = add(bank, kTwoPi);
+  while (bank >= kTwoPi) bank = sub(bank, kTwoPi);
+  setSlot(st, 2, error);
+  if (st.referenceRate < 0) {
+    bank = sub(kTwoPi, bank);
+    setSlot(st, 3, -error);
+  } else {
+    setSlot(st, 3, error);
+  }
+
+  const int32_t tolerance = rollTolerance(c);
+  if (bank > rollMark(checkpoint + 1, tolerance)) {
+    for (int skip = 1; skip <= 3; ++skip)
+      if (bank < rollMark(checkpoint + 1 + skip, tolerance)) {
+        st.step += skip;
+        return checkpoint + skip;
+      }
+  } else if (checkpoint >= 5 && bank < 0x18000) {
+    st.step += 8 - checkpoint; // round past 360 degrees: past the last
+    return 8;
+  }
+  return checkpoint;
+}
+
+void turnBank(const CheckContext &c, CheckState &st, int bank) {
+  climbCheck(c, st, c.tolerance, 0, true);
+  report(st, 0, 11);
+  bank = magnitude(bank);
+  if (st.rollSign <= 0) bank = -bank;
+  // The game keeps the check's result, 0 within the tolerance, as if it were
+  // "level": the step ends when it has been off the bank for two frames.
+  st.level = bankCheck(st, c.tolerance, bank, true) != 0;
+  if (st.wasLevel && st.level) ++st.step;
+  st.wasLevel = st.level;
+}
+
+void turnStart(const CheckContext &c, CheckState &st, const Sample &s,
+               int bank) {
+  if (st.bank < 0) bank = -bank;
+  report(st, 0, 7);
+  const int32_t turned = wrap180Fixed(sub(trackBearing(s), shl16(st.heading)));
+  if (magnitude(st.turnRate) > 0xCCC && fixDiv(st.turnRate, turned) < 0 &&
+      magnitude(turned) >> 16 >= 2 * c.tolerance) {
+    if (st.rollSign == 0 || fixDiv(shl16(st.rollSign), turned) > 0) {
+      ++st.step;
+      st.rollStartRate = -st.rollStartRate;
+      st.turnReference = st.turnRate;
+      st.started = st.now;
+    } else {
+      report(st, 3, 40);
+    }
+  }
+  climbCheck(c, st, c.tolerance, 0, true);
+  if (magnitude(bank) != kAnyBank) bankCheck(st, c.tolerance, bank, true);
+}
+
+int turnCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int bank) {
+  if (st.turnReference > 0) bank = -bank;
+  report(st, 0, 15);
+  climbCheck(c, st, c.tolerance, 0, true);
+  if (magnitude(bank) != kAnyBank) bankCheck(st, c.tolerance, bank, true);
+  if (fixDiv(st.turnRate, st.turnReference) < 0 &&
+      magnitude(st.turnRate) > 0xCCC)
+    report(st, 3, 40);
+
+  int32_t turned = sub(trackBearing(s), shl16(st.heading));
+  while (turned < 0) turned = add(turned, 0x1680000);
+  while (turned >= 0x1680000) turned = sub(turned, 0x1680000);
+  if (st.turnReference > 0) turned = sub(0x1680000, turned);
+  auto mark = [&](int k) { return shl16(45 * k - c.tolerance); };
+  if (turned > mark(checkpoint + 1) && turned < mark(checkpoint + 2)) {
+    ++st.step;
+    return checkpoint + 1;
+  }
+  return checkpoint;
+}
+
 Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
                      const Sample &s, std::span<const ScriptStep> script,
                      const OtherStep &other) {
@@ -878,7 +1010,8 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
   for (int guard = 0; guard < 256; ++guard) {
     clearPanel(st);
     if (st.step == 0) begin(st, s);
-    if (st.step == 0x40) {
+    // (Past 0x40 too: a checkpoint can abort and still count itself passed.)
+    if (st.step >= 0x40) {
       f.end = Frame::End::Aborted;
       return f;
     }
@@ -956,6 +1089,22 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
     case 26:
       lineRollCheckpoint(c, st, s, g.param, g.value >> 16);
       break;
+    case 27:
+      turnBank(c, st, g.param);
+      break;
+    case 28:
+      turnStart(c, st, s, g.param);
+      break;
+    case 29:
+      turnCheckpoint(c, st, s, g.param, g.value >> 16);
+      break;
+    case 30:
+      snapStart(c, st, static_cast<uint8_t>(g.option) != 0);
+      break;
+    case 31:
+      snapCheckpoint(c, st, s, g.param, g.value >> 16,
+                     static_cast<uint8_t>(g.option) != 0);
+      break;
     case 32:
       st.option = static_cast<uint8_t>(g.option);
       spinStall(c, st, s);
@@ -1004,7 +1153,7 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
     }
     if (st.step == step) return f;
     enterStep(st, p, s);
-    if (st.step != 0x40) f.entered.push_back(st.step);
+    if (st.step < 0x40) f.entered.push_back(st.step);
   }
   return f;
 }

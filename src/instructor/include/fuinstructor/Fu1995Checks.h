@@ -18,7 +18,7 @@
 // the checkpoints, 13, the point of a point roll, 12, and the holds,
 // inverted, 15, and on a knife edge, 14); lines at an angle (24) and rolls
 // on them (25, 26); vertical lines (16, 17) and the hammerhead (21-23); the
-// spins (32, 34-36); fly level (7) and the level-flight test it and others
+// spins (32, 34-36); snaps (30, 31); turns (27-29); fly level (7) and the level-flight test it and others
 // use. Angles are whole degrees unless they
 // say radians (16.16).
 
@@ -66,8 +66,8 @@ int32_t wrap180Fixed(int32_t degrees);
 int32_t rollRate(const std::array<int32_t, 4> &q,
                  const std::array<int32_t, 4> &qRate);
 // The manager's history of the samples (its +0x1D4, 0x12294): a ring of
-// eight, of which the lesson code reads the current one and, at the end of
-// a spin, how fast the nose turned over them all.
+// eight, of which the lesson code reads the current one and, in turns and at
+// the end of a spin, how fast the nose turned over them all.
 struct SampleHistory {
   struct Entry {
     int32_t time = 0;
@@ -122,6 +122,7 @@ struct CheckState {
   int rollSign = 0;      // +0x27: the roll rate when it started, * 512
   int rollStartRate = 0; // +0x47: the same
   int32_t referenceRate = 0;      // +0x5B: the roll rate to keep
+  int32_t turnReference = 0;      // +0x57: the turn rate when a turn started
   std::array<int32_t, 6> slots{}; // the panel's error slots (+0x642 of it)
   // What the panel's slots show (+0x5D0 of it), -1 nothing: slot 0 what
   // the step checks, 5 a warning (13, rolling the wrong way).
@@ -139,7 +140,9 @@ struct CheckState {
                           // this step, 0 not yet
   // Set each frame from the flight model (see above).
   int32_t rollRate = 0; // radians a second
-  int32_t turnRate = 0; // SampleHistory::turnRate(), for the spin's end
+  int32_t turnRate = 0; // SampleHistory::turnRate(), for turns and the
+                        // spin's end
+  int32_t elevator = 0; // [0x18A19C], its sign only: > 0 pitches up
   int32_t airspeed = 0; // mph, 16.16 (the manager's +0x58C)
   // Set each frame: no remark can start, the instructor's voice busy
   // (0x1C254, [0x156D4C] != 0) or a demo playing (the recorder's state,
@@ -328,6 +331,37 @@ int spinCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
 // under 10 m/s aborts (reason 7).
 void spinStop(const CheckContext &c, CheckState &st, const Sample &s,
               int facing);
+
+// Type 30, the start of a snap roll (0x53138): nothing is judged; on once the
+// bank is three tolerances from where the step began, rolling at more than
+// 0.5 rad/s. `outside` (the option) pushes instead of pulling.
+void snapStart(const CheckContext &c, CheckState &st, bool outside);
+// Type 31, a snap roll's checkpoint `checkpoint` (0..7; 0x53260), at every
+// 45 degrees of bank as in a roll (an outside snap's from inverted), up to
+// two skipped. A wing that isn't stalled (the nose under 22 degrees off the
+// flight path, outside 20) gives errors in slots 2 and 3; the climb, within
+// 60 degrees of `climb` (beyond, reason 7), gives none. Returns the
+// checkpoint the step is at afterwards.
+int snapCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int climb, bool outside);
+
+// The turns. A bank of 721 isn't judged.
+constexpr int kAnyBank = 721;
+// Type 27, rolling into a turn at `bank` degrees (0x589C0). The game takes
+// the test the wrong way round (see the source): on after two frames off
+// that bank, waiting while on it.
+void turnBank(const CheckContext &c, CheckState &st, int bank);
+// Type 28, the start of a turn (0x521B0): the climb and the bank off `bank`
+// to the side it is on; on once the track is two tolerances off the
+// reference and still turning away. Against the roll before it, a warning
+// instead (slot 3, 40).
+void turnStart(const CheckContext &c, CheckState &st, const Sample &s,
+               int bank);
+// Type 29, a turn's checkpoint `checkpoint` (0x523A8): the same checks, on
+// at every 45 degrees of turn less the tolerance, none skipped. Turning
+// back shows the warning. Returns the checkpoint the step is at afterwards.
+int turnCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
+                   int checkpoint, int bank);
 
 // The references a maneuver is judged against (0x564F0): the track, the
 // altitude; the loop's curvature and the roll's rate cleared. Type 2, the

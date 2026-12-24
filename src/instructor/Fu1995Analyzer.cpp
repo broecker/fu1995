@@ -36,7 +36,7 @@ const AnalyzerInfo &Fu1995Analyzer::info() const {
       "fu1995", "Flight Unlimited",
       "The game's own instructor (FLIGHT.EXE's lesson code): follows the "
       "lesson with the game's checks, shows its panel and grades the "
-      "student. Not yet snaps, tail slides, vertical rolls or turns.",
+      "student. Not yet tail slides, vertical rolls or rolling turns.",
       kStep, true};
   return info;
 }
@@ -158,6 +158,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   st_.turnRate = history_.turnRate();
   st_.rollRate = raw(state.angularVelocity.y);
   st_.airspeed = checks::airspeedMph(raw(state.airspeed));
+  st_.elevator = raw(state.elevator);
   st_.voiceBusy = ctx_.demo; // the recorder playing
   st_.remark = 0;
   const int from = st_.step;
