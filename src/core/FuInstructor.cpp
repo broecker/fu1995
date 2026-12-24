@@ -220,6 +220,15 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
   case 0x2351:
     c.note = "by ear the words of 0x2353";
     break;
+  case InstructorScript::kFailedClip:
+    c.note = "by ear \"Maneuver aborted.\": a maneuver failed";
+    break;
+  case 0x2357:
+    c.note = "a scream: the airplane crashed";
+    break;
+  case 0x2358:
+    c.note = "by ear \"Jeez, you kill us flying like that.\"; seems unused";
+    break;
   default:
     // The ending clips of lessons without text (level game, the landing
     // demo, 32, 34): 0x2315 says "this one's looking good, let's do some

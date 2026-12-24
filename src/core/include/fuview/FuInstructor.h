@@ -69,7 +69,8 @@ public:
   int tips(int lesson, int run) const;
   std::optional<Spoken> tip(int lesson, int n, int run) const;
 
-  // Said when a maneuver fails (0x4d8dc). Its words aren't known.
+  // Said when a maneuver fails (0x4d8dc): "Maneuver aborted." (by ear; the
+  // game has no text for it).
   static constexpr uint16_t kFailedClip = 0x2356;
 
   // The debrief line about a lesson's score item (LessonGrade::debrief):

@@ -709,8 +709,17 @@ address + 0x728A4.
   egg from System Shock; the endings of lessons without text (level game, the landing
   demo, 32, 34): `0x2314`–`0x2317`, `0x2350`–`0x2351`, `0x2354`–`0x2355`. `0x2315` says
   "this one's looking good, let's do some turns now"; `0x2351` by ear the words of
-  `0x2353`. Also `0x1fa9`–`0x1fab`, `0x22fb`, `0x2301`, `0x2303`, `0x2356`–`0x2358` and
-  the empty `0x2380`.
+  `0x2353`. Also `0x1fa9`–`0x1fab`, `0x22fb`, `0x2301`, `0x2303` and the empty `0x2380`.
+- **Three more by ear, without text:**
+  - `0x2356`: "Maneuver aborted." Said when a maneuver fails (`0x4d8e4`).
+  - `0x2357`: a scream, "aaaaaah". Played at a crash (`0x4fb68`, called at `0x2f550` by
+    the code that breaks the airplane into pieces and plays the crash sound, `0x4c8`),
+    if the flag at `0x1aa146` is set, probably that a lesson is on. It cuts off what the
+    instructor was saying and sets the manager's mode 24, which waits. Once the wreck is
+    cleared (`0x2f61f`), mode 1 starts the lesson over.
+  - `0x2358`: about "Jeez, you kill us flying like that." No code that plays it was
+    found: the number is neither a constant in the code nor in a table, unlike the other
+    two. Probably a line for after the crash that was left out.
 - **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
   (`0x258`) and the coaching (`0x25c`).
 
@@ -1033,7 +1042,7 @@ is over the manager (`0x4da98`; its modes are explained under "The demonstration
 through a few modes and starts the script again from step 0, wherever the airplane is.
 - **Failed.** A check aborts through `0x54dc0`, which sets step `0x40`, keeps the reason
   and calls the manager's method + 0x14 (`0x4d8dc`): the speech is cut off, clip `0x2356`
-  is played (its words aren't known) and mode 7 begins. Mode 7 (`0x4dd3c`) shows line 0 of
+  ("Maneuver aborted.") is played and mode 7 begins. Mode 7 (`0x4dd3c`) shows line 0 of
   `0x22b` for 2 s, then sets the errors to 999 and the score to 0.
 - **Finished.** Mode 6, then 5 (`0x4ef0c`): the debrief's comment for 2 s; then 2, and 17
   (`0x183f8`: "go on to the next lesson", clip `0x2353`) if the scores are good enough.
