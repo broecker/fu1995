@@ -71,6 +71,9 @@ public:
   bool retry = true;
   bool voice = true;    // say the instructor's lines, not only show them
   bool captions = true; // the latest words, over the picture too
+  // The arrow before the airplane and the symbols of the stick and the
+  // pedals, turned and shown by the errors of the step, as in the game.
+  bool guide = true;
 
   // Whether starting the selected lesson starts with its demo.
   bool demoDue() const;
@@ -117,6 +120,8 @@ public:
   std::string stepName(int step) const;
   // What to do in the step now, in our own words ("dive until 160 mph").
   std::string task() const;
+  // The errors for the arrow and the symbols; none when they don't show.
+  std::optional<fuinstructor::LessonGuidance> guidance() const;
   // What the panel's other slots show now ("pull back more").
   std::vector<std::string> panel() const;
   const std::vector<Line> &log() const { return log_; }

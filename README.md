@@ -295,6 +295,12 @@ for it, and then it is your turn. T takes over at once, "watch the demo" shows i
 where it was flown; over any other it starts over the runway, high enough to stay clear. The
 landing (3) can only be shown over Sedona. Lessons 3 and 34 are only demonstrations.
 
+While you fly, a solid arrow floats before the airplane, as in the game: it points where
+the nose should go and rolls the way to roll. Seen straight from behind (a blue triangle
+between green on the left and red on the right) there is nothing to correct. From 8
+degrees off, symbols of the stick and the pedals show what to do. "arrow and stick
+symbols" in the window turns both off.
+
 After a failed maneuver the lesson starts again from its first step after a moment, with a
 tip from the instructor, wherever you are; so it does once you have climbed back when you
 got lower than 100 m above the area's highest ground. "try again" turns that off.

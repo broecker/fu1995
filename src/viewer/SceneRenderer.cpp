@@ -307,10 +307,27 @@ void SceneRenderer::setTrack(std::vector<glm::vec3> points) {
   trackDone_ = 0;
 }
 
+void SceneRenderer::setMarker(const Mesh &mesh) { buildMesh(mesh, marker_); }
+
+void SceneRenderer::setMarkerTransform(const glm::mat4 &model, bool visible) {
+  markerModel_ = model;
+  markerVisible_ = visible;
+}
+
+void SceneRenderer::drawMarker(const RenderOptions &options) {
+  if (!markerVisible_ || marker_.triangles == 0) return;
+  transform_->modelMatrix = markerModel_;
+  surface_->lighting = false;
+  drawMesh(marker_, options);
+  surface_->lighting = options.lighting;
+  stats_.triangles += marker_.triangles;
+  transform_->modelMatrix = glm::mat4(1.f);
+}
+
 void SceneRenderer::clearOverlay() {
   actor_ = {};
   props_ = {};
-  hasActor_ = actorVisible_ = hasProps_ = false;
+  hasActor_ = actorVisible_ = hasProps_ = markerVisible_ = false;
   trackVertices_.clear();
   trackDone_ = 0;
   dropLine_.reset();
@@ -347,6 +364,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
       transform_->modelMatrix = actorModel_;
       drawMesh(actor_, options);
       stats_.triangles += actor_.triangles;
+      drawMarker(options);
       transform_->projectionMatrix = projection;
     }
   } else {
@@ -396,12 +414,8 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
 
     if (!options.wireframe || options.lighting) {
       static const glm::vec3 kLodTints[Scenery::kMaxAreaLods] = {
-          {1.f, 1.f, 1.f},
-          {0.55f, 0.7f, 1.3f},
-          {1.35f, 0.6f, 0.55f},
-          {0.6f, 0.9f, 1.2f},
-          {1.3f, 1.2f, 0.45f},
-          {0.2f, 1.0f, 1.5f}};
+          {1.f, 1.f, 1.f},    {0.55f, 0.7f, 1.3f}, {1.35f, 0.6f, 0.55f},
+          {0.6f, 0.9f, 1.2f}, {1.3f, 1.2f, 0.45f}, {0.2f, 1.0f, 1.5f}};
       if (options.textures && !level.texture)
         level.texture = toTexture(level.image);
       surface_->texture = options.textures ? level.texture : nullptr;
@@ -489,6 +503,7 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     drawMesh(actor_, options);
     stats_.triangles += actor_.triangles;
   }
+  if (!(actorInCockpit_ && hasActor_ && actorVisible_)) drawMarker(options);
   if (hasSmoke_) {
     // All the smoke particles are in world space, sorted back to front.
     // Blended over what is drawn so far, without lighting (the quads have
@@ -510,7 +525,6 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     config_.alphaBlending = false;
     stats_.triangles += smoke_.triangles;
   }
-
 
   transform_->modelMatrix = glm::mat4(1.f);
 }

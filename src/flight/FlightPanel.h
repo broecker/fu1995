@@ -12,6 +12,7 @@
 #include <SDL.h>
 
 #include "CpuLoad.h"
+#include "fuview/FuLessonArrow.h"
 
 namespace fuview {
 
@@ -47,6 +48,7 @@ public:
 private:
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
+  void stickSymbols(const Flight &f);
   void flight(Flight &f);
   void sound(Flight &f);
   void physics(Flight &f);
@@ -55,6 +57,7 @@ private:
   void graphics(Flight &f);
 
   SDL_Renderer *renderer_;
+  std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

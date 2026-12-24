@@ -130,6 +130,15 @@ struct LessonHint {
   float error = 0;
 };
 
+// How far the airplane's attitude is off what the step asks for, in degrees:
+// what the game's arrow and stick symbols show (fuview/FuLessonArrow.h).
+struct LessonGuidance {
+  int noseHigh = 0;    // the nose too far up, in the airplane's own frame
+  int rolledRight = 0; // rolled too far right (in a roll: too fast, if to
+                       // the right)
+  int noseRight = 0;   // the nose too far to the airplane's right
+};
+
 // Where the flight is in the lesson.
 struct LessonProgress {
   enum class Status {
@@ -149,6 +158,8 @@ struct LessonProgress {
   std::array<int, kPanelSlots> panel{-1, -1, -1, -1, -1, -1};
   // What to correct now, the largest error first; empty when all is well.
   std::vector<LessonHint> hints;
+  // The same as an attitude; none if the step isn't judged by one.
+  std::optional<LessonGuidance> guidance;
 };
 
 class LessonAnalyzer {

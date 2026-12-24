@@ -20,6 +20,7 @@
 #include "fuinstructor/InstructorVoice.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
+#include "fuview/FuLessonArrow.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/FuTerrain.h"
@@ -136,6 +137,8 @@ struct Flight {
 
   // The lesson, if one is flown.
   FlightLesson lesson;
+  // The game's symbols of the stick and the pedals, for the window to draw.
+  std::optional<std::array<Image, kStickSymbols>> stickPictures;
   float highestGround = 0; // game metres
 
   // The view.

@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/Lzw.h"
@@ -281,6 +282,80 @@ void testGrade() {
   CHECK(g.maneuver == 0 && g.score == 25);
 }
 
+// The arrow points against the errors: where to go, not where it is.
+void testLessonArrow() {
+  const glm::vec3 nose(0, 0, -1), right(1, 0, 0);
+  CHECK(lessonArrowTurn(0, 0, 0) == glm::mat3(1.f));
+  CHECK((lessonArrowTurn(20, 0, 0) * nose).y < -0.3f); // too high: down
+  CHECK((lessonArrowTurn(0, 0, 20) * nose).x < -0.3f); // too far right: left
+  // Rolled too far right: the right side up.
+  CHECK((lessonArrowTurn(0, 20, 0) * right).y > 0.3f);
+
+  // From behind: the end of the shaft in blue at the back, the head's green
+  // side on its left and the red one on its right.
+  const Mesh m = lessonArrow();
+  const Bounds b = m.bounds();
+  CHECK(b.max.z == 0.f && b.min.z == -1.5625f);
+  CHECK(b.max.x - b.min.x == 1.5f && b.max.y - b.min.y == 0.5f);
+  const float middle = b.center().x;
+  int back = 0;
+  for (const Triangle &t : m.triangles) {
+    const glm::vec3 c =
+        (m.positions[t.v[0]] + m.positions[t.v[1]] + m.positions[t.v[2]]) / 3.f;
+    if (t.color.r) CHECK(c.x > middle);
+    if (t.color.g) CHECK(c.x < middle);
+    if (c.z == 0.f) {
+      ++back;
+      CHECK(t.color.b > 0 && t.color.r == 0 && t.color.g == 0);
+    }
+  }
+  CHECK(back == 1);
+
+  using S = StickSymbol;
+  CHECK(stickSymbols(7, -7, 7).empty());
+  CHECK((stickSymbols(8, 8, 8) ==
+         std::vector<S>{S::Push, S::Left, S::LeftPedal}));
+  CHECK((stickSymbols(-8, -8, -8) ==
+         std::vector<S>{S::Pull, S::Right, S::RightPedal}));
+}
+
+// A made-up resource laid out as the game's 0x48F: 24 pictures of 2 x 1, the
+// second pixel transparent, and one palette of two colours from index 5.
+void testStickPictures() {
+  constexpr int kCount = 24, kItem = 28 + 2;
+  Bytes r;
+  const auto u16 = [&](int v) {
+    r.push_back(uint8_t(v));
+    r.push_back(uint8_t(v >> 8));
+  };
+  const auto u32 = [&](int v) { u16(v & 0xffff), u16(v >> 16); };
+  const int start = 2 + 4 * (kCount + 1), palette = start + kCount * kItem;
+  u16(kCount);
+  for (int i = 0; i <= kCount; ++i) u32(start + i * kItem);
+  for (int i = 0; i < kCount; ++i) {
+    u32(0), u16(2), u16(1), u16(2), u16(1), u16(2), u16(0);
+    u32(0), u32(0), u32(i == 0 ? palette : 0);
+    r.push_back(i < 18 ? 5 : 6);
+    r.push_back(0);
+  }
+  u16(5), u16(2);
+  for (int c : {10, 20, 30, 40, 50, 60}) r.push_back(uint8_t(c));
+  const auto small = stickPictures(r, 0), large = stickPictures(r, 3);
+  for (int i = 0; i < kStickSymbols; ++i) {
+    CHECK(small[i].width == 2 && small[i].height == 1);
+    CHECK(small[i].rgba == (Bytes{10, 20, 30, 255, 0, 0, 0, 0}));
+    CHECK(large[i].rgba == (Bytes{40, 50, 60, 255, 0, 0, 0, 0}));
+  }
+  r.resize(r.size() - 1);
+  bool threw = false;
+  try {
+    stickPictures(r);
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(4, 2700.f) == 0.f);
@@ -391,6 +466,8 @@ int main() {
   testMeshRoundTrip();
   testSmoke();
   testGrade();
+  testLessonArrow();
+  testStickPictures();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

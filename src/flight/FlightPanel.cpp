@@ -73,6 +73,44 @@ void controlIndicator(const fuengine::Controls &c) {
   marker({centre.x + std::clamp(c.rudder, -1.f, 1.f) * reach, ry});
 }
 
+// Our own symbols, without the game's: a stick from above with an arrow the
+// way to move it, or two pedals with the one to press marked.
+void drawStickSymbol(ImDrawList *draw, ImVec2 at, float scale, StickSymbol s) {
+  constexpr ImU32 kBase = IM_COL32(200, 206, 210, 255),
+                  kMove = IM_COL32(60, 80, 92, 255);
+  const auto point = [&](float x, float y) {
+    return ImVec2(at.x + x * scale, at.y + y * scale);
+  };
+  // An arrow from (x, y), 44 long, along (dx, dy).
+  const auto arrow = [&](float x, float y, float dx, float dy) {
+    const float ex = x + dx * 28, ey = y + dy * 28;
+    draw->AddLine(point(x, y), point(ex, ey), kMove, 14 * scale);
+    draw->AddTriangleFilled(point(ex + dy * 17, ey - dx * 17),
+                            point(ex - dy * 17, ey + dx * 17),
+                            point(x + dx * 46, y + dy * 46), kMove);
+  };
+  if (s == StickSymbol::LeftPedal || s == StickSymbol::RightPedal) {
+    const float side = s == StickSymbol::LeftPedal ? -1.f : 1.f;
+    draw->AddLine(point(-30, side * 14), point(30, -side * 14), kBase,
+                  9 * scale);
+    for (const float x : {-30.f, 30.f}) {
+      const float y = x * side > 0 ? -14.f : 14.f;
+      draw->AddRectFilled(point(x - 12, y - 18), point(x + 12, y + 18), kBase,
+                          3 * scale);
+    }
+    arrow(side * 30, -8, 0, -1);
+    return;
+  }
+  const float dx = s == StickSymbol::Left    ? -1.f
+                   : s == StickSymbol::Right ? 1.f
+                                             : 0.f,
+              dy = s == StickSymbol::Push   ? -1.f
+                   : s == StickSymbol::Pull ? 1.f
+                                            : 0.f;
+  draw->AddCircle(point(0, 0), 26 * scale, kBase, 8, 11 * scale);
+  arrow(0, 0, dx, dy);
+}
+
 } // namespace
 
 FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
@@ -86,6 +124,8 @@ FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 FlightPanel::~FlightPanel() {
+  for (SDL_Texture *t : stickTextures_)
+    if (t) SDL_DestroyTexture(t);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -172,6 +212,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   }
   if (lessonVisible) lesson(f);
   if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
+  stickSymbols(f);
   ImGui::Render();
 }
 
@@ -350,6 +391,12 @@ void FlightPanel::lesson(Flight &f) {
   ImGui::SetItemTooltip("After a failed maneuver, or too close to the ground, "
                         "the lesson\nstarts again by itself from where you "
                         "are, as in the game.");
+  ImGui::Checkbox("arrow and stick symbols", &l.guide);
+  ImGui::SetItemTooltip(
+      "As in the game: the arrow before the airplane points where the nose\n"
+      "should go and rolls the way to roll. Seen straight from behind, all\n"
+      "is well. The symbols say what to do with the stick and the pedals,\n"
+      "from 8 degrees off.");
   if (!lessonError_.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text,
                           lineColor(FlightLesson::Line::Kind::Bad));
@@ -478,6 +525,51 @@ void FlightPanel::lessonCaption(const Flight &f) {
     text(task, ImVec4(1.f, 1.f, 1.f, 1.f));
   const auto &hints = l.follower().progress().hints;
   if (!hints.empty()) text(hints.front().text, kHintColor);
+}
+
+// Where the game has them (0x2D550): the push at the top, the pull below, the
+// rolls a third down on their sides and the pedals two thirds. Its picture is
+// narrower and has no windows over its sides, so here they are nearer the
+// middle, and the pull is above the captions.
+void FlightPanel::stickSymbols(const Flight &f) {
+  const auto errors = f.lesson.guidance();
+  if (!errors) return;
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float scale = std::max(1.f, std::floor(display.y / 700.f));
+  constexpr float kSide = 0.15f; // of the width, from the middle
+  for (const StickSymbol s : fuview::stickSymbols(
+           errors->noseHigh, errors->rolledRight, errors->noseRight)) {
+    const auto i = static_cast<size_t>(s);
+    const bool pedals =
+        s == StickSymbol::LeftPedal || s == StickSymbol::RightPedal;
+    ImVec2 at(display.x * 0.5f, 0.f); // the symbol's middle
+    if (s == StickSymbol::Left || s == StickSymbol::LeftPedal)
+      at.x -= display.x * kSide;
+    if (s == StickSymbol::Right || s == StickSymbol::RightPedal)
+      at.x += display.x * kSide;
+    at.y = display.y * (s == StickSymbol::Push   ? 0.09f
+                        : s == StickSymbol::Pull ? 0.7f
+                        : pedals                 ? 0.6f
+                                                 : 0.35f);
+    if (f.stickPictures) {
+      const Image &img = (*f.stickPictures)[i];
+      SDL_Texture *&texture = stickTextures_[i];
+      if (!texture) {
+        texture =
+            SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
+                              SDL_TEXTUREACCESS_STATIC, img.width, img.height);
+        if (!texture) continue;
+        SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+      }
+      const float w = img.width * scale * 0.5f, h = img.height * scale * 0.5f;
+      draw->AddImage(reinterpret_cast<ImTextureID>(texture),
+                     ImVec2(at.x - w, at.y - h), ImVec2(at.x + w, at.y + h));
+      continue;
+    }
+    drawStickSymbol(draw, at, scale, s);
+  }
 }
 
 void FlightPanel::sound(Flight &f) {

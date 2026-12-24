@@ -510,6 +510,11 @@ std::string FlightLesson::phase() const {
   return shown.empty() ? stepName(p.step) : shown;
 }
 
+std::optional<fuinstructor::LessonGuidance> FlightLesson::guidance() const {
+  if (!guide || !following()) return std::nullopt;
+  return follower_.progress().guidance;
+}
+
 std::vector<std::string> FlightLesson::panel() const {
   std::vector<std::string> out;
   const LessonProgress &p = follower_.progress();

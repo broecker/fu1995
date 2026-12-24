@@ -66,6 +66,11 @@ instructor while the demo replays, and for the student when the student flies.
   the game's hints, whose conditions aren't decoded. A unit test turns the aircraft as
   each hint says and checks that the error shrinks.
 
+- **Guidance** (`LessonProgress::guidance`): the same errors as an attitude, for the
+  game's arrow and stick symbols (`fuview/FuLessonArrow.h`; [FORMATS.md](FORMATS.md),
+  "The arrow and the stick symbols"). `fu_flight` draws the arrow before the pilot's eye
+  in every view, and the symbols nearer the middle than the game, clear of its windows.
+
 `fu_flight`'s Lesson window (`src/flight/FlightLesson`) flies a lesson as the student with
 the analyzer picked there. `InstructorVoice` speaks the lines, one after another; at most
 two wait, then the oldest is dropped (ours: how the game handles a line said over another
