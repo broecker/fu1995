@@ -41,6 +41,7 @@ struct FlightArgs {
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
+  bool demo = true; // the lesson starts with the instructor's demo
 };
 
 enum class View {
@@ -171,9 +172,21 @@ struct Flight {
   // Back to the start, with the engine flying now; a lesson in progress
   // starts over.
   void restart();
-  // Starts the selected lesson (again): from the start of the flight, at the
-  // lesson's altitude, or from here (FlightLesson::atAltitude). Throws.
+  // Starts the selected lesson (again): with the instructor's demo if one is
+  // due (FlightLesson::demoDue()), else with the student's try, which also
+  // cuts a demo of it short. Throws.
   void startLesson();
+  // The instructor flies the selected lesson: its recording is replayed, with
+  // the instructor's airplane, and the student's flight waits. The student's
+  // try follows by itself. Throws.
+  void startDemo();
+  // The lesson is over; after a demo the student's flight goes on.
+  void stopLesson();
+  // A demo is replayed: `physics`, `aircraft` and its models are the
+  // instructor's.
+  bool demonstrating() const { return student_.physics != nullptr; }
+  // The student's flight on a thread of its own, or not; a replay never is.
+  void setThreaded(bool on);
   // Why this flight engine can't fly the aircraft (fu1995 without its
   // parameters file: it would hand back a wreck at once); empty if it can.
   std::string engineProblem(const std::string &id) const;
@@ -207,8 +220,29 @@ struct Flight {
 
 private:
   void place(float dt);
+  // The aircraft's models and panel, from the game's data. Throws, with the
+  // models as they were, if the exterior isn't there.
+  void loadAircraft(const GameFiles &files, int which);
+  // The same in flight, shown at once; on failure the models stay.
+  void showAircraft(int which);
+  // The student's try: from the start of the flight, at the lesson's
+  // altitude, or from here (FlightLesson::atAltitude). Throws.
+  void startTry(bool hush);
+  void handOver(); // to the student, once the demo is over
+  void endDemo();  // back to the student's flight as it was
   // Starts the flight over, `above` metres over the highest ground at least.
-  void startOver(float above);
+  // `hush`: the instructor stops speaking.
+  void startOver(float above, bool hush = true);
+
+  // The student's flight while the instructor demonstrates.
+  struct {
+    std::unique_ptr<Physics> physics;
+    int aircraft = 0;
+  } student_;
+  fuengine::EngineRegistry replays_; // the demo's recording as an engine
+  double demoEnd_ = 0;               // the recording's last time
+  bool threaded_ = false;
+
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;
   bool snap_ = true;          // the chase camera jumps behind next frame

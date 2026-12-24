@@ -140,4 +140,16 @@ std::vector<std::string> recordingPaths(const GameFiles &files);
 // highestGround) less 627.72 m.
 float replayHeightOffset(const std::string &name, float highestGround);
 
+// A lesson's demo (DEMO.nn) made ready to fly over an area, without the jumps
+// of the world's wrapping. Over the area it was recorded on it stays where it
+// was flown. Over another (`ownArea` false), or if it was recorded on an older
+// layout of this one, its start is moved over the point `over` (x and y,
+// game metres), to the lesson's altitude (`minAltitude` over the highest
+// ground) + 100 m, where the game lifts the airplane before a demo, or higher
+// if the demo would come near the ground. The landing demo can't be moved:
+// over another area this throws std::runtime_error.
+Recording placedDemo(const Recording &demo, const TerrainArea &area,
+                     bool ownArea, float highestGround, float minAltitude,
+                     const glm::vec3 &over);
+
 } // namespace fuview

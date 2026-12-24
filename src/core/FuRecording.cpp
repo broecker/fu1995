@@ -204,6 +204,30 @@ float replayHeightOffset(const std::string &name, float highestGround) {
   return highestGround - 0x273b851 / 65536.f;
 }
 
+Recording placedDemo(const Recording &demo, const TerrainArea &area,
+                     bool ownArea, float highestGround, float minAltitude,
+                     const glm::vec3 &over) {
+  constexpr float kLift = 100.f;  // over the lesson's altitude, as the game
+  constexpr float kClear = 100.f; // the least left under the lowest point
+  if (demo.samples.empty()) throw std::runtime_error(demo.name + " is empty");
+  Recording r = demo;
+  r.unwrap();
+  glm::vec3 by{0.f};
+  if (r.name == "DEMO.03") { // the landing, on Sedona's runway
+    if (!ownArea)
+      throw std::runtime_error("this demonstration lands on a runway: it can "
+                               "only be flown over the area it was made for");
+    by.z = replayHeightOffset(r.name, highestGround);
+  } else if (!ownArea || !r.matches(area)) {
+    const glm::vec3 start = r.samples.front().position;
+    by = over - start;
+    by.z = std::max(highestGround + minAltitude + kLift - start.z,
+                    highestGround + kClear - r.bounds().min.z);
+  }
+  for (RecordingSample &s : r.samples) s.position += by;
+  return r;
+}
+
 std::vector<std::string> recordingPaths(const GameFiles &files) {
   std::vector<std::string> paths = files.list("RECORD");
   for (const std::string &path : files.list("GENPILE")) {
