@@ -226,7 +226,7 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
   case InstructorScript::kCrashClip:
     c.note = "a scream: the airplane crashed";
     break;
-  case 0x2358:
+  case InstructorScript::kAfterCrashClip:
     c.note = "by ear \"Jeez, you kill us flying like that.\"; seems unused";
     break;
   default:
