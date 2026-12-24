@@ -750,7 +750,9 @@ is met. Known types:
 | 1 | go back one | |
 | 2 | begin: reset the maneuver's tracking (`0x564f0`); the scored part starts | |
 | 4 | climb: go on once 100 m and the lesson's altitude above the area's highest ground (`[0x1aa17c] + 0x13c`, whole metres: 606 in CAT04, 276 in CAT05, as the heightmaps' maxima); until then `0x59b94`, and every 10 s "You need more altitude" | `0x28e` |
-| 5, 6 | start and end the level game (lesson 2; 51 starts lesson 32's) | |
+| 5, 6 | the level game (lesson 2): play, and its end for 5 s | |
+| 8 | fly level for `value` seconds under −`param` mph (lesson 8) | param, value |
+| 51 | "Under construction!", for good (lesson 32, which the game never finished) | |
 | 7 | fly level for `value` seconds; if not level for 4 s, "Now level out" every 12 s | value |
 | 41 | dive to `param` mph ("Okay, dive for your airspeed") | param, option |
 | 42–45 | debrief: for 5 s, then the lesson ends | |
@@ -764,8 +766,8 @@ rolls (`param` the bank, 90/180/270), 16–17 vertical lines, 20 tail slide, 21�
 hammerheads, 24–26 45° lines (`param` ±45), 27–29 turns, 30–31 snaps, 32–36 spins,
 37–38 the vertical roll, 39–40 the rolling turn. Most come as a start and then
 checkpoints `param` 0–7, each with its score item and weight. "What the checks measure"
-has the tests of those decoded; not yet: the level game (5, 6, 51), 8, the tail slide,
-the vertical roll and the rolling turn.
+has the tests of all of them, and of 8 (level under a speed). Types 18, 19, 33 and 48–50
+have no user in the 35 lessons.
 
 **What the checks watch.** The airplane's state, not the controls, with one exception:
 - The roll checkpoints (type 13, `0x593d8`) take the bank angle from the aircraft's
@@ -808,7 +810,8 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   which the penalties are made of (below).
 
 **What the checks measure** (decoded from the loop, two-point roll,
-hammerhead, spin, 45° climbing roll, snap and rudder turn lessons;
+hammerhead, spin, 45° climbing roll, snap and rudder turn lessons, and
+the rest from the code alone;
 `fuinstructor/Fu1995Checks.h` is the port, which `research/oracle/checktest` compares with
 the game frame by frame, through every lesson that uses these steps).
 - The samples: the manager keeps the aircraft's recent states in a history at `+0x1d4`,
@@ -993,6 +996,28 @@ the game frame by frame, through every lesson that uses these steps).
   - The checkpoints (29, `0x523a8`): the same checks, with the bank in `value`. Checkpoint k
     passes at (k + 1) · 45° of turn less the tolerance, and none can be skipped. Turning
     back shows 40.
+- The tail slide (type 20, `0x52ac8`), by the nose's angle from straight down: over 135°
+  and under 45° the wings and the facing (`value`) as on a vertical line, between them the
+  bank off level or off inverted, the nearer. On once under 45° and sinking faster than
+  `param` m/s (50). It shows 35. The nose's angle on the line costs nothing, and neither
+  does which way the airplane falls.
+- A roll on a vertical line, by the bearing of the aircraft's top: the start (37,
+  `0x591d8`) is type 16's checks and type 11's start; the checkpoints (38, `0x59300`) are a
+  roll's on a line at 90° (type 26), counted from the bearing at the start.
+- The rolling turn: the start (39, `0x58c5c`) and the checkpoints (40, `0x58d5c`) are a turn's
+  (28, 29) at any bank, then slot 1 gets the bank off **four times the turn so far**: a
+  whole roll in 90° of turn, rolling the way it turns. The start takes whole
+  degrees of turn, the checkpoints fractions.
+- Level under a speed (type 8, `0x57d64`): fly level, held only while the airspeed is no more
+  than 1.5 tolerances over −`param` mph (130 in lesson 8). Too fast shows 6, 5 or 4 in
+  slot 4 by how much. A positive `param` would be a least speed (`0x56218`: 3, 2, 1).
+- The level game:
+  - Type 5 (`0x5f930`) draws three targets with the C library's `rand()` (its state at
+    `0x13b860`): the heading, 1–359° left of the reference track (`+0x22`), the airspeed, 100–149 mph
+    (`+0x33`), and the altitude, 1,001–1,999 ft over the area's highest ground (`+0x2f`).
+    Slots 3, 4 and 2 get the errors and lines of text (item 38). With all three held,
+    within 10°, 19 mph and 99 ft, it counts down in slot 0, and after 9 s goes on.
+  - Its end (6, `0x60180`) sets the score to 100, whatever it took.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
 - After an abort the manager may restart the lesson or retry the maneuver from its

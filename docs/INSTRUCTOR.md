@@ -19,7 +19,7 @@ this document is about the interface and the plan.
 |---|---|
 | `LessonAnalyzer.h` | the interface; `LessonSetup`, `LessonEvent`, `LessonProgress`; `analyzeRecording()` |
 | `AnalyzerRegistry.h` | analyzers by id |
-| `Fu1995Analyzer.h` | `fu1995`: the game's lesson code, as far as it is decoded |
+| `Fu1995Analyzer.h` | `fu1995`: the game's lesson code |
 | `tests/test_instructor.cpp` | unit tests, on made-up lessons and flights |
 
 An analyzer is a black box like a flight engine, but it only watches:
@@ -68,10 +68,11 @@ accumulates the penalties. Ported: the steps that go on by themselves (begin, sa
 wait, back), the climb, the dive for speed, fly level, the loop (the pull and its
 checkpoints), rolls (the start, the checkpoints, the point of a point roll), the holds
 (inverted, knife edge), 45° lines and the rolls on them, vertical lines, the hammerhead,
-the spins, the snaps, the turns and the debriefs with their exit. Every step of 27 of the
-35 lessons is ported: 0, 1, 4–7, 9–27, 30 and 31. So for those it follows the
-lesson as the game does, shows what the game's panel shows (Panel events), says what
-it says (Say; Remark for the instructor speaking up), records the step penalties
+the spins, the snaps, the turns, the tail slide, the vertical roll, the rolling turn, the
+level game and the debriefs with their exit: every step type the 35 lessons use. (Lessons
+3 and 34 are only demos, and lesson 32 is unfinished in the game: it says "Under
+construction!" and never ends.) So it follows a lesson as the game does, shows what the
+game's panel shows (Panel events), says what it says (Say; Remark for the instructor speaking up), records the step penalties
 (Penalty, as each step is left), aborts as it aborts (Abort, with the reason), and
 grades the student at the debrief with `fuview::gradeLesson`, on the altitude and
 heading off the entry as the debrief's first frame takes them.
@@ -89,20 +90,16 @@ debrief (the interpreter's flag, `0x544EC` from mode 13), so it isn't graded.
 
 Not in yet, and what the student's side needs:
 
-1. **The other maneuvers' checks.** The tail slide (20, lesson 28), the vertical
-   roll (37, 38, lesson 29), the rolling turn (39, 40, lesson 33), the level game (5, 6,
-   51, lessons 2 and 32) and type 8 (lesson 8): at any of them it turns Unsupported, so
-   those lessons aren't graded. (Lessons 3 and 34 are only demos.)
-2. **The panel's hints**: which condition puts "push forward more", "pull back more"
+1. **The panel's hints**: which condition puts "push forward more", "pull back more"
    and the others in which slot. What the ported checks show is known (slot 0 says
    what is checked, slot 5 warns of a roll the wrong way, the debrief's lines of text
    are item 38 in slots 1–3; FORMATS.md), and the errors are in the slots' values
    (`Fu1995Analyzer::checks()`); the items behind the errors are not.
-3. **After an abort** the manager restarts the lesson or retries the maneuver from its
+2. **After an abort** the manager restarts the lesson or retries the maneuver from its
    first step (not decoded): the analyzer stops at the abort.
-4. **The extra penalty** at the manager's `+0xC1F`: nothing in the code is found to
+3. **The extra penalty** at the manager's `+0xC1F`: nothing in the code is found to
    write it; the grade takes 0.
-5. **The engine's axes**: the `fu1995` engine publishes its attitude from the float
+4. **The engine's axes**: the `fu1995` engine publishes its attitude from the float
    quaternion, normalized, where the game builds its own matrix in 16.16 (from the
    aircraft step `0x60724`); they differ by about 0.2° (0.5° at most), which is what
    is left of the analyzer's differences from the game. Publishing the game's matrix
@@ -234,6 +231,17 @@ rad/s, may not count as started.
 The demos of the hammerhead and half Cuban, which moved from fitted rules to the ported
 checks on 2026-12-23, keep the game's step times: `tests/test_formats.cpp` passes on the
 game's files.
+
+**The last lessons, to the bit** (2026-12-24). The tail slide, the vertical roll, the
+rolling turn, level under a speed and the level game (types 5, 6, 8, 20, 37–40 and 51),
+from the code in the dumps above, with no dump of their own lessons. `checktest`, over
+900 flights through lessons 2, 8, 28, 29, 32 and 33 and again through 5, 14–16, 1, 21 and
+24: identical apart from the frames past the arcsine's tables. The probe pilot seldom
+gets through the vertical roll lesson: 13 of 200 flights reached its last level flight or
+debrief. `analyzertest`, 300 flights through lessons 2, 8, 28, 29 and 33: 109 graded by
+both, 104 with the same score and 5 one point apart (all in lesson 8), the same debrief
+line in all, and 70 of 72 aborts the same; the other two were a loop's checkpoint skipped
+in the game and not in the analyzer.
 
 ## Plan
 
