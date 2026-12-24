@@ -956,6 +956,41 @@ void testRecording() {
   // (the turn here is horizontal, so it adds nothing along up).
   for (const auto &smp : r.samples) CHECK(near(smp.load, kGameGravity));
   {
+    // Placing a demo: where it was flown over its own area, else over the
+    // point given and clear of the ground.
+    TerrainArea area;
+    area.columns = 36 / 6, area.rows = 54 / 6;
+    const auto first = [](const Recording &d) {
+      return d.samples.front().position;
+    };
+    CHECK(near(first(placedDemo(r, area, true, 300, 500, {7, -8, 0})),
+               {100, -200, 50}));
+    const Recording moved = placedDemo(r, area, false, 300, 500, {7, -8, 0});
+    CHECK(near(first(moved), {7, -8, 900}));
+    CHECK(near(moved.samples[1].position, {27, -8, 900}));
+    CHECK(near(moved.samples[1].velocity, r.samples[1].velocity));
+    std::swap(area.columns, area.rows); // another layout of the same area
+    CHECK(near(first(placedDemo(r, area, true, 300, 500, {7, -8, 0})),
+               {7, -8, 900}));
+    Recording deep = r; // ends 1000 m lower: raised by what is missing
+    deep.samples.back().position.z -= 1000;
+    CHECK(near(first(placedDemo(deep, area, false, 300, 500, {7, -8, 0})),
+               {7, -8, 300 + 100 + 996}));
+    // The landing stays on its runway, or isn't flown at all.
+    Recording landing = r;
+    landing.name = "DEMO.03";
+    const float dz = replayHeightOffset("DEMO.03", 532.f);
+    CHECK(near(first(placedDemo(landing, area, true, 532, 0, {7, -8, 0})),
+               {100, -200, 50 + dz}));
+    bool refused = false;
+    try {
+      placedDemo(landing, area, false, 532, 0, {7, -8, 0});
+    } catch (const std::runtime_error &) {
+      refused = true;
+    }
+    CHECK(refused);
+  }
+  {
     // A pull-up: vertical speed growing by 9.8 m/s each second is 2 g.
     Recording pull;
     for (int i = 0; i < 5; ++i) {

@@ -163,7 +163,8 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
             "R: restart   P: pause   M: sound   S: screenshot\n"
-            "T: start the lesson, or start it over\n"
+            "T: start the lesson, start it over, or take over from the "
+            "demo\n"
             "F1: panel   F2: lesson   Esc: quit");
       }
     }
@@ -209,6 +210,15 @@ void FlightPanel::startLesson(Flight &f) {
   }
 }
 
+void FlightPanel::startDemo(Flight &f) {
+  lessonError_.clear();
+  try {
+    f.startDemo();
+  } catch (const std::exception &e) {
+    lessonError_ = e.what();
+  }
+}
+
 namespace {
 
 ImVec4 lineColor(FlightLesson::Line::Kind kind) {
@@ -227,6 +237,7 @@ ImVec4 lineColor(FlightLesson::Line::Kind kind) {
 
 constexpr ImVec4 kHintColor{1.f, 0.75f, 0.3f, 1.f};
 constexpr float kLessonWidth = 340.f;
+constexpr ImVec4 kDemoColor{0.55f, 0.8f, 1.f, 1.f};
 // An error this large fills a hint's bar (the checks cap most at 45).
 constexpr float kFullError = 45.f;
 
@@ -278,28 +289,48 @@ void FlightPanel::lesson(Flight &f) {
                         ImGuiComboFlags_HeightLarge)) {
     for (int i = 0; i < static_cast<int>(l.lessons.size()); ++i) {
       const auto &c = l.lessons[i];
-      if (ImGui::Selectable(label(c).c_str(), i == l.selected,
-                            c.flyable ? 0 : ImGuiSelectableFlags_Disabled))
+      if (ImGui::Selectable(
+              label(c).c_str(), i == l.selected,
+              c.flyable || c.demo ? 0 : ImGuiSelectableFlags_Disabled))
         l.selected = i;
       if (!c.flyable &&
           ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Only a demonstration, or unfinished in the game.");
+        ImGui::SetTooltip("%s", c.demo ? "Only a demonstration: the "
+                                         "instructor flies, you watch."
+                                       : "Unfinished in the game, or its "
+                                         "demonstration is missing.");
     }
     ImGui::EndCombo();
   }
-  if (ImGui::Button(l.active() ? "start over (T)" : "start (T)"))
+  const bool sameLesson = l.active() && &l.lesson() == &l.lessons[l.selected];
+  if (ImGui::Button(!sameLesson ? "start (T)"
+                    : l.demonstrating() && l.lesson().flyable
+                        ? "fly it (T)"
+                        : "start over (T)"))
     startLesson(f);
   ImGui::SameLine();
   ImGui::BeginDisabled(!l.active());
-  if (ImGui::Button("stop")) l.stop();
+  if (ImGui::Button("stop")) f.stopLesson();
   ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!l.lessons[l.selected].demo);
+  if (ImGui::Button("watch the demo")) startDemo(f);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", l.lessons[l.selected].demo
+                                ? "The instructor flies it, as recorded for "
+                                  "the game; then it is\nyour turn."
+                                : "This lesson has no demonstration.");
+  ImGui::Checkbox("demo first", &l.demoFirst);
+  ImGui::SetItemTooltip("The first time you start a lesson the instructor "
+                        "shows it,\nas in the game. T takes over.");
+  ImGui::SameLine();
   ImGui::Checkbox("start at altitude", &l.atAltitude);
   ImGui::SetItemTooltip("Start back over the runway, at the altitude the "
                         "lesson wants\n(%d m above the highest ground). Off: "
                         "from where you are;\nthe lesson then has you climb "
                         "there first.",
                         l.lessons[l.selected].script->minAltitude);
-  ImGui::SameLine();
   ImGui::BeginDisabled(!f.instructor || !f.mixer);
   ImGui::Checkbox("voice", &l.voice);
   ImGui::EndDisabled();
@@ -331,18 +362,21 @@ void FlightPanel::lesson(Flight &f) {
   const auto &p = l.follower().progress();
   const int count = static_cast<int>(l.lesson().script->segments.size());
   ImGui::SeparatorText(l.lesson().name.c_str());
+  if (l.demonstrating())
+    ImGui::TextColored(kDemoColor, "the instructor flies the %s",
+                       aircraftName(f.aircraft));
   if (l.following()) {
     ImGui::Text("%s", l.phase().c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("step %d of %d", std::min(p.step + 1, count), count);
-    ImGui::TextUnformatted(l.task().c_str());
+    if (!l.demonstrating()) ImGui::TextUnformatted(l.task().c_str());
     ImGui::ProgressBar(std::max(p.maneuver, 0.f), ImVec2(kLessonWidth, 0),
                        p.maneuver < 0 ? "not begun yet" : nullptr);
     for (const std::string &s : l.panel())
       ImGui::TextColored(kHintColor, "%s", s.c_str());
     // Always as many lines, so the window doesn't jump.
     constexpr size_t kHints = 3;
-    for (size_t i = 0; i < kHints; ++i) {
+    for (size_t i = 0; i < kHints && !l.demonstrating(); ++i) {
       if (i < p.hints.size()) {
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
                               ImVec4(0.65f, 0.4f, 0.1f, 1.f));
@@ -361,6 +395,9 @@ void FlightPanel::lesson(Flight &f) {
     ImGui::Text("the maneuver %.0f%%, the exit %.0f%%", g->maneuver, g->exit);
     ImGui::SetItemTooltip("Three quarters of the score are the maneuver, one "
                           "is the\nheading and altitude it ended on.");
+  } else if (l.demonstrating()) {
+    ImGui::TextDisabled(l.lesson().flyable ? "over; your turn is next"
+                                           : "over");
   } else {
     ImGui::TextDisabled("over; T starts it again");
   }
@@ -421,6 +458,12 @@ void FlightPanel::lessonCaption(const Flight &f) {
     if (!l.following() || l.now() - line.time < kShown)
       text(line.text, lineColor(line.kind));
   }
+  if (l.demonstrating()) {
+    text(l.lesson().flyable ? "The instructor flies.  T: your turn"
+                            : "The instructor flies.",
+         kDemoColor);
+    return;
+  }
   if (!l.following()) return;
   if (const std::string task = l.task(); !task.empty())
     text(task, ImVec4(1.f, 1.f, 1.f, 1.f));
@@ -461,6 +504,7 @@ void FlightPanel::physics(Flight &f) {
     return;
 
   const fuengine::EngineInfo engine = f.physics->engine();
+  ImGui::BeginDisabled(f.demonstrating()); // nothing to switch: a replay
   ImGui::SetNextItemWidth(150);
   if (ImGui::BeginCombo("##engine", engine.name.c_str())) {
     for (const fuengine::EngineInfo &e : f.engines.engines()) {
@@ -484,6 +528,7 @@ void FlightPanel::physics(Flight &f) {
                           "mid-air.\n%s",
                           engine.description.c_str());
   }
+  ImGui::EndDisabled();
 
   if (engine.step > 0) {
     ImGui::SameLine();

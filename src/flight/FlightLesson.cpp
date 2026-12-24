@@ -146,6 +146,33 @@ bool flyable(const LessonScript &script) {
                       });
 }
 
+// The placeholder lessons' demos: made up, 60 m/s to the north, level or with
+// a loop of 120 m radius after two seconds.
+std::shared_ptr<const Recording> placeholderDemo(bool loop) {
+  constexpr float kStep = 0.1f, kSpeed = 60.f, kRadius = 120.f;
+  constexpr float kEntry = 2.f, kLevel = 6.f; // seconds
+  const float turn = 2 * 3.14159265f, round = turn * kRadius / kSpeed;
+  Recording r;
+  r.name = "placeholder demo";
+  const float length = kEntry + kLevel + (loop ? round : 0.f);
+  for (int i = 0; float(i) * kStep <= length; ++i) {
+    RecordingSample s;
+    s.time = float(i) * kStep;
+    const float in = loop ? std::clamp(s.time - kEntry, 0.f, round) : 0.f;
+    const float a = in / round * turn; // nose up by this
+    const glm::vec3 forward(0, std::cos(a), std::sin(a));
+    s.axes = {glm::vec3(1, 0, 0), forward,
+              glm::vec3(0, -std::sin(a), std::cos(a))};
+    s.velocity = forward * kSpeed;
+    s.position = {0, (s.time - in) * kSpeed + kRadius * std::sin(a),
+                  kRadius * (1 - std::cos(a))};
+    s.rpm = 2400;
+    r.samples.push_back(s);
+  }
+  r.computeLoads();
+  return std::make_shared<const Recording>(std::move(r));
+}
+
 } // namespace
 
 FlightLesson::FlightLesson() {
@@ -178,10 +205,33 @@ void FlightLesson::load(const GameFiles &files) {
       if (c.name.empty()) c.name = "lesson " + std::to_string(c.number);
       c.flyable = flyable(s);
       c.script = std::make_shared<const LessonScript>(s);
+      c.demo = loadDemo(files, c.number);
       lessons.push_back(std::move(c));
     }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "no lessons: %s\n", e.what());
+  }
+}
+
+std::shared_ptr<const Recording> FlightLesson::loadDemo(const GameFiles &files,
+                                                        int number) const {
+  // The game shows a demo if the instructor has words for it; the lessons
+  // without have a placeholder on the airfield's tiles for a recording.
+  if (script_ &&
+      !script_->say(number, 0, InstructorScript::kSayRuns - 1).has_value())
+    return nullptr;
+  char name[16];
+  std::snprintf(name, sizeof name, "DEMO.%02d", number);
+  try {
+    const auto path = files.find("RECORD", name);
+    if (!path) return nullptr;
+    auto r =
+        std::make_shared<Recording>(Recording::parse(files.read(*path), name));
+    if (r->samples.empty() || r->onAirfieldTiles()) return nullptr;
+    return r;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no demo of lesson %d: %s\n", number, e.what());
+    return nullptr;
   }
 }
 
@@ -200,25 +250,45 @@ void FlightLesson::loadPlaceholders() {
   loop.segments.push_back(segment(42));
   lessons = {
       {0, "Straight and level (placeholder)",
-       std::make_shared<const LessonScript>(std::move(level)), true},
+       std::make_shared<const LessonScript>(std::move(level)), true,
+       placeholderDemo(false)},
       {6, "Loop (placeholder)",
-       std::make_shared<const LessonScript>(std::move(loop)), true},
+       std::make_shared<const LessonScript>(std::move(loop)), true,
+       placeholderDemo(true)},
   };
 }
 
-void FlightLesson::start(int aircraft, float highestGround) {
+bool FlightLesson::demoDue() const {
+  if (selected < 0 || selected >= static_cast<int>(lessons.size()))
+    return false;
+  const Choice &c = lessons[selected];
+  return c.demo && (!c.flyable || (demoFirst && !c.demoSeen));
+}
+
+bool FlightLesson::demoSaid() const {
+  constexpr double kShown = 3; // seconds
+  return demonstrating() && !following() &&
+         (log_.empty() || now_ - log_.back().time >= kShown);
+}
+
+void FlightLesson::start(int aircraft, float highestGround, Flyer flyer) {
   if (selected < 0 || selected >= static_cast<int>(lessons.size()))
     throw std::runtime_error("no such lesson");
-  const Choice &c = lessons[selected];
-  if (!c.flyable)
+  Choice &c = lessons[selected];
+  const bool demo = flyer == Flyer::Instructor;
+  if (demo && !c.demo)
+    throw std::runtime_error("\"" + c.name + "\" has no demonstration");
+  if (!demo && !c.flyable)
     throw std::runtime_error("\"" + c.name + "\" has nothing to fly");
   fuinstructor::LessonSetup setup;
   setup.lesson = c.number;
   setup.script = c.script;
   setup.aircraft = aircraft;
   setup.highestGround = highestGround;
+  setup.flyer = flyer;
   follower_.start(analyzers.create(analyzer), setup);
   flying_ = selected;
+  if (demo) c.demoSeen = true;
   clear();
 }
 
@@ -308,6 +378,7 @@ void FlightLesson::note(const LessonEvent &e) {
             (e.text.empty() ? std::string(abortText(e.item)) : e.text) + ".");
     break;
   case Kind::Debrief: {
+    if (demonstrating()) break; // the script's end; nothing is graded
     const auto g = follower_.grade();
     if (!g) {
       add(Line::Kind::Good, e.time, "The maneuver is over.");

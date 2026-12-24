@@ -6,11 +6,14 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "fuengine/AircraftState.h"
 #include "fuengine/Fu1995Engine.h"
+#include "fuengine/ReplayEngine.h"
 #include "fuview/FuRecording.h"
 #include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
@@ -24,6 +27,8 @@ namespace {
 // and the throttle it rigs them at (SimpleEngine.cpp).
 constexpr float kCruise[fuengine::kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
+
+constexpr float kEyeHeight = 0.35f; // without a cockpit model
 
 #ifdef FUVIEW_HAS_FIXES
 constexpr bool kFixes = true;
@@ -229,6 +234,59 @@ Flight::Flight(FlightArgs a) : args(std::move(a)), renderer(width, height) {
   fuengine::registerBuiltinEngines(engines);
 }
 
+void Flight::loadAircraft(const GameFiles &files, int which) {
+  const ModelLibrary models(files.openRes("MODELRES.RES"));
+  RiggedModel outside = models.loadRigged(aircraftModel(which));
+  exterior = std::move(outside.mesh);
+  exteriorRest = exterior.positions;
+  rig = std::make_shared<const ModelRig>(std::move(outside.rig));
+  eyeOffset = glm::vec3(0.f);
+  eyeHeight = kEyeHeight;
+  try {
+    RiggedModel inside = models.loadRigged(cockpitModel(which));
+    cockpit = std::move(inside.mesh);
+    cockpitRig = std::make_shared<const ModelRig>(std::move(inside.rig));
+    eyeOffset = fuview::eyeOffset(*rig, *cockpitRig).value_or(glm::vec3(0.f));
+    eyeHeight = cockpitEyeHeight(cockpit);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no cockpit model: %s\n", e.what());
+    cockpit = {};
+    cockpitRig.reset();
+  }
+  cockpitRest = cockpit.positions;
+  // The panel's texture gets a copy of its own to paint the needles into.
+  panelImage.reset();
+  if ((panel = cockpitPanel(which))) {
+    char name[16];
+    std::snprintf(name, sizeof name, "tex%04x", panel->texture);
+    bool found = false;
+    for (Material &m : cockpit.materials)
+      if (m.name == name && m.texture) {
+        panelClean = *m.texture;
+        panelImage = std::make_shared<Image>(*m.texture);
+        m.texture = panelImage;
+        found = true;
+      }
+    if (!found) panel = nullptr;
+  }
+}
+
+void Flight::showAircraft(int which) {
+  if (which == aircraft) return;
+  aircraft = which;
+  if (demo) return; // one placeholder for all
+  try {
+    loadAircraft(GameFiles(args.data), which);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no model of the %s: %s\n", aircraftName(which),
+                 e.what());
+    return;
+  }
+  // The renderer has the old ones.
+  const bool inside = cockpitShown_;
+  renderer.setActor(inside && !cockpit.positions.empty() ? cockpit : exterior);
+}
+
 void Flight::load() {
   aircraft = parseAircraft(args.aircraft);
   const View startView = parseView(args.view);
@@ -260,35 +318,7 @@ void Flight::load() {
       if (glm::length(along) > 1.f) heading = glm::normalize(along);
     }
 
-    const ModelLibrary models(files.openRes("MODELRES.RES"));
-    RiggedModel outside = models.loadRigged(aircraftModel(aircraft));
-    exterior = std::move(outside.mesh);
-    rig = std::make_shared<const ModelRig>(std::move(outside.rig));
-    try {
-      RiggedModel inside = models.loadRigged(cockpitModel(aircraft));
-      cockpit = std::move(inside.mesh);
-      cockpitRig = std::make_shared<const ModelRig>(std::move(inside.rig));
-      eyeOffset = fuview::eyeOffset(*rig, *cockpitRig).value_or(glm::vec3(0.f));
-      eyeHeight = cockpitEyeHeight(cockpit);
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "no cockpit model: %s\n", e.what());
-      cockpit = {};
-      cockpitRig.reset();
-    }
-    // The panel's texture gets a copy of its own to paint the needles into.
-    if ((panel = cockpitPanel(aircraft))) {
-      char name[16];
-      std::snprintf(name, sizeof name, "tex%04x", panel->texture);
-      bool found = false;
-      for (Material &m : cockpit.materials)
-        if (m.name == name && m.texture) {
-          panelClean = *m.texture;
-          panelImage = std::make_shared<Image>(*m.texture);
-          m.texture = panelImage;
-          found = true;
-        }
-      if (!found) panel = nullptr;
-    }
+    loadAircraft(files, aircraft);
     lesson.load(files);
     highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
@@ -310,7 +340,6 @@ void Flight::load() {
     }
   }
   exteriorRest = exterior.positions;
-  cockpitRest = cockpit.positions;
 #ifdef FUVIEW_HAS_FIXES
   altimeter = fixes::altimeter(*area);
 #else
@@ -360,6 +389,7 @@ void Flight::load() {
   if (!lesson.analyzers.contains(args.analyzer))
     lesson.analyzers.create(args.analyzer); // throws, naming those there are
   lesson.analyzer = args.analyzer;
+  lesson.demoFirst = args.demo;
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -400,26 +430,108 @@ std::string Flight::engineProblem(const std::string &id) const {
 }
 
 void Flight::startLesson() {
+  // Cutting the demo of the same lesson short is asking for the controls.
+  const bool skip = demonstrating() && lesson.demonstrating() &&
+                    &lesson.lesson() == &lesson.lessons[lesson.selected] &&
+                    lesson.lesson().flyable;
+  if (!skip && lesson.demoDue())
+    startDemo();
+  else
+    startTry(true);
+}
+
+void Flight::startTry(bool hush) {
+  if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
   lesson.start(aircraft, highestGround);
   if (lesson.atAltitude)
-    startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+    startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
   else if (now.crashed)
-    startOver(0.f); // not from the wreck
+    startOver(0.f, hush); // not from the wreck
   else
     physics->takeSteps(); // flown before it
-  if (mixer) instructorVoice.clear(*mixer);
+  if (mixer && hush) instructorVoice.clear(*mixer);
 }
 
-void Flight::startOver(float above) {
+void Flight::startDemo() {
+  if (lesson.selected < 0 ||
+      lesson.selected >= static_cast<int>(lesson.lessons.size()))
+    throw std::runtime_error("no such lesson");
+  const FlightLesson::Choice &c = lesson.lessons[lesson.selected];
+  if (!c.demo)
+    throw std::runtime_error("\"" + c.name + "\" has no demonstration");
+  if (demonstrating()) stopLesson();
+  // Say so now, not once the demo has been watched.
+  if (c.flyable) {
+    engineError = engineProblem(physics->engine().id);
+    if (!engineError.empty()) throw std::runtime_error(engineError);
+  }
+  const bool ownArea =
+      !demo && sceneryFileName(args.area) ==
+                   sceneryFileName(std::to_string(c.demo->area));
+  auto track = std::make_shared<const Recording>(placedDemo(
+      *c.demo, *area, ownArea, highestGround,
+      static_cast<float>(c.script->minAltitude), glm::vec3(start.position)));
+  // The placeholders' demos are flown by whatever is flying.
+  const int plane = demo ? aircraft : track->aircraft;
+  lesson.start(plane, highestGround, FlightLesson::Flyer::Instructor);
+
+  // The student's flight stops where it is.
+  physics->setThreaded(false);
+  fuengine::registerReplayEngine(replays_, track);
+  auto replay = std::make_unique<Physics>(
+      replays_, fuengine::AircraftSetup{plane, world});
+  replay->start(fuengine::ReplayEngine::kId, {});
+  replay->paused = physics->paused;
+  replay->timeScale = physics->timeScale;
+  student_.aircraft = aircraft;
+  student_.physics = std::exchange(physics, std::move(replay));
+  demoEnd_ = track->endTime();
+  engineError.clear();
+  showAircraft(plane);
+  if (mixer) instructorVoice.clear(*mixer);
+  now = physics->state();
+  steps = 0;
+  loadMin = loadMax = 1;
+  snap_ = true;
+  smoke.clear();
+  place(0.f);
+}
+
+void Flight::endDemo() {
+  student_.physics->paused = physics->paused;
+  student_.physics->timeScale = physics->timeScale;
+  physics = std::move(student_.physics);
+  showAircraft(student_.aircraft);
+  physics->setThreaded(threaded_); // once the models are there
+  controls = input.update(0.f);
+  now = physics->state();
+  steps = 0;
+  loadMin = loadMax = 1;
+  snap_ = true;
+  smoke.clear();
+  place(0.f);
+}
+
+void Flight::stopLesson() {
+  if (demonstrating()) endDemo();
+  lesson.stop();
+}
+
+void Flight::setThreaded(bool on) {
+  threaded_ = on;
+  if (!demonstrating()) physics->setThreaded(on);
+}
+
+void Flight::startOver(float above, bool hush) {
   // A little higher than the lesson asks, not to sink back under it.
   constexpr float kMargin = 30.f;
   fuengine::AircraftState from = start;
   if (above > 0)
     from.position.z =
         std::max(from.position.z, double(highestGround + above + kMargin));
-  if (mixer) instructorVoice.clear(*mixer); // of the try before
+  if (mixer && hush) instructorVoice.clear(*mixer); // of the try before
   engineError = engineProblem(physics->engine().id);
   physics->start(physics->engine().id, from);
   input.releaseAll();
@@ -441,7 +553,19 @@ void Flight::update(float dt) {
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();
-  lesson.feed(physics->takeSteps(), instructorVoice.busy());
+  std::vector<fuengine::FlownStep> flown = physics->takeSteps();
+  if (demonstrating()) { // the stick is the instructor's, the look ours
+    const auto instructors = [this](const fuengine::AircraftState &s) {
+      fuengine::Controls c =
+          fuengine::controlsFromSample(fuengine::sampleFromState(s), aircraft);
+      c.viewYaw = controls.viewYaw;
+      c.viewPitch = controls.viewPitch;
+      return c;
+    };
+    for (fuengine::FlownStep &s : flown) s.controls = instructors(s.state);
+    controls = instructors(now);
+  }
+  lesson.feed(flown, instructorVoice.busy());
   if (!physics->paused) {
     const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
     loadMin = std::min(loadMin, g);
@@ -451,6 +575,29 @@ void Flight::update(float dt) {
   place(dt);
   updateSound();
   updateVoice();
+  if (demonstrating()) handOver();
+}
+
+void Flight::handOver() {
+  // A demo to be judged after is over with its script and the words to it;
+  // one there is nothing to fly after (or that ran on), with its recording.
+  const bool flyable = lesson.lesson().flyable;
+  const bool said = flyable && lesson.demoSaid() && !instructorVoice.busy();
+  if (!said && now.time < demoEnd_) return;
+  if (!flyable) {
+    stopLesson();
+    return;
+  }
+  // The lesson flown, whatever is picked for the next.
+  const int picked = lesson.selected;
+  lesson.selected = static_cast<int>(&lesson.lesson() - lesson.lessons.data());
+  try {
+    startTry(false); // the instructor may finish the sentence
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "fu_flight: %s\n", e.what());
+    stopLesson();
+  }
+  lesson.selected = picked;
 }
 
 void Flight::updateVoice() {

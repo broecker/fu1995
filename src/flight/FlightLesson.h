@@ -13,6 +13,7 @@
 #include "fuinstructor/LessonFollower.h"
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
+#include "fuview/FuRecording.h"
 #include "fuview/FuStrings.h"
 #include "fuview/GameData.h"
 
@@ -27,6 +28,9 @@ public:
     // The game's flying demonstrations and its unfinished lesson have no
     // maneuver to judge.
     bool flyable = true;
+    // The instructor flying it (DEMO.nn), as recorded; null without one.
+    std::shared_ptr<const Recording> demo;
+    bool demoSeen = false; // since the program started
   };
   // A line of the log.
   struct Line {
@@ -58,11 +62,18 @@ public:
   int selected = 0; // an index into lessons
   // Start in the air at the lesson's altitude instead of climbing there.
   bool atAltitude = true;
+  // The first time in a lesson the instructor shows it, as in the game.
+  bool demoFirst = true;
   bool voice = true;    // say the instructor's lines, not only show them
   bool captions = true; // the latest words, over the picture too
 
-  // Starts the selected lesson with the next state fed. Throws if it can't.
-  void start(int aircraft, float highestGround);
+  // Whether starting the selected lesson starts with its demo.
+  bool demoDue() const;
+  // Starts the selected lesson with the next state fed, the student's try or
+  // the instructor's demo (the states are then the recording's). Throws if it
+  // can't.
+  using Flyer = fuinstructor::LessonSetup::Flyer;
+  void start(int aircraft, float highestGround, Flyer flyer = Flyer::Student);
   // The lesson being flown from its first step again, if there is one.
   void restart();
   void stop();
@@ -76,6 +87,12 @@ public:
   bool active() const { return follower_.active(); }
   bool following() const { return follower_.following() && !crashed_; }
   bool crashed() const { return crashed_; }
+  // The instructor flies: nothing is graded.
+  bool demonstrating() const {
+    return active() && follower_.setup().flyer == Flyer::Instructor;
+  }
+  // The demo's script is over and its last words have been up for a while.
+  bool demoSaid() const;
   // The rest needs an active lesson.
   const Choice &lesson() const { return lessons[flying_]; }
   const fuinstructor::LessonFollower &follower() const { return follower_; }
@@ -94,6 +111,9 @@ public:
   double now() const { return now_; }
 
 private:
+  // Null if the lesson has none.
+  std::shared_ptr<const Recording> loadDemo(const GameFiles &files,
+                                            int number) const;
   std::string text(std::optional<TextLine> line) const;
   void clear();
   void note(const fuinstructor::LessonEvent &e);

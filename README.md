@@ -284,7 +284,16 @@ flown the window shows the step and what to do in it, how far along the maneuver
 to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
 the end, the score. The instructor speaks the lines too (the game's English recordings;
 "voice" turns it off, M all sound). The same goes over the picture as captions, so the window can be
-hidden. `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
+hidden.
+
+The first time you start a lesson the instructor flies it, as in the game: the lesson's
+recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with the words
+for it, and then it is your turn. T takes over at once, "watch the demo" shows it again, and
+"demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the demo flies
+where it was flown; over any other it starts over the runway, high enough to stay clear. The
+landing (3) can only be shown over Sedona. Lessons 3 and 34 are only demonstrations.
+
+`--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
 went. The lessons and their text come from the game's data; without `--data` there are two
 placeholders, straight and level (0) and a loop (6).
 

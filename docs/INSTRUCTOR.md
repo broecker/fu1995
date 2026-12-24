@@ -71,9 +71,16 @@ the analyzer picked there. `InstructorVoice` speaks the lines, one after another
 two wait, then the oldest is dropped (ours: how the game handles a line said over another
 isn't decoded). While it speaks the analyzer makes no remarks, as in the game
 (`setVoiceBusy()`). The comments of the debrief are text only: their clips aren't decoded.
-The game's demonstration before the lesson and what it does after an abort are not there
-yet: an abort ends the try. The student's
+What the game does after an abort is not there yet: an abort ends the try. The student's
 lines are always the first of the two runs, since there is no logbook of scores.
+
+The first time in a lesson the instructor demonstrates it, as the game's modes 11 to 13 do
+([FORMATS.md](FORMATS.md), "The demonstration"). `Flight::startDemo()` sets the student's
+flight aside and replays `DEMO.nn` with the `replay` engine; the analyzer runs on it as
+`Flyer::Instructor`, so it narrates and grades nothing. `placedDemo()` (`FuRecording.h`)
+decides where it flies. Ours, not the game's: the student's try starts by itself 3 s after
+the last line of the demo's script, or when the recording ends, and "first time" means since
+the program started, as there is no logbook.
 
 The viewer follows a demo with the analyzer picked in its lesson panel; the game's
 demo step times, checked against DOSBox, are in `tests/test_formats.cpp` (with the game

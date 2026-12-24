@@ -3,7 +3,7 @@
 //
 //   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
 //             [--height M] [--speed M/S] [--view VIEW]
-//             [--lesson N [--analyzer ID]]
+//             [--lesson N [--analyzer ID] [--no-demo]]
 //             [--headless [--seconds S] [--out FILE]]
 //
 // The aircraft starts well above the terrain (over the area's highest
@@ -39,7 +39,8 @@ void usage() {
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--speed M/S] [--view V] [--lesson N [--analyzer "
-      "ID]]\n"
+      "ID]\n"
+      "                 [--no-demo]]\n"
       "                 [--headless [--seconds S] [--out FILE]]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
@@ -63,6 +64,7 @@ void usage() {
       "flown;\n"
       "                 without --data, 0 (level) or 6 (a loop), placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
+      "  --no-demo      without the instructor's demonstration first\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
       "  --seconds S    for this long (default 3)\n"
@@ -74,7 +76,8 @@ void usage() {
       "%%,\n"
       "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
       "held, C = view, R = restart, P = pause, M = sound, S = screenshot,\n"
-      "T = start the lesson over, F1 = panel, F2 = lesson, Esc = quit. Mouse: "
+      "T = start the lesson over, or take over from its demo, F1 = panel, F2 = "
+      "lesson, Esc = quit. Mouse: "
       "drag to look or turn the camera, wheel\n"
       "to zoom, double-click to look ahead. With the game's data and a sound\n"
       "device: the engine and the wind, as the game plays them.\n");
@@ -120,6 +123,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.lesson = static_cast<int>(n);
     } else if (s == "--analyzer")
       a.analyzer = next();
+    else if (s == "--no-demo")
+      a.demo = false;
     else if (s == "--headless")
       a.headless = true;
     else if (s == "--seconds")
@@ -139,6 +144,7 @@ void printLesson(const FlightLesson &l) {
   const auto &p = l.follower().progress();
   std::printf("lesson %d, %s, judged by %s\n", l.lesson().number,
               l.lesson().name.c_str(), l.follower().analyzer().name.c_str());
+  if (l.demonstrating()) std::printf("  the instructor flies\n");
   for (const FlightLesson::Step &s : l.steps())
     std::printf("  %6.2f s  step %2d  %s, penalty %.1f\n", s.time, s.step,
                 l.stepName(s.step).c_str(), s.penalty);
@@ -190,7 +196,7 @@ int runWindow(Flight &f) {
   // cannot stretch it. Only here: runHeadless advances the flight by a fixed
   // 1/60 s per call as fast as it can, and a thread following the clock
   // instead would make that neither fixed nor repeatable.
-  f.physics->setThreaded(true);
+  f.setThreaded(true);
 
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
   SDL_Window *window = SDL_CreateWindow(
@@ -355,6 +361,11 @@ int runWindow(Flight &f) {
         break;
       }
     }
+
+    // A demo may be flown in another aircraft.
+    if (const std::string title = "fu_flight - " + f.title();
+        title != SDL_GetWindowTitle(window))
+      SDL_SetWindowTitle(window, title.c_str());
 
     const auto t0 = std::chrono::steady_clock::now();
     f.update(

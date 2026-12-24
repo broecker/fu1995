@@ -39,6 +39,7 @@ public:
 
   // Starts the selected lesson; says so in the Lesson window if it can't.
   void startLesson(Flight &f);
+  void startDemo(Flight &f); // the same for the instructor's demo of it
 
   bool visible = true;
   bool lessonVisible = true; // the Lesson window
