@@ -1,0 +1,115 @@
+#pragma once
+// A lesson flown in fu_flight: the lessons there are, the analyzer that judges
+// (fuinstructor) and what it says of the flight, in words. The panel's
+// Lesson window and the headless run show it; Flight feeds it the flight.
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "fuengine/Simulation.h"
+#include "fuinstructor/AnalyzerRegistry.h"
+#include "fuinstructor/LessonFollower.h"
+#include "fuview/FuInstructor.h"
+#include "fuview/FuLessons.h"
+#include "fuview/FuStrings.h"
+#include "fuview/GameData.h"
+
+namespace fuview {
+
+class FlightLesson {
+public:
+  struct Choice {
+    int number = 0; // the game's, 0..34
+    std::string name;
+    std::shared_ptr<const LessonScript> script;
+    // The game's flying demonstrations and its unfinished lesson have no
+    // maneuver to judge.
+    bool flyable = true;
+  };
+  // A line of the log.
+  struct Line {
+    enum class Kind { Say, Good, Bad, Note };
+    Kind kind = Kind::Note;
+    double time = 0; // the flight's
+    std::string text;
+  };
+  // A step of the script that is over, and what it cost.
+  struct Step {
+    int step = 0;
+    double time = 0;    // when it began
+    double penalty = 0; // before its weight
+  };
+
+  FlightLesson();
+
+  // The game's 35 lessons, with its instructor's lines and names, in English.
+  // What is missing is reported and done without.
+  void load(const GameFiles &files);
+  // Two lessons of our own, for flying without the game's data.
+  void loadPlaceholders();
+
+  // What to fly and who judges it. Neither changes a lesson in progress:
+  // start() does.
+  fuinstructor::AnalyzerRegistry analyzers;
+  std::string analyzer = "fu1995";
+  std::vector<Choice> lessons;
+  int selected = 0; // an index into lessons
+  // Start in the air at the lesson's altitude instead of climbing there.
+  bool atAltitude = true;
+  bool voice = true;    // say the instructor's lines, not only show them
+  bool captions = true; // the latest words, over the picture too
+
+  // Starts the selected lesson with the next state fed. Throws if it can't.
+  void start(int aircraft, float highestGround);
+  // The lesson being flown from its first step again, if there is one.
+  void restart();
+  void stop();
+  // `voiceBusy`: the instructor is speaking.
+  void feed(const std::vector<fuengine::FlownStep> &steps,
+            bool voiceBusy = false);
+  // The clips (AUDINSTR.RES) of what was said since the last call.
+  std::vector<uint16_t> takeClips();
+
+  // A lesson was started and not stopped; it may be over.
+  bool active() const { return follower_.active(); }
+  bool following() const { return follower_.following() && !crashed_; }
+  bool crashed() const { return crashed_; }
+  // The rest needs an active lesson.
+  const Choice &lesson() const { return lessons[flying_]; }
+  const fuinstructor::LessonFollower &follower() const { return follower_; }
+  // The step it is on: "looping...", from the game's panel, else what the
+  // step is.
+  std::string phase() const;
+  std::string stepName(int step) const;
+  // What to do in the step now, in our own words ("dive until 160 mph").
+  std::string task() const;
+  // What the panel's other slots show now ("pull back more").
+  std::vector<std::string> panel() const;
+  const std::vector<Line> &log() const { return log_; }
+  const std::vector<Step> &steps() const { return steps_; }
+  // The debrief's own line about the grade, if the game's text has one.
+  std::string debrief() const;
+  double now() const { return now_; }
+
+private:
+  std::string text(std::optional<TextLine> line) const;
+  void clear();
+  void note(const fuinstructor::LessonEvent &e);
+  void add(Line::Kind kind, double time, std::string text);
+
+  fuinstructor::LessonFollower follower_;
+  std::unique_ptr<StringLibrary> strings_;
+  std::unique_ptr<InstructorScript> script_;
+  int flying_ = 0; // the lesson started, an index into lessons
+  bool crashed_ = false;
+  double now_ = 0;
+  size_t noted_ = 0; // the follower's events in the log so far
+  std::vector<uint16_t> clips_;
+  unsigned remarks_ = 0; // made so far, to vary them
+  std::vector<Line> log_;
+  std::vector<Step> steps_;
+};
+
+} // namespace fuview

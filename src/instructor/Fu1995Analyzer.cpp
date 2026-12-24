@@ -81,6 +81,7 @@ void Fu1995Analyzer::reset(const LessonSetup &setup) {
   progress_ = {};
   grade_.reset();
   begin_ = debrief_ = -1;
+  voiceBusy_ = false;
   const auto &steps = setup_.script->segments;
   for (int i = 0; i < int(steps.size()); ++i) {
     if (begin_ < 0 && steps[i].type == uint8_t(SegmentType::Begin)) begin_ = i;
@@ -118,6 +119,55 @@ void Fu1995Analyzer::updateManeuver() {
       std::min(1.f, float(step - begin_) / float(debrief_ - begin_));
 }
 
+// The errors of the step's check in plain words. The signs hold for every
+// check: slot 2 > 0 is too much nose up in the aircraft's own frame (split by
+// the bank, so inverted it is the other way round for the ground), slot 1 > 0
+// rolled too far right, slot 3 > 0 the nose too far to the aircraft's right.
+// Up to 3 the manager counts an error as none (0x4D6A4), and so does this.
+void Fu1995Analyzer::updateHints() {
+  auto &hints = progress_.hints;
+  hints.clear();
+  const int step = st_.step;
+  if (progress_.status != Status::Running || step < 0 ||
+      step >= int(script_.size()))
+    return;
+  const int type = script_[step].type;
+  auto hint = [&](int error, const char *over, const char *under) {
+    if (std::abs(error) > 3)
+      hints.push_back({error > 0 ? over : under, float(std::abs(error))});
+  };
+  if (type == 5) { // the level game: its targets, within its own ranges
+    if (std::abs(st_.slots[3]) > 10)
+      hint(st_.slots[3], "turn right", "turn left");
+    if (std::abs(st_.slots[4]) > 19)
+      hint(st_.slots[4], "slow down", "speed up");
+    if (std::abs(st_.slots[2]) > 99)
+      hint(st_.slots[2], "go lower", "go higher");
+  } else {
+    // The level test doubles these two.
+    const int scale = type == 7 || type == 8 || type == 32 ? 2 : 1;
+    hint(st_.slots[2], "push forward", "pull back");
+    hint(st_.slots[3], "left rudder", "right rudder");
+    for (auto &h : hints) h.error /= float(scale);
+    // In a roll slot 1 is the rate against the one it started with, once it
+    // is 65 degrees round.
+    const bool rate = type == 13 || type == 26 || type == 38;
+    if (rate && st_.referenceRate < 0)
+      hint(st_.slots[1], "roll faster", "roll slower");
+    else if (rate)
+      hint(st_.slots[1], "roll slower", "roll faster");
+    else
+      hint(st_.slots[1], "roll left", "roll right");
+    if (type == 8 && st_.items[kAirspeed] >= 0)
+      hints.push_back({script_[step].param > 0 ? "speed up" : "slow down",
+                       float(std::abs((st_.airspeed >> 16) -
+                                      std::abs(script_[step].param)))});
+  }
+  std::stable_sort(
+      hints.begin(), hints.end(),
+      [](const auto &a, const auto &b) { return a.error > b.error; });
+}
+
 void Fu1995Analyzer::emitStep(int step, double t) {
   progress_.step = step;
   LessonEvent e;
@@ -153,6 +203,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
     emitStep(0, t);
   }
   if (progress_.status != Status::Running) return;
+  progress_.hints.clear();
 
   // The manager's frame: the clock and what the lesson reads of the flight
   // model, the interpreter, the penalties.
@@ -164,7 +215,8 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   st_.rollRate = raw(state.angularVelocity.y);
   st_.airspeed = checks::airspeedMph(raw(state.airspeed));
   st_.elevator = raw(state.elevator);
-  st_.voiceBusy = ctx_.demo; // the recorder playing
+  // The instructor speaking, or the recorder playing.
+  st_.voiceBusy = voiceBusy_ || ctx_.demo;
   st_.remark = 0;
   const int from = st_.step;
   const checks::Frame frame =
@@ -255,6 +307,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   }
   switch (frame.end) {
   case checks::Frame::End::Running:
+    updateHints();
     break;
   case checks::Frame::End::Aborted: {
     LessonEvent e;

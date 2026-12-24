@@ -15,11 +15,19 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/FlightEngine.h"
 
 namespace fuengine {
+
+// The state after one of an engine's steps, and the controls it was flown
+// with.
+struct FlownStep {
+  AircraftState state;
+  Controls controls;
+};
 
 class Simulation {
 public:
@@ -57,13 +65,26 @@ public:
   // started.
   const AircraftState &state() const;
 
+  // Keeps every step from now on for takeSteps(), for whoever needs the
+  // whole flight rather than the state once a frame (a lesson analyzer).
+  // Holds the newest kMaxKept if nobody takes them. Off by default.
+  void keepSteps(bool on);
+  bool keepsSteps() const { return keep_; }
+  static constexpr size_t kMaxKept = 4096;
+  // The steps kept since the last call, oldest first; start() drops those of
+  // the flight before.
+  std::vector<FlownStep> takeSteps();
+
 private:
   void require() const;
+  void step(const Controls &controls, float dt);
 
   const EngineRegistry &registry_;
   AircraftSetup setup_;
   std::unique_ptr<FlightEngine> engine_;
   double pending_ = 0; // seconds asked for and not yet simulated
+  bool keep_ = false;
+  std::vector<FlownStep> kept_;
 };
 
 } // namespace fuengine

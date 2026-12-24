@@ -359,6 +359,30 @@ void testSimulation() {
   for (int i = 0; i < 200; ++i) sim.advance({}, 0.1);
   CHECK(sim.state().onGround && sim.state().position.z == 0);
 
+  // The steps it takes, kept when asked, for whoever needs all of them.
+  sim.start("simple", levelFlight());
+  sim.advance({}, 0.1);
+  CHECK(sim.takeSteps().empty());
+  sim.keepSteps(true);
+  Controls pulled;
+  pulled.pitch = 0.5f;
+  const int taken = sim.advance(pulled, 0.1);
+  sim.switchEngine("ballistic"); // the flight goes on
+  auto flown = sim.takeSteps();
+  CHECK(taken > 0 && int(flown.size()) == taken && sim.takeSteps().empty());
+  CHECK(flown.back().state.time == sim.state().time);
+  CHECK(flown.back().controls.pitch == 0.5f);
+  for (size_t i = 1; i < flown.size(); ++i)
+    CHECK(flown[i].state.time > flown[i - 1].state.time);
+  sim.advance({}, 0.1);
+  sim.start("simple", levelFlight()); // another flight
+  CHECK(sim.takeSteps().empty());
+  for (int i = 0; i < 400; ++i) sim.advance({}, 0.25); // nobody takes them
+  flown = sim.takeSteps();
+  CHECK(flown.size() <= Simulation::kMaxKept &&
+        flown.back().state.time == sim.state().time);
+  sim.keepSteps(false);
+
   // A fixed-step engine gets exactly its step, at any frame rate.
   sim.start("simple", levelFlight());
   CHECK(sim.engine().step == SimpleEngine::kStep);
@@ -1058,6 +1082,16 @@ void testThread() {
   // In whole steps of the engine's.
   const double steps = sim.state().time / SimpleEngine::kStep;
   CHECK_NEAR(steps, std::round(steps), 1e-3);
+
+  // Every step it takes can be had.
+  sim.keepSteps(true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto kept = sim.takeSteps();
+  CHECK(kept.size() > 2);
+  for (size_t i = 1; i < kept.size(); ++i)
+    CHECK_NEAR(kept[i].state.time - kept[i - 1].state.time, SimpleEngine::kStep,
+               1e-6);
+  sim.keepSteps(false);
 
   // The controls reach it.
   Controls c;

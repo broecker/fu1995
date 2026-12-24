@@ -165,7 +165,9 @@ const char *viewName(View v) {
 
 Physics::Physics(const fuengine::EngineRegistry &engines,
                  fuengine::AircraftSetup setup)
-    : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {}
+    : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {
+  sim_.keepSteps(true);
+}
 
 void Physics::start(const std::string &engine,
                     const fuengine::AircraftState &s) {
@@ -190,6 +192,7 @@ void Physics::setThreaded(bool on) {
     thread_ = std::make_unique<fuengine::SimulationThread>(engines_, setup_);
     thread_->setPaused(paused);
     thread_->setTimeScale(timeScale);
+    thread_->keepSteps(true);
     thread_->start(id, s);
   } else {
     thread_.reset();
@@ -212,6 +215,10 @@ fuengine::AircraftState Physics::state() const {
   return thread_ ? thread_->state() : sim_.state();
 }
 
+std::vector<fuengine::FlownStep> Physics::takeSteps() {
+  return thread_ ? thread_->takeSteps() : sim_.takeSteps();
+}
+
 fuengine::EngineInfo Physics::engine() const {
   return thread_ ? thread_->engine() : sim_.engine();
 }
@@ -232,6 +239,7 @@ void Flight::load() {
     demo = true;
     area = makeDemoArea();
     exterior = demoAircraft();
+    lesson.loadPlaceholders();
   } else {
     const GameFiles files(args.data);
     const std::string file = sceneryFileName(args.area);
@@ -281,6 +289,8 @@ void Flight::load() {
         }
       if (!found) panel = nullptr;
     }
+    lesson.load(files);
+    highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
     try {
@@ -289,6 +299,14 @@ void Flight::load() {
             std::make_unique<SoundLibrary>(files.openRes(SoundLibrary::kFile));
     } catch (const std::exception &e) {
       std::fprintf(stderr, "no sounds: %s\n", e.what());
+    }
+    try {
+      if (const auto path =
+              files.find(kInstructorLanguages[0].folder, kInstructorFile))
+        instructor = std::make_unique<SoundLibrary>(
+            ResFile::fromBytes(files.read(*path), *path));
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no instructor's voice: %s\n", e.what());
     }
   }
   exteriorRest = exterior.positions;
@@ -309,6 +327,7 @@ void Flight::load() {
       for (const glm::vec3 &p : t.lods.front().positions)
         highest = std::max(highest, p.y);
   highest *= area->gameHeightScale();
+  if (demo) highestGround = highest;
 
   const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
   const float speed = args.speed > 0 ? args.speed : kCruise[aircraft];
@@ -328,16 +347,9 @@ void Flight::load() {
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   physics->start(args.engine, start); // throws for an unknown engine
-  if (args.engine == fuengine::Fu1995Engine::kId) {
-    // Say why the game's model will not fly, if it will not.
-    std::string error;
-    auto params =
-        std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
-    if (!fuengine::Fu1995Engine::loadParameters(
-            fuengine::Fu1995Engine::parametersFile(), aircraft, *params,
-            &error))
-      std::fprintf(stderr, "fu_flight: fu1995: %s\n", error.c_str());
-  }
+  engineError = engineProblem(args.engine);
+  if (!engineError.empty())
+    std::fprintf(stderr, "fu_flight: %s\n", engineError.c_str());
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
@@ -345,6 +357,18 @@ void Flight::load() {
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
   setView(startView);
   restart();
+  if (!lesson.analyzers.contains(args.analyzer))
+    lesson.analyzers.create(args.analyzer); // throws, naming those there are
+  lesson.analyzer = args.analyzer;
+  if (args.lesson >= 0) {
+    const auto it =
+        std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
+                     [&](const auto &c) { return c.number == args.lesson; });
+    if (it == lesson.lessons.end())
+      throw std::runtime_error("no lesson " + std::to_string(args.lesson));
+    lesson.selected = static_cast<int>(it - lesson.lessons.begin());
+    startLesson();
+  }
   std::printf("%s: %d x %d tiles; %s, %.0f m above the highest ground "
               "(%.0f m); loaded in %.0f ms\n",
               title().c_str(), area->columns, area->rows,
@@ -356,7 +380,48 @@ void Flight::load() {
 }
 
 void Flight::restart() {
-  physics->start(physics->engine().id, start);
+  if (lesson.active())
+    startOver(lesson.atAltitude ? lesson.lesson().script->minAltitude : 0.f);
+  else
+    startOver(0.f);
+  lesson.restart();
+}
+
+std::string Flight::engineProblem(const std::string &id) const {
+  if (id != fuengine::Fu1995Engine::kId) return "";
+  std::string error;
+  auto params =
+      std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
+  if (fuengine::Fu1995Engine::loadParameters(
+          fuengine::Fu1995Engine::parametersFile(), aircraft, *params, &error))
+    return "";
+  return "the fu1995 engine can't fly without its parameters (--params): " +
+         error;
+}
+
+void Flight::startLesson() {
+  engineError = engineProblem(physics->engine().id);
+  if (!engineError.empty()) throw std::runtime_error(engineError);
+  lesson.start(aircraft, highestGround);
+  if (lesson.atAltitude)
+    startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+  else if (now.crashed)
+    startOver(0.f); // not from the wreck
+  else
+    physics->takeSteps(); // flown before it
+  if (mixer) instructorVoice.clear(*mixer);
+}
+
+void Flight::startOver(float above) {
+  // A little higher than the lesson asks, not to sink back under it.
+  constexpr float kMargin = 30.f;
+  fuengine::AircraftState from = start;
+  if (above > 0)
+    from.position.z =
+        std::max(from.position.z, double(highestGround + above + kMargin));
+  if (mixer) instructorVoice.clear(*mixer); // of the try before
+  engineError = engineProblem(physics->engine().id);
+  physics->start(physics->engine().id, from);
   input.releaseAll();
   using fuengine::ControlAxis;
   for (ControlAxis a :
@@ -376,6 +441,7 @@ void Flight::update(float dt) {
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();
+  lesson.feed(physics->takeSteps(), instructorVoice.busy());
   if (!physics->paused) {
     const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
     loadMin = std::min(loadMin, g);
@@ -384,6 +450,21 @@ void Flight::update(float dt) {
   updateSmoke(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
+  updateVoice();
+}
+
+void Flight::updateVoice() {
+  const std::vector<uint16_t> said = lesson.takeClips();
+  if (!mixer) return;
+  if (!instructor || !sound || !lesson.voice || !lesson.active() ||
+      lesson.crashed()) {
+    instructorVoice.clear(*mixer);
+    return;
+  }
+  for (uint16_t clip : said) instructorVoice.say(clip);
+  instructorVoice.update(
+      *mixer, [this](uint16_t id) { return instructor->sound(id); },
+      physics->paused);
 }
 
 void Flight::updateSound() {
@@ -459,8 +540,6 @@ void Flight::place(float dt) {
   // The look keys (I, J, K, L) turn the view while they are held.
   const float keyYaw = controls.viewYaw * 135.f,
               keyPitch = controls.viewPitch * 60.f;
-
-
 
   if (smoke.hasActiveParticles()) {
     renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),

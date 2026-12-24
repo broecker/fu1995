@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "fuengine/Simulation.h"
 
@@ -48,6 +49,11 @@ public:
   EngineInfo engine() const; // throws std::logic_error if no flight
   // The state after the newest step; throws std::logic_error if no flight.
   AircraftState state() const;
+
+  // As Simulation's: every step the thread takes, however slow the program's
+  // frames.
+  void keepSteps(bool on);
+  std::vector<FlownStep> takeSteps();
 
   // The controls the flight is flown with from now on.
   void setControls(const Controls &controls);

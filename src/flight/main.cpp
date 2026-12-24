@@ -3,6 +3,7 @@
 //
 //   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
 //             [--height M] [--speed M/S] [--view VIEW]
+//             [--lesson N [--analyzer ID]]
 //             [--headless [--seconds S] [--out FILE]]
 //
 // The aircraft starts well above the terrain (over the area's highest
@@ -37,7 +38,8 @@ void usage() {
   std::printf(
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
-      "                 [--speed M/S] [--view V]\n"
+      "                 [--speed M/S] [--view V] [--lesson N [--analyzer "
+      "ID]]\n"
       "                 [--headless [--seconds S] [--out FILE]]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
@@ -57,6 +59,10 @@ void usage() {
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       chase (default), orbit or cockpit\n"
+      "  --lesson N     fly the game's lesson N (0..34), judged as it is "
+      "flown;\n"
+      "                 without --data, 0 (level) or 6 (a loop), placeholders\n"
+      "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
       "  --seconds S    for this long (default 3)\n"
@@ -68,7 +74,8 @@ void usage() {
       "%%,\n"
       "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
       "held, C = view, R = restart, P = pause, M = sound, S = screenshot,\n"
-      "F1 = panel, Esc = quit. Mouse: drag to look or turn the camera, wheel\n"
+      "T = start the lesson over, F1 = panel, F2 = lesson, Esc = quit. Mouse: "
+      "drag to look or turn the camera, wheel\n"
       "to zoom, double-click to look ahead. With the game's data and a sound\n"
       "device: the engine and the wind, as the game plays them.\n");
 }
@@ -106,6 +113,13 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.speed = number();
     else if (s == "--view")
       a.view = next();
+    else if (s == "--lesson") {
+      const float n = number();
+      if (n < 0 || n > 34 || n != std::floor(n))
+        throw std::runtime_error("--lesson: 0 to 34");
+      a.lesson = static_cast<int>(n);
+    } else if (s == "--analyzer")
+      a.analyzer = next();
     else if (s == "--headless")
       a.headless = true;
     else if (s == "--seconds")
@@ -118,6 +132,23 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       throw std::runtime_error("unknown argument " + s);
   }
   return true;
+}
+
+// How the lesson went, for a run without a window.
+void printLesson(const FlightLesson &l) {
+  const auto &p = l.follower().progress();
+  std::printf("lesson %d, %s, judged by %s\n", l.lesson().number,
+              l.lesson().name.c_str(), l.follower().analyzer().name.c_str());
+  for (const FlightLesson::Step &s : l.steps())
+    std::printf("  %6.2f s  step %2d  %s, penalty %.1f\n", s.time, s.step,
+                l.stepName(s.step).c_str(), s.penalty);
+  for (const FlightLesson::Line &line : l.log())
+    std::printf("  %6.2f s  %s\n", line.time, line.text.c_str());
+  if (!l.following()) return;
+  std::printf("  now: %s", l.phase().c_str());
+  for (const auto &h : p.hints)
+    std::printf("; %s (%.0f)", h.text.c_str(), h.error);
+  std::printf("\n");
 }
 
 int runHeadless(Flight &f) {
@@ -139,6 +170,7 @@ int runHeadless(Flight &f) {
               f.now.time, f.physics->engine().name.c_str(), r.aboveGround,
               r.airspeed, r.heading, r.pitch, r.bank, r.load,
               f.now.crashed ? ", crashed" : "");
+  if (f.lesson.active()) printLesson(f.lesson);
   return 0;
 }
 
@@ -182,7 +214,7 @@ int runWindow(Flight &f) {
 
   // Sound, if there is a device and the game's sounds; it flies without.
   SDL_AudioDeviceID audio = 0;
-  if (f.sounds && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+  if ((f.sounds || f.instructor) && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
     SDL_AudioSpec want{}, have{};
     want.freq = 44100;
     want.format = AUDIO_F32SYS;
@@ -201,7 +233,7 @@ int runWindow(Flight &f) {
       SDL_PauseAudioDevice(audio, 0);
     }
   }
-  if (f.sounds && !audio)
+  if ((f.sounds || f.instructor) && !audio)
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
 
   FlightPanel panel(window, sdl);
@@ -259,6 +291,12 @@ int runWindow(Flight &f) {
           break;
         case SDLK_F1:
           panel.visible = !panel.visible;
+          break;
+        case SDLK_F2:
+          panel.lessonVisible = !panel.lessonVisible;
+          break;
+        case SDLK_t:
+          panel.startLesson(f);
           break;
         case SDLK_c:
           f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));

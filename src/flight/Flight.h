@@ -10,12 +10,14 @@
 #include <string>
 #include <vector>
 
+#include "FlightLesson.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuinstructor/InstructorVoice.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuModel.h"
@@ -37,6 +39,8 @@ struct FlightArgs {
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
   bool sound = true;
+  int lesson = -1; // start with this one, the game's numbering; -1: none
+  std::string analyzer = "fu1995"; // the lesson analyzer's id
 };
 
 enum class View {
@@ -66,6 +70,8 @@ public:
   int update(const fuengine::Controls &controls, double seconds);
   fuengine::AircraftState state() const;
   fuengine::EngineInfo engine() const;
+  // Simulation::takeSteps(): every step flown since the last call.
+  std::vector<fuengine::FlownStep> takeSteps();
 
   bool paused = false;
   double timeScale = 1; // 0 ... 8
@@ -127,6 +133,10 @@ struct Flight {
   int steps = 0;                  // engine steps taken for this frame
   float loadMin = 1, loadMax = 1; // g since the start
 
+  // The lesson, if one is flown.
+  FlightLesson lesson;
+  float highestGround = 0; // game metres
+
   // The view.
   SceneRenderer renderer;
   OrbitCamera camera;
@@ -147,6 +157,10 @@ struct Flight {
   bool sound = true;
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
+  // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
+  // without the file.
+  std::unique_ptr<SoundLibrary> instructor;
+  fuinstructor::InstructorVoice instructorVoice;
 
   // Smoke particle system.
   bool emitSmoke = false;
@@ -154,8 +168,17 @@ struct Flight {
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
-  // Back to the start, with the engine flying now.
+  // Back to the start, with the engine flying now; a lesson in progress
+  // starts over.
   void restart();
+  // Starts the selected lesson (again): from the start of the flight, at the
+  // lesson's altitude, or from here (FlightLesson::atAltitude). Throws.
+  void startLesson();
+  // Why this flight engine can't fly the aircraft (fu1995 without its
+  // parameters file: it would hand back a wreck at once); empty if it can.
+  std::string engineProblem(const std::string &id) const;
+  // Of the engine flying now, as of the flight's start.
+  std::string engineError;
   // One frame, dt real seconds after the last: the controls, the physics,
   // and the aircraft and camera placed for it.
   void update(float dt);
@@ -164,6 +187,7 @@ struct Flight {
   // Drives the engine and wind voices from the current state (update() does
   // it); silent while paused, switched off or without a mixer.
   void updateSound();
+  void updateVoice();
   void stopSound();
 
   void updateSmoke(float dt);
@@ -183,6 +207,8 @@ struct Flight {
 
 private:
   void place(float dt);
+  // Starts the flight over, `above` metres over the highest ground at least.
+  void startOver(float above);
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;
   bool snap_ = true;          // the chase camera jumps behind next frame

@@ -248,7 +248,8 @@ the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the gl
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
-S takes a screenshot, F1 hides the panel. Drag to look or turn the camera, the wheel zooms.
+S takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
+window. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -271,6 +272,25 @@ The panel (Dear ImGui, smaller than the viewer's):
   is on (the ground goes on, as in the game) and the setting that costs the most.
 
 A crash is announced over the picture; R starts again.
+
+### Lessons
+
+A second window (F2) flies one of the game's lessons with a lesson analyzer judging it:
+pick the grading engine (`fu1995`, the game's own; see
+[INSTRUCTOR.md](docs/INSTRUCTOR.md)) and the maneuver, and press start (T; again to start
+over). The aircraft goes back over the runway at the altitude the lesson wants, or, with
+"start at altitude" off, flies on from where it is and climbs there first. While it is
+flown the window shows the step and what to do in it, how far along the maneuver is, what
+to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
+the end, the score. The instructor speaks the lines too (the game's English recordings;
+"voice" turns it off, M all sound). The same goes over the picture as captions, so the window can be
+hidden. `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
+went. The lessons and their text come from the game's data; without `--data` there are two
+placeholders, straight and level (0) and a loop (6).
+
+The judgement is closest to the game's with `--engine fu1995 --params FILE`, but any flight
+engine will do; without the parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
+the game's hints.
 
 ## Tools
 

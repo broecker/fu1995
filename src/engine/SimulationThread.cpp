@@ -81,6 +81,16 @@ AircraftState SimulationThread::state() const {
   return sim_.state();
 }
 
+void SimulationThread::keepSteps(bool on) {
+  const std::lock_guard lock(mutex_);
+  sim_.keepSteps(on);
+}
+
+std::vector<FlownStep> SimulationThread::takeSteps() {
+  const std::lock_guard lock(mutex_);
+  return sim_.takeSteps();
+}
+
 void SimulationThread::setControls(const Controls &controls) {
   const std::lock_guard lock(mutex_);
   controls_ = clamped(controls);

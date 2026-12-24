@@ -53,3 +53,10 @@ add_test(NAME fuview_viewer_headless
          COMMAND fu_viewer --headless --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
 add_test(NAME fuview_flight_headless
          COMMAND fu_flight --headless --seconds 2 --out ${CMAKE_CURRENT_BINARY_DIR}/flight.png)
+add_test(NAME fuview_flight_lesson
+         COMMAND fu_flight --headless --lesson 0 --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
+set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10")
+# Without its parameters fu1995 can't fly: said so, not taken for a crash.
+add_test(NAME fuview_flight_no_parameters
+         COMMAND fu_flight --headless --engine fu1995 --params no-such-file --lesson 0)
+set_tests_properties(fuview_flight_no_parameters PROPERTIES PASS_REGULAR_EXPRESSION "can't fly without its parameters")

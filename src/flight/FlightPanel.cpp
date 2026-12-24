@@ -96,11 +96,11 @@ void FlightPanel::processEvent(const SDL_Event &e) {
 }
 
 bool FlightPanel::wantsMouse() const {
-  return visible && ImGui::GetIO().WantCaptureMouse;
+  return (visible || lessonVisible) && ImGui::GetIO().WantCaptureMouse;
 }
 
 bool FlightPanel::wantsKeyboard() const {
-  return visible && ImGui::GetIO().WantCaptureKeyboard;
+  return (visible || lessonVisible) && ImGui::GetIO().WantCaptureKeyboard;
 }
 
 void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
@@ -113,9 +113,10 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   ImGui::NewFrame();
 
   // Over the picture, panel or not.
-  const char *banner = f.now.crashed       ? "CRASHED  (R restarts)"
-                       : f.physics->paused ? "PAUSED  (P)"
-                                           : nullptr;
+  const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
+                       : f.now.crashed        ? "CRASHED  (R restarts)"
+                       : f.physics->paused    ? "PAUSED  (P)"
+                                              : nullptr;
   if (banner) {
     ImDrawList *draw = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
@@ -129,6 +130,18 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
                   f.now.crashed ? IM_COL32(255, 90, 70, 255)
                                 : IM_COL32(255, 255, 255, 255),
                   banner);
+    if (!f.engineError.empty()) {
+      const char *why = f.engineError.c_str();
+      const float wrap = display.x * 0.6f;
+      const ImVec2 box =
+          font->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, wrap, why);
+      const ImVec2 below((display.x - box.x) * 0.5f, at.y + size.y + 8);
+      draw->AddRectFilled(ImVec2(below.x - 6, below.y - 3),
+                          ImVec2(below.x + box.x + 6, below.y + box.y + 3),
+                          IM_COL32(0, 0, 0, 170));
+      draw->AddText(font, ImGui::GetFontSize(), below, IM_COL32_WHITE, why,
+                    nullptr, wrap);
+    }
   }
 
   if (visible) {
@@ -150,11 +163,14 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
             "R: restart   P: pause   M: sound   S: screenshot\n"
-            "F1: panel   Esc: quit");
+            "T: start the lesson, or start it over\n"
+            "F1: panel   F2: lesson   Esc: quit");
       }
     }
     ImGui::End();
   }
+  if (lessonVisible) lesson(f);
+  if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
   ImGui::Render();
 }
 
@@ -177,7 +193,239 @@ void FlightPanel::flight(Flight &f) {
                          ImGuiSliderFlags_Logarithmic))
     f.physics->timeScale = timeScale;
   sound(f);
-  if (!status_.empty()) ImGui::TextUnformatted(status_.c_str());
+  if (!status_.empty()) {
+    ImGui::PushTextWrapPos(420);
+    ImGui::TextUnformatted(status_.c_str());
+    ImGui::PopTextWrapPos();
+  }
+}
+
+void FlightPanel::startLesson(Flight &f) {
+  lessonError_.clear();
+  try {
+    f.startLesson();
+  } catch (const std::exception &e) {
+    lessonError_ = e.what();
+  }
+}
+
+namespace {
+
+ImVec4 lineColor(FlightLesson::Line::Kind kind) {
+  switch (kind) {
+  case FlightLesson::Line::Kind::Good:
+    return {0.5f, 0.95f, 0.5f, 1.f};
+  case FlightLesson::Line::Kind::Bad:
+    return {1.f, 0.45f, 0.35f, 1.f};
+  case FlightLesson::Line::Kind::Note:
+    return {1.f, 0.85f, 0.4f, 1.f};
+  case FlightLesson::Line::Kind::Say:
+    break;
+  }
+  return {1.f, 1.f, 1.f, 1.f};
+}
+
+constexpr ImVec4 kHintColor{1.f, 0.75f, 0.3f, 1.f};
+constexpr float kLessonWidth = 340.f;
+// An error this large fills a hint's bar (the checks cap most at 45).
+constexpr float kFullError = 45.f;
+
+} // namespace
+
+// The Lesson window: what to fly, who judges, and what they say.
+void FlightPanel::lesson(Flight &f) {
+  FlightLesson &l = f.lesson;
+  // In the right corner at its full width: it is narrower before a lesson.
+  const float full = kLessonWidth + 2 * ImGui::GetStyle().WindowPadding.x;
+  ImGui::SetNextWindowPos(
+      ImVec2(std::max(ImGui::GetIO().DisplaySize.x - full - 10, 10.f), 10),
+      ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowBgAlpha(0.7f);
+  if (!ImGui::Begin("Lesson  (F2 hides this)", nullptr,
+                    ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::End();
+    return;
+  }
+  if (l.lessons.empty()) {
+    ImGui::TextDisabled("no lessons: the game's %s is needed",
+                        LessonLibrary::kFile);
+    ImGui::End();
+    return;
+  }
+
+  // The choices, for the next start.
+  const auto &infos = l.analyzers.analyzers();
+  const auto judge =
+      std::find_if(infos.begin(), infos.end(),
+                   [&](const auto &i) { return i.id == l.analyzer; });
+  ImGui::SetNextItemWidth(kLessonWidth - 80);
+  if (ImGui::BeginCombo("grading",
+                        judge == infos.end() ? "" : judge->name.c_str())) {
+    for (const auto &info : infos) {
+      if (ImGui::Selectable(info.name.c_str(), info.id == l.analyzer))
+        l.analyzer = info.id;
+      ImGui::SetItemTooltip("%s", info.description.c_str());
+    }
+    ImGui::EndCombo();
+  }
+  const auto label = [](const FlightLesson::Choice &c) {
+    return std::to_string(c.number) + "  " + c.name;
+  };
+  l.selected =
+      std::clamp(l.selected, 0, static_cast<int>(l.lessons.size()) - 1);
+  ImGui::SetNextItemWidth(kLessonWidth - 80);
+  if (ImGui::BeginCombo("maneuver", label(l.lessons[l.selected]).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    for (int i = 0; i < static_cast<int>(l.lessons.size()); ++i) {
+      const auto &c = l.lessons[i];
+      if (ImGui::Selectable(label(c).c_str(), i == l.selected,
+                            c.flyable ? 0 : ImGuiSelectableFlags_Disabled))
+        l.selected = i;
+      if (!c.flyable &&
+          ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Only a demonstration, or unfinished in the game.");
+    }
+    ImGui::EndCombo();
+  }
+  if (ImGui::Button(l.active() ? "start over (T)" : "start (T)"))
+    startLesson(f);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!l.active());
+  if (ImGui::Button("stop")) l.stop();
+  ImGui::EndDisabled();
+  ImGui::Checkbox("start at altitude", &l.atAltitude);
+  ImGui::SetItemTooltip("Start back over the runway, at the altitude the "
+                        "lesson wants\n(%d m above the highest ground). Off: "
+                        "from where you are;\nthe lesson then has you climb "
+                        "there first.",
+                        l.lessons[l.selected].script->minAltitude);
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!f.instructor || !f.mixer);
+  ImGui::Checkbox("voice", &l.voice);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", !f.instructor ? "The game's AUDINSTR.RES is needed."
+                            : !f.mixer
+                                ? "No sound device."
+                                : "The instructor speaks the lines (M turns "
+                                  "off all sound).");
+  ImGui::SameLine();
+  ImGui::Checkbox("captions", &l.captions);
+  ImGui::SetItemTooltip("The instructor's latest words, what to do and the "
+                        "largest error, "
+                        "over the picture.");
+  if (!lessonError_.empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          lineColor(FlightLesson::Line::Kind::Bad));
+    ImGui::PushTextWrapPos(kLessonWidth);
+    ImGui::TextUnformatted(lessonError_.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+  }
+  if (!l.active()) {
+    ImGui::End();
+    return;
+  }
+
+  // Where the flight is in it.
+  const auto &p = l.follower().progress();
+  const int count = static_cast<int>(l.lesson().script->segments.size());
+  ImGui::SeparatorText(l.lesson().name.c_str());
+  if (l.following()) {
+    ImGui::Text("%s", l.phase().c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("step %d of %d", std::min(p.step + 1, count), count);
+    ImGui::TextUnformatted(l.task().c_str());
+    ImGui::ProgressBar(std::max(p.maneuver, 0.f), ImVec2(kLessonWidth, 0),
+                       p.maneuver < 0 ? "not begun yet" : nullptr);
+    for (const std::string &s : l.panel())
+      ImGui::TextColored(kHintColor, "%s", s.c_str());
+    // Always as many lines, so the window doesn't jump.
+    constexpr size_t kHints = 3;
+    for (size_t i = 0; i < kHints; ++i) {
+      if (i < p.hints.size()) {
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
+                              ImVec4(0.65f, 0.4f, 0.1f, 1.f));
+        ImGui::ProgressBar(std::min(p.hints[i].error / kFullError, 1.f),
+                           ImVec2(kLessonWidth, 0), p.hints[i].text.c_str());
+        ImGui::PopStyleColor();
+      } else if (i == 0) {
+        ImGui::ProgressBar(0.f, ImVec2(kLessonWidth, 0), "nothing to correct");
+      } else {
+        ImGui::Dummy(ImVec2(kLessonWidth, ImGui::GetFrameHeight()));
+      }
+    }
+  } else if (const auto g = l.follower().grade()) {
+    ImGui::TextColored(lineColor(FlightLesson::Line::Kind::Good),
+                       "score %.1f of 10", g->score / 10.);
+    ImGui::Text("the maneuver %.0f%%, the exit %.0f%%", g->maneuver, g->exit);
+    ImGui::SetItemTooltip("Three quarters of the score are the maneuver, one "
+                          "is the\nheading and altitude it ended on.");
+  } else {
+    ImGui::TextDisabled("over; T starts it again");
+  }
+
+  // What was said.
+  if (ImGui::BeginChild("##log", ImVec2(kLessonWidth, 150),
+                        ImGuiChildFlags_Borders)) {
+    for (const auto &line : l.log()) {
+      ImGui::TextDisabled("%5.1f", line.time);
+      ImGui::SameLine();
+      ImGui::PushStyleColor(ImGuiCol_Text, lineColor(line.kind));
+      ImGui::TextWrapped("%s", line.text.c_str());
+      ImGui::PopStyleColor();
+    }
+    if (l.log().size() != logShown_) ImGui::SetScrollHereY(1.f);
+    logShown_ = l.log().size();
+  }
+  ImGui::EndChild();
+  if (ImGui::TreeNode("steps")) {
+    for (const auto &s : l.steps())
+      ImGui::Text("%6.1f s  %2d  %-26s %5.1f", s.time, s.step,
+                  l.stepName(s.step).c_str(), s.penalty);
+    ImGui::TextDisabled("the last column: the step's penalty, once it is over");
+    ImGui::TreePop();
+  }
+  ImGui::End();
+}
+
+// Over the picture's lower part: the latest line for a few seconds, what to
+// do now and the largest error.
+void FlightPanel::lessonCaption(const Flight &f) {
+  constexpr double kShown = 6; // seconds of flight
+  const FlightLesson &l = f.lesson;
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float px = ImGui::GetFontSize() * 1.5f, wrap = display.x * 0.6f;
+  float y = display.y * 0.78f;
+  const auto text = [&](const std::string &s, ImVec4 color) {
+    if (s.empty()) return;
+    const ImVec2 size = font->CalcTextSizeA(px, FLT_MAX, wrap, s.c_str());
+    const ImVec2 at((display.x - size.x) * 0.5f, y);
+    draw->AddRectFilled(ImVec2(at.x - 8, at.y - 3),
+                        ImVec2(at.x + size.x + 8, at.y + size.y + 3),
+                        IM_COL32(0, 0, 0, 130), 4.f);
+    draw->AddText(font, px, at, ImGui::ColorConvertFloat4ToU32(color),
+                  s.c_str(), nullptr, wrap);
+    y += size.y + 10;
+  };
+  if (const auto g = l.follower().grade()) {
+    char score[48];
+    std::snprintf(score, sizeof score, "Score %.1f of 10", g->score / 10.);
+    text(score, lineColor(FlightLesson::Line::Kind::Good));
+    text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
+  } else if (!l.log().empty()) {
+    const auto &line = l.log().back();
+    // The result stays until the next try.
+    if (!l.following() || l.now() - line.time < kShown)
+      text(line.text, lineColor(line.kind));
+  }
+  if (!l.following()) return;
+  if (const std::string task = l.task(); !task.empty())
+    text(task, ImVec4(1.f, 1.f, 1.f, 1.f));
+  const auto &hints = l.follower().progress().hints;
+  if (!hints.empty()) text(hints.front().text, kHintColor);
 }
 
 void FlightPanel::sound(Flight &f) {
@@ -219,8 +467,11 @@ void FlightPanel::physics(Flight &f) {
       if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
           e.id != engine.id) {
         try {
-          f.physics->switchEngine(e.id); // in mid-air, from where it is
-          status_.clear();
+          status_ = f.engineProblem(e.id);
+          if (status_.empty()) {
+            f.physics->switchEngine(e.id); // in mid-air, from where it is
+            if (!f.engineError.empty()) f.restart(); // it never flew
+          }
         } catch (const std::exception &x) {
           status_ = x.what();
         }
@@ -419,7 +670,7 @@ void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
       std::snprintf(label, sizeof label, "unnamed x%d", cpuNow_.workerCount);
       ImGui::Text("  %-17s %5.2f", label, cpuNow_.workers);
       ImGui::SetItemTooltip("Threads nobody named: the renderer's pool and "
-                           "OpenMP's. Naming them is a gfx1993 change.");
+                            "OpenMP's. Naming them is a gfx1993 change.");
     }
   }
 }
