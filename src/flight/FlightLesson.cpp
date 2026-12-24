@@ -306,7 +306,7 @@ void FlightLesson::stop() {
 void FlightLesson::clear() {
   crashed_ = false;
   break_.clear();
-  hush_ = false;
+  hush_ = warned_ = false;
   noted_ = 0;
   clips_.clear();
   log_.clear();
@@ -374,6 +374,19 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
               " m above the highest ground.");
   }
   noteEvents();
+}
+
+void FlightLesson::watchGround(double aboveGround, float climb) {
+  constexpr double kClear = 100; // ours: high enough to warn again
+  if (!active() || crashed_ || demonstrating()) return;
+  if (aboveGround > kClear) warned_ = false;
+  if (warned_ || !fuinstructor::aboutToCrash(aboveGround, climb)) return;
+  warned_ = true;
+  add(Line::Kind::Say, now_, "Jeez, you kill us flying like that.");
+  // It can't wait for what is being said.
+  hush_ = true;
+  clips_.clear();
+  if (script_) clips_.push_back(InstructorScript::kWarningClip);
 }
 
 void FlightLesson::noteEvents() {

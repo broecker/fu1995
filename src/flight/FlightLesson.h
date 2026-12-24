@@ -85,6 +85,9 @@ public:
   // `voiceBusy`: the instructor is speaking.
   void feed(const std::vector<fuengine::FlownStep> &steps,
             bool voiceBusy = false);
+  // The height over the ground under the airplane and how fast it climbs, each
+  // frame: the instructor warns before a crash.
+  void watchGround(double aboveGround, float climb);
   // The clips (AUDINSTR.RES) of what was said since the last call.
   std::vector<uint16_t> takeClips();
 
@@ -140,7 +143,8 @@ private:
   fuinstructor::LessonBreak break_;
   unsigned tipsTaken_ = 0; // so far, to vary them
   bool hush_ = false;
-  int flying_ = 0; // the lesson started, an index into lessons
+  bool warned_ = false; // until it is out of danger
+  int flying_ = 0;      // the lesson started, an index into lessons
   bool crashed_ = false;
   double now_ = 0;
   size_t noted_ = 0; // the follower's events in the log so far

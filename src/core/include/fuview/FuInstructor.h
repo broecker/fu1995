@@ -74,6 +74,9 @@ public:
   static constexpr uint16_t kFailedClip = 0x2356;
   // A scream: the airplane crashed in a lesson (0x4fb68).
   static constexpr uint16_t kCrashClip = 0x2357;
+  // "Jeez, you kill us flying like that." (by ear): a warning. The game
+  // never plays it, though it checks for the danger (0x4f9bc).
+  static constexpr uint16_t kWarningClip = 0x2358;
 
   // The debrief line about a lesson's score item (LessonGrade::debrief):
   // 0x258, from the lesson's first (0x139734) plus the item; the heading and

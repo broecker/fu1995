@@ -226,8 +226,9 @@ InstructorClip InstructorScript::clip(uint16_t id) const {
   case InstructorScript::kCrashClip:
     c.note = "a scream: the airplane crashed";
     break;
-  case 0x2358:
-    c.note = "by ear \"Jeez, you kill us flying like that.\"; seems unused";
+  case InstructorScript::kWarningClip:
+    c.note = "by ear \"Jeez, you kill us flying like that.\": a warning the "
+             "game never plays";
     break;
   default:
     // The ending clips of lessons without text (level game, the landing

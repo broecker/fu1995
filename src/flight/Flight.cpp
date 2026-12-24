@@ -566,6 +566,10 @@ void Flight::update(float dt) {
     controls = instructors(now);
   }
   lesson.feed(flown, instructorVoice.busy());
+  if (!now.crashed)
+    lesson.watchGround(now.position.z -
+                           world->ground(now.position.x, now.position.y),
+                       now.velocity.z);
   if (!physics->paused) {
     const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
     loadMin = std::min(loadMin, g);

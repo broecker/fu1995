@@ -4,6 +4,10 @@
 
 namespace fuinstructor {
 
+bool aboutToCrash(double aboveGround, float climb) {
+  return aboveGround < 50 && climb < -5;
+}
+
 bool LessonBreak::tooLow(double altitude, float highestGround) {
   return std::floor(altitude) < std::floor(highestGround) + kLow;
 }

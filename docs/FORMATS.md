@@ -717,9 +717,13 @@ address + 0x728A4.
     if the flag at `0x1aa146` is set, probably that a lesson is on. It cuts off what the
     instructor was saying and sets the manager's mode 24, which waits. Once the wreck is
     cleared (`0x2f61f`), mode 1 starts the lesson over.
-  - `0x2358`: about "Jeez, you kill us flying like that." No code that plays it was
-    found: the number is neither a constant in the code nor in a table, unlike the other
-    two. Probably a line for after the crash that was left out.
+  - `0x2358`: "Jeez, you kill us flying like that." No code that plays it was found: the
+    number is neither a constant in the code nor in a table, unlike the other two. It was
+    probably a warning before a crash. The manager still looks for one every frame
+    (`0x4f9bc`, called at `0x4db1d`) and drops the answer: 2 if the airplane is under 50 m
+    above the ground below it and sinks faster than 5 m/s; else 1 if it is under 20 m above
+    the area's highest ground and sinks faster than 1 m/s; else 0. No load is checked.
+    `fu_flight` says it when the answer would be 2.
 - **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
   (`0x258`) and the coaching (`0x25c`).
 

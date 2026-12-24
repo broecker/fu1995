@@ -13,6 +13,11 @@
 
 namespace fuinstructor {
 
+// Close to the ground under the airplane and sinking fast: under 50 m and
+// faster than 5 m/s (0x4f9bc; the game checks it every frame of a lesson, but
+// does nothing with the answer).
+bool aboutToCrash(double aboveGround, float climb);
+
 class LessonBreak {
 public:
   enum class Phase {
