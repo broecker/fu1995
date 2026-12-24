@@ -169,6 +169,11 @@ struct Flight {
   // Starts the selected lesson (again): from the start of the flight, at the
   // lesson's altitude, or from here (FlightLesson::atAltitude). Throws.
   void startLesson();
+  // Why this flight engine can't fly the aircraft (fu1995 without its
+  // parameters file: it would hand back a wreck at once); empty if it can.
+  std::string engineProblem(const std::string &id) const;
+  // Of the engine flying now, as of the flight's start.
+  std::string engineError;
   // One frame, dt real seconds after the last: the controls, the physics,
   // and the aircraft and camera placed for it.
   void update(float dt);

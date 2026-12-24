@@ -339,16 +339,9 @@ void Flight::load() {
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   physics->start(args.engine, start); // throws for an unknown engine
-  if (args.engine == fuengine::Fu1995Engine::kId) {
-    // Say why the game's model will not fly, if it will not.
-    std::string error;
-    auto params =
-        std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
-    if (!fuengine::Fu1995Engine::loadParameters(
-            fuengine::Fu1995Engine::parametersFile(), aircraft, *params,
-            &error))
-      std::fprintf(stderr, "fu_flight: fu1995: %s\n", error.c_str());
-  }
+  engineError = engineProblem(args.engine);
+  if (!engineError.empty())
+    std::fprintf(stderr, "fu_flight: %s\n", engineError.c_str());
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
@@ -386,10 +379,26 @@ void Flight::restart() {
   lesson.restart();
 }
 
+std::string Flight::engineProblem(const std::string &id) const {
+  if (id != fuengine::Fu1995Engine::kId) return "";
+  std::string error;
+  auto params =
+      std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
+  if (fuengine::Fu1995Engine::loadParameters(
+          fuengine::Fu1995Engine::parametersFile(), aircraft, *params, &error))
+    return "";
+  return "the fu1995 engine can't fly without its parameters (--params): " +
+         error;
+}
+
 void Flight::startLesson() {
+  engineError = engineProblem(physics->engine().id);
+  if (!engineError.empty()) throw std::runtime_error(engineError);
   lesson.start(aircraft, highestGround);
   if (lesson.atAltitude)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+  else if (now.crashed)
+    startOver(0.f); // not from the wreck
   else
     physics->takeSteps(); // flown before it
 }
@@ -401,6 +410,7 @@ void Flight::startOver(float above) {
   if (above > 0)
     from.position.z =
         std::max(from.position.z, double(highestGround + above + kMargin));
+  engineError = engineProblem(physics->engine().id);
   physics->start(physics->engine().id, from);
   input.releaseAll();
   using fuengine::ControlAxis;

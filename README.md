@@ -287,8 +287,8 @@ hidden. `--lesson N` starts with lesson N (0–34), also `--headless`, which pri
 went. The lessons and their text come from the game's data; without `--data` there are two
 placeholders, straight and level (0) and a loop (6).
 
-The judgement is closest to the game's with `--engine fu1995`, but any flight engine will
-do. The corrections are fu1995's own wording of the errors the game's checks measure, not
+The judgement is closest to the game's with `--engine fu1995 --params FILE`, but any flight
+engine will do; without the parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
 the game's hints.
 
 ## Tools

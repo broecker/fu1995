@@ -113,9 +113,10 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   ImGui::NewFrame();
 
   // Over the picture, panel or not.
-  const char *banner = f.now.crashed       ? "CRASHED  (R restarts)"
-                       : f.physics->paused ? "PAUSED  (P)"
-                                           : nullptr;
+  const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
+                       : f.now.crashed        ? "CRASHED  (R restarts)"
+                       : f.physics->paused    ? "PAUSED  (P)"
+                                              : nullptr;
   if (banner) {
     ImDrawList *draw = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
@@ -129,6 +130,18 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
                   f.now.crashed ? IM_COL32(255, 90, 70, 255)
                                 : IM_COL32(255, 255, 255, 255),
                   banner);
+    if (!f.engineError.empty()) {
+      const char *why = f.engineError.c_str();
+      const float wrap = display.x * 0.6f;
+      const ImVec2 box =
+          font->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, wrap, why);
+      const ImVec2 below((display.x - box.x) * 0.5f, at.y + size.y + 8);
+      draw->AddRectFilled(ImVec2(below.x - 6, below.y - 3),
+                          ImVec2(below.x + box.x + 6, below.y + box.y + 3),
+                          IM_COL32(0, 0, 0, 170));
+      draw->AddText(font, ImGui::GetFontSize(), below, IM_COL32_WHITE, why,
+                    nullptr, wrap);
+    }
   }
 
   if (visible) {
@@ -180,7 +193,11 @@ void FlightPanel::flight(Flight &f) {
                          ImGuiSliderFlags_Logarithmic))
     f.physics->timeScale = timeScale;
   sound(f);
-  if (!status_.empty()) ImGui::TextUnformatted(status_.c_str());
+  if (!status_.empty()) {
+    ImGui::PushTextWrapPos(420);
+    ImGui::TextUnformatted(status_.c_str());
+    ImGui::PopTextWrapPos();
+  }
 }
 
 void FlightPanel::startLesson(Flight &f) {
@@ -287,9 +304,14 @@ void FlightPanel::lesson(Flight &f) {
   ImGui::SetItemTooltip("The instructor's latest words, what to do and the "
                         "largest error, "
                         "over the picture.");
-  if (!lessonError_.empty())
-    ImGui::TextColored(lineColor(FlightLesson::Line::Kind::Bad), "%s",
-                       lessonError_.c_str());
+  if (!lessonError_.empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          lineColor(FlightLesson::Line::Kind::Bad));
+    ImGui::PushTextWrapPos(kLessonWidth);
+    ImGui::TextUnformatted(lessonError_.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+  }
   if (!l.active()) {
     ImGui::End();
     return;
@@ -435,8 +457,11 @@ void FlightPanel::physics(Flight &f) {
       if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
           e.id != engine.id) {
         try {
-          f.physics->switchEngine(e.id); // in mid-air, from where it is
-          status_.clear();
+          status_ = f.engineProblem(e.id);
+          if (status_.empty()) {
+            f.physics->switchEngine(e.id); // in mid-air, from where it is
+            if (!f.engineError.empty()) f.restart(); // it never flew
+          }
         } catch (const std::exception &x) {
           status_ = x.what();
         }
