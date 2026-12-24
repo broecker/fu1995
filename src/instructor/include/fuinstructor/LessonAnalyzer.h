@@ -166,6 +166,10 @@ public:
   virtual void update(const fuengine::AircraftState &state,
                       const fuengine::Controls &controls) = 0;
 
+  // Whether the instructor is speaking, for the updates from now on: the
+  // game's doesn't make a remark then. A reset makes it false.
+  virtual void setVoiceBusy(bool /*busy*/) {}
+
   // What happened in the last update (empty after a reset).
   virtual const std::vector<LessonEvent> &events() const = 0;
   virtual const LessonProgress &progress() const = 0;

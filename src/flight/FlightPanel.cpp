@@ -300,6 +300,16 @@ void FlightPanel::lesson(Flight &f) {
                         "there first.",
                         l.lessons[l.selected].script->minAltitude);
   ImGui::SameLine();
+  ImGui::BeginDisabled(!f.instructor || !f.mixer);
+  ImGui::Checkbox("voice", &l.voice);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", !f.instructor ? "The game's AUDINSTR.RES is needed."
+                            : !f.mixer
+                                ? "No sound device."
+                                : "The instructor speaks the lines (M turns "
+                                  "off all sound).");
+  ImGui::SameLine();
   ImGui::Checkbox("captions", &l.captions);
   ImGui::SetItemTooltip("The instructor's latest words, what to do and the "
                         "largest error, "

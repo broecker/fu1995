@@ -67,8 +67,12 @@ instructor while the demo replays, and for the student when the student flies.
   each hint says and checks that the error shrinks.
 
 `fu_flight`'s Lesson window (`src/flight/FlightLesson`) flies a lesson as the student with
-the analyzer picked there. The game's demonstration before it, the instructor's voice and
-what the game does after an abort are not there yet: an abort ends the try. The student's
+the analyzer picked there. `InstructorVoice` speaks the lines, one after another; at most
+two wait, then the oldest is dropped (ours: how the game handles a line said over another
+isn't decoded). While it speaks the analyzer makes no remarks, as in the game
+(`setVoiceBusy()`). The comments of the debrief are text only: their clips aren't decoded.
+The game's demonstration before the lesson and what it does after an abort are not there
+yet: an abort ends the try. The student's
 lines are always the first of the two runs, since there is no logbook of scores.
 
 The viewer follows a demo with the analyzer picked in its lesson panel; the game's

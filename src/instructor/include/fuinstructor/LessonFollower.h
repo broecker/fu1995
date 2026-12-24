@@ -38,6 +38,11 @@ public:
   void add(const fuengine::AircraftState &state,
            const fuengine::Controls &controls);
 
+  // LessonAnalyzer::setVoiceBusy(), for the states added next.
+  void setVoiceBusy(bool busy) {
+    if (analyzer_) analyzer_->setVoiceBusy(busy);
+  }
+
   // Everything but the panel's changes, in time order, from the lesson's
   // start.
   const std::vector<LessonEvent> &events() const { return events_; }

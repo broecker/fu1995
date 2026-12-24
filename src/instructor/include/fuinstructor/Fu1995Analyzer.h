@@ -57,6 +57,7 @@ public:
   void reset(const LessonSetup &setup) override;
   void update(const fuengine::AircraftState &state,
               const fuengine::Controls &controls) override;
+  void setVoiceBusy(bool busy) override { voiceBusy_ = busy; }
   const std::vector<LessonEvent> &events() const override { return events_; }
   const LessonProgress &progress() const override { return progress_; }
   // At the debrief, for a student.
@@ -92,6 +93,7 @@ private:
   LessonProgress progress_;
   // The scored part: from the first "begin" step to the first debrief.
   int begin_ = -1, debrief_ = -1;
+  bool voiceBusy_ = false;
 };
 
 } // namespace fuinstructor

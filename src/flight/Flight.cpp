@@ -300,6 +300,14 @@ void Flight::load() {
     } catch (const std::exception &e) {
       std::fprintf(stderr, "no sounds: %s\n", e.what());
     }
+    try {
+      if (const auto path =
+              files.find(kInstructorLanguages[0].folder, kInstructorFile))
+        instructor = std::make_unique<SoundLibrary>(
+            ResFile::fromBytes(files.read(*path), *path));
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no instructor's voice: %s\n", e.what());
+    }
   }
   exteriorRest = exterior.positions;
   cockpitRest = cockpit.positions;
@@ -401,6 +409,7 @@ void Flight::startLesson() {
     startOver(0.f); // not from the wreck
   else
     physics->takeSteps(); // flown before it
+  if (mixer) instructorVoice.clear(*mixer);
 }
 
 void Flight::startOver(float above) {
@@ -410,6 +419,7 @@ void Flight::startOver(float above) {
   if (above > 0)
     from.position.z =
         std::max(from.position.z, double(highestGround + above + kMargin));
+  if (mixer) instructorVoice.clear(*mixer); // of the try before
   engineError = engineProblem(physics->engine().id);
   physics->start(physics->engine().id, from);
   input.releaseAll();
@@ -431,7 +441,7 @@ void Flight::update(float dt) {
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();
-  lesson.feed(physics->takeSteps());
+  lesson.feed(physics->takeSteps(), instructorVoice.busy());
   if (!physics->paused) {
     const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
     loadMin = std::min(loadMin, g);
@@ -440,6 +450,21 @@ void Flight::update(float dt) {
   updateSmoke(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
+  updateVoice();
+}
+
+void Flight::updateVoice() {
+  const std::vector<uint16_t> said = lesson.takeClips();
+  if (!mixer) return;
+  if (!instructor || !sound || !lesson.voice || !lesson.active() ||
+      lesson.crashed()) {
+    instructorVoice.clear(*mixer);
+    return;
+  }
+  for (uint16_t clip : said) instructorVoice.say(clip);
+  instructorVoice.update(
+      *mixer, [this](uint16_t id) { return instructor->sound(id); },
+      physics->paused);
 }
 
 void Flight::updateSound() {

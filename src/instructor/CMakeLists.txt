@@ -6,6 +6,7 @@
 add_library(fuview_instructor STATIC
     LessonAnalyzer.cpp
     LessonFollower.cpp
+    InstructorVoice.cpp
     AnalyzerRegistry.cpp
     Fu1995Analyzer.cpp
     Fu1995Checks.cpp

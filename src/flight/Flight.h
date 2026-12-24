@@ -17,6 +17,7 @@
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuinstructor/InstructorVoice.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
 #include "fuview/FuModel.h"
@@ -156,6 +157,10 @@ struct Flight {
   bool sound = true;
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
+  // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
+  // without the file.
+  std::unique_ptr<SoundLibrary> instructor;
+  fuinstructor::InstructorVoice instructorVoice;
 
   // Smoke particle system.
   bool emitSmoke = false;
@@ -182,6 +187,7 @@ struct Flight {
   // Drives the engine and wind voices from the current state (update() does
   // it); silent while paused, switched off or without a mixer.
   void updateSound();
+  void updateVoice();
   void stopSound();
 
   void updateSmoke(float dt);

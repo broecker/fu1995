@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <utility>
 
 #include "fuview/FuSound.h"
 
@@ -235,13 +236,20 @@ void FlightLesson::stop() {
 void FlightLesson::clear() {
   crashed_ = false;
   noted_ = 0;
+  clips_.clear();
   log_.clear();
   steps_.clear();
 }
 
-void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown) {
+std::vector<uint16_t> FlightLesson::takeClips() {
+  return std::exchange(clips_, {});
+}
+
+void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
+                        bool voiceBusy) {
   if (!flown.empty()) now_ = flown.back().state.time;
   if (!following()) return;
+  follower_.setVoiceBusy(voiceBusy);
   for (const fuengine::FlownStep &s : flown) {
     if (s.state.crashed) {
       crashed_ = true;
@@ -268,15 +276,21 @@ void FlightLesson::note(const LessonEvent &e) {
   case Kind::Say: {
     std::string line = e.text;
     if (line.empty() && script_)
-      if (const auto s = script_->say(lesson().number, e.line, e.run))
+      if (const auto s = script_->say(lesson().number, e.line, e.run)) {
         line = text(s->text);
+        clips_.push_back(s->clip);
+      }
     add(Line::Kind::Say, e.time, line);
     break;
   }
   case Kind::Remark: {
     std::string line = e.text;
-    if (line.empty() && script_)
-      line = text(script_->clip(static_cast<uint16_t>(e.item)).text);
+    if (line.empty() && script_) {
+      // The game takes one of three at random; in turn does as well.
+      const auto clip = static_cast<uint16_t>(e.item + remarks_++ % 3);
+      line = text(script_->clip(clip).text);
+      clips_.push_back(clip);
+    }
     if (line.empty()) line = remarkText(e.item);
     add(Line::Kind::Say, e.time, line);
     break;
@@ -303,6 +317,10 @@ void FlightLesson::note(const LessonEvent &e) {
     std::snprintf(score, sizeof score, "Score %.1f of 10.", g->score / 10.);
     add(g->score >= 60 ? Line::Kind::Good : Line::Kind::Note, e.time, score);
     add(Line::Kind::Say, e.time, debrief());
+    // Its clip, if FLIGHT.EXE's tables tell (docs/FORMATS.md: not decoded).
+    if (script_)
+      if (const auto l = script_->debrief(lesson().number, g->debrief))
+        if (const auto clip = script_->clipOf(*l)) clips_.push_back(*clip);
     break;
   }
   case Kind::Panel:

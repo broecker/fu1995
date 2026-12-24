@@ -58,6 +58,7 @@ public:
   int selected = 0; // an index into lessons
   // Start in the air at the lesson's altitude instead of climbing there.
   bool atAltitude = true;
+  bool voice = true;    // say the instructor's lines, not only show them
   bool captions = true; // the latest words, over the picture too
 
   // Starts the selected lesson with the next state fed. Throws if it can't.
@@ -65,7 +66,11 @@ public:
   // The lesson being flown from its first step again, if there is one.
   void restart();
   void stop();
-  void feed(const std::vector<fuengine::FlownStep> &steps);
+  // `voiceBusy`: the instructor is speaking.
+  void feed(const std::vector<fuengine::FlownStep> &steps,
+            bool voiceBusy = false);
+  // The clips (AUDINSTR.RES) of what was said since the last call.
+  std::vector<uint16_t> takeClips();
 
   // A lesson was started and not stopped; it may be over.
   bool active() const { return follower_.active(); }
@@ -101,6 +106,8 @@ private:
   bool crashed_ = false;
   double now_ = 0;
   size_t noted_ = 0; // the follower's events in the log so far
+  std::vector<uint16_t> clips_;
+  unsigned remarks_ = 0; // made so far, to vary them
   std::vector<Line> log_;
   std::vector<Step> steps_;
 };

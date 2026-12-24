@@ -214,7 +214,7 @@ int runWindow(Flight &f) {
 
   // Sound, if there is a device and the game's sounds; it flies without.
   SDL_AudioDeviceID audio = 0;
-  if (f.sounds && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+  if ((f.sounds || f.instructor) && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
     SDL_AudioSpec want{}, have{};
     want.freq = 44100;
     want.format = AUDIO_F32SYS;
@@ -233,7 +233,7 @@ int runWindow(Flight &f) {
       SDL_PauseAudioDevice(audio, 0);
     }
   }
-  if (f.sounds && !audio)
+  if ((f.sounds || f.instructor) && !audio)
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
 
   FlightPanel panel(window, sdl);

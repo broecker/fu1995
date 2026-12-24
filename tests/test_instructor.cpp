@@ -15,6 +15,7 @@
 #include "fuinstructor/AnalyzerRegistry.h"
 #include "fuinstructor/Fu1995Analyzer.h"
 #include "fuinstructor/Fu1995Checks.h"
+#include "fuinstructor/InstructorVoice.h"
 #include "fuinstructor/LessonFollower.h"
 
 namespace fuinstructor {
@@ -1124,6 +1125,76 @@ void testHints() {
   CHECK(a.progress().status == Status::Ended && a.progress().hints.empty());
 }
 
+void testVoice() {
+  fuview::Mixer mixer(1000);
+  std::vector<uint16_t> played;
+  const InstructorVoice::Clips clips = [&](uint16_t id) {
+    if (id == 9) throw std::runtime_error("no such clip");
+    played.push_back(id);
+    auto s = std::make_shared<fuview::Sound>();
+    s->rate = 1000;
+    s->samples.assign(100, 1000);
+    return s;
+  };
+  std::vector<float> out(2 * 60);
+  InstructorVoice voice;
+  const auto frame = [&](bool paused = false) { // 60 ms
+    voice.update(mixer, clips, paused);
+    mixer.mix(out.data(), 60);
+  };
+  using Played = std::vector<uint16_t>;
+  CHECK(!voice.busy());
+  voice.say(1);
+  voice.say(2);
+  CHECK(voice.busy());
+  frame();
+  CHECK(played == Played{1} && mixer.voiceCount() == 1);
+  // Paused, it stays in mid-word, silent after the ramp.
+  for (int i = 0; i < 5; ++i) frame(true);
+  CHECK(out.back() == 0 && voice.busy() && played == Played{1});
+  for (int i = 0; i < 6; ++i) frame();
+  CHECK((played == Played{1, 2}) && !voice.busy());
+
+  // A clip that isn't there is skipped, and too many waiting drop the
+  // oldest.
+  played.clear();
+  voice.say(9);
+  voice.say(3);
+  frame();
+  CHECK(played == Played{3});
+  for (uint16_t id : {4, 5, 6}) voice.say(id);
+  for (int i = 0; i < 12; ++i) frame();
+  CHECK((played == Played{3, 5, 6}) && !voice.busy());
+
+  voice.say(7);
+  frame();
+  voice.say(8);
+  voice.clear(mixer);
+  frame();
+  CHECK(!voice.busy() && mixer.voiceCount() == 0 && played.back() == 7);
+}
+
+// While the instructor speaks there are no remarks.
+void testVoiceBusy() {
+  for (const bool busy : {false, true}) {
+    auto ls = std::make_shared<LessonScript>();
+    ls->segments = {segment(4)};
+    ls->minAltitude = 500;
+    LessonSetup setup;
+    setup.script = ls;
+    LessonFollower f;
+    f.start(std::make_unique<Fu1995Analyzer>(), setup);
+    f.setVoiceBusy(busy);
+    fuengine::AircraftState s; // level, too low, for 5 s
+    s.position.z = 50;
+    s.velocity = {0, 60, 0};
+    for (; s.time < 5; s.time += 0.05) f.add(s, {});
+    int remarks = 0;
+    for (const auto &e : f.events()) remarks += e.kind == Kind::Remark;
+    CHECK(remarks == (busy ? 0 : 1));
+  }
+}
+
 void testPanelLines() {
   // As the loop lesson's dump shows them (docs/FORMATS.md).
   CHECK(panelLine(kPhase, 12) == (fuview::TextLine{0x226, 0x0e}));
@@ -1150,6 +1221,8 @@ int main() {
   testFollower();
   testHints();
   testPanelLines();
+  testVoice();
+  testVoiceBusy();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

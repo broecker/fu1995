@@ -81,6 +81,7 @@ void Fu1995Analyzer::reset(const LessonSetup &setup) {
   progress_ = {};
   grade_.reset();
   begin_ = debrief_ = -1;
+  voiceBusy_ = false;
   const auto &steps = setup_.script->segments;
   for (int i = 0; i < int(steps.size()); ++i) {
     if (begin_ < 0 && steps[i].type == uint8_t(SegmentType::Begin)) begin_ = i;
@@ -214,7 +215,8 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   st_.rollRate = raw(state.angularVelocity.y);
   st_.airspeed = checks::airspeedMph(raw(state.airspeed));
   st_.elevator = raw(state.elevator);
-  st_.voiceBusy = ctx_.demo; // the recorder playing
+  // The instructor speaking, or the recorder playing.
+  st_.voiceBusy = voiceBusy_ || ctx_.demo;
   st_.remark = 0;
   const int from = st_.step;
   const checks::Frame frame =

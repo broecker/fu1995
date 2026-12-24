@@ -282,7 +282,8 @@ over). The aircraft goes back over the runway at the altitude the lesson wants, 
 "start at altitude" off, flies on from where it is and climbs there first. While it is
 flown the window shows the step and what to do in it, how far along the maneuver is, what
 to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
-the end, the score. The same goes over the picture as captions, so the window can be
+the end, the score. The instructor speaks the lines too (the game's English recordings;
+"voice" turns it off, M all sound). The same goes over the picture as captions, so the window can be
 hidden. `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
 went. The lessons and their text come from the game's data; without `--data` there are two
 placeholders, straight and level (0) and a loop (6).
