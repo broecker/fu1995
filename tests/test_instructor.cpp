@@ -16,6 +16,7 @@
 #include "fuinstructor/Fu1995Analyzer.h"
 #include "fuinstructor/Fu1995Checks.h"
 #include "fuinstructor/InstructorVoice.h"
+#include "fuinstructor/LessonBreak.h"
 #include "fuinstructor/LessonFollower.h"
 
 namespace fuinstructor {
@@ -1202,6 +1203,34 @@ void testPanelLines() {
   CHECK(!panelLine(kPhase, 38) && !panelLine(kPhase, -1) && !panelLine(1, 4));
 }
 
+// Between two tries: 2 s, a tip, a second of silence, again.
+void testBreak() {
+  using Next = LessonBreak::Next;
+  using Phase = LessonBreak::Phase;
+  LessonBreak b;
+  CHECK(!b.on() && b.update(0, 900, 300, false) == Next::Wait);
+  b.fail(10);
+  CHECK(b.phase() == Phase::Failed);
+  CHECK(b.update(11.9, 900, 300, false) == Next::Wait);
+  CHECK(b.update(12, 900, 300, false) == Next::Tip && b.phase() == Phase::Tip);
+  CHECK(b.update(12.1, 900, 300, true) == Next::Wait);
+  CHECK(b.update(15, 900, 300, true) == Next::Wait); // as long as it takes
+  CHECK(b.update(15.5, 900, 300, false) == Next::Wait);
+  CHECK(b.update(16.4, 900, 300, false) == Next::Wait);
+  CHECK(b.update(16.5, 900, 300, false) == Next::Again && !b.on());
+
+  // Too low: whole metres over the highest ground, 100 and then 110.
+  CHECK(LessonBreak::tooLow(399.9, 300.7f));
+  CHECK(!LessonBreak::tooLow(400.1, 300.7f));
+  b.sink();
+  CHECK(b.update(20, 409.9, 300, false) == Next::Wait && b.on());
+  CHECK(b.update(21, 410, 300, false) == Next::Again && !b.on());
+  // Sinking too low after a failed maneuver, too.
+  b.fail(30);
+  CHECK(b.update(33, 350, 300, false) == Next::Wait);
+  CHECK(b.phase() == Phase::Low);
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -1223,6 +1252,7 @@ int main() {
   testPanelLines();
   testVoice();
   testVoiceBusy();
+  testBreak();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

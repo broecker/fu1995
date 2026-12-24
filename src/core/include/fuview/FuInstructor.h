@@ -63,6 +63,15 @@ public:
   };
   std::optional<Spoken> say(int lesson, int line, int run) const;
 
+  // The lesson's tips: the instructor says one before a try, for the run of
+  // lines the student gets (0x1822c). As many as there are, 0..5; the game
+  // picks one of max(4, that) at random and is silent if there are fewer.
+  int tips(int lesson, int run) const;
+  std::optional<Spoken> tip(int lesson, int n, int run) const;
+
+  // Said when a maneuver fails (0x4d8dc). Its words aren't known.
+  static constexpr uint16_t kFailedClip = 0x2356;
+
   // The debrief line about a lesson's score item (LessonGrade::debrief):
   // 0x258, from the lesson's first (0x139734) plus the item; the heading and
   // altitude ones are #0 and #1.
@@ -77,6 +86,8 @@ private:
     uint16_t clip = 0; // 0: none
   };
   std::array<std::array<Run, 35>, kSayRuns> sayRuns_{};
+  std::array<std::array<Run, 35>, kSayRuns> tipRuns_{};
+  std::array<std::array<uint8_t, 35>, kSayRuns> tipCounts_{};
   std::array<uint16_t, 35> debriefs_{}; // 0: none
   void add(uint16_t clip, TextLine line, bool byEar = false);
 };

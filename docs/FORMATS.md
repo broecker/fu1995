@@ -1023,11 +1023,32 @@ the game frame by frame, through every lesson that uses these steps).
   - Its end (6, `0x60180`) sets the score to 100, whatever it took.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
-- After an abort the manager may restart the lesson or retry the maneuver from its
-  first step, clearing the record from there (not decoded yet).
+- After an abort the lesson starts over at its first step ("Between two tries", below).
 - With the nose within about a degree of vertical, the bank's atan2 hands its arcsine an
   argument beyond its tables (below −1 or past 2.25), and the game reads the code that
   follows the tables. Those frames can't be reproduced without the game's code.
+
+**Between two tries.** The airplane is never moved, and the lesson never stops: once a try
+is over the manager (`0x4da98`; its modes are explained under "The demonstration") goes
+through a few modes and starts the script again from step 0, wherever the airplane is.
+- **Failed.** A check aborts through `0x54dc0`, which sets step `0x40`, keeps the reason
+  and calls the manager's method + 0x14 (`0x4d8dc`): the speech is cut off, clip `0x2356`
+  is played (its words aren't known) and mode 7 begins. Mode 7 (`0x4dd3c`) shows line 0 of
+  `0x22b` for 2 s, then sets the errors to 999 and the score to 0.
+- **Finished.** Mode 6, then 5 (`0x4ef0c`): the debrief's comment for 2 s; then 2, and 17
+  (`0x183f8`: "go on to the next lesson", clip `0x2353`) if the scores are good enough.
+- **Both** go on to 16 (`0x4eb60`): with three or more graded tries since the last time
+  and the last score under 60, the instructor offers the demo again (clip `0x2352`), or
+  not, partly at random. Failed tries don't count as graded.
+- **21** (`0x1822c`): a tip, one of the run tables `0x13830c`/`0x138884` … (above). How many
+  there are is a byte at `0x1380fc` + 3 · lesson + run (0–5). With fewer than 4 it is
+  silent at times: when `rand() % 4` is not below their number. It waits for the speech and
+  1 s more (`0x18878`).
+- **1** (`0x17b0c`) resets the script and the penalties, and **3** flies.
+- **Too low.** In every mode but the demo's (10–15) and 24, and in every lesson but 3,
+  sinking under 100 m above the area's highest ground (whole metres) goes to mode 25
+  (`0x4e34f`). It shows item 0x11 in slot 0 until the airplane is 110 m above it; then
+  mode 1, so the lesson starts over.
 
 **The demonstration.** The manager runs a state machine on its mode (`+0x1b3f`, 27
 states, `jmp [0x4da2c + mode · 4]` at `0x4e3b5`; set by `0x4f728`). Mode 3 is the

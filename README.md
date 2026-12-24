@@ -293,6 +293,10 @@ for it, and then it is your turn. T takes over at once, "watch the demo" shows i
 where it was flown; over any other it starts over the runway, high enough to stay clear. The
 landing (3) can only be shown over Sedona. Lessons 3 and 34 are only demonstrations.
 
+After a failed maneuver the lesson starts again from its first step after a moment, with a
+tip from the instructor, wherever you are; so it does once you have climbed back when you
+got lower than 100 m above the area's highest ground. "try again" turns that off.
+
 `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
 went. The lessons and their text come from the game's data; without `--data` there are two
 placeholders, straight and level (0) and a loop (6).

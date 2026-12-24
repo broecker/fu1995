@@ -71,7 +71,12 @@ the analyzer picked there. `InstructorVoice` speaks the lines, one after another
 two wait, then the oldest is dropped (ours: how the game handles a line said over another
 isn't decoded). While it speaks the analyzer makes no remarks, as in the game
 (`setVoiceBusy()`). The comments of the debrief are text only: their clips aren't decoded.
-What the game does after an abort is not there yet: an abort ends the try. The student's
+
+After a failed maneuver the lesson starts again by itself, as in the game
+([FORMATS.md](FORMATS.md), "Between two tries"): `LessonBreak` keeps the 2 s, the tip and
+the climb back when the airplane was too low. The game goes on like this after a finished
+maneuver too; here that stays on the score until T. It doesn't offer the demo again after
+bad scores. The student's
 lines are always the first of the two runs, since there is no logbook of scores.
 
 The first time in a lesson the instructor demonstrates it, as the game's modes 11 to 13 do

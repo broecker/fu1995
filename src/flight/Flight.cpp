@@ -608,6 +608,7 @@ void Flight::updateVoice() {
     instructorVoice.clear(*mixer);
     return;
   }
+  if (lesson.takeHush()) instructorVoice.clear(*mixer);
   for (uint16_t clip : said) instructorVoice.say(clip);
   instructorVoice.update(
       *mixer, [this](uint16_t id) { return instructor->sound(id); },

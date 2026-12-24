@@ -345,6 +345,11 @@ void FlightPanel::lesson(Flight &f) {
   ImGui::SetItemTooltip("The instructor's latest words, what to do and the "
                         "largest error, "
                         "over the picture.");
+  ImGui::SameLine();
+  ImGui::Checkbox("try again", &l.retry);
+  ImGui::SetItemTooltip("After a failed maneuver, or too close to the ground, "
+                        "the lesson\nstarts again by itself from where you "
+                        "are, as in the game.");
   if (!lessonError_.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text,
                           lineColor(FlightLesson::Line::Kind::Bad));
@@ -389,6 +394,10 @@ void FlightPanel::lesson(Flight &f) {
         ImGui::Dummy(ImVec2(kLessonWidth, ImGui::GetFrameHeight()));
       }
     }
+  } else if (l.pause() == FlightLesson::Break::Phase::Low) {
+    ImGui::TextDisabled("too low; climb and it starts again");
+  } else if (l.pause() != FlightLesson::Break::Phase::None) {
+    ImGui::TextDisabled("failed; it starts again in a moment");
   } else if (const auto g = l.follower().grade()) {
     ImGui::TextColored(lineColor(FlightLesson::Line::Kind::Good),
                        "score %.1f of 10", g->score / 10.);

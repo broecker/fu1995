@@ -1604,6 +1604,13 @@ void testGameData() {
     Bytes other = code;
     other.pop_back();
     CHECK(throwsFormatError([&] { InstructorScript::fromExe(other); }));
+    // The tips before a try.
+    CHECK(script.tips(0, 0) == 4 && script.tips(0, 1) == 3 &&
+          script.tips(6, 0) == 4 && script.tips(9, 0) == 5 &&
+          script.tips(2, 0) == 0 && script.tips(35, 0) == 0);
+    const auto tip = script.tip(6, 1, 0);
+    CHECK(tip && tip->clip == 0x1ec3 && tip->text == (TextLine{0x23b, 7}));
+    CHECK(!script.tip(6, 4, 0));
   }
 
   // The lessons' scripts: 35 of them, every type in range, the demos framed
