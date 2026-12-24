@@ -6,10 +6,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fuengine/Simulation.h"
 #include "fuinstructor/AnalyzerRegistry.h"
+#include "fuinstructor/LessonBreak.h"
 #include "fuinstructor/LessonFollower.h"
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
@@ -64,6 +66,9 @@ public:
   bool atAltitude = true;
   // The first time in a lesson the instructor shows it, as in the game.
   bool demoFirst = true;
+  // After a failed maneuver, or too low, the lesson starts again by itself,
+  // from where the airplane is, as in the game.
+  bool retry = true;
   bool voice = true;    // say the instructor's lines, not only show them
   bool captions = true; // the latest words, over the picture too
 
@@ -85,8 +90,15 @@ public:
 
   // A lesson was started and not stopped; it may be over.
   bool active() const { return follower_.active(); }
-  bool following() const { return follower_.following() && !crashed_; }
+  bool following() const {
+    return follower_.following() && !crashed_ && !break_.on();
+  }
   bool crashed() const { return crashed_; }
+  // Between two tries (None: it isn't).
+  using Break = fuinstructor::LessonBreak;
+  Break::Phase pause() const { return break_.phase(); }
+  // The instructor broke off what was being said, since the last call.
+  bool takeHush() { return std::exchange(hush_, false); }
   // The instructor flies: nothing is graded.
   bool demonstrating() const {
     return active() && follower_.setup().flyer == Flyer::Instructor;
@@ -116,12 +128,18 @@ private:
                                             int number) const;
   std::string text(std::optional<TextLine> line) const;
   void clear();
+  void noteEvents();
+  void tip();
+  void again(); // the next try, keeping the log
   void note(const fuinstructor::LessonEvent &e);
   void add(Line::Kind kind, double time, std::string text);
 
   fuinstructor::LessonFollower follower_;
   std::unique_ptr<StringLibrary> strings_;
   std::unique_ptr<InstructorScript> script_;
+  fuinstructor::LessonBreak break_;
+  unsigned tipsTaken_ = 0; // so far, to vary them
+  bool hush_ = false;
   int flying_ = 0; // the lesson started, an index into lessons
   bool crashed_ = false;
   double now_ = 0;

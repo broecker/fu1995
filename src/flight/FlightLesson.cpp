@@ -305,6 +305,8 @@ void FlightLesson::stop() {
 
 void FlightLesson::clear() {
   crashed_ = false;
+  break_.clear();
+  hush_ = false;
   noted_ = 0;
   clips_.clear();
   log_.clear();
@@ -318,19 +320,81 @@ std::vector<uint16_t> FlightLesson::takeClips() {
 void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
                         bool voiceBusy) {
   if (!flown.empty()) now_ = flown.back().state.time;
-  if (!following()) return;
+  if (crashed_ || !(follower_.following() || break_.on())) return;
   follower_.setVoiceBusy(voiceBusy);
+  const float ground = follower_.setup().highestGround;
+  // The landing demo goes down to the runway; no demo is flown too low.
+  const bool retrying = retry && !demonstrating();
   for (const fuengine::FlownStep &s : flown) {
     if (s.state.crashed) {
       crashed_ = true;
       add(Line::Kind::Bad, s.state.time, "Crashed.");
+      break_.clear();
       break;
     }
-    follower_.add(s.state, s.controls);
-    if (!follower_.following()) break;
+    const double now = s.state.time, z = s.state.position.z;
+    if (!break_.on()) {
+      if (retrying && Break::tooLow(z, ground)) {
+        break_.sink();
+      } else {
+        follower_.add(s.state, s.controls);
+        if (follower_.following()) continue;
+        noteEvents();
+        if (!retrying ||
+            follower_.progress().status != LessonProgress::Status::Aborted)
+          break; // the end
+        break_.fail(now);
+        // Over whatever was being said.
+        hush_ = true;
+        clips_.clear();
+        if (script_) clips_.push_back(InstructorScript::kFailedClip);
+      }
+    } else {
+      const auto before = break_.phase();
+      switch (break_.update(now, z, ground, voiceBusy || !clips_.empty())) {
+      case Break::Next::Tip:
+        tip();
+        break;
+      case Break::Next::Again:
+        again();
+        break;
+      case Break::Next::Wait:
+        break;
+      }
+      if (break_.phase() == before) continue;
+    }
+    if (break_.phase() == Break::Phase::Low)
+      add(Line::Kind::Bad, now,
+          "Too low: climb to " + std::to_string(Break::kHighEnough) +
+              " m above the highest ground.");
   }
+  noteEvents();
+}
+
+void FlightLesson::noteEvents() {
   const auto &events = follower_.events();
   for (; noted_ < events.size(); ++noted_) note(events[noted_]);
+}
+
+// How to do it, from the lesson's tips for the student's run of lines. The
+// game takes one at random, or none; in turn does as well.
+void FlightLesson::tip() {
+  if (!script_) return;
+  const int run = follower_.setup().run;
+  const int count = script_->tips(lesson().number, run);
+  const auto n = static_cast<int>(tipsTaken_++ %
+                                  static_cast<unsigned>(std::max(count, 4)));
+  const auto t = script_->tip(lesson().number, n, run);
+  if (!t) return;
+  add(Line::Kind::Say, now_, text(t->text));
+  clips_.push_back(t->clip);
+}
+
+void FlightLesson::again() {
+  noteEvents(); // of the try before
+  follower_.restart();
+  noted_ = 0;
+  steps_.clear();
 }
 
 void FlightLesson::add(Line::Kind kind, double time, std::string text) {

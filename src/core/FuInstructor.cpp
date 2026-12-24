@@ -53,6 +53,12 @@ constexpr uint32_t kPrompts[] = {0x550f1, 0x56a58, 0x57e07};
 // the student's scores, the third in the demonstrations.
 constexpr TablePair kSayTables[] = {
     {0x138168, 0x1387b2}, {0x1381f4, 0x1387f8}, {0x138280, 0x13883e}};
+// The tips by the same runs, and how many there are: a byte per run and
+// lesson (0x18291).
+constexpr TablePair kTipTables[] = {
+    {0x13830c, 0x138884}, {0x138398, 0x1388ca}, {0x138424, 0x138910}};
+constexpr uint32_t kTipCounts = 0x1380fc;
+constexpr int kMostTips = 5;
 // Per lesson, its first debrief line (0x4EF7E).
 constexpr uint32_t kDebriefs = 0x139734;
 constexpr uint16_t kDebriefTable = 0x258;
@@ -165,6 +171,14 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
       const uint32_t ref = dataU32(exe, kSayTables[r].refs + 4 * l);
       const uint16_t clip = dataU16(exe, kSayTables[r].clips + 2 * l);
       if (ref && clip) script.sayRuns_[r][l] = {fromRef(ref), clip};
+      const uint32_t tipRef = dataU32(exe, kTipTables[r].refs + 4 * l);
+      const uint16_t tipClip = dataU16(exe, kTipTables[r].clips + 2 * l);
+      const uint8_t tips = exe[kTipCounts + kDataToFile + 3 * l + r];
+      if (!tipRef || !tipClip) continue;
+      if (tips > kMostTips)
+        throw FormatError("FLIGHT.EXE: unexpected number of tips");
+      script.tipRuns_[r][l] = {fromRef(tipRef), tipClip};
+      script.tipCounts_[r][l] = tips;
     }
   for (int l = 0; l < kLessons; ++l) {
     const uint32_t ref = dataU32(exe, kDebriefs + 4 * l);
@@ -235,6 +249,19 @@ InstructorScript::say(int lesson, int line, int run) const {
   if (!r.clip) return std::nullopt;
   return Spoken{{r.first.table, static_cast<uint16_t>(r.first.line + line)},
                 static_cast<uint16_t>(r.clip + line)};
+}
+
+int InstructorScript::tips(int lesson, int run) const {
+  if (run < 0 || run >= kSayRuns || lesson < 0 || lesson >= kLessons) return 0;
+  return tipCounts_[run][lesson];
+}
+
+std::optional<InstructorScript::Spoken> InstructorScript::tip(int lesson, int n,
+                                                              int run) const {
+  if (n < 0 || n >= tips(lesson, run)) return std::nullopt;
+  const Run &r = tipRuns_[run][lesson];
+  return Spoken{{r.first.table, static_cast<uint16_t>(r.first.line + n)},
+                static_cast<uint16_t>(r.clip + n)};
 }
 
 std::optional<uint16_t> InstructorScript::clipOf(TextLine line) const {
