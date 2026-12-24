@@ -5,7 +5,7 @@
 // the game's lesson code runs, and the port computes from the frame's
 // sample and the lesson's state before the frame what the game should have
 // written: the tracked angles, the panel's errors and the step changes of
-// the steps it covers (types 4, 7, 9-17, 21-32, 34-36 and 41), the penalties, and what
+// the steps it covers (types 4-17, 20-32, 34-41 and 51), the penalties, and what
 // the lesson code reads from the flight model (the roll rate, the
 // airspeed).
 //
@@ -79,6 +79,10 @@ checks::CheckState readState(const Lesson &ls, int busy = -1) {
   st.rollStartRate = at(o + 0x47);
   st.referenceRate = at(o + 0x5B);
   st.turnReference = at(o + 0x57);
+  st.gameHeading = at(o + 0x22);
+  st.gameSpeed = at(o + 0x33);
+  st.gameAltitude = at(o + 0x2F);
+  st.random = uint32_t(oracle::i32(0x13B860));
   st.airspeed = at(ls.mgr + 0x58C);
   st.lastRemark = at(o + 0x3F);
   st.entryAltitude = at(o + 0x1E);
@@ -235,7 +239,7 @@ int main(int argc, char **argv) {
     }
     const int highest = at(uint32_t(oracle::i32(0x1AA17C)) + 0x13C);
     const checks::CheckContext ctx{ls.number, at(ls.mgr + kTolerance), highest,
-                                   ls.altitude()};
+                                   ls.altitude(), oracle::i32(0x19E04C)};
     ls.rewind(fromStep);
     std::vector<checks::ScriptStep> script(ls.last() + 1);
     for (int s = 0; s < int(script.size()); ++s)
@@ -243,6 +247,7 @@ int main(int argc, char **argv) {
     Pilot pilot;
     pilot.seed = seed * 7919 + run;
     if (run) { // run 0 flies the plain pilot; every third one is rough
+      oracle::i32(0x13B860) = int32_t(pilot.seed); // rand()'s, for lesson 2
       const double rough = run % 3 == 0 ? 3 : 1;
       pilot.pull = std::min(127.0, 40 + 50 * rough * (pilot.random() + 1) / 2);
       pilot.loopRoll = 12 * rough * pilot.random();
@@ -277,6 +282,7 @@ int main(int argc, char **argv) {
       const checks::Penalties penaltiesBefore = readPenalties(ls);
       checks::SampleHistory history = readHistory(ls);
       flight.aircraft();
+      const uint32_t random = uint32_t(oracle::i32(0x13B860));
       flight.manager();
       const checks::CheckState after = readState(ls);
       const checks::Penalties penaltiesAfter = readPenalties(ls);
@@ -363,6 +369,7 @@ int main(int argc, char **argv) {
       port.rollRate = portRollRate();
       port.airspeed = after.airspeed;
       port.turnRate = turnRate;
+      port.random = random;
       port.elevator = oracle::i32(0x18A19C);
       checks::Penalties pen = penaltiesBefore;
       const checks::Frame fr =
@@ -405,16 +412,21 @@ int main(int argc, char **argv) {
               q.referenceRate == a.referenceRate &&
               q.turnReference == a.turnReference,
           q.exitAltitude == a.exitAltitude && q.exitHeading == a.exitHeading,
+          (ls.type(step) != 5 && ls.type(step) != 6) ||
+              (q.gameHeading == a.gameHeading && q.gameSpeed == a.gameSpeed &&
+               q.gameAltitude == a.gameAltitude && q.random == a.random),
       };
       static const char *const what[] = {
-          "step",   "panel slots", "panel items", "reports", "penalties",
-          "timing", "references",  "loop",        "roll",    "exit"};
+          "step",      "panel slots", "panel items", "reports",
+          "penalties", "timing",      "references",  "loop",
+          "roll",      "exit",        "level game"};
       for (int type : ran)
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 11; ++i)
           expect("type " + std::to_string(type) + ": " + what[i], same[i],
                  "%ld", i == 0 ? q.step : 0, i == 0 ? a.step : 0, run, f);
-      if (verbose && !(same[0] && same[1] && same[2] && same[3] && same[4] &&
-                       same[5] && same[6] && same[7] && same[8] && same[9])) {
+      if (verbose &&
+          !(same[0] && same[1] && same[2] && same[3] && same[4] && same[5] &&
+            same[6] && same[7] && same[8] && same[9] && same[10])) {
         std::printf("  run %d frame %d: steps %d", run, f, step);
         for (int s : fr.entered) std::printf(" > %d", s);
         std::printf(" (port), %d (game)\n", a.step);

@@ -121,6 +121,8 @@ int main(int argc, char **argv) {
     setup.script = scriptOf(ls);
     setup.flyer = fuinstructor::LessonSetup::Flyer::Student;
     setup.highestGround = float(at(uint32_t(oracle::i32(0x1AA17C)) + 0x13C));
+    if (run) oracle::i32(0x13B860) = int32_t(seed * 7919 + run); // rand()'s
+    setup.seed = uint32_t(oracle::i32(0x13B860));
     analyzer.reset(setup);
 
     Pilot pilot;

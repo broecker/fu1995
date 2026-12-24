@@ -228,7 +228,40 @@ struct Pilot {
       yaw = clampStick((target > 0 ? 1 : -1) *
                        (4.0 * (a.wings - wings) + 0.4 * wingsRate));
     };
-    if (type == 16 || type == 22) {
+    if (type == 5) { // the level game: its heading, airspeed and altitude
+      const double turn =
+          std::remainder(at(ls.object + 0x16) - at(ls.object + 0x22), 360.0);
+      const double bank = std::clamp(1.5 * turn, -40.0, 40.0) + levelBank / 3;
+      const double feet =
+          real(oracle::i32(0x189640)) * 3.28 - real(oracle::i32(0x19E04C));
+      const double climb =
+          std::clamp((at(ls.object + 0x2F) - feet) / 15, -12.0, 8.0);
+      const double fast = a.speed * 2.232 - at(ls.object + 0x33);
+      wantPitch = 2.0 * (std::clamp(climb - vz, -10.0, 10.0) + 3 - a.pitch) -
+                  0.15 * pitchRate + std::abs(bank) / 2;
+      wantRoll = -2.0 * (a.bank - bank) - 0.3 * bankRate;
+      lever = int(std::clamp(70 - 6 * fast, 0.0, 127.0));
+    } else if (type == 8) { // level, slowly
+      wantPitch = 2.0 * (3 + levelPitch - std::clamp(vz, -8.0, 8.0) - a.pitch) -
+                  0.15 * pitchRate;
+      wantRoll = -2.0 * (a.bank - levelBank) - 0.3 * bankRate;
+      lever = a.speed * 2.232 > 125 ? 0 : 70;
+    } else if (type == 20) { // sliding back off a vertical line, at idle
+      vertical(a.loop > 0 ? 90 : -90);
+      lever = 0;
+    } else if (type == 37 || type == 38) { // rolling on a vertical line
+      vertical(90);
+      wantRoll = aileron;
+    } else if (type == 39 ||
+               type == 40) { // a rolling turn, rolling the way it turns
+      const double side = kick > 0 ? 1 : -1;
+      const double bank = -4.0 * at(ls.object + 0x16) + levelBank;
+      const double sine = std::sin(a.bank / kDegrees);
+      wantPitch = holdNose(4 + rollPitch) + side * pull * sine;
+      wantRoll = -2.0 * std::remainder(a.bank - bank, 360.0) - 0.3 * bankRate;
+      yaw = clampStick(side * turnYaw * inverted -
+                       3.0 * sine * (4 + rollPitch - a.pitch));
+    } else if (type == 16 || type == 22) {
       vertical(90);
     } else if (type == 17 || type == 23) {
       vertical(-90);
