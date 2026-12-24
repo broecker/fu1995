@@ -765,7 +765,7 @@ hammerheads, 24–26 45° lines (`param` ±45), 27–29 turns, 30–31 snaps, 32
 37–38 the vertical roll, 39–40 the rolling turn. Most come as a start and then
 checkpoints `param` 0–7, each with its score item and weight. "What the checks measure"
 has the tests of those decoded; not yet: the level game (5, 6, 51), 8, the tail slide,
-the turns, the snaps, the vertical roll and the rolling turn.
+the vertical roll and the rolling turn.
 
 **What the checks watch.** The airplane's state, not the controls, with one exception:
 - The roll checkpoints (type 13, `0x593d8`) take the bank angle from the aircraft's
@@ -808,7 +808,7 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   which the penalties are made of (below).
 
 **What the checks measure** (decoded from the loop, two-point roll,
-hammerhead, spin and 45° climbing roll lessons;
+hammerhead, spin, 45° climbing roll, snap and rudder turn lessons;
 `fuinstructor/Fu1995Checks.h` is the port, which `research/oracle/checktest` compares with
 the game frame by frame, through every lesson that uses these steps).
 - The samples: the manager keeps the aircraft's recent states in a history at `+0x1d4`,
@@ -964,6 +964,35 @@ the game frame by frame, through every lesson that uses these steps).
     history's samples without the largest and smallest step (`0x65ec8`). Another slip:
     the 22 or 20° is picked by the option table's address, not the option, so it is
     always 20.
+- Snap rolls:
+  - The start (30, `0x53138`) judges nothing. It asks for stick and rudder in slots 2 and 3
+    (9, or 8 for an outside snap, and 19), and goes on once the bank is three tolerances
+    from where the step began at over 0.5 rad/s.
+  - The checkpoints (31, `0x53260`) judge **only whether the wing is stalled**: the angle
+    between the nose and the flight path over 22° (outside, 20°). Short of that, twice
+    the shortfall goes into slots 2 and 3, and item 19 (rudder) shows in slot 3. Inside,
+    another slip in the game: it takes −22 − angle where angle − 22 is meant, so the error
+    is −44 with no angle at all and −86 just before the stall. Outside it is right.
+    Stalled, the elevator (`[0x18a19c]`) pushed in an inside snap or pulled in an outside
+    one shows 11 or 10 in slot 2, which has no text for them. The climb is checked
+    against `value` for the abort alone (off by over 60°, reason 7). Rolling the wrong
+    way shows 13 in slot 5.
+  - Checkpoint k passes as a roll's does, by the whole-degree bank, an outside snap's
+    counted from inverted. Skipping one or two is allowed, and from checkpoint 5 on, being
+    round past 360° ends the snap.
+- Turns. The turn rate is the one the stop of a spin uses (`0x65ec8`), and a bank of 721
+  isn't judged:
+  - Rolling into the turn (27, `0x589c0`): the climb, and the bank off `param` in the
+    direction of the roll into slot 1. It is meant to wait until that bank is held for
+    two frames, but keeps the check's result, 0 when within the tolerance, as "level". So
+    it goes on after two frames **off** the bank.
+  - The start (28, `0x521b0`): the climb and the bank off `param` to the side it is on (0,
+    a flat turn by the rudder, in the rudder turn lesson). On once the track is two
+    tolerances off the reference and still turning away at over 0.05 rad/s. If the
+    turn goes against the roll that led into it, 40 shows in slot 3 instead.
+  - The checkpoints (29, `0x523a8`): the same checks, with the bank in `value`. Checkpoint k
+    passes at (k + 1) · 45° of turn less the tolerance, and none can be skipped. Turning
+    back shows 40.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
 - After an abort the manager may restart the lesson or retry the maneuver from its
@@ -1004,8 +1033,7 @@ the "say" steps don't wait for the speech. Dumps at the step changes (breakpoint
 the recording, are what `tests/test_formats.cpp` checks this against. Before the checks
 were decoded, rules fitted to those dumps followed the loop's and slow roll's demos within
 0.07 s of the game, and the hammerhead's and half Cuban's within 0.3 s. The last two now
-run on the ported checks as well; their times have not been compared with the game's
-since, which needs the game's files.
+run on the ported checks as well, and keep the game's times.
 
 The demo is not graded. A dump after the slow roll's demo (lesson 9) had the script run
 to its end, every step's panel report in place (start roll, rolling..., level), but the

@@ -68,8 +68,8 @@ accumulates the penalties. Ported: the steps that go on by themselves (begin, sa
 wait, back), the climb, the dive for speed, fly level, the loop (the pull and its
 checkpoints), rolls (the start, the checkpoints, the point of a point roll), the holds
 (inverted, knife edge), 45° lines and the rolls on them, vertical lines, the hammerhead,
-the spins and the debriefs with their exit. Every step of 22 of the 35 lessons is ported:
-0, 4–7, 9–14, 16–20, 22, 24–27 and 31. So for those it follows the
+the spins, the snaps, the turns and the debriefs with their exit. Every step of 27 of the
+35 lessons is ported: 0, 1, 4–7, 9–27, 30 and 31. So for those it follows the
 lesson as the game does, shows what the game's panel shows (Panel events), says what
 it says (Say; Remark for the instructor speaking up), records the step penalties
 (Penalty, as each step is left), aborts as it aborts (Abort, with the reason), and
@@ -89,9 +89,10 @@ debrief (the interpreter's flag, `0x544EC` from mode 13), so it isn't graded.
 
 Not in yet, and what the student's side needs:
 
-1. **The other maneuvers' checks.** Snaps (30, 31), turns (27–29), the tail slide (20),
-   the vertical roll (37, 38), the rolling turn (39, 40), the level game (5, 6, 51) and
-   type 8: at any of them it turns Unsupported, so those lessons aren't graded.
+1. **The other maneuvers' checks.** The tail slide (20, lesson 28), the vertical
+   roll (37, 38, lesson 29), the rolling turn (39, 40, lesson 33), the level game (5, 6,
+   51, lessons 2 and 32) and type 8 (lesson 8): at any of them it turns Unsupported, so
+   those lessons aren't graded. (Lessons 3 and 34 are only demos.)
 2. **The panel's hints**: which condition puts "push forward more", "pull back more"
    and the others in which slot. What the ported checks show is known (slot 0 says
    what is checked, slot 5 warns of a roll the wrong way, the debrief's lines of text
@@ -215,6 +216,24 @@ What came out of the code (FORMATS.md has the tests): the hammerhead's line ends
 climb rate, not the airspeed; a 45° line is judged by the nose, not the flight path; a
 spin's checkpoints cost no points; and the game never counts a spin as started if it is
 entered heading within 16° of due east, which the port reproduces.
+
+**The snaps and turns, to the bit** (2026-12-24). From a dump of the snap roll at its start
+and one of the rudder turn: types 27–31. `checktest` through lessons 1, 5, 6, 12, 14–16,
+21, 23, 24 and 30, 15 settings and 840 flights: identical apart from the frames past the
+arcsine's tables. `analyzertest`, 300 flights through lessons 1, 15, 21, 23 and 30: 118
+graded by both, 113 with the same score and the rest within two points, the same debrief
+line in all. Of 66 aborts 63 were the same. The three others, and one flight that only the
+game graded, passed a threshold by a hair on one side: a rate or an angle that differs in
+its last digits, from the engine's axes.
+
+A snap is judged only by whether the wing is stalled, not by its roll rate or where it
+points, and the game's slips are kept: the inside snap's error grows towards the stall,
+and rolling into a turn ends when the bank is off, not on. A slow flat turn, near 0.05
+rad/s, may not count as started.
+
+The demos of the hammerhead and half Cuban, which moved from fitted rules to the ported
+checks on 2026-12-23, keep the game's step times: `tests/test_formats.cpp` passes on the
+game's files.
 
 ## Plan
 
