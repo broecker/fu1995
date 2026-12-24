@@ -334,12 +334,6 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       hush_ = true;
       clips_.clear();
       if (script_) clips_.push_back(InstructorScript::kCrashClip);
-      // Ours, not the game's: every third time, a word about it.
-      if (crashes_++ % 3 == 1 && script_) {
-        add(Line::Kind::Say, s.state.time,
-            "Jeez, you kill us flying like that.");
-        clips_.push_back(InstructorScript::kAfterCrashClip);
-      }
       break;
     }
     if (!follower_.following() && !break_.on()) continue; // over

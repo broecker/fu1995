@@ -140,7 +140,6 @@ private:
   fuinstructor::LessonBreak break_;
   unsigned tipsTaken_ = 0; // so far, to vary them
   bool hush_ = false;
-  unsigned crashes_ = 0; // since the program started
   int flying_ = 0; // the lesson started, an index into lessons
   bool crashed_ = false;
   double now_ = 0;
