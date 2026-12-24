@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "FlightLesson.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
 #include "fuengine/EngineRegistry.h"
@@ -37,6 +38,8 @@ struct FlightArgs {
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
   bool sound = true;
+  int lesson = -1; // start with this one, the game's numbering; -1: none
+  std::string analyzer = "fu1995"; // the lesson analyzer's id
 };
 
 enum class View {
@@ -66,6 +69,8 @@ public:
   int update(const fuengine::Controls &controls, double seconds);
   fuengine::AircraftState state() const;
   fuengine::EngineInfo engine() const;
+  // Simulation::takeSteps(): every step flown since the last call.
+  std::vector<fuengine::FlownStep> takeSteps();
 
   bool paused = false;
   double timeScale = 1; // 0 ... 8
@@ -127,6 +132,10 @@ struct Flight {
   int steps = 0;                  // engine steps taken for this frame
   float loadMin = 1, loadMax = 1; // g since the start
 
+  // The lesson, if one is flown.
+  FlightLesson lesson;
+  float highestGround = 0; // game metres
+
   // The view.
   SceneRenderer renderer;
   OrbitCamera camera;
@@ -154,8 +163,12 @@ struct Flight {
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
-  // Back to the start, with the engine flying now.
+  // Back to the start, with the engine flying now; a lesson in progress
+  // starts over.
   void restart();
+  // Starts the selected lesson (again): from the start of the flight, at the
+  // lesson's altitude, or from here (FlightLesson::atAltitude). Throws.
+  void startLesson();
   // One frame, dt real seconds after the last: the controls, the physics,
   // and the aircraft and camera placed for it.
   void update(float dt);
@@ -183,6 +196,8 @@ struct Flight {
 
 private:
   void place(float dt);
+  // Starts the flight over, `above` metres over the highest ground at least.
+  void startOver(float above);
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;
   bool snap_ = true;          // the chase camera jumps behind next frame

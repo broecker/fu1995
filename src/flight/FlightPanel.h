@@ -2,7 +2,8 @@
 // fu_flight's Dear ImGui overlay, smaller than the viewer's panel: the flight
 // (engine, restart, pause, time, sound), what the physics engine reports, the
 // camera, performance and the graphics settings. F1 hides it; a crash or a
-// pause is announced over the picture either way.
+// pause is announced over the picture either way. A second window (F2) has the
+// lesson: which one, who judges it, and what they say while it is flown.
 
 #include <array>
 #include <cstddef>
@@ -36,9 +37,15 @@ public:
   // Draws the UI on top of the frame already copied to the renderer.
   void present();
 
+  // Starts the selected lesson; says so in the Lesson window if it can't.
+  void startLesson(Flight &f);
+
   bool visible = true;
+  bool lessonVisible = true; // the Lesson window
 
 private:
+  void lesson(Flight &f);
+  void lessonCaption(const Flight &f);
   void flight(Flight &f);
   void sound(Flight &f);
   void physics(Flight &f);
@@ -59,6 +66,8 @@ private:
   size_t cpuSamples_ = 0;
   double cpuDue_ = 0;
   std::string status_;
+  std::string lessonError_;
+  size_t logShown_ = 0; // lines of the lesson's log, to scroll to a new one
 };
 
 } // namespace fuview

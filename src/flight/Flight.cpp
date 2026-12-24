@@ -165,7 +165,9 @@ const char *viewName(View v) {
 
 Physics::Physics(const fuengine::EngineRegistry &engines,
                  fuengine::AircraftSetup setup)
-    : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {}
+    : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {
+  sim_.keepSteps(true);
+}
 
 void Physics::start(const std::string &engine,
                     const fuengine::AircraftState &s) {
@@ -190,6 +192,7 @@ void Physics::setThreaded(bool on) {
     thread_ = std::make_unique<fuengine::SimulationThread>(engines_, setup_);
     thread_->setPaused(paused);
     thread_->setTimeScale(timeScale);
+    thread_->keepSteps(true);
     thread_->start(id, s);
   } else {
     thread_.reset();
@@ -212,6 +215,10 @@ fuengine::AircraftState Physics::state() const {
   return thread_ ? thread_->state() : sim_.state();
 }
 
+std::vector<fuengine::FlownStep> Physics::takeSteps() {
+  return thread_ ? thread_->takeSteps() : sim_.takeSteps();
+}
+
 fuengine::EngineInfo Physics::engine() const {
   return thread_ ? thread_->engine() : sim_.engine();
 }
@@ -232,6 +239,7 @@ void Flight::load() {
     demo = true;
     area = makeDemoArea();
     exterior = demoAircraft();
+    lesson.loadPlaceholders();
   } else {
     const GameFiles files(args.data);
     const std::string file = sceneryFileName(args.area);
@@ -281,6 +289,8 @@ void Flight::load() {
         }
       if (!found) panel = nullptr;
     }
+    lesson.load(files);
+    highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
     try {
@@ -309,6 +319,7 @@ void Flight::load() {
       for (const glm::vec3 &p : t.lods.front().positions)
         highest = std::max(highest, p.y);
   highest *= area->gameHeightScale();
+  if (demo) highestGround = highest;
 
   const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
   const float speed = args.speed > 0 ? args.speed : kCruise[aircraft];
@@ -345,6 +356,18 @@ void Flight::load() {
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
   setView(startView);
   restart();
+  if (!lesson.analyzers.contains(args.analyzer))
+    lesson.analyzers.create(args.analyzer); // throws, naming those there are
+  lesson.analyzer = args.analyzer;
+  if (args.lesson >= 0) {
+    const auto it =
+        std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
+                     [&](const auto &c) { return c.number == args.lesson; });
+    if (it == lesson.lessons.end())
+      throw std::runtime_error("no lesson " + std::to_string(args.lesson));
+    lesson.selected = static_cast<int>(it - lesson.lessons.begin());
+    startLesson();
+  }
   std::printf("%s: %d x %d tiles; %s, %.0f m above the highest ground "
               "(%.0f m); loaded in %.0f ms\n",
               title().c_str(), area->columns, area->rows,
@@ -356,7 +379,29 @@ void Flight::load() {
 }
 
 void Flight::restart() {
-  physics->start(physics->engine().id, start);
+  if (lesson.active())
+    startOver(lesson.atAltitude ? lesson.lesson().script->minAltitude : 0.f);
+  else
+    startOver(0.f);
+  lesson.restart();
+}
+
+void Flight::startLesson() {
+  lesson.start(aircraft, highestGround);
+  if (lesson.atAltitude)
+    startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+  else
+    physics->takeSteps(); // flown before it
+}
+
+void Flight::startOver(float above) {
+  // A little higher than the lesson asks, not to sink back under it.
+  constexpr float kMargin = 30.f;
+  fuengine::AircraftState from = start;
+  if (above > 0)
+    from.position.z =
+        std::max(from.position.z, double(highestGround + above + kMargin));
+  physics->start(physics->engine().id, from);
   input.releaseAll();
   using fuengine::ControlAxis;
   for (ControlAxis a :
@@ -376,6 +421,7 @@ void Flight::update(float dt) {
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();
+  lesson.feed(physics->takeSteps());
   if (!physics->paused) {
     const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
     loadMin = std::min(loadMin, g);
@@ -459,8 +505,6 @@ void Flight::place(float dt) {
   // The look keys (I, J, K, L) turn the view while they are held.
   const float keyYaw = controls.viewYaw * 135.f,
               keyPitch = controls.viewPitch * 60.f;
-
-
 
   if (smoke.hasActiveParticles()) {
     renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),

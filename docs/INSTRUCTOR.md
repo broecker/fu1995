@@ -19,6 +19,7 @@ this document is about the interface and the plan.
 |---|---|
 | `LessonAnalyzer.h` | the interface; `LessonSetup`, `LessonEvent`, `LessonProgress`; `analyzeRecording()` |
 | `AnalyzerRegistry.h` | analyzers by id |
+| `LessonFollower.h` | an analyzer on a live flight, at the interval it wants |
 | `Fu1995Analyzer.h` | `fu1995`: the game's lesson code |
 | `tests/test_instructor.cpp` | unit tests, on made-up lessons and flights |
 
@@ -54,6 +55,21 @@ game's and a homegrown one, to compare. Switching is a matter of whose output is
 shown. The lesson around the maneuver (the briefing, the instructor taking the controls
 for the demo and handing them back) is the program's: it resets an analyzer for the
 instructor while the demo replays, and for the student when the student flies.
+
+- `LessonFollower` does the same for a live flight: it takes every step of the flight
+  engine (`Simulation::keepSteps()` / `takeSteps()`, also from the simulation's thread, so
+  a slow frame loses nothing) and interpolates between them at the analyzer's rate.
+- **Hints** (`LessonProgress::hints`): what to correct now, in words, the largest error
+  first. `fu1995` makes them of the errors in the panel's slots 1-3, which the penalties
+  are made of: slot 2 above 0 is the nose too far up in the aircraft's own frame, slot 1
+  rolled too far right (in a roll: its rate), slot 3 the nose too far right. These are not
+  the game's hints, whose conditions aren't decoded. A unit test turns the aircraft as
+  each hint says and checks that the error shrinks.
+
+`fu_flight`'s Lesson window (`src/flight/FlightLesson`) flies a lesson as the student with
+the analyzer picked there. The game's demonstration before it, the instructor's voice and
+what the game does after an abort are not there yet: an abort ends the try. The student's
+lines are always the first of the two runs, since there is no logbook of scores.
 
 The viewer follows a demo with the analyzer picked in its lesson panel; the game's
 demo step times, checked against DOSBox, are in `tests/test_formats.cpp` (with the game
