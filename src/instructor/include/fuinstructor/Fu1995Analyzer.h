@@ -27,6 +27,11 @@
 // quaternion, not the game's matrix); on another engine it is what the
 // game's code would make of that flight.
 //
+// The hints (LessonProgress::hints) are not the game's: which condition puts
+// its "push forward more" on the panel isn't decoded. They are the errors the
+// ported checks leave in the panel's slots, those the penalties are made of,
+// put into words by what each slot's sign means (updateHints()).
+//
 // What the manager does after an abort (restart the lesson, retry the
 // maneuver) isn't followed: it stops there. Lesson 32 is unfinished in the
 // game ("Under construction!") and never ends. The level game's targets are
@@ -74,6 +79,7 @@ private:
   void emitStep(int step, double t);
   void finish(LessonProgress::Status status, double t);
   void updateManeuver();
+  void updateHints();
 
   LessonSetup setup_;
   std::vector<fu1995::ScriptStep> script_;

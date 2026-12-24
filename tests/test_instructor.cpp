@@ -8,12 +8,14 @@
 #include <stdexcept>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/trigonometric.hpp>
 
 #include "fufixed/Fixed16.h"
 #include "fuinstructor/AnalyzerRegistry.h"
 #include "fuinstructor/Fu1995Analyzer.h"
 #include "fuinstructor/Fu1995Checks.h"
+#include "fuinstructor/LessonFollower.h"
 
 namespace fuinstructor {
 namespace {
@@ -1009,6 +1011,126 @@ void testLastChecks() {
   CHECK(st.step == 1 && st.items[0] == 9);
 }
 
+// The follower gives the analyzer states at its own interval, whatever the
+// engine's step: the loop comes out as analyzeRecording() has it.
+void testFollower() {
+  LessonSetup setup;
+  setup.lesson = 6;
+  setup.script = loopLesson();
+  const auto flight = loopFlight();
+  for (const double step : {0.03, 1. / 120, 0.05, 0.2}) {
+    LessonFollower f;
+    CHECK(!f.active() && !f.following());
+    f.start(std::make_unique<Fu1995Analyzer>(), setup);
+    CHECK(f.active() && f.following() && f.events().empty());
+    // States between the recording's samples, `step` apart.
+    size_t i = 0;
+    for (double t = 0; t <= flight.back().time && f.following(); t += step) {
+      while (i + 2 < flight.size() && flight[i + 1].time < t) ++i;
+      const auto a = fuengine::stateFromSample(flight[i]),
+                 b = fuengine::stateFromSample(flight[i + 1]);
+      const auto s = between(a, b, (t - a.time) / (b.time - a.time));
+      f.add(s, {});
+      f.add(s, {}); // the same time again: ignored
+    }
+    CHECK(f.progress().status == Status::Ended);
+    CHECK(f.grade() && f.grade()->score > 0);
+    CHECK(!f.events().empty() && f.events().back().kind == Kind::Debrief);
+    for (const auto &e : f.events()) CHECK(e.kind != Kind::Panel);
+    f.restart();
+    CHECK(f.following() && f.events().empty() && !f.grade());
+    f.stop();
+    CHECK(!f.active());
+  }
+}
+
+// The hints say the right way: from attitudes off what a step wants, a small
+// turn of the aircraft as a hint says makes that hint's error smaller.
+void testHints() {
+  struct Case {
+    LessonSegment step;
+    float pitch, bank; // what it wants, degrees
+  };
+  const Case cases[] = {
+      {segment(7, 0, 100), 0, 0},     // level
+      {segment(41, 500), -30, 0},     // the dive
+      {segment(15, 0, 100), 0, 180},  // inverted
+      {segment(14, 0, 100), 0, 90},   // knife edges
+      {segment(14, 0, 100), 0, -90},  //
+      {segment(24, 45, 100), 45, 0},  // a 45 degree line
+      {segment(16, 180, 100), 90, 0}, // straight up, the top facing back
+      {segment(17, 180, 100), -90, 0},
+  };
+  const glm::vec3 right(1, 0, 0), forward(0, 1, 0), up(0, 0, 1);
+  auto turned = [](const glm::mat3 &axes, float degrees, glm::vec3 about) {
+    return axes *
+           glm::mat3(glm::rotate(glm::mat4(1.f), glm::radians(degrees), about));
+  };
+  // The hints of an attitude, flying where the nose points.
+  auto hintsAt = [&](const Case &c, const glm::mat3 &axes) {
+    auto ls = std::make_shared<LessonScript>();
+    ls->segments = {segment(2), segment(46), c.step};
+    LessonSetup setup;
+    setup.lesson = 6;
+    setup.script = ls;
+    Fu1995Analyzer a;
+    a.reset(setup);
+    fuengine::AircraftState s;
+    s.position = {0, 0, 1000};
+    // Level and north first, for the reference track.
+    s.velocity = forward * 60.f;
+    a.update(s, {});
+    s.time = 0.05;
+    s.axes = axes;
+    s.velocity = axes[1] * 60.f;
+    s.airspeed = 60;
+    a.update(s, {});
+    return a.progress().hints;
+  };
+  int seen = 0;
+  for (const Case &c : cases) {
+    glm::mat3 want = turned(glm::mat3(1.f), c.pitch, right);
+    want = turned(want, c.bank, forward);
+    CHECK(hintsAt(c, want).empty());
+    for (const float off : {-14.f, 14.f})
+      for (const glm::vec3 &about : {right, forward, up}) {
+        const glm::mat3 axes = turned(want, off, about);
+        for (const LessonHint &h : hintsAt(c, axes)) {
+          glm::vec3 axis;
+          float way = 0;
+          if (h.text == "push forward") axis = right, way = -1;
+          if (h.text == "pull back") axis = right, way = 1;
+          if (h.text == "roll right") axis = forward, way = 1;
+          if (h.text == "roll left") axis = forward, way = -1;
+          if (h.text == "left rudder") axis = up, way = 1;
+          if (h.text == "right rudder") axis = up, way = -1;
+          CHECK(way != 0);
+          float after = 0;
+          for (const LessonHint &n : hintsAt(c, turned(axes, 5 * way, axis)))
+            if (n.text == h.text) after = n.error;
+          CHECK(after < h.error);
+          ++seen;
+        }
+      }
+  }
+  CHECK(seen > 30);
+
+  // No hints once it is over.
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.lesson = 6;
+  setup.script = loopLesson();
+  analyzeRecording(a, setup, loopFlight());
+  CHECK(a.progress().status == Status::Ended && a.progress().hints.empty());
+}
+
+void testPanelLines() {
+  // As the loop lesson's dump shows them (docs/FORMATS.md).
+  CHECK(panelLine(kPhase, 12) == (fuview::TextLine{0x226, 0x0e}));
+  CHECK(panelLine(kStick, 9) == (fuview::TextLine{0x226, 0x36}));
+  CHECK(!panelLine(kPhase, 38) && !panelLine(kPhase, -1) && !panelLine(1, 4));
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -1025,6 +1147,9 @@ int main() {
   testGradedLine();
   testSnapsAndTurns();
   testLastChecks();
+  testFollower();
+  testHints();
+  testPanelLines();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

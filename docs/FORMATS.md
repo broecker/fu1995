@@ -804,6 +804,9 @@ dumps of the loop lesson (in DOSBox, Decathlon):
 - slot 2 the stick (8 → #0x35 "push forward more", 9 → #0x36 "pull back more"), slot 3
   turning and rudder, slot 4 airspeed (#0x26–0x2d), slot 5 throttle and turning; slot 1
   had nothing.
+- The whole table of items and their lines, the same in three dumps (snap roll, spin,
+  rudder turn), is `fuinstructor::panelLine()`; items 38 (and 20 in slot 0) hold text the
+  game makes itself.
 - What the loop's steps reported, with the error at the top of the loop: climb 17, dive
   26, fly level 4, the pull (type 9) 36, the checkpoints (type 10) 12, the debrief 8
   ("maneuver done"). Slots 1–5 had no items: the errors go into the slots' values,

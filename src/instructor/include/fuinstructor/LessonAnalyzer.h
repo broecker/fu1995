@@ -116,6 +116,20 @@ enum PanelSlot : int {
   kPanelSlots = 6,
 };
 
+// The line of the game's text (STRINGS.RES) an item of the panel shows; none
+// for the items whose text the game makes itself (targets, the grade) and
+// for those a slot doesn't have. From the panel's text objects in memory
+// dumps of three lessons, which agree (docs/FORMATS.md).
+std::optional<fuview::TextLine> panelLine(int slot, int item);
+
+// What the pilot should do about an error now, in plain words.
+struct LessonHint {
+  std::string text; // "push forward", "roll left"
+  // How far off, for sorting and a bar: the analyzer's own measure, in
+  // fu1995 mostly degrees.
+  float error = 0;
+};
+
 // Where the flight is in the lesson.
 struct LessonProgress {
   enum class Status {
@@ -133,6 +147,8 @@ struct LessonProgress {
   float maneuver = -1;
   // The panel as it is now: an item per slot, -1 empty.
   std::array<int, kPanelSlots> panel{-1, -1, -1, -1, -1, -1};
+  // What to correct now, the largest error first; empty when all is well.
+  std::vector<LessonHint> hints;
 };
 
 class LessonAnalyzer {

@@ -5,6 +5,7 @@
 # bit (Fu1995Checks). fuview_core, fuview_engine and fuview_fixed only.
 add_library(fuview_instructor STATIC
     LessonAnalyzer.cpp
+    LessonFollower.cpp
     AnalyzerRegistry.cpp
     Fu1995Analyzer.cpp
     Fu1995Checks.cpp
