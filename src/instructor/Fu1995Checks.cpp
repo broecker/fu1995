@@ -69,6 +69,13 @@ void report(CheckState &st, int slot, int item) {
     st.reports[slot][st.step] = item;
 }
 
+// A line of text the check makes itself, in a slot (0x54D88, 0x54DB0;
+// 0x4D9B4, 0x4D9F4): item 38, kept in the step's record too.
+void showText(CheckState &st, int slot) {
+  st.items[slot] = 38;
+  if (st.step >= 0 && st.step < 64) st.reports[slot][st.step] = 38;
+}
+
 // The instructor speaking up (0x18AA8, one of `clips` and the next two), at
 // most every `every` seconds (16.16). False if the voice is busy.
 bool speakUp(CheckState &st, int clips, int32_t every) {
@@ -255,6 +262,21 @@ int32_t rollMark(int k, int32_t tolerance) {
 // The tolerance in radians for them, with 0x32438 for pi here.
 int32_t rollTolerance(const CheckContext &c) {
   return fixDiv(fixMul(shl16(c.tolerance), 0x32438), kDegrees180);
+}
+
+// A roll's checkpoint (0x593D8), `bank` the angle rolled to, in radians.
+int rollCheckpointAt(const CheckContext &c, CheckState &st, int checkpoint,
+                     int climb, int32_t bank);
+
+// The nose off straight down, 0..180 whole degrees (0x52DF4, 0x52AC8).
+int noseFromDown(const Sample &s) {
+  return magnitude(wrap180Fixed(add(elevation(forward(s)), 0x5A0000))) >> 16;
+}
+
+// The C library's rand() (0x93081).
+int nextRandom(CheckState &st) {
+  st.random = st.random * 0x41C64E6D + 0x3039;
+  return static_cast<int>(st.random >> 16 & 0x7FFF);
 }
 
 } // namespace
@@ -522,11 +544,10 @@ void exitCheck(const CheckContext &c, CheckState &st, const Sample &s,
     st.exitHeading = wrap180(st.offTrack - param);
   // The grade (0x4F2A8; 0x4F09C) runs every frame of it, and puts its lines
   // of text in slots 2, 3 and 1 (type 45: 3 and 1; the manager's method
-  // +0xC, 0x4D9F4): item 38, kept in the step's record too.
+  // +0xC, 0x4D9F4).
   for (int slot : {2, 3, 1}) {
     if (headingOnly && slot == 2) continue;
-    st.items[slot] = 38;
-    if (st.step >= 0 && st.step < 64) st.reports[slot][st.step] = 38;
+    showText(st, slot);
   }
 }
 
@@ -587,7 +608,12 @@ int rollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
 
 int lineRollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
                        int checkpoint, int climb) {
-  int32_t bank = rollBank(s);
+  return rollCheckpointAt(c, st, checkpoint, climb, rollBank(s));
+}
+
+namespace {
+int rollCheckpointAt(const CheckContext &c, CheckState &st, int checkpoint,
+                     int climb, int32_t bank) {
   // 0x593D8: the climb, a roll the wrong way, then the rate.
   report(st, 0, 11);
   climbCheck(c, st, c.tolerance, climb, true);
@@ -627,6 +653,7 @@ int lineRollCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
   }
   return checkpoint;
 }
+} // namespace
 
 void rollPoint(const CheckContext &c, CheckState &st) {
   const int entry = st.entryBank;
@@ -748,9 +775,7 @@ void hammerheadUp(const CheckContext &c, CheckState &st, const Sample &s,
 void hammerheadPivot(const CheckContext &c, CheckState &st, const Sample &s,
                      int mph, int facing) {
   const int target = facing + st.heading;
-  // The nose off straight down, 0..180.
-  const int fromDown =
-      magnitude(wrap180Fixed(add(elevation(forward(s)), 0x5A0000))) >> 16;
+  const int fromDown = noseFromDown(s);
   if (fromDown > 135) {
     pitchCheck(st, c.tolerance, 90, false);
     facingUp(st, s, target);
@@ -995,6 +1020,141 @@ int turnCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
   return checkpoint;
 }
 
+void tailSlide(const CheckContext &c, CheckState &st, const Sample &s, int sink,
+               int facing) {
+  const int target = facing + st.heading;
+  const int fromDown = noseFromDown(s);
+  if (fromDown > 135) {
+    wingsCheck(st, s, c.tolerance);
+    facingUp(st, s, target);
+    report(st, 2, 8);
+  } else if (fromDown < 45) {
+    wingsCheck(st, s, c.tolerance);
+    facingDown(st, s, target);
+    if (s.velocity[2] >> 16 < -sink) ++st.step;
+  } else {
+    bankCheck(st, c.tolerance, magnitude(wrap180(st.bank)) < 90 ? 0 : 180,
+              false);
+  }
+  report(st, 0, 35);
+}
+
+void verticalRollStart(const CheckContext &c, CheckState &st, const Sample &s) {
+  const int top = bearing(s.up[0], s.up[1]) >> 16;
+  if (st.rollStartBank == 0) st.rollStartBank = top;
+  verticalUp(c, st, s, 721, 0x3E80000); // 1,000 s: never on by time
+  rollProgress(c, st, 0, top - st.rollStartBank);
+  st.loopStart = fixDiv(fixMul(shl16(st.rollStartBank), kPi), kDegrees180);
+  report(st, 0, 9);
+}
+
+int verticalRollCheckpoint(const CheckContext &c, CheckState &st,
+                           const Sample &s, int checkpoint) {
+  // How far the top has gone round since the roll began, in radians.
+  int32_t rolled =
+      add(sub(kTwoPi, radians(lg::atan2Angle(s.up[0], s.up[1]))), st.loopStart);
+  while (rolled < 0) rolled = add(rolled, kTwoPi);
+  while (rolled >= kTwoPi) rolled = sub(rolled, kTwoPi);
+  verticalUp(c, st, s, 721, 0x3E80000);
+  return rollCheckpointAt(c, st, checkpoint, 90, rolled);
+}
+
+void rollingTurnStart(const CheckContext &c, CheckState &st, const Sample &s) {
+  turnStart(c, st, s, kAnyBank);
+  const int turned = (trackBearing(s) >> 16) - st.heading;
+  bankCheck(st, c.tolerance, wrap180(4 * turned), false);
+}
+
+int rollingTurnCheckpoint(const CheckContext &c, CheckState &st,
+                          const Sample &s, int checkpoint) {
+  checkpoint = turnCheckpoint(c, st, s, checkpoint, kAnyBank);
+  int32_t turned = sub(trackBearing(s), shl16(st.heading));
+  while (turned < 0) turned = add(turned, 0x1680000);
+  while (turned >= 0x1680000) turned = sub(turned, 0x1680000);
+  bankCheck(st, c.tolerance, wrap180Fixed(fixMul(turned, 0x40000)) >> 16,
+            false);
+  return checkpoint;
+}
+
+void flyLevelAt(const CheckContext &c, CheckState &st, int mph,
+                int32_t seconds) {
+  // 0x56000: the level test, and the airspeed (0x56218 for a least one).
+  const bool level = levelTest(c, st);
+  const int32_t range =
+      chop(static_cast<long double>(c.tolerance) * 1.5 * 65536.0);
+  const int32_t short_ = sub(shl16(magnitude(mph)), shl16(st.airspeed >> 16));
+  const int off = fixDiv(short_, range) >> 16;
+  bool speed = true;
+  if (mph > 0 && off > 0) {
+    speed = false;
+    setSlot(st, 4, short_ >> 16);
+    report(st, 4, off > 2 ? 1 : off == 2 ? 2 : 3);
+  } else if (mph <= 0 && off < 0) {
+    speed = false;
+    report(st, 4, off < -2 ? 4 : off == -2 ? 5 : 6);
+  }
+  st.level = level && speed;
+  if (st.level && !st.wasLevel) st.started = st.now;
+  // Only for not being level, not for the airspeed.
+  if (!level && sub(st.now, st.started) > 0x40000) speakUp(st, 0x239A, 0xC0000);
+  st.wasLevel = st.level;
+  if (st.level && sub(st.now, st.started) > seconds) {
+    ++st.step;
+    st.started = st.now;
+  }
+}
+
+void levelGame(const CheckContext &c, CheckState &st, const Sample &s) {
+  // Each target is picked when it is out of its range; a pick may be too,
+  // and then it is picked again the next frame.
+  if (st.gameHeading <= 0 || st.gameHeading > 360)
+    st.gameHeading = nextRandom(st) % 359 + 1;
+  const int turn = wrap180(st.offTrack - st.gameHeading);
+  setSlot(st, 3, turn);
+  showText(st, 3);
+
+  if (st.gameSpeed < 100 || st.gameSpeed > 160)
+    st.gameSpeed = nextRandom(st) % 60 + 90;
+  const int faster = (st.airspeed >> 16) - st.gameSpeed;
+  setSlot(st, 4, faster);
+  showText(st, 4);
+
+  // The altimeter's feet, over the area's highest ground and here.
+  auto feet = [&](int32_t metres) {
+    return sub(fixMul(metres, 0x347AE), c.altimeterOffset) >> 16;
+  };
+  const int ground = feet(shl16(c.highestGround));
+  const int above = st.gameAltitude - ground;
+  if (above <= 1000 || above > 2000)
+    st.gameAltitude = ground + nextRandom(st) % 1000 + 1000;
+  const int higher = feet(s.position[2]) - st.gameAltitude;
+  setSlot(st, 2, higher);
+  showText(st, 2);
+
+  if (magnitude(turn) < 11 && magnitude(faster) < 20 &&
+      magnitude(higher) < 100) {
+    // The seconds left, counted from 9.
+    if (sub(add(st.now, 0x10000), st.started) < 0xA0000) {
+      showText(st, 0);
+    } else {
+      ++st.step;
+      st.started = st.now;
+    }
+  } else {
+    st.started = st.now;
+    report(st, 0, 3);
+  }
+  st.rollStartBank = 1; // the targets announced
+}
+
+void levelGameOver(CheckState &st) {
+  clearPanel(st);
+  showText(st, 0);
+  st.gameHeading = st.gameSpeed = st.gameAltitude = -999;
+}
+
+void underConstruction(CheckState &st) { showText(st, 0); }
+
 Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
                      const Sample &s, std::span<const ScriptStep> script,
                      const OtherStep &other) {
@@ -1038,8 +1198,20 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
     case 4:
       climb(c, st, s, c.altitude);
       break;
+    case 5:
+      levelGame(c, st, s);
+      break;
+    case 6: // the level game's end, for 5 s; none in a demo
+      if (!c.demo && sub(st.now, st.started) < 0x50000)
+        levelGameOver(st);
+      else
+        ++st.step;
+      break;
     case 7:
       flyLevel(c, st, g.value);
+      break;
+    case 8:
+      flyLevelAt(c, st, g.param, g.value);
       break;
     case 9:
       st.option = static_cast<uint8_t>(g.option);
@@ -1069,6 +1241,9 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
       break;
     case 17:
       verticalDown(c, st, s, g.param, g.value);
+      break;
+    case 20:
+      tailSlide(c, st, s, g.param, g.value >> 16);
       break;
     case 21:
       hammerheadPivot(c, st, s, g.param, g.value >> 16);
@@ -1118,6 +1293,18 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
     case 36:
       spinStop(c, st, s, g.param);
       break;
+    case 37:
+      verticalRollStart(c, st, s);
+      break;
+    case 38:
+      verticalRollCheckpoint(c, st, s, g.param);
+      break;
+    case 39:
+      rollingTurnStart(c, st, s);
+      break;
+    case 40:
+      rollingTurnCheckpoint(c, st, s, g.param);
+      break;
     case 41:
       st.option = static_cast<uint8_t>(g.option);
       dive(c, st, g.param);
@@ -1144,6 +1331,9 @@ Frame interpretFrame(const CheckContext &c, CheckState &st, Penalties &p,
       f.said.push_back(step);
       st.lastSaid = step;
       ++st.step;
+      break;
+    case 51:
+      underConstruction(st);
       break;
     default:
       if (!other || !other(st, step)) {

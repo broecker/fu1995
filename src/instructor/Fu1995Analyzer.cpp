@@ -19,7 +19,11 @@ constexpr double kGravity = 9.8; // the game's, 0x9CCCC
 
 int32_t raw(double v) { return fufixed::Fixed16::from(v).raw(); }
 
-bool isDebrief(int type) { return type >= 42 && type <= 45; }
+// Where the maneuver is graded: the debriefs, and the level game's end.
+constexpr int kLevelGameOver = 6;
+bool isDebrief(int type) {
+  return (type >= 42 && type <= 45) || type == kLevelGameOver;
+}
 
 // The run of lines the instructor speaks: the student's (0, 1) or the
 // demonstration's (2).
@@ -36,7 +40,7 @@ const AnalyzerInfo &Fu1995Analyzer::info() const {
       "fu1995", "Flight Unlimited",
       "The game's own instructor (FLIGHT.EXE's lesson code): follows the "
       "lesson with the game's checks, shows its panel and grades the "
-      "student. Not yet tail slides, vertical rolls or rolling turns.",
+      "student.",
       kStep, true};
   return info;
 }
@@ -99,6 +103,7 @@ void Fu1995Analyzer::reset(const LessonSetup &setup) {
   ctx_.altitude = setup_.script->minAltitude;
   ctx_.demo = demo;
   st_ = {};
+  st_.random = setup_.seed;
   pen_ = {};
   history_ = {};
 }
@@ -229,7 +234,13 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
     // The exit was taken on the debrief's first frame; the maneuver's part
     // is the steps before it (fuview::gradeLesson). The manager's extra
     // penalty (+0xC1F) has no writer found: 0.
-    if (setup_.flyer == LessonSetup::Flyer::Student) {
+    if (steps[debrief].type == kLevelGameOver) {
+      if (!ctx_.demo) { // whatever it took (0x60180)
+        grade_.emplace();
+        grade_->score = 100;
+        grade_->maneuver = grade_->exit = 100;
+      }
+    } else if (setup_.flyer == LessonSetup::Flyer::Student) {
       std::vector<double> penalties(steps.size());
       for (int s = 0; s < int(steps.size()); ++s) penalties[s] = penalty(s);
       const auto known = [](int v) {

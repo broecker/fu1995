@@ -121,7 +121,13 @@ struct CheckState {
                          // past it, then -1
   int rollSign = 0;      // +0x27: the roll rate when it started, * 512
   int rollStartRate = 0; // +0x47: the same
-  int32_t referenceRate = 0;      // +0x5B: the roll rate to keep
+  int32_t referenceRate = 0; // +0x5B: the roll rate to keep
+  // The level game's targets (type 5): the heading as degrees left of the
+  // reference track (+0x22), the airspeed in mph (+0x33), the altitude in
+  // feet as the altimeter shows it (+0x2F). Its picks come from the C
+  // library's random numbers, whose state this is (0x13B860).
+  int gameHeading = 0, gameSpeed = 0, gameAltitude = 0;
+  uint32_t random = 1;
   int32_t turnReference = 0;      // +0x57: the turn rate when a turn started
   std::array<int32_t, 6> slots{}; // the panel's error slots (+0x642 of it)
   // What the panel's slots show (+0x5D0 of it), -1 nothing: slot 0 what
@@ -159,6 +165,8 @@ struct CheckContext {
   int tolerance = 8;     // degrees, the manager's +0x1B33
   int highestGround = 0; // the area's highest ground, whole metres
   int altitude = 500;    // the lesson's, above that (+0x581F + lesson * 4)
+  int32_t altimeterOffset = 0; // [0x19E04C], 16.16 feet: the altimeter
+                               // shows z * 3.28 less this
   // The instructor's demonstration (mode 13; the interpreter's flag): no
   // debrief, demo-only lines said.
   bool demo = false;
@@ -362,6 +370,39 @@ void turnStart(const CheckContext &c, CheckState &st, const Sample &s,
 // back shows the warning. Returns the checkpoint the step is at afterwards.
 int turnCheckpoint(const CheckContext &c, CheckState &st, const Sample &s,
                    int checkpoint, int bank);
+
+// Type 20, the tail slide (0x52AC8), judged by the nose's angle from
+// straight down: over 135 the wings and the facing going up, under 45 the
+// same going down, between them the bank off level or inverted, the nearer.
+// On once under 45 and sinking faster than `sink` m/s.
+void tailSlide(const CheckContext &c, CheckState &st, const Sample &s, int sink,
+               int facing);
+// Type 37, the start of a roll on a vertical line (0x591D8): the line as
+// type 16, and the roll as type 11 by the bearing of the aircraft's top.
+void verticalRollStart(const CheckContext &c, CheckState &st, const Sample &s);
+// Type 38, its checkpoint (0x59300): as a roll's on a line at 90 degrees.
+int verticalRollCheckpoint(const CheckContext &c, CheckState &st,
+                           const Sample &s, int checkpoint);
+// Types 39 and 40, a rolling turn's start (0x58C5C) and checkpoints
+// (0x58D5C): a turn's at any bank, and then the bank off four times the
+// turn so far, a whole roll in 90 degrees.
+void rollingTurnStart(const CheckContext &c, CheckState &st, const Sample &s);
+int rollingTurnCheckpoint(const CheckContext &c, CheckState &st,
+                          const Sample &s, int checkpoint);
+
+// Type 8 (0x57D64): fly level for `seconds` as type 7, at under -`mph` (or,
+// positive, over `mph`) within 1.5 tolerances.
+void flyLevelAt(const CheckContext &c, CheckState &st, int mph,
+                int32_t seconds);
+
+// The level game. Type 5 (0x5F930) picks a heading, an airspeed and an
+// altitude, and goes on once all three are held for 9 s: within 10 degrees,
+// 19 mph and 99 ft.
+void levelGame(const CheckContext &c, CheckState &st, const Sample &s);
+// Type 6 (0x60180): its end, shown for 5 s; the score is always 100.
+void levelGameOver(CheckState &st);
+// Type 51 (0x54300): "Under construction!", for good.
+void underConstruction(CheckState &st);
 
 // The references a maneuver is judged against (0x564F0): the track, the
 // altitude; the loop's curvature and the roll's rate cleared. Type 2, the

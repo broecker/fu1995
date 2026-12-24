@@ -318,9 +318,10 @@ void testRolls() {
 }
 
 void testUnsupported() {
-  // A tail slide's checks aren't followed yet: it stops there, and says so.
+  // A type the lessons don't use and the port doesn't have: it stops there,
+  // and says so.
   auto ls = std::make_shared<LessonScript>();
-  ls->segments = {segment(2), segment(20), segment(42)};
+  ls->segments = {segment(2), segment(18), segment(42)};
   Fu1995Analyzer a;
   LessonSetup setup;
   setup.script = ls;
@@ -895,6 +896,119 @@ void testSnapsAndTurns() {
   CHECK(checkpoint(-100, 1) == 2);
 }
 
+// The level game (5, 6), type 8, the rolling turn (39, 40), the tail slide
+// (20) and the vertical roll (37, 38).
+void testLastChecks() {
+  namespace c = fu1995;
+  auto raw = [](double v) { return fufixed::Fixed16::from(v).raw(); };
+  const double d = 3.14159265358979 / 180;
+  c::CheckContext ctx{2, 8};
+  ctx.highestGround = 100;
+  auto level = [&](double z) { // east, wings level
+    c::Sample s;
+    s.position = {0, 0, raw(z)};
+    s.velocity = {raw(60), 0, 0};
+    s.aft = {raw(-1), 0, 0};
+    s.right = {0, raw(-1), 0};
+    s.up = {0, 0, raw(1)};
+    return s;
+  };
+
+  // The game picks its targets once, and counts 9 s with all three held.
+  c::CheckState st;
+  c::Sample s = level(500);
+  for (int k = 0; k < 50; ++k) c::levelGame(ctx, st, s); // re-picks included
+  const int heading = st.gameHeading, speed = st.gameSpeed,
+            altitude = st.gameAltitude;
+  CHECK(heading >= 1 && heading <= 359 && speed >= 100 && speed < 150);
+  CHECK(altitude > 328 + 1000 && altitude <= 328 + 2000);
+  c::levelGame(ctx, st, s);
+  CHECK(st.gameHeading == heading && st.gameSpeed == speed &&
+        st.gameAltitude == altitude && st.items[2] == 38);
+  st.offTrack = c::wrap180(heading + 10);
+  st.airspeed = raw(speed + 19);
+  s = level((altitude + 50) / 3.28);
+  st.started = 0;
+  st.now = raw(8);
+  c::levelGame(ctx, st, s);
+  CHECK(st.step == 0 && st.items[0] == 38 && std::abs(st.slots[2] - 50) <= 1);
+  st.now = raw(9);
+  c::levelGame(ctx, st, s);
+  CHECK(st.step == 1);
+  st.airspeed = raw(speed + 20); // too fast: the count starts over
+  st.now = raw(12);
+  c::levelGame(ctx, st, s);
+  CHECK(st.step == 1 && st.started == raw(12) && st.items[0] == 3);
+
+  // It ends with 100, whatever it took.
+  auto ls = std::make_shared<LessonScript>();
+  ls->segments = {segment(2), segment(6)};
+  Fu1995Analyzer a;
+  LessonSetup setup;
+  setup.script = ls;
+  setup.flyer = LessonSetup::Flyer::Student;
+  analyzeRecording(a, setup, rollFlight());
+  CHECK(a.progress().status == Status::Ended);
+  CHECK(a.grade() && a.grade()->score == 100);
+
+  // Level under 130 mph: 12 over is one off, and isn't held.
+  auto slow = [&](double mph) {
+    st = {};
+    c::track(st, s);
+    st.airspeed = raw(mph);
+    st.wasLevel = true;
+    st.now = raw(2);
+    c::flyLevelAt(ctx, st, -130, raw(1));
+  };
+  slow(120);
+  CHECK(st.level && st.step == 1 && st.items[4] == -1);
+  slow(140);
+  CHECK(!st.level && st.step == 0 && st.items[4] == 6);
+  slow(180);
+  CHECK(st.items[4] == 4);
+
+  // A rolling turn wants four times the turn in bank: 20 round, 80.
+  s = level(500);
+  s.velocity = {raw(60 * std::cos(20 * d)), raw(60 * std::sin(20 * d)), 0};
+  c::begin(st = {}, level(500));
+  c::track(st, s);
+  const int turned = (c::trackBearing(s) >> 16) - st.heading;
+  c::rollingTurnStart(ctx, st, s);
+  CHECK(st.slots[1] == c::wrap180(-4 * turned));
+  st.turnReference = st.turnRate = turned > 0 ? raw(-0.2) : raw(0.2);
+  CHECK(c::rollingTurnCheckpoint(ctx, st, s, 0) == 0);
+  CHECK(std::abs(st.slots[1] - c::wrap180(-4 * turned)) <= 4);
+
+  // Straight up or down, the top at the compass angle `top`.
+  auto vertical = [&](double top, double vz) {
+    c::Sample v;
+    const int up = vz > 0 ? 1 : -1;
+    v.velocity = {0, 0, raw(vz)};
+    v.aft = {0, 0, raw(-up)};
+    v.up = {raw(std::cos(top * d)), raw(std::sin(top * d)), 0};
+    v.right = {raw(up * -std::sin(top * d)), raw(up * std::cos(top * d)), 0};
+    return v;
+  };
+  // The tail slide goes on when it falls nose down.
+  s = vertical(0, -30);
+  c::track(st = {}, s);
+  c::tailSlide(ctx, st, s, 50, 180);
+  CHECK(st.step == 0 && st.items[0] == 35);
+  s = vertical(0, -51);
+  c::tailSlide(ctx, st, s, 50, 180);
+  CHECK(st.step == 1);
+
+  // A roll on the vertical starts 24 degrees round, by the top.
+  s = vertical(30, 40);
+  c::track(st = {}, s);
+  st.rollRate = raw(1);
+  c::verticalRollStart(ctx, st, s);
+  CHECK(st.step == 0 && st.rollStartBank != 0);
+  s = vertical(60, 40);
+  c::verticalRollStart(ctx, st, s);
+  CHECK(st.step == 1 && st.items[0] == 9);
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -910,6 +1024,7 @@ int main() {
   testLines();
   testGradedLine();
   testSnapsAndTurns();
+  testLastChecks();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

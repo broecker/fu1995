@@ -1,6 +1,6 @@
 #pragma once
 // The game's own instructor: FLIGHT.EXE's lesson code (the interpreter at
-// 0x545E0 and its checks), carried over as far as it is decoded
+// 0x545E0 and its checks), with every step type the lessons use
 // (docs/FORMATS.md, "Lesson scripts"; docs/INSTRUCTOR.md).
 //
 // Every 1/20 s it runs a frame of the game's interpreter, ported to the bit
@@ -12,7 +12,8 @@
 // its checkpoints), rolls (the start, the checkpoints, the point of a point
 // roll, on a level or a climbing or diving line), the holds (inverted,
 // knife edge, a line at an angle, vertical lines), the hammerhead, the
-// spins and the debriefs. So it follows those steps as the game does, shows
+// spins, the tail slide, rolls on a vertical line, snaps, turns, rolling
+// turns, the level game and the debriefs. So it follows those steps as the game does, shows
 // what the game's panel shows, and grades the student's flight at the
 // debrief as the game does (fuview::gradeLesson).
 //
@@ -26,10 +27,10 @@
 // quaternion, not the game's matrix); on another engine it is what the
 // game's code would make of that flight.
 //
-// The other step types (snaps, 30, 31; the tail slide, 20; turns, 27-29; the
-// vertical roll, 37, 38; the rolling turn, 39, 40) it can't follow: there
-// its progress() turns Unsupported. Nor is what the manager does after an
-// abort (restart the lesson, retry the maneuver): it stops there.
+// What the manager does after an abort (restart the lesson, retry the
+// maneuver) isn't followed: it stops there. Lesson 32 is unfinished in the
+// game ("Under construction!") and never ends. The level game's targets are
+// drawn from LessonSetup::seed; checks() has them.
 //
 // The demonstration's climb passes at once (the game lifts the airplane to
 // the lesson's altitude before it), its voice is never free for a remark
