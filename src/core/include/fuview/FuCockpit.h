@@ -104,7 +104,7 @@ void paintNeedles(Image &panel, const Image &clean, const CockpitPanel &p,
 struct YawString {
   static constexpr int kMaxSegments = 8;
   glm::vec3 anchor{0.f}; // where it is taped: cockpit model, viewer axes (m)
-  float length = 0.12f; // m
+  float length = 0.12f;  // m
   // The canopy, in cockpit model coordinates.
   std::vector<std::array<glm::vec3, 3>> canopy;
 

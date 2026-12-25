@@ -32,14 +32,14 @@ struct ThreadLoad {
 };
 
 struct CpuSample {
-  bool valid = false;        // false for the first call and off Linux
-  float process = 0;         // cores' worth used by this process
-  float main = 0;            // the thread that draws
+  bool valid = false;            // false for the first call and off Linux
+  float process = 0;             // cores' worth used by this process
+  float main = 0;                // the thread that draws
   std::vector<ThreadLoad> named; // threads someone has named
-  float workers = 0;         // everything else, added up
+  float workers = 0;             // everything else, added up
   int workerCount = 0;
-  int threads = 0;           // threads this process has right now
-  std::vector<float> cores;  // 0 to 1 each, the whole machine
+  int threads = 0;          // threads this process has right now
+  std::vector<float> cores; // 0 to 1 each, the whole machine
 };
 
 class CpuLoad {

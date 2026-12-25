@@ -46,8 +46,8 @@ struct FlightArgs {
   bool demo = true; // the lesson starts with the instructor's demo
 
   // Render args.
-  int resolution_w=640, resolution_h = 400; // VGA Resolution.
-  int scale = 2;                            // window pixels per rendered pixel.
+  int resolution_w = 640, resolution_h = 400; // VGA Resolution.
+  int scale = 2; // window pixels per rendered pixel.
 };
 
 enum class View {
@@ -228,18 +228,10 @@ struct Flight {
   std::string screenshot();
   int shots = 0;
 
-  inline int getWindowWidth() const {
-    return args.resolution_w * args.scale;
-  }
-  inline int getWindowHeight() const {
-    return args.resolution_h * args.scale;
-  }
-  inline int getResolutionWidth() const {
-    return args.resolution_w;
-  }
-  inline int getResolutionHeight() const {
-    return args.resolution_h;
-  }
+  inline int getWindowWidth() const { return args.resolution_w * args.scale; }
+  inline int getWindowHeight() const { return args.resolution_h * args.scale; }
+  inline int getResolutionWidth() const { return args.resolution_w; }
+  inline int getResolutionHeight() const { return args.resolution_h; }
 
 private:
   void place(float dt);

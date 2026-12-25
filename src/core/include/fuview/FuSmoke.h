@@ -57,8 +57,8 @@ private:
   struct Particle {
     glm::vec3 worldPosition;
     float size;
-    float age;  // seconds since it was emitted
-    float soot; // 0 (clean, white) ... 1 (dark exhaust), when emitted
+    float age;   // seconds since it was emitted
+    float soot;  // 0 (clean, white) ... 1 (dark exhaust), when emitted
     float angle; // radians: the puff's turn about the view direction
     int puff;    // which of the atlas' puffs, 0..3
   };

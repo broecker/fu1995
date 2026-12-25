@@ -932,8 +932,7 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
 }
 
 void ViewerPanel::rendering(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Rendering"))
-    return;
+  if (!ImGui::CollapsingHeader("Rendering")) return;
   RenderOptions &r = v.settings.render;
   ImGui::Checkbox("lighting", &r.lighting);
   ImGui::SameLine();
@@ -966,8 +965,8 @@ void ViewerPanel::rendering(Viewer &v) {
 }
 
 void ViewerPanel::camera(Viewer &v) {
-  if (!ImGui::CollapsingHeader("Camera",
-    ImGuiTreeNodeFlags_DefaultOpen)) return;
+  if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   if (replayShown(v)) {
     struct Mode {
       CameraMode mode;

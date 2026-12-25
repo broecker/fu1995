@@ -64,8 +64,8 @@ CpuSample CpuLoad::take() {
   // The main thread's entry carries the program's name, which is also the
   // name every other thread starts with; read it first so the rest can be
   // told apart from it.
-  if (const Stat s = readStat("/proc/self/task/" + std::to_string(pid) +
-                              "/stat");
+  if (const Stat s =
+          readStat("/proc/self/task/" + std::to_string(pid) + "/stat");
       s.ok)
     processName = s.name;
 
@@ -121,10 +121,9 @@ CpuSample CpuLoad::take() {
     for (size_t i = 0; i < coresNow.size(); ++i) {
       const auto total = coresNow[i].total - cores_[i].total;
       const auto busy = coresNow[i].busy - cores_[i].busy;
-      out.cores.push_back(
-          total ? static_cast<float>(static_cast<double>(busy) /
-                                     static_cast<double>(total))
-                : 0.f);
+      out.cores.push_back(total ? static_cast<float>(static_cast<double>(busy) /
+                                                     static_cast<double>(total))
+                                : 0.f);
     }
 
   threadTicks_ = std::move(ticksNow);

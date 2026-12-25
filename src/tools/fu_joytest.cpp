@@ -48,7 +48,6 @@ std::vector<fuengine::AxisBinding> axisBindings;
 std::vector<fuengine::KeyBinding> buttonBindings;
 bool bindingsChanged = true;
 
-
 void rebuildMapper() {
   mapper.clearBindings();
   for (const auto &b : axisBindings) mapper.bind(b);
@@ -187,8 +186,7 @@ std::string deviceLabel(SDL_JoystickID id) {
 bool deviceCombo(int &device) {
   bool changed = false;
   ImGui::SetNextItemWidth(-FLT_MIN);
-  if (!ImGui::BeginCombo("##device", deviceLabel(device).c_str()))
-    return false;
+  if (!ImGui::BeginCombo("##device", deviceLabel(device).c_str())) return false;
   for (const auto &[id, s] : sticks)
     if (ImGui::Selectable(deviceLabel(id).c_str(), device == id)) {
       device = id;
@@ -377,8 +375,7 @@ void mappingPanel() {
   }
   const SDL_JoystickID first = sticks.begin()->first;
   constexpr auto kFlags = ImGuiTableFlags_SizingStretchProp |
-                          ImGuiTableFlags_BordersInnerV |
-                          ImGuiTableFlags_RowBg;
+                          ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg;
 
   if (ImGui::BeginTable("axes", 8, kFlags)) {
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 20);
@@ -395,20 +392,18 @@ void mappingPanel() {
     ImGui::EndTable();
   }
   if (ImGui::SmallButton("+ axis")) {
-    axisBindings.push_back({first, 0, fuengine::ControlAxis::Roll, 1.f, 0.f,
-                            0.f, 0.f});
+    axisBindings.push_back(
+        {first, 0, fuengine::ControlAxis::Roll, 1.f, 0.f, 0.f, 0.f});
     bindingsChanged = true;
   }
 
   if (ImGui::BeginTable("buttons", 6, kFlags)) {
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 20);
     ImGui::TableSetupColumn("stick", ImGuiTableColumnFlags_WidthStretch, 1.3f);
-    ImGui::TableSetupColumn("source", ImGuiTableColumnFlags_WidthStretch,
-                            1.4f);
+    ImGui::TableSetupColumn("source", ImGuiTableColumnFlags_WidthStretch, 1.4f);
     ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch,
                             1.4f);
-    ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch,
-                            1.3f);
+    ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed, 70);
     ImGui::TableHeadersRow();
     bindingRows(buttonBindings, buttonBindingRow);

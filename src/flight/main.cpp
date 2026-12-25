@@ -144,14 +144,12 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       }
       a.resolution_w = width;
       a.resolution_h = height;
-    }
-    else if (s == "--scale") {
+    } else if (s == "--scale") {
       a.scale = static_cast<int>(number());
       if (a.scale <= 0) {
         throw std::runtime_error("--scale must be positive and greate than 1");
       }
-    }
-    else
+    } else
       throw std::runtime_error("unknown argument " + s);
   }
   return true;
@@ -232,9 +230,9 @@ int runWindow(Flight &f) {
     SDL_Quit();
     return 1;
   }
-  SDL_Texture *texture =
-      SDL_CreateTexture(sdl, SDL_PIXELFORMAT_RGBA32,
-                        SDL_TEXTUREACCESS_STREAMING, f.getResolutionWidth(), f.getResolutionHeight());
+  SDL_Texture *texture = SDL_CreateTexture(
+      sdl, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
+      f.getResolutionWidth(), f.getResolutionHeight());
 
   // Sound, if there is a device and the game's sounds; it flies without.
   SDL_AudioDeviceID audio = 0;

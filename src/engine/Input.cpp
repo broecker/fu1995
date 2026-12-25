@@ -68,8 +68,9 @@ void ControlMapper::unbindDevice(int device) {
   std::erase_if(keys_, [device](const KeyBinding &b) {
     return keys::keySource(b.key).device == device;
   });
-  std::erase_if(down_,
-                [device](int key) { return keys::keySource(key).device == device; });
+  std::erase_if(down_, [device](int key) {
+    return keys::keySource(key).device == device;
+  });
 }
 
 std::vector<AxisBinding> ControlMapper::axisBindings() const {

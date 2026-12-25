@@ -82,10 +82,10 @@ constexpr InstructorLanguage kInstructorLanguages[] = {
 // The engine sounds of the powered aircraft (0..3; the glider has none):
 // FLIGHT.EXE plays 0x4b0 + 4 * aircraft + part (0x1cd00..0x1d1a0).
 enum class EngineSound {
-  Start = 0,   // the starter, once
-  LowLoop = 1, // looped; recorded at 400 RPM
+  Start = 0,    // the starter, once
+  LowLoop = 1,  // looped; recorded at 400 RPM
   HighLoop = 2, // looped; recorded at 2200 RPM
-  Catch = 3,   // the engine catching, once
+  Catch = 3,    // the engine catching, once
 };
 constexpr uint16_t engineSound(int aircraft, EngineSound part) {
   return static_cast<uint16_t>(0x4b0 + 4 * aircraft + static_cast<int>(part));

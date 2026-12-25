@@ -68,7 +68,7 @@ struct Replay {
   bool sound = true;   // the engine, as the game plays it
   std::shared_ptr<const ModelRig> rig;
   std::vector<glm::vec3> actorRest; // the aircraft's vertices, surfaces neutral
-  Mesh actorMesh;              // the exterior model, to switch back to
+  Mesh actorMesh;                   // the exterior model, to switch back to
 
   // First person: the camera at the pilot's eye, the cockpit model (0x1a95 +
   // aircraft) drawn around it instead of the aircraft.
@@ -94,7 +94,7 @@ struct Replay {
   // mesh (from stringVertex on), laid along the airflow at it, damped.
   std::optional<YawString> yawString;
   bool showString = true;
-  int stringSegments = 5;        // 1: a straight line, as in the game
+  int stringSegments = 5;             // 1: a straight line, as in the game
   std::vector<glm::vec3> cockpitRest; // the cockpit model's own vertices
   size_t stringVertex = 0;
   glm::vec3 stringFlow{0, 0, 1}, stringFlowVelocity{0.f};

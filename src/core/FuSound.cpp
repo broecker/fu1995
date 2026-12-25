@@ -77,7 +77,8 @@ Sound decodeVoc(ByteView d) {
       if (len < 3) throw FormatError("VOC: short silence block");
       if (s.rate == 0) setFormat(1000000 / (256 - body[2]), 1);
       const size_t n = (readU16(body, 0) + 1u) * s.channels;
-      if (s.samples.size() + n > kMaxSamples) throw FormatError("VOC: too long");
+      if (s.samples.size() + n > kMaxSamples)
+        throw FormatError("VOC: too long");
       s.samples.insert(s.samples.end(), n, 0);
       break;
     }
@@ -161,8 +162,7 @@ SoundLibrary::SoundLibrary(ResFile res) : res_(std::move(res)) {
 std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
   if (auto it = cache_.find(id); it != cache_.end()) return it->second;
   const ResEntry *e = res_.find(id);
-  if (!e)
-    throw FormatError(res_.name() + ": no sound " + std::to_string(id));
+  if (!e) throw FormatError(res_.name() + ": no sound " + std::to_string(id));
   const Bytes data = res_.load(*e);
   auto s = std::make_shared<const Sound>(isMovi(data) ? decodeMovi(data)
                                                       : decodeVoc(data));
