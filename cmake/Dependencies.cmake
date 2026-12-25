@@ -76,10 +76,14 @@ set(GFX1993_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 # Needs gfx1993 at or after 5086b82:
-# - 3610070 declares the glm/OpenMP dependencies, builds with Tracy off, and keeps back
-#   faces when culling is off;
+# - 3610070 declares the glm dependency, builds with Tracy off, and keeps back faces when
+#   culling is off;
 # - 5086b82 skips the examples and tests as a subproject, and shades small triangles on
 #   the calling thread (about 9x faster on terrain).
+# The pin is newer than that:
+# - 938f6b7 drops OpenMP, whose second set of threads cost more than it saved;
+# - dcc1b90 names the pool's threads ("gfx-worker"), which fu_flight's CPU display shows;
+# - edb16ae interpolates colours and texture coordinates perspective-correctly.
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -88,7 +92,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "5086b821b0c2f08b349bb587cd81161ca10a436a")
+set(_fuview_gfx1993_tag "f0af21ca292aecea09d5a74a4d0fcc933352e03b")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()
