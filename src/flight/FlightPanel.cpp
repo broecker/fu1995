@@ -723,8 +723,7 @@ void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
       char label[32];
       std::snprintf(label, sizeof label, "unnamed x%d", cpuNow_.workerCount);
       ImGui::Text("  %-17s %5.2f", label, cpuNow_.workers);
-      ImGui::SetItemTooltip("Threads nobody named: the renderer's pool and "
-                            "OpenMP's. Naming them is a gfx1993 change.");
+      ImGui::SetItemTooltip("Threads nobody named.");
     }
   }
 }

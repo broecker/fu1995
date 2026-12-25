@@ -116,7 +116,7 @@ chmod +x fu_viewer-*.AppImage
 ln -s fu_viewer-*.AppImage fu_res                  # ...or through a link named fu_res
 ```
 
-It holds the two programs, SDL2 (built from source) and libgomp; libstdc++ is linked in.
+It holds the two programs, SDL2 (built from source); libstdc++ is linked in.
 SDL loads the display and sound libraries from the system it runs on. The one thing it
 needs from that system is a glibc at least as new as the build machine's, so the script
 is meant to run on an old distribution: the `release` workflow

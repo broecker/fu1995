@@ -14,7 +14,7 @@
 #   libraries (X11, Wayland, PulseAudio, PipeWire, ALSA) from the user's system
 #   at run time, but only those whose headers were installed when it was built:
 #   see the package list in .github/workflows/release.yml.
-# - libstdc++ and libgcc are linked statically; libgomp is shipped.
+# - libstdc++ and libgcc are linked statically.
 # - glibc is the one thing taken from the user's system.
 #
 # Environment:
@@ -84,7 +84,7 @@ glibc="$(objdump -T "$build/bin/fu_viewer" "$build/bin/fu_res" \
 echo "   needs glibc >= ${glibc#GLIBC_}"
 
 # linuxdeploy lays out the AppDir, copies the shared libraries the programs
-# need (SDL2, libgomp; not glibc) and packs it. It only publishes a rolling
+# need (SDL2; not glibc) and packs it. It only publishes a rolling
 # "continuous" build.
 tool="${LINUXDEPLOY:-$build/linuxdeploy-$arch.AppImage}"
 if [ ! -x "$tool" ]; then
