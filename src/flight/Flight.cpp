@@ -450,7 +450,7 @@ void Flight::startTry(bool hush) {
   if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
-  lesson.start(aircraft, highestGround);
+  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f);
   if (lesson.atAltitude)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
   else if (now.crashed)
@@ -481,7 +481,8 @@ void Flight::startDemo() {
       static_cast<float>(c.script->minAltitude), glm::vec3(start.position)));
   // The placeholders' demos are flown by whatever is flying.
   const Aircraft plane = demo ? aircraft : track->aircraft;
-  lesson.start(plane, highestGround, FlightLesson::Flyer::Instructor);
+  lesson.start(plane, highestGround, altimeter ? altimeter->offset() : 0.f,
+               FlightLesson::Flyer::Instructor);
 
   // The student's flight stops where it is.
   physics->setThreaded(false);

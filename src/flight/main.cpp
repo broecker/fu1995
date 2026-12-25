@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <random>
 #include <stdexcept>
 #include <string>
 
@@ -63,7 +64,9 @@ void usage() {
       "  --view V       chase (default), orbit or cockpit\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
-      "                 without --data, 0 (level) or 6 (a loop), placeholders\n"
+      "                 without --data, 0 (level), 2 (the level game) or 6 (a "
+      "loop),\n"
+      "                 placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
       "  --no-demo      without the instructor's demonstration first\n"
       "  --headless     fly without a window, hands off, then render one "
@@ -453,6 +456,8 @@ int main(int argc, char **argv) {
   }
 
   Flight flight(args);
+  // Other targets every time; without a window the same, to be repeatable.
+  if (!args.headless) flight.lesson.seed = std::random_device{}();
   try {
     flight.load();
 #ifdef FUVIEW_HAS_SDL

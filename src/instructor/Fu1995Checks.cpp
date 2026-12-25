@@ -1131,10 +1131,11 @@ void levelGame(const CheckContext &c, CheckState &st, const Sample &s) {
   setSlot(st, 2, higher);
   showText(st, 2);
 
-  if (magnitude(turn) < 11 && magnitude(faster) < 20 &&
-      magnitude(higher) < 100) {
+  if (magnitude(turn) < kGameHeadingRange &&
+      magnitude(faster) < kGameSpeedRange &&
+      magnitude(higher) < kGameAltitudeRange) {
     // The seconds left, counted from 9.
-    if (sub(add(st.now, 0x10000), st.started) < 0xA0000) {
+    if (sub(add(st.now, 0x10000), st.started) < kGameCount) {
       showText(st, 0);
     } else {
       ++st.step;

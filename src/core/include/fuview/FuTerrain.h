@@ -84,6 +84,10 @@ struct Altimeter {
   float feet(float z) const {
     return (z - referenceGround) * kFeetPerMetre + fieldElevationFeet;
   }
+  // Feet it shows less than the height over z = 0 (0x19E04C).
+  float offset() const {
+    return referenceGround * kFeetPerMetre - fieldElevationFeet;
+  }
   // The same height above sea level in metres.
   float metres(float z) const { return feet(z) / kFeetPerMetre; }
 };

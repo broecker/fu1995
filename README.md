@@ -307,13 +307,20 @@ seconds of it, from a camera that circles it: green where all the errors were sm
 where not, in a cube of 300 m (its floor and ceiling are the white squares) with the
 airplane in green lines. It starts afresh with every try.
 
+The level game (2) sets three targets, picked anew each time you start it: an airspeed and
+an altitude, on the yellow note, and a heading, which the game only gives as how far to
+turn. Beside the note is what is left to correct, red until it is near enough (10°,
+19 mph, 99 feet), then blue. Hold all three for 9 seconds. The altitude is the
+altimeter's, not the height above the ground. The note and the corrections go with
+"captions".
+
 After a failed maneuver the lesson starts again from its first step after a moment, with a
 tip from the instructor, wherever you are; so it does once you have climbed back when you
 got lower than 100 m above the area's highest ground. "try again" turns that off.
 
 `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
-went. The lessons and their text come from the game's data; without `--data` there are two
-placeholders, straight and level (0) and a loop (6).
+went. The lessons and their text come from the game's data; without `--data` there are three
+placeholders, straight and level (0), the level game (2) and a loop (6).
 
 The judgement is closest to the game's with `--engine fu1995 --params FILE`, but any flight
 engine will do; without the parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not

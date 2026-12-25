@@ -16,6 +16,9 @@ namespace {
 using fuinstructor::LessonEvent;
 using fuinstructor::LessonProgress;
 
+// The game's coaching with numbers, "rise %d feet" (docs/FORMATS.md).
+constexpr uint16_t kCoaching = 0x25c;
+
 // The instructor's unbidden remarks, without the game's text: the first
 // clips of the three groups (docs/FORMATS.md).
 const char *remarkText(int clip) {
@@ -41,6 +44,14 @@ const char *abortText(int reason) {
     return "it went off the maneuver, or part of it was skipped";
   }
   return "the maneuver failed";
+}
+
+// The game's own format with its one value; it has no others.
+std::string filled(std::string format, const std::string &value) {
+  for (const char *mark : {"%d", "%s"})
+    if (const auto at = format.find(mark); at != std::string::npos)
+      return format.replace(at, 2, value);
+  return format;
 }
 
 LessonSegment segment(int type, int param = 0, double value = 0, int score = -1,
@@ -69,7 +80,7 @@ std::string taskText(const LessonSegment &g, int altitude) {
     return "climb to " + std::to_string(altitude) +
            " m above the highest ground";
   case 5:
-    return "hold the heading, airspeed and altitude asked for";
+    return "meet all three targets and hold them";
   case 7:
     return std::string("fly level, hold it for ") + seconds;
   case 8:
@@ -241,6 +252,9 @@ void FlightLesson::loadPlaceholders() {
   level.minAltitude = 300;
   level.segments = {segment(4), segment(2), segment(7, 0, 5, 0, 1),
                     segment(42)};
+  LessonScript game;
+  game.minAltitude = 100;
+  game.segments = {segment(4), segment(5), segment(6)};
   LessonScript loop;
   loop.minAltitude = 500;
   loop.segments = {segment(4), segment(7, 0, 1), segment(2),
@@ -253,6 +267,8 @@ void FlightLesson::loadPlaceholders() {
       {0, "Straight and level (placeholder)",
        std::make_shared<const LessonScript>(std::move(level)), true,
        placeholderDemo(false)},
+      {2, "Level game (placeholder)",
+       std::make_shared<const LessonScript>(std::move(game)), true, nullptr},
       {6, "Loop (placeholder)",
        std::make_shared<const LessonScript>(std::move(loop)), true,
        placeholderDemo(true)},
@@ -272,7 +288,8 @@ bool FlightLesson::demoSaid() const {
          (log_.empty() || now_ - log_.back().time >= kShown);
 }
 
-void FlightLesson::start(Aircraft aircraft, float highestGround, Flyer flyer) {
+void FlightLesson::start(Aircraft aircraft, float highestGround,
+                         float altimeterOffset, Flyer flyer) {
   if (selected < 0 || selected >= static_cast<int>(lessons.size()))
     throw std::runtime_error("no such lesson");
   Choice &c = lessons[selected];
@@ -286,6 +303,8 @@ void FlightLesson::start(Aircraft aircraft, float highestGround, Flyer flyer) {
   setup.script = c.script;
   setup.aircraft = aircraft;
   setup.highestGround = highestGround;
+  setup.altimeterOffset = altimeterOffset;
+  setup.seed = seed++;
   setup.flyer = flyer;
   follower_.start(analyzers.create(analyzer), setup);
   flying_ = selected;
@@ -310,6 +329,7 @@ void FlightLesson::clear() {
   hush_ = warned_ = false;
   fresh_ = true;
   noted_ = 0;
+  notedTargets_ = {};
   clips_.clear();
   log_.clear();
   steps_.clear();
@@ -345,6 +365,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
         break_.sink();
       } else {
         follower_.add(s.state, s.controls);
+        noteTargets();
         if (follower_.following()) continue;
         noteEvents();
         if (!retrying ||
@@ -394,6 +415,16 @@ void FlightLesson::watchGround(double aboveGround, float climb) {
 void FlightLesson::noteEvents() {
   const auto &events = follower_.events();
   for (; noted_ < events.size(); ++noted_) note(events[noted_]);
+}
+
+// As the game notes them once, when it picks them.
+void FlightLesson::noteTargets() {
+  const auto &t = follower_.progress().targets;
+  if (!t || notedTargets_ == std::pair(t->airspeed, t->altitude)) return;
+  notedTargets_ = {t->airspeed, t->altitude};
+  std::string line;
+  for (const std::string &s : targets()) line += (line.empty() ? "" : " ") + s;
+  add(Line::Kind::Note, now_, line);
 }
 
 // How to do it, from the lesson's tips for the student's run of lines. The
@@ -471,6 +502,8 @@ void FlightLesson::note(const LessonEvent &e) {
     }
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10.", g->score / 10.);
+    if (lesson().script->segments[e.step].type == 6) // the level game's end
+      add(Line::Kind::Good, e.time, text(TextLine{kCoaching, 15}));
     add(g->score >= 60 ? Line::Kind::Good : Line::Kind::Note, e.time, score);
     add(Line::Kind::Say, e.time, debrief());
     // Its clip, if FLIGHT.EXE's tables tell (docs/FORMATS.md: not decoded).
@@ -493,6 +526,46 @@ std::string FlightLesson::text(std::optional<TextLine> line) const {
   }
 }
 
+std::string FlightLesson::coaching(uint16_t line, const std::string &value,
+                                   const char *ours) const {
+  const std::string format = text(TextLine{kCoaching, line});
+  return filled(format.empty() ? ours : format, value);
+}
+
+std::vector<std::string> FlightLesson::targets() const {
+  const auto &t = follower_.progress().targets;
+  if (!following() || !t) return {};
+  return {coaching(10, "", "Targets:"),
+          coaching(11, std::to_string(t->airspeed), "%d mph"),
+          coaching(12, std::to_string(t->altitude), "%d feet")};
+}
+
+// The lines and their choice as in the game (0x5F930): the altitude, the
+// heading and the airspeed, from the top.
+std::vector<FlightLesson::Correction> FlightLesson::corrections() const {
+  const auto &t = follower_.progress().targets;
+  if (!following() || !t) return {};
+  const auto line = [&](int error, bool held, uint16_t under, uint16_t over,
+                        const char *ourUnder, const char *ourOver) {
+    std::string s =
+        coaching(error < 0 ? under : over, std::to_string(std::abs(error)),
+                 error < 0 ? ourUnder : ourOver);
+    return Correction{held ? coaching(14, s, "%s: good") : s, held};
+  };
+  return {
+      t->tooHigh == 0 ? Correction{coaching(2, "", "altitude met"), true}
+                      : line(t->tooHigh, t->altitudeHeld, 6, 7, "climb %d feet",
+                             "descend %d feet"),
+      t->turnRight == 0 ? Correction{coaching(1, "", "heading met"), true}
+                        : line(t->turnRight, t->headingHeld, 5, 4,
+                               "turn left %d degrees", "turn right %d degrees"),
+      // The one line the game has in its code, not in its text.
+      t->tooFast == 0 ? Correction{"PERFECT airspeed", true}
+                      : line(t->tooFast, t->airspeedHeld, 8, 9,
+                             "speed up %d mph", "slow down %d mph"),
+  };
+}
+
 std::string FlightLesson::stepName(int step) const {
   const auto &segments = lesson().script->segments;
   if (step < 0 || step >= static_cast<int>(segments.size())) return "the end";
@@ -508,9 +581,13 @@ std::string FlightLesson::task() const {
 
 std::string FlightLesson::phase() const {
   const LessonProgress &p = follower_.progress();
+  if (p.targets && p.targets->secondsLeft)
+    return coaching(0, std::to_string(*p.targets->secondsLeft),
+                    "hold it: %d s");
   const std::string shown = text(fuinstructor::panelLine(
       fuinstructor::kPhase, p.panel[fuinstructor::kPhase]));
-  return shown.empty() ? stepName(p.step) : shown;
+  if (!shown.empty()) return shown;
+  return p.targets ? "off the targets" : stepName(p.step);
 }
 
 std::optional<fuinstructor::LessonGuidance> FlightLesson::guidance() const {

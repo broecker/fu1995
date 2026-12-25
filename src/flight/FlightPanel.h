@@ -50,6 +50,7 @@ public:
 private:
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
+  void levelGame(const Flight &f);
   void stickSymbols(const Flight &f);
   void trail(const Flight &f);
   void flight(Flight &f);

@@ -62,6 +62,10 @@ add_test(NAME fuview_flight_headless
 add_test(NAME fuview_flight_lesson
          COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
 set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10")
+# The level game notes its targets.
+add_test(NAME fuview_flight_level_game
+         COMMAND fu_flight --headless --lesson 2 --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/level_game.png)
+set_tests_properties(fuview_flight_level_game PROPERTIES PASS_REGULAR_EXPRESSION "Targets: 1[0-9][0-9] mph [0-9]+ feet")
 # The instructor shows it first, then the student's try follows by itself.
 add_test(NAME fuview_flight_demo
          COMMAND fu_flight --headless --lesson 6 --seconds 5 --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
