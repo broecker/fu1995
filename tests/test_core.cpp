@@ -418,10 +418,10 @@ void testStickPictures() {
 
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
-  CHECK(exhaustPower(4, 2700.f) == 0.f);
-  CHECK(exhaustPower(0, 600.f) == 0.f);
-  CHECK(exhaustPower(0, 2700.f) == 1.f);
-  CHECK(exhaustPower(0, 5000.f) == 1.f);
+  CHECK(exhaustPower(Aircraft::Grob, 2700.f) == 0.f);
+  CHECK(exhaustPower(Aircraft::Extra, 600.f) == 0.f);
+  CHECK(exhaustPower(Aircraft::Extra, 2700.f) == 1.f);
+  CHECK(exhaustPower(Aircraft::Extra, 5000.f) == 1.f);
 
   // Two emitters, as on the glider's wing tips: one particle each.
   const glm::vec3 tips[] = {{-5, 0, 0}, {5, 0, 0}};

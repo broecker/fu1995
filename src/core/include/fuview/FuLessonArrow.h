@@ -11,6 +11,7 @@
 
 #include <glm/glm.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/GameData.h"
 #include "fuview/Mesh.h"
 
@@ -27,8 +28,8 @@ glm::mat3 lessonArrowTurn(int noseHigh, int rolledRight, int noseRight);
 
 // The arrow from the pilot's eye, in metres in the airplane's axes. The game
 // has it 6 m before the airplane's reference point, and above it by a height
-// per aircraft (0..4); its eye is 1 m above that point.
-glm::vec3 lessonArrowPlace(int aircraft);
+// per aircraft; its eye is 1 m above that point.
+glm::vec3 lessonArrowPlace(Aircraft aircraft);
 
 // The symbols, in the order of the game's pictures.
 enum class StickSymbol { Pull, Left, Right, LeftPedal, RightPedal, Push };

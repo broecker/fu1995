@@ -35,6 +35,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/Binary.h"
 #include "fuview/FuTerrain.h"
 #include "fuview/GameData.h"
@@ -69,16 +70,15 @@ public:
   static constexpr size_t kBlockSize = 4008;
   static constexpr int kSlots = 50;
   static constexpr size_t kSlotSize = 80;
-  static constexpr int kAircraftCount = 5;
 
   // Throws FormatError if the data is not a version-1 recording (SUPER.DMO,
-  // for one, is a different format).
+  // for one, is a different format) of one of the five aircraft.
   static Recording parse(ByteView data, const std::string &name);
 
   std::string name;                          // the file name
   std::array<uint8_t, kHeaderSize> header{}; // as stored
   int area = 0;                              // scenery 0..5 (CATnnLG)
-  int aircraft = 0;                          // 0..4, see aircraftName()
+  Aircraft aircraft = Aircraft::Extra;
   int width = 0, depth = 0; // recorded terrain size in kSizeUnit (m)
   static constexpr float kSizeUnit = 128.f;
   std::vector<RecordingSample> samples; // in time order
@@ -108,18 +108,6 @@ public:
   // unless it was recorded on the airfield's 3 x 3 tiles.
   glm::vec3 origin(const TerrainArea &area) const;
 };
-
-// "Extra 300S" ... "Grob G103 Twin II" for 0..4; the models are 0x1a90 + i.
-const char *aircraftName(int aircraft);
-inline uint16_t aircraftModel(int aircraft) {
-  return static_cast<uint16_t>(0x1a90 + aircraft);
-}
-// The aircraft as seen from its cockpit (0x1a95 + i; FLIGHT.EXE loads it with
-// the others at 0x192DB): a simpler model whose origin is the pilot's eye.
-// 0x1aa9 + i are lower-detail versions.
-inline uint16_t cockpitModel(int aircraft) {
-  return static_cast<uint16_t>(0x1a95 + aircraft);
-}
 
 // Game coordinates to the area's mesh coordinates (x east, y up, z south,
 // centred on the grid): positions use the area's tile size and height step,

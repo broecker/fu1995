@@ -254,20 +254,20 @@ void testState() {
   c.roll = 1;
   c.rudder = 1;
   AircraftState s;
-  applyControlSurfaces(c, 0, s);
+  applyControlSurfaces(c, Aircraft::Extra, s);
   CHECK(s.elevator > 0 && s.aileron < 0 && s.rudder < 0);
-  CHECK_NEAR(s.elevator, controlScaling(0).elevator, 1e-6);
+  CHECK_NEAR(s.elevator, controlScaling(Aircraft::Extra).elevator, 1e-6);
 
   // And back, for a powered aircraft and for the glider's lever.
   fuview::RecordingSample sample = sampleFromState(s);
   sample.rpm = 1650.f; // half way between idle and full
-  Controls back = controlsFromSample(sample, 0);
+  Controls back = controlsFromSample(sample, Aircraft::Extra);
   CHECK_NEAR(back.pitch, 1, 1e-5);
   CHECK_NEAR(back.roll, 1, 1e-5);
   CHECK_NEAR(back.rudder, 1, 1e-5);
   CHECK_NEAR(back.throttle, 0.5, 1e-5);
   sample.rpm = 127.f; // airbrakes closed
-  CHECK(controlsFromSample(sample, kGlider).throttle == 1);
+  CHECK(controlsFromSample(sample, Aircraft::Grob).throttle == 1);
 
   // A recording's rows are a little short of unit length; the state's are
   // not.
@@ -420,15 +420,18 @@ void testSimulation() {
   CHECK(sim.state().position == kept.position);
 
   // Another aircraft, same place.
-  sim.setSetup({kGlider, nullptr});
-  CHECK(sim.setup().aircraft == kGlider);
+  sim.setSetup({Aircraft::Grob, nullptr});
+  CHECK(sim.setup().aircraft == Aircraft::Grob);
   CHECK(sim.state().position == kept.position);
   sim.advance(c, 0.1);
   CHECK(sim.state().rpm <= ControlScaling::kLeverMax); // the lever, not RPM
 }
 
+constexpr Aircraft kPowered[] = {Aircraft::Extra, Aircraft::Decathlon,
+                                 Aircraft::Pitts, Aircraft::Sukhoi};
+
 // The speeds the simple engine's aircraft are rigged for (m/s).
-constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
+constexpr float kCruise[fuview::kAircraftCount] = {75, 55, 70, 80, 28};
 
 float deg(float radians) { return glm::degrees(radians); }
 float heading(const AircraftState &s) { // degrees east of north
@@ -440,7 +443,7 @@ void run(SimpleEngine &e, const Controls &c, float seconds) {
   const int n = static_cast<int>(std::lround(seconds / SimpleEngine::kStep));
   for (int i = 0; i < n; ++i) e.step(c, SimpleEngine::kStep);
 }
-AircraftState fly(int aircraft, const Controls &c, float seconds,
+AircraftState fly(Aircraft aircraft, const Controls &c, float seconds,
                   AircraftState start = levelFlight(),
                   std::shared_ptr<const World> world = nullptr) {
   SimpleEngine e;
@@ -449,7 +452,7 @@ AircraftState fly(int aircraft, const Controls &c, float seconds,
   return e.state();
 }
 // Parked on its wheels at the origin, engine idling.
-AircraftState parked(int aircraft) {
+AircraftState parked(Aircraft aircraft) {
   AircraftState s;
   s.position.z = simpleAircraft(aircraft).gearHeight;
   s.rpm = 600;
@@ -461,26 +464,26 @@ void testSimpleEngine() {
   cruise.throttle = 0.6f;
 
   // What it is made of: eight wing strips, the tailplane's halves, the fin.
-  const SimpleAircraft &extra = simpleAircraft(0);
+  const SimpleAircraft &extra = simpleAircraft(Aircraft::Extra);
   const std::vector<SimpleSurface> surfaces = simpleSurfaces(extra);
   CHECK(surfaces.size() == 11);
   float wing = 0;
   for (size_t i = 0; i < 8; ++i) wing += surfaces[i].area;
   CHECK_NEAR(wing, extra.wingArea, 1e-4);
   CHECK(surfaces.back().control == SimpleSurface::Rudder);
-  CHECK(&simpleAircraft(99) == &simpleAircraft(kAircraftCount - 1));
 
   // Hands off at the speed and power it is rigged for, it keeps flying:
   // the right way up, near its height, speed and heading.
-  for (int a = 0; a < kAircraftCount; ++a) {
+  for (Aircraft a : fuview::kAllAircraft) {
     Controls c = cruise;
-    if (a == kGlider) c.throttle = 1; // airbrakes closed
-    AircraftState start = levelFlight(kCruise[a]);
+    if (isGlider(a)) c.throttle = 1; // airbrakes closed
+    AircraftState start = levelFlight(kCruise[aircraftIndex(a)]);
     start.rpm = 600 + 0.6f * 2100;
     const AircraftState s = fly(a, c, 60.f, start);
     CHECK(sound(s) && !s.crashed);
     CHECK(std::abs(s.position.z - 1000.0) < 250);
-    CHECK_NEAR(glm::length(s.velocity), kCruise[a], 0.1 * kCruise[a]);
+    CHECK_NEAR(glm::length(s.velocity), kCruise[aircraftIndex(a)],
+               0.1 * kCruise[aircraftIndex(a)]);
     CHECK(std::abs(bankRight(s)) < 10 && std::abs(noseUp(s)) < 15);
     CHECK(std::abs(heading(s)) < 30);
     CHECK_NEAR(s.time, 60.0, 1e-3);
@@ -490,37 +493,39 @@ void testSimpleEngine() {
   // surfaces the way the game counts them.
   Controls c = cruise;
   c.roll = 1;
-  AircraftState s = fly(0, c, 0.3f);
+  AircraftState s = fly(Aircraft::Extra, c, 0.3f);
   CHECK(bankRight(s) > 10 && s.angularVelocity.y > 0 && s.aileron < 0);
   c.roll = -1;
-  CHECK(bankRight(fly(0, c, 0.3f)) < -10);
+  CHECK(bankRight(fly(Aircraft::Extra, c, 0.3f)) < -10);
   c = cruise;
   c.pitch = 1;
-  s = fly(0, c, 0.5f);
+  s = fly(Aircraft::Extra, c, 0.5f);
   CHECK(noseUp(s) > 10 && s.load > 2 * 9.8f && s.elevator > 0);
   c.pitch = -1;
-  s = fly(0, c, 0.5f);
+  s = fly(Aircraft::Extra, c, 0.5f);
   CHECK(noseUp(s) < -10 && s.load < 0);
   c = cruise;
   c.rudder = 1;
-  s = fly(0, c, 1.f);
+  s = fly(Aircraft::Extra, c, 1.f);
   CHECK(heading(s) > 2 && s.rudder < 0); // the nose swings east: right
   c.rudder = -1;
-  CHECK(heading(fly(0, c, 1.f)) < -2);
+  CHECK(heading(fly(Aircraft::Extra, c, 1.f)) < -2);
 
   // Roll rates: the Extra several times the Decathlon's.
   c = cruise;
   c.roll = 1;
   const float extraRoll =
-      deg(fly(0, c, 1.f, levelFlight(80)).angularVelocity.y);
-  const float decRoll = deg(fly(1, c, 1.f, levelFlight(55)).angularVelocity.y);
+      deg(fly(Aircraft::Extra, c, 1.f, levelFlight(80)).angularVelocity.y);
+  const float decRoll =
+      deg(fly(Aircraft::Decathlon, c, 1.f, levelFlight(55)).angularVelocity.y);
   CHECK(extraRoll > 300 && extraRoll < 480);
   CHECK(decRoll > 60 && decRoll < 130);
 
   // More throttle, more energy; and the engine's speed follows.
   Controls idle, full;
   full.throttle = 1;
-  const AircraftState slow = fly(1, idle, 20.f), fast = fly(1, full, 20.f);
+  const AircraftState slow = fly(Aircraft::Decathlon, idle, 20.f),
+                      fast = fly(Aircraft::Decathlon, full, 20.f);
   const auto energy = [](const AircraftState &st) {
     return 9.8 * st.position.z + 0.5 * glm::dot(st.velocity, st.velocity);
   };
@@ -530,8 +535,10 @@ void testSimpleEngine() {
   // The glider: about 35:1 clean, much steeper with the airbrakes out.
   Controls closed, open;
   closed.throttle = 1;
-  const AircraftState clean = fly(kGlider, closed, 60.f, levelFlight(28.f));
-  const AircraftState braked = fly(kGlider, open, 60.f, levelFlight(28.f));
+  const AircraftState clean =
+      fly(Aircraft::Grob, closed, 60.f, levelFlight(28.f));
+  const AircraftState braked =
+      fly(Aircraft::Grob, open, 60.f, levelFlight(28.f));
   const double sunk = 1000.0 - clean.position.z;
   CHECK(sunk > 30 && sunk < 75); // 0.5 to 1.25 m/s
   CHECK(1000.0 - braked.position.z > 2 * sunk);
@@ -541,7 +548,7 @@ void testSimpleEngine() {
   auto windy = std::make_shared<World>();
   windy->wind = {0.f, -20.f, 0.f}; // a headwind for a northbound aircraft
   SimpleEngine inWind;
-  inWind.reset({0, windy}, levelFlight(50.f));
+  inWind.reset({Aircraft::Extra, windy}, levelFlight(50.f));
   inWind.step(cruise, SimpleEngine::kStep);
   CHECK_NEAR(inWind.state().airspeed, 70, 0.5);
 
@@ -551,7 +558,8 @@ void testSimpleEngine() {
   huge.throttle = 0.6f;
   c = cruise;
   c.roll = 1;
-  CHECK(fly(0, huge, 0.3f).axes == fly(0, c, 0.3f).axes);
+  CHECK(fly(Aircraft::Extra, huge, 0.3f).axes ==
+        fly(Aircraft::Extra, c, 0.3f).axes);
 
   // Wild inputs give a sound flight, whatever the aircraft; and engines
   // share nothing: two different aircraft in different worlds, stepped in
@@ -569,8 +577,9 @@ void testSimpleEngine() {
     return 200.f + 0.05f * static_cast<float>(x);
   };
   hilly->wind = {3.f, 0.f, 0.f};
-  for (int a = 0; a < kAircraftCount; ++a) {
-    const int other = (a + 3) % kAircraftCount;
+  for (Aircraft a : fuview::kAllAircraft) {
+    const Aircraft other = *fuview::aircraftFromIndex(
+        (aircraftIndex(a) + 3) % int(fuview::kAircraftCount));
     SimpleEngine alone, together, companion;
     alone.reset({a, nullptr}, levelFlight());
     together.reset({a, nullptr}, levelFlight());
@@ -606,7 +615,7 @@ void testSpin() {
   // Slow down with the engine idle, then stick fully back and full rudder:
   // the wing on the rudder's side stalls deeper and the aircraft goes round
   // it. The rudder picks the direction.
-  for (int a : {0, 1, 2, 3}) {
+  for (Aircraft a : kPowered) {
     for (float side : {1.f, -1.f}) {
       SimpleEngine e;
       e.reset({a, nullptr}, [] {
@@ -677,7 +686,7 @@ struct Hammerhead {
   bool reachedVertical = false;
   AircraftState end;
 };
-Hammerhead hammerhead(int aircraft, float rudder) {
+Hammerhead hammerhead(Aircraft aircraft, float rudder) {
   Hammerhead h;
   SimpleEngine e;
   AircraftState start = levelFlight(90.f);
@@ -725,7 +734,7 @@ Hammerhead hammerhead(int aircraft, float rudder) {
 void testHammerhead() {
   // The Extra, to the left: with next to no airspeed it is the propeller's
   // wake over the rudder that turns it, at the top, in a couple of seconds.
-  const Hammerhead left = hammerhead(0, -1.f);
+  const Hammerhead left = hammerhead(Aircraft::Extra, -1.f);
   CHECK(left.reachedVertical);
   CHECK(left.top - left.entry > 350);
   CHECK(left.pivot < 3.f);
@@ -735,13 +744,13 @@ void testHammerhead() {
 
   // The Sukhoi's propeller turns the other way, and so does its hammerhead:
   // to the right it pivots, to the left it flops over much later.
-  const Hammerhead right = hammerhead(3, 1.f);
-  const Hammerhead wrong = hammerhead(3, -1.f);
+  const Hammerhead right = hammerhead(Aircraft::Sukhoi, 1.f);
+  const Hammerhead wrong = hammerhead(Aircraft::Sukhoi, -1.f);
   CHECK(right.reachedVertical && right.pivot < 3.f);
   CHECK(right.top - right.after < 25);
   CHECK(wrong.pivot > 1.5f * right.pivot);
   // And the Extra is no slower to its own side than to the other.
-  CHECK(left.pivot <= hammerhead(0, 1.f).pivot);
+  CHECK(left.pivot <= hammerhead(Aircraft::Extra, 1.f).pivot);
 }
 
 void testPropeller() {
@@ -750,24 +759,25 @@ void testPropeller() {
 
   // Rigged for cruise: the offsets that hold it straight there are small,
   // and the Sukhoi's are the other way round. The glider needs none.
-  const auto trimOf = [](int a) {
+  const auto trimOf = [](Aircraft a) {
     SimpleEngine e;
     e.reset({a, nullptr}, levelFlight());
     return e.trim();
   };
-  for (int a : {0, 1, 2}) {
+  for (Aircraft a : {Aircraft::Extra, Aircraft::Decathlon, Aircraft::Pitts}) {
     CHECK(trimOf(a).y > 0.002f && trimOf(a).z > 0.002f);
     CHECK(trimOf(a).y < 0.1f && trimOf(a).z < 0.1f);
   }
-  CHECK(trimOf(3).y < -0.002f && trimOf(3).z < -0.002f);
-  CHECK(std::abs(trimOf(kGlider).y) < 1e-4f);
-  CHECK(std::abs(trimOf(kGlider).z) < 1e-4f);
+  CHECK(trimOf(Aircraft::Sukhoi).y < -0.002f &&
+        trimOf(Aircraft::Sukhoi).z < -0.002f);
+  CHECK(std::abs(trimOf(Aircraft::Grob).y) < 1e-4f);
+  CHECK(std::abs(trimOf(Aircraft::Grob).z) < 1e-4f);
 
   // Full power from a standstill, feet off the pedals: the swirling wake
   // on the fin swings the Extra, Decathlon and Pitts left, the Sukhoi right.
-  for (int a : {0, 1, 2, 3}) {
+  for (Aircraft a : kPowered) {
     const AircraftState s = fly(a, full, 6.f, parked(a));
-    const float way = a == 3 ? 1.f : -1.f;
+    const float way = a == Aircraft::Sukhoi ? 1.f : -1.f;
     CHECK(way * heading(s) > 1 && way * heading(s) < 60);
     CHECK(s.onGround && !s.crashed);
   }
@@ -779,8 +789,10 @@ void testPropeller() {
   hover.axes = glm::mat3(glm::vec3(1, 0, 0), glm::vec3(0, 0, 1),
                          glm::vec3(0, -1, 0)); // nose straight up
   hover.rpm = 2700;
-  CHECK(fly(0, full, 1.f, hover).angularVelocity.y < -0.05f); // left
-  CHECK(fly(3, full, 1.f, hover).angularVelocity.y > 0.05f);  // right
+  CHECK(fly(Aircraft::Extra, full, 1.f, hover).angularVelocity.y <
+        -0.05f); // left
+  CHECK(fly(Aircraft::Sukhoi, full, 1.f, hover).angularVelocity.y >
+        0.05f); // right
 
   // Gyroscopic precession, with the air taken away so nothing else acts:
   // pitching up, a propeller turning clockwise swings the nose right, the
@@ -790,10 +802,13 @@ void testPropeller() {
   AircraftState pitching = levelFlight(0.f);
   pitching.angularVelocity = {1.f, 0.f, 0.f};
   pitching.rpm = 2700;
-  CHECK(fly(0, full, 0.2f, pitching, vacuum).angularVelocity.z < -0.01f);
-  CHECK(fly(3, full, 0.2f, pitching, vacuum).angularVelocity.z > 0.01f);
-  CHECK(fly(kGlider, full, 0.2f, pitching, vacuum).angularVelocity.z == 0);
-  CHECK(sound(fly(0, full, 5.f, pitching, vacuum)));
+  CHECK(fly(Aircraft::Extra, full, 0.2f, pitching, vacuum).angularVelocity.z <
+        -0.01f);
+  CHECK(fly(Aircraft::Sukhoi, full, 0.2f, pitching, vacuum).angularVelocity.z >
+        0.01f);
+  CHECK(fly(Aircraft::Grob, full, 0.2f, pitching, vacuum).angularVelocity.z ==
+        0);
+  CHECK(sound(fly(Aircraft::Extra, full, 5.f, pitching, vacuum)));
 
   // Nose high and slow under full power, against the same with the engine
   // idling: P-factor (the thrust moves to the down-going blade's side) and
@@ -805,10 +820,12 @@ void testPropeller() {
   AircraftState idling = powered;
   idling.rpm = 600;
   Controls idle;
-  const float extraYaw = fly(0, full, 0.5f, powered).angularVelocity.z -
-                         fly(0, idle, 0.5f, idling).angularVelocity.z;
-  const float sukhoiYaw = fly(3, full, 0.5f, powered).angularVelocity.z -
-                          fly(3, idle, 0.5f, idling).angularVelocity.z;
+  const float extraYaw =
+      fly(Aircraft::Extra, full, 0.5f, powered).angularVelocity.z -
+      fly(Aircraft::Extra, idle, 0.5f, idling).angularVelocity.z;
+  const float sukhoiYaw =
+      fly(Aircraft::Sukhoi, full, 0.5f, powered).angularVelocity.z -
+      fly(Aircraft::Sukhoi, idle, 0.5f, idling).angularVelocity.z;
   CHECK(extraYaw > 0.03f);   // left
   CHECK(sukhoiYaw < -0.03f); // right
 }
@@ -818,16 +835,17 @@ void testGround() {
   full.throttle = 1;
 
   // Parked on its wheels, it stays where it is, tail down.
-  AircraftState s = fly(0, idle, 10.f, parked(0));
+  AircraftState s = fly(Aircraft::Extra, idle, 10.f, parked(Aircraft::Extra));
   CHECK(s.onGround && !s.crashed && sound(s));
   CHECK(glm::length(s.velocity) < 0.5f);
-  CHECK(std::abs(s.position.z - simpleAircraft(0).gearHeight) < 0.3);
+  CHECK(std::abs(s.position.z - simpleAircraft(Aircraft::Extra).gearHeight) <
+        0.3);
   CHECK(noseUp(s) > 3 && noseUp(s) < 15 && std::abs(bankRight(s)) < 0.5f);
   CHECK_NEAR(s.load, 9.8 * std::cos(glm::radians(noseUp(s))), 0.3);
 
   // A take-off, the pilot keeping it straight with the rudder: tail up,
   // then ease it off.
-  for (int a : {0, 1, 2, 3}) {
+  for (Aircraft a : kPowered) {
     SimpleEngine e;
     e.reset({a, nullptr}, parked(a));
     Controls c = full;
@@ -853,23 +871,23 @@ void testGround() {
   slope->groundHeight = [](double, double y) {
     return 100.f + 0.02f * static_cast<float>(y);
   };
-  AircraftState onSlope = parked(0);
+  AircraftState onSlope = parked(Aircraft::Extra);
   onSlope.position.z += 100;
-  s = fly(0, idle, 5.f, onSlope, slope);
+  s = fly(Aircraft::Extra, idle, 5.f, onSlope, slope);
   CHECK(s.onGround && !s.crashed);
   CHECK(std::abs(s.position.z - onSlope.position.z) < 0.5);
 
   // A landing: a gentle touchdown rolls out, a hard one wrecks it.
-  AircraftState touchdown = parked(0);
+  AircraftState touchdown = parked(Aircraft::Extra);
   touchdown.position.z += 0.3;
   touchdown.axes =
       glm::mat3_cast(glm::angleAxis(glm::radians(8.f), glm::vec3(1, 0, 0)));
   touchdown.velocity = {0.f, 30.f, -1.f};
-  s = fly(0, idle, 4.f, touchdown);
+  s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.onGround && !s.crashed && sound(s));
   CHECK(glm::length(s.velocity) < 30 && s.position.y > 50);
   touchdown.velocity.z = -10.f;
-  s = fly(0, idle, 4.f, touchdown);
+  s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.crashed);
 
   // Flying into the ground: wrecked, the engine stopped, and the wreck
@@ -880,7 +898,7 @@ void testGround() {
       glm::mat3_cast(glm::angleAxis(glm::radians(-40.f), glm::vec3(1, 0, 0)));
   dive.velocity = dive.axes[1] * 70.f;
   SimpleEngine e;
-  e.reset({0, nullptr}, dive);
+  e.reset({Aircraft::Extra, nullptr}, dive);
   run(e, full, 30.f);
   CHECK(e.state().crashed && e.state().onGround && sound(e.state()));
   CHECK(e.state().rpm == 0);
@@ -891,22 +909,22 @@ void testGround() {
   run(e, full, 5.f);
   CHECK(e.state().crashed && e.state().rpm == 0);
   SimpleEngine next;
-  next.reset({0, nullptr}, e.state());
+  next.reset({Aircraft::Extra, nullptr}, e.state());
   run(next, full, 1.f);
   CHECK(next.state().crashed && next.state().rpm == 0);
-  next.reset({0, nullptr}, levelFlight());
+  next.reset({Aircraft::Extra, nullptr}, levelFlight());
   run(next, full, 1.f);
   CHECK(!next.state().crashed && next.state().rpm > 2000);
 
   // A wing tip on the runway at speed is a crash ...
-  AircraftState banked = parked(0);
+  AircraftState banked = parked(Aircraft::Extra);
   banked.axes =
       glm::mat3_cast(glm::angleAxis(glm::radians(40.f), glm::vec3(0, 1, 0)));
   banked.position.z = 2.0;
   banked.velocity = {0.f, 40.f, 0.f};
-  CHECK(fly(0, idle, 2.f, banked).crashed);
+  CHECK(fly(Aircraft::Extra, idle, 2.f, banked).crashed);
   // ... but the glider coming to rest on one is not.
-  s = fly(kGlider, Controls(), 20.f, parked(kGlider));
+  s = fly(Aircraft::Grob, Controls(), 20.f, parked(Aircraft::Grob));
   CHECK(s.onGround && !s.crashed && sound(s));
   CHECK(glm::length(s.velocity) < 0.5f);
 
@@ -924,9 +942,9 @@ void testGround() {
 std::shared_ptr<fuview::Recording> recordSimpleFlight(float seconds) {
   auto rec = std::make_shared<fuview::Recording>();
   rec->name = "SYNTH.00";
-  rec->aircraft = 0;
+  rec->aircraft = Aircraft::Extra;
   SimpleEngine e;
-  e.reset({0, nullptr}, levelFlight());
+  e.reset({Aircraft::Extra, nullptr}, levelFlight());
   const int perSample = 30; // 120 Hz / 4 Hz
   const int n = static_cast<int>(seconds * 4);
   for (int i = 0; i <= n; ++i) {
@@ -1133,7 +1151,7 @@ void testThread() {
   sim.setTimeScale(1.0);
 
   // Two aircraft, two threads, one registry: each flies its own flight.
-  SimulationThread other(engines, {kGlider, nullptr});
+  SimulationThread other(engines, {Aircraft::Grob, nullptr});
   other.start("simple", levelFlight(28.f));
   sim.start("simple", levelFlight());
   CHECK(eventually(
@@ -1157,20 +1175,20 @@ void testTrim() {
   c = Controls{};
   c.trim = 0.5f;
   AircraftState s;
-  applyControlSurfaces(c, 0, s);
-  CHECK_NEAR(s.elevator, 0.5f * controlScaling(0).elevator, 1e-6);
+  applyControlSurfaces(c, Aircraft::Extra, s);
+  CHECK_NEAR(s.elevator, 0.5f * controlScaling(Aircraft::Extra).elevator, 1e-6);
 
   // Hands off, nose-up trim climbs where the untrimmed aircraft holds its
   // height, and nose-down trim dives.
   Controls cruise;
   cruise.throttle = 0.6f;
-  AircraftState start = levelFlight(kCruise[0]);
+  AircraftState start = levelFlight(kCruise[aircraftIndex(Aircraft::Extra)]);
   start.rpm = 600 + 0.6f * 2100;
-  const double level = fly(0, cruise, 10.f, start).position.z;
+  const double level = fly(Aircraft::Extra, cruise, 10.f, start).position.z;
   cruise.trim = 0.15f;
-  const double up = fly(0, cruise, 10.f, start).position.z;
+  const double up = fly(Aircraft::Extra, cruise, 10.f, start).position.z;
   cruise.trim = -0.15f;
-  const double down = fly(0, cruise, 10.f, start).position.z;
+  const double down = fly(Aircraft::Extra, cruise, 10.f, start).position.z;
   CHECK(up > level + 20 && down < level - 20);
 }
 
@@ -1197,13 +1215,13 @@ void testHead() {
   // it further.
   Controls c;
   c.throttle = 0.6f;
-  AircraftState start = levelFlight(kCruise[0]);
+  AircraftState start = levelFlight(kCruise[aircraftIndex(Aircraft::Extra)]);
   start.rpm = 600 + 0.6f * 2100;
-  const AircraftState level = fly(0, c, 5.f, start);
+  const AircraftState level = fly(Aircraft::Extra, c, 5.f, start);
   CHECK_NEAR(level.head.z, -head.up.travel * level.load, 0.002);
   CHECK(std::abs(level.head.x) < 0.002f);
   c.pitch = 1;
-  const AircraftState pull = fly(0, c, 1.f, level);
+  const AircraftState pull = fly(Aircraft::Extra, c, 1.f, level);
   CHECK(pull.load > 2 * g && pull.head.z < -0.02f);
 }
 

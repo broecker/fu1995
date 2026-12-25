@@ -35,7 +35,7 @@ struct EngineInfo {
 };
 
 struct AircraftSetup {
-  int aircraft = 0; // 0..4: Extra, Decathlon, Pitts, Sukhoi, Grob
+  Aircraft aircraft = Aircraft::Extra;
   // Empty: a flat world at height 0 with no wind.
   std::shared_ptr<const World> world;
 };

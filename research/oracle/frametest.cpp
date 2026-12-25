@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
   const int frames = std::atoi(argv[3]);
   const int pitch = std::atoi(argv[4]), roll = std::atoi(argv[5]),
             yaw = std::atoi(argv[6]), lever = std::atoi(argv[7]);
-  const int aircraft = i32(0x19D5FC);
+  const auto aircraft = fuview::aircraftFromIndex(i32(0x19D5FC)).value();
   std::vector<std::array<int32_t, 36>> want;
   setInputs(pitch, roll, yaw, lever);
   int32_t *dt = reinterpret_cast<int32_t *>(uintptr_t(0x50000000));

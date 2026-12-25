@@ -34,12 +34,13 @@ Recording Recording::parse(ByteView data, const std::string &name) {
                       std::to_string(r.header[0]) + " not supported");
   const ByteView head = data.first(kHeaderSize);
   r.area = readI32(head, 1);
-  r.aircraft = readI32(head, 5);
+  const auto aircraft = aircraftFromIndex(readI32(head, 5));
   r.width = readI32(head, 10);
   r.depth = readI32(head, 14);
-  if (r.area < 0 || r.area > 255 || r.aircraft < 0 || r.aircraft > 255 ||
-      r.width < 0 || r.depth < 0 || r.width > 4096 || r.depth > 4096)
+  if (r.area < 0 || r.area > 255 || !aircraft || r.width < 0 || r.depth < 0 ||
+      r.width > 4096 || r.depth > 4096)
     throw FormatError(name + ": bad recording header");
+  r.aircraft = *aircraft;
 
   const size_t blocks = (data.size() - kHeaderSize) / kBlockSize;
   for (size_t k = 0; k < blocks; ++k) {
@@ -178,15 +179,6 @@ bool Recording::matches(const TerrainArea &area) const {
   const float w = width * kSizeUnit, d = depth * kSizeUnit;
   return std::abs(w - area.columns * TerrainOptions::kGameTileSize) < 1.f &&
          std::abs(d - area.rows * TerrainOptions::kGameTileSize) < 1.f;
-}
-
-const char *aircraftName(int aircraft) {
-  static const char *const kNames[Recording::kAircraftCount] = {
-      "Extra 300S", "Bellanca Decathlon", "Pitts S-2B", "Sukhoi Su-31",
-      "Grob G103 Twin II"};
-  return aircraft >= 0 && aircraft < Recording::kAircraftCount
-             ? kNames[aircraft]
-             : "unknown aircraft";
 }
 
 glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {

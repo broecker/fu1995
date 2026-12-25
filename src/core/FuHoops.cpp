@@ -54,7 +54,7 @@ HoopCourse HoopCourse::parse(ByteView d, int number) {
     for (size_t k = 0; k < 20 && d[name + k]; ++k)
       s.pilot.push_back(static_cast<char>(d[name + k]));
     const int code = readI32(d, 0xC8 + 4 * i);
-    s.aircraft = (code - 6) % 16 == 0 ? (code - 6) / 16 : -1;
+    if ((code - 6) % 16 == 0) s.aircraft = aircraftFromIndex((code - 6) / 16);
   }
   const int count = readI16(d, 0xDC);
   if (count < 0 || d.size() != kHeaderSize + kHoopSize * count)

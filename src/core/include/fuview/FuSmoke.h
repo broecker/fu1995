@@ -7,14 +7,15 @@
 
 #include <glm/glm.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/Mesh.h"
 
 namespace fuview {
 
 // How hard an aircraft's engine works for its smoke, from the recorded RPM:
-// 0 at idle ... 1 at full power. The glider (aircraft 4), whose "RPM" is the
+// 0 at idle ... 1 at full power. The glider, whose "RPM" is the
 // airbrake lever, has no engine: always 0.
-float exhaustPower(int aircraft, float rpm);
+float exhaustPower(Aircraft aircraft, float rpm);
 
 // The smoke puffs' texture: a 2 x 2 atlas of different fluffy, cloud-like
 // puffs, white to light grey with alpha, to be tinted by the particles'

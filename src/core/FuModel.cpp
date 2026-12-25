@@ -525,7 +525,7 @@ float cockpitEyeHeight(const Mesh &m) {
   return top > -1e29f ? top + kAbovePanel : kFallback;
 }
 
-std::vector<float> aircraftParameters(int aircraft,
+std::vector<float> aircraftParameters(Aircraft aircraft,
                                       std::span<const float, 3> controls,
                                       float lastField, float load) {
   const float elevator = controls[0], aileron = controls[1],
@@ -535,7 +535,7 @@ std::vector<float> aircraftParameters(int aircraft,
   const float turn = 360.f;
   std::vector<float> p{aileron / 4.f * turn, -aileron / 4.f * turn,
                        elevator / 6.f * turn, rudder / 4.f * turn};
-  if (aircraft == 4) { // Grob: wing bend (4..7), airbrakes (8, 9)
+  if (aircraft == Aircraft::Grob) { // wing bend (4..7), airbrakes (8, 9)
     p.resize(10, 0.f);
     const float open =
         std::clamp((127.f - lastField) * 513.f / 65536.f, 0.f, 1.f);

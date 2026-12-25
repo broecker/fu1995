@@ -119,17 +119,16 @@ void Viewer::startReplay(const std::string &name, float startTime) {
         catalog->model(cockpitModel(replay->track.aircraft));
     replay->cockpitMesh = inside.mesh;
     // The panel texture gets its own copy, to paint the needles into.
-    if (const CockpitPanel *panel = cockpitPanel(replay->track.aircraft)) {
-      char name[16];
-      std::snprintf(name, sizeof name, "tex%04x", panel->texture);
-      for (Material &m : replay->cockpitMesh.materials)
-        if (m.name == name && m.texture) {
-          replay->panel = panel;
-          replay->panelClean = *m.texture;
-          replay->panelImage = std::make_shared<Image>(*m.texture);
-          m.texture = replay->panelImage;
-        }
-    }
+    const CockpitPanel &panel = cockpitPanel(replay->track.aircraft);
+    char name[16];
+    std::snprintf(name, sizeof name, "tex%04x", panel.texture);
+    for (Material &m : replay->cockpitMesh.materials)
+      if (m.name == name && m.texture) {
+        replay->panel = &panel;
+        replay->panelClean = *m.texture;
+        replay->panelImage = std::make_shared<Image>(*m.texture);
+        m.texture = replay->panelImage;
+      }
     replay->cockpitRig = inside.rig;
     if (plane.rig && inside.rig)
       replay->eyeOffset =
@@ -573,9 +572,9 @@ void Viewer::updateSound() {
       voice = Mixer::kNoVoice; // a sound that doesn't decode: silence
     }
   };
-  const int a = r->track.aircraft;
+  const Aircraft a = r->track.aircraft;
   // The glider has no engine; a recording at 0 RPM has it stopped.
-  if (a <= 3 && r->now.rpm > 0) {
+  if (!isGlider(a) && r->now.rpm > 0) {
     const EngineMix m = engineMix(a, r->now.rpm, r->speed);
     drive(engineLow, engineSound(a, EngineSound::LowLoop), m.lowRate,
           m.lowGain);

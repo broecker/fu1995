@@ -14,7 +14,7 @@ constexpr float kDeg = kPi / 180.f;
 
 // Rough published figures (weights, wing areas, spans, engine power) and
 // textbook estimates for the rest. Tuned only as far as flying plausibly.
-const SimpleAircraft kAircraft[kAircraftCount] = {
+const SimpleAircraft kAircraft[fuview::kAircraftCount] = {
     {
         .name = "Extra 300S",
         .mass = 820,
@@ -185,7 +185,7 @@ const SimpleAircraft kAircraft[kAircraftCount] = {
 };
 // Speeds at which the aircraft are rigged to fly level, hands off (m/s),
 // and the throttle they are rigged at.
-const float kCruiseSpeed[kAircraftCount] = {75, 55, 70, 80, 28};
+const float kCruiseSpeed[fuview::kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr int kWingStrips = 4;           // on each side
@@ -213,8 +213,8 @@ struct Contact {
 
 } // namespace
 
-const SimpleAircraft &simpleAircraft(int aircraft) {
-  return kAircraft[std::clamp(aircraft, 0, kAircraftCount - 1)];
+const SimpleAircraft &simpleAircraft(Aircraft aircraft) {
+  return kAircraft[aircraftIndex(aircraft)];
 }
 
 std::vector<SimpleSurface> simpleSurfaces(const SimpleAircraft &a) {
@@ -424,7 +424,7 @@ SimpleEngine::Loads SimpleEngine::airLoads(const glm::vec3 &air,
 // of attack and the three controls in turn.
 void SimpleEngine::findTrim() {
   const SimpleAircraft &a = *aircraft_;
-  const float V = kCruiseSpeed[setup_.aircraft];
+  const float V = kCruiseSpeed[aircraftIndex(setup_.aircraft)];
   const float weight = a.mass * world_->gravity;
   const float engine = engineSpeed_;
   engineSpeed_ = a.power > 0 ? kCruiseThrottle : 0.f;
@@ -461,7 +461,6 @@ void SimpleEngine::findTrim() {
 void SimpleEngine::reset(const AircraftSetup &setup,
                          const AircraftState &start) {
   setup_ = setup;
-  setup_.aircraft = std::clamp(setup.aircraft, 0, kAircraftCount - 1);
   world_ = worldOf(setup);
   aircraft_ = &simpleAircraft(setup_.aircraft);
   surfaces_ = simpleSurfaces(*aircraft_);

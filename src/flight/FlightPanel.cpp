@@ -626,7 +626,7 @@ void FlightPanel::sound(Flight &f) {
   if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
     f.mixer->setMasterGain(volume);
   if (!f.sound || f.physics->paused) return;
-  if (f.aircraft != fuengine::kGlider && f.now.rpm > 0)
+  if (!isGlider(f.aircraft) && f.now.rpm > 0)
     ImGui::Text("engine loops: low x %.2f at %.0f%%, high x %.2f at %.0f%%",
                 f.engineLoops.lowRate, f.engineLoops.lowGain * 100.f,
                 f.engineLoops.highRate, f.engineLoops.highGain * 100.f);
@@ -696,14 +696,14 @@ void FlightPanel::physics(Flight &f) {
                    static_cast<int>(std::min(frames_, kHistory)),
                    static_cast<int>(frames_ % kHistory), "load (g)", -3.f, 9.f,
                    ImVec2(310, 40));
-  if (f.aircraft == fuengine::kGlider)
+  if (isGlider(f.aircraft))
     ImGui::Text("airbrake lever %.0f (127: closed)", s.rpm);
   else
     ImGui::Text("engine %.0f rpm", s.rpm);
 
   // The controls, and beside them their values and the control surfaces.
   const fuengine::Controls &c = f.controls;
-  const bool glider = f.aircraft == fuengine::kGlider;
+  const bool glider = isGlider(f.aircraft);
   controlIndicator(c);
   ImGui::SetItemTooltip(
       "The controls, as DCS shows them: the stick on the cross (pushed\n"

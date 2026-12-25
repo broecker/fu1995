@@ -220,9 +220,7 @@ int cmdModels(const std::string &data) {
   for (const auto &m : lib.models()) {
     std::printf("  0x%04x  %-8s %5u polygons %5u points%s\n", m.id,
                 m.name.c_str(), m.polygons, m.points,
-                m.id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount
-                    ? "  (aircraft)"
-                    : "");
+                aircraftOfModel(m.id) ? "  (aircraft)" : "");
   }
   return 0;
 }
@@ -242,8 +240,7 @@ int cmdExportModels(const std::string &data, const std::string &outDir,
     }
   }
   if (which.empty())
-    for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k)
-      ids.push_back(ModelLibrary::kFirstModel + k);
+    for (Aircraft a : kAllAircraft) ids.push_back(aircraftModel(a));
   fs::create_directories(outDir);
   int failed = 0;
   for (uint16_t id : ids) {
@@ -397,8 +394,8 @@ int cmdExportTrack(const std::string &data, const std::string &file,
   // Game coordinates: metres, x east, y north (0 at the area's north-west
   // corner), z up; axes are the rows of the plane's rotation.
   std::fprintf(f, "# %s: area %d (%s), aircraft %d (%s)\n", file.c_str(),
-               r.area, sceneryLocation(std::min(r.area, 5)).name, r.aircraft,
-               aircraftName(r.aircraft));
+               r.area, sceneryLocation(std::min(r.area, 5)).name,
+               aircraftIndex(r.aircraft), aircraftName(r.aircraft));
   std::fprintf(f, "time,x,y,z,vx,vy,vz,right_x,right_y,right_z,forward_x,"
                   "forward_y,forward_z,up_x,up_y,up_z,elevator,aileron,"
                   "rudder,rpm\n");

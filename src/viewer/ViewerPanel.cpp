@@ -148,11 +148,9 @@ void ViewerPanel::gameData(Viewer &v) {
     if (ImGui::BeginCombo("##models", preview.c_str(),
                           ImGuiComboFlags_HeightLarge)) {
       for (const auto &m : cat.models()) {
-        const bool aircraft =
-            m.id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount;
         char text[64];
         std::snprintf(text, sizeof text, "%-8s 0x%04x%s", m.name.c_str(), m.id,
-                      aircraft ? "  aircraft" : "");
+                      aircraftOfModel(m.id) ? "  aircraft" : "");
         const bool selected = key == GameCatalog::modelKey(m.id);
         if (ImGui::Selectable(text, selected) && !selected) {
           const uint16_t id = m.id;
@@ -407,7 +405,8 @@ void ViewerPanel::sounds(Viewer &v) {
     if (const auto at = mixer->position(soundVoice_)) {
       const float length = lib->sound(sound_)->seconds();
       ImGui::Text("0x%04x: %.1f / %.1f s", sound_, *at, length);
-      for (int aircraft = 0; aircraft < 4; ++aircraft) {
+      for (Aircraft aircraft : kAllAircraft) {
+        if (isGlider(aircraft)) continue;
         if (sound_ == engineSound(aircraft, EngineSound::LowLoop))
           ImGui::SameLine(), ImGui::Text("(as at %.0f RPM)", 400 * soundRate_);
         if (sound_ == engineSound(aircraft, EngineSound::HighLoop))
@@ -1058,12 +1057,12 @@ void ViewerPanel::camera(Viewer &v) {
 // game would draw them for these control values.
 void ViewerPanel::controlSurfaces(Viewer &v) {
   const SceneItem &it = v.item();
-  if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
+  if (!it.rig || it.rig->empty() || !it.aircraft) return;
   ImGui::SeparatorText("Control surfaces");
   auto &c = v.settings.controls;
   bool changed = false;
   changed |= controlSliders(c);
-  if (it.aircraft == 4) {
+  if (isGlider(*it.aircraft)) {
     ImGui::SetNextItemWidth(220);
     changed |= ImGui::SliderFloat("airbrakes", &v.settings.airbrakes, 0.f, 1.f,
                                   "%.2f");
@@ -1211,7 +1210,7 @@ void ViewerPanel::recordings(Viewer &v) {
     const WindMix w = windMix(r.track.aircraft, speed);
     char engine[256] = "The glider has no engine: only the wind, rising in\n"
                        "pitch with airspeed.\n";
-    if (r.track.aircraft <= 3) {
+    if (!isGlider(r.track.aircraft)) {
       const EngineMix m = engineMix(r.track.aircraft, r.now.rpm, r.speed);
       std::snprintf(engine, sizeof engine,
                     "The engine: two loops, pitched by the RPM they were\n"

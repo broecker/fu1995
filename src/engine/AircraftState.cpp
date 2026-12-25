@@ -8,13 +8,13 @@
 
 namespace fuengine {
 
-const ControlScaling &controlScaling(int /*aircraft*/) {
+const ControlScaling &controlScaling(Aircraft /*aircraft*/) {
   // One set for all five until the game's own mapping is decoded.
   static const ControlScaling scaling;
   return scaling;
 }
 
-void applyControlSurfaces(const Controls &controls, int aircraft,
+void applyControlSurfaces(const Controls &controls, Aircraft aircraft,
                           AircraftState &state) {
   const ControlScaling &s = controlScaling(aircraft);
   const Controls c = clamped(controls);
@@ -24,13 +24,13 @@ void applyControlSurfaces(const Controls &controls, int aircraft,
 }
 
 Controls controlsFromSample(const fuview::RecordingSample &sample,
-                            int aircraft) {
+                            Aircraft aircraft) {
   const ControlScaling &s = controlScaling(aircraft);
   Controls c;
   c.pitch = sample.controls[0] / s.elevator;
   c.roll = -sample.controls[1] / s.aileron;
   c.rudder = -sample.controls[2] / s.rudder;
-  c.throttle = aircraft == kGlider
+  c.throttle = isGlider(aircraft)
                    ? sample.rpm / ControlScaling::kLeverMax
                    : (sample.rpm - s.idleRpm) / (s.fullRpm - s.idleRpm);
   return clamped(c);

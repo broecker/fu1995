@@ -85,8 +85,7 @@ struct SimpleAircraft {
   float mainsAhead; // m they are ahead of the centre of gravity
   float tailHeight; // m down to the tail wheel
 };
-// The parameters for aircraft 0..4 (clamped).
-const SimpleAircraft &simpleAircraft(int aircraft);
+const SimpleAircraft &simpleAircraft(Aircraft aircraft);
 
 // One flat surface of the model: a strip of the wing, half the tailplane or
 // the fin.

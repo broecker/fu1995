@@ -15,14 +15,13 @@
 #include <glm/vec3.hpp>
 
 #include "fuengine/Controls.h"
+#include "fuview/Aircraft.h"
 #include "fuview/FuRecording.h"
 #include "fuview/FuTerrain.h"
 
 namespace fuengine {
 
-inline constexpr int kAircraftCount = fuview::Recording::kAircraftCount;
-// The Grob G103 (aircraft 4) has no engine.
-inline constexpr int kGlider = 4;
+using fuview::Aircraft;
 
 struct AircraftState {
   double time = 0;          // seconds since the flight started
@@ -73,15 +72,15 @@ struct ControlScaling {
   float idleRpm = 600.f, fullRpm = 2700.f;
   static constexpr float kLeverMax = 127.f; // the glider's airbrake lever
 };
-const ControlScaling &controlScaling(int aircraft);
+const ControlScaling &controlScaling(Aircraft aircraft);
 
 // Sets state.elevator, .aileron and .rudder from the pilot's input.
-void applyControlSurfaces(const Controls &controls, int aircraft,
+void applyControlSurfaces(const Controls &controls, Aircraft aircraft,
                           AircraftState &state);
 // The pilot's input that gives a sample's control values and RPM. The view
 // axes are 0.
 Controls controlsFromSample(const fuview::RecordingSample &sample,
-                            int aircraft);
+                            Aircraft aircraft);
 
 // A recording's sample as a state. The angular velocity is not recorded: it
 // is 0 here (Validation.h estimates it from neighbouring samples).

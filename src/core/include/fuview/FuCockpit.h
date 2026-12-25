@@ -26,6 +26,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/FuModel.h"
 #include "fuview/Mesh.h"
 
@@ -60,8 +61,7 @@ struct CockpitPanel {
   uint16_t canopyTexture = 0;
 };
 
-// The panel of aircraft 0..4, or nullptr.
-const CockpitPanel *cockpitPanel(int aircraft);
+const CockpitPanel &cockpitPanel(Aircraft aircraft);
 
 // Where a dial's needle points for a value: the scale interpolated, held at
 // its ends.
@@ -119,12 +119,12 @@ struct YawString {
   std::vector<glm::vec3> lay(const glm::vec3 &flow, int segments) const;
 };
 
-// The slip string of aircraft `aircraft` from its two models: taped where
-// the cockpit model has red faces within 6 cm of its op 42 callback 1 (the
+// The slip string of an aircraft from its two models: taped where the
+// cockpit model has red faces within 6 cm of its op 42 callback 1 (the
 // tape; else at the callback), lying on the exterior's canopy, moved into
 // the cockpit model by `eyeOffset` (see eyeOffset()). nullopt for aircraft
 // without one.
-std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
+std::optional<YawString> yawString(Aircraft aircraft, const Mesh &exterior,
                                    const ModelRig &exteriorRig,
                                    const Mesh &cockpit,
                                    const ModelRig &cockpitRig,
