@@ -1225,6 +1225,7 @@ void testBreak() {
   b.sink();
   CHECK(b.update(20, 409.9, 300, false) == Next::Wait && b.on());
   CHECK(b.update(21, 410, 300, false) == Next::Again && !b.on());
+  CHECK(aboutToCrash(49, -6) && !aboutToCrash(51, -6) && !aboutToCrash(49, -4));
   // Sinking too low after a failed maneuver, too.
   b.fail(30);
   CHECK(b.update(33, 350, 300, false) == Next::Wait);

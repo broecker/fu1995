@@ -284,7 +284,9 @@ flown the window shows the step and what to do in it, how far along the maneuver
 to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
 the end, the score. The instructor speaks the lines too (the game's English recordings;
 "voice" turns it off, M all sound). The same goes over the picture as captions, so the window can be
-hidden.
+hidden. If you crash in a lesson, the instructor screams, as in the game. Under
+50 m and sinking fast, you are warned first; the game has that line and looks for the
+danger, but never says it.
 
 The first time you start a lesson the instructor flies it, as in the game: the lesson's
 recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with the words
