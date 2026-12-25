@@ -148,9 +148,9 @@ struct SceneItem {
   // Identifies game data loaded through GameCatalog ("model:6802",
   // "area:CAT02LG.RES"); empty for files and demo content.
   std::string key;
-  // Moving parts (game models), and which aircraft it is (0..4, else -1).
+  // Moving parts (game models), and which aircraft it is, if one.
   std::shared_ptr<const ModelRig> rig;
-  int aircraft = -1;
+  std::optional<Aircraft> aircraft;
 
   const std::string &name() const { return area ? area->name : mesh.name; }
   Bounds bounds() const { return area ? area->bounds() : mesh.bounds(); }
@@ -219,7 +219,7 @@ struct Viewer {
 
   // The parameters for an aircraft's moving parts from control values (the
   // last as recorded: engine RPM, or the glider's airbrake lever).
-  static std::vector<float> partParameters(int aircraft,
+  static std::vector<float> partParameters(Aircraft aircraft,
                                            const std::array<float, 3> &c,
                                            float lastField, float load) {
     return aircraftParameters(aircraft, std::span<const float, 3>(c), lastField,
@@ -229,11 +229,11 @@ struct Viewer {
   // Poses the shown model's control surfaces from settings.controls.
   void applyControls() {
     const SceneItem &it = item();
-    if (!it.rig || it.rig->empty() || it.aircraft < 0) return;
+    if (!it.rig || it.rig->empty() || !it.aircraft) return;
     // The glider's lever: 127 closed, 0 fully open.
     const float lever =
         127.f * (1.f - std::clamp(settings.airbrakes, 0.f, 1.f));
-    const auto p = partParameters(it.aircraft, settings.controls, lever,
+    const auto p = partParameters(*it.aircraft, settings.controls, lever,
                                   settings.gLoad * kGameGravity);
     renderer.setMeshPositions(it.rig->posed(it.mesh.positions, p));
   }

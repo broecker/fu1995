@@ -161,7 +161,7 @@ Pitts, `0x7E190` Sukhoi, `0x44270` Grob), all `mov [global], constant`, then
 the circulation and induction tables from the strips' geometry with the x87
 (`0x4099C`, `0x40B90`, `0x40D38`, `0x411AC`: a vortex lattice, by the look of it).
 The aircraft index is 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, 4 Grob, as in
-`AircraftSetup`.
+`fuview::Aircraft`.
 
 Running `0x42CC0` again on a dump reproduces every parameter and table the dump holds,
 so `research/oracle/fu1995_params` runs it for each aircraft and writes the results to

@@ -52,7 +52,7 @@ struct AnalyzerInfo {
 struct LessonSetup {
   int lesson = -1; // 0..34, the game's numbering (DEMO.nn is lesson nn's)
   std::shared_ptr<const fuview::LessonScript> script; // LESSRES.RES
-  int aircraft = 0;                                   // 0..4
+  fuview::Aircraft aircraft = fuview::Aircraft::Extra;
 
   enum class Flyer {
     // The instructor's demonstration: the game narrates (the lesson's third

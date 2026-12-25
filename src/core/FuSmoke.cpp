@@ -37,7 +37,6 @@ constexpr float growth = 1.12f;
 // The idle and full RPM of the powered aircraft. These are fuengine's
 // provisional ControlScaling values (one set for all four).
 constexpr float idleRpm = 600.f, fullRpm = 2700.f;
-constexpr int glider = 4;
 
 // Colours: white smoke oil, dark exhaust at full power, and the grey the
 // trail turns as it ages.
@@ -170,8 +169,8 @@ std::shared_ptr<Image> smokeTexture() {
   return texture;
 }
 
-float exhaustPower(int aircraft, float rpm) {
-  if (aircraft == glider) return 0.f;
+float exhaustPower(Aircraft aircraft, float rpm) {
+  if (isGlider(aircraft)) return 0.f;
   return std::clamp((rpm - idleRpm) / (fullRpm - idleRpm), 0.f, 1.f);
 }
 

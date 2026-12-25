@@ -76,12 +76,13 @@ glm::mat3 lessonArrowTurn(int noseHigh, int rolledRight, int noseRight) {
   return glm::mat3(r);
 }
 
-glm::vec3 lessonArrowPlace(int aircraft) {
+glm::vec3 lessonArrowPlace(Aircraft aircraft) {
   // [0x19D784], as the set-up of each aircraft (0x42CC0) leaves it, texels.
-  constexpr int32_t kAbove[5] = {0x5999, 0xA666, 0x6E14, 0x8000, 0x8000};
+  constexpr int32_t kAbove[kAircraftCount] = {0x5999, 0xA666, 0x6E14, 0x8000,
+                                              0x8000};
   constexpr float kAhead = 6.f, kEye = 1.f; // metres
-  const int a = aircraft >= 0 && aircraft < 5 ? aircraft : 0;
-  return {0.f, float(kAbove[a]) / 65536.f * kMetresPerTexel - kEye, -kAhead};
+  const int32_t above = kAbove[aircraftIndex(aircraft)];
+  return {0.f, float(above) / 65536.f * kMetresPerTexel - kEye, -kAhead};
 }
 
 std::vector<StickSymbol> stickSymbols(int noseHigh, int rolledRight,

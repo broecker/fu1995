@@ -147,7 +147,7 @@ inline void fromMemory(M &m) {
   }
   m.crashed = i32(0x1AF108);
   m.invulnerable = *mem(0x138EF0) != 0;
-  m.aircraft = i32(0x19D5FC);
+  m.aircraft = fuview::aircraftFromIndex(i32(0x19D5FC)).value();
   m.throttle = fx(0x18A194);
   m.params.throttleIdle = fx(0x18A1D4);
   m.torqueEffects = *mem(0x138F98) != 0;
@@ -187,7 +187,7 @@ inline void fromMemory(M &m) {
   t.aileronGain = fx(0x19D778);
   t.rudderGain = fx(0x19D77C);
   for (int i = 0; i < 3; ++i)
-    t.limits[i] = fx(0x19D600 + 12 * m.aircraft + 4 * i);
+    t.limits[i] = fx(0x19D600 + 12 * aircraftIndex(m.aircraft) + 4 * i);
   t.circulationLimit = fx(0x18A174);
   t.k19d78c = fx(0x19D78C);
   t.k19d790 = fx(0x19D790);

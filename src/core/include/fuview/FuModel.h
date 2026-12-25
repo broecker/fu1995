@@ -24,6 +24,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/Binary.h"
 #include "fuview/Mesh.h"
 #include "fuview/ResFile.h"
@@ -121,7 +122,7 @@ std::optional<glm::vec3> eyeOffset(const ModelRig &exterior,
 // 0.3-1.2 m ahead) plus 15 cm. The game's own value is not known.
 float cockpitEyeHeight(const Mesh &cockpit);
 
-// The parameters the game passes when it draws aircraft `aircraft` (0..4),
+// The parameters the game passes when it draws an aircraft,
 // from FLIGHT.EXE at 0x678A0, for the recorded control values (elevator,
 // aileron, rudder; positive aileron rolls left) and the last sample field
 // (engine RPM, or the airbrake lever for the glider: 127 = closed):
@@ -133,7 +134,7 @@ float cockpitEyeHeight(const Mesh &cockpit);
 //          per g at each of the four hinges; 8, 9 airbrakes, sliding up to
 //          1/8 m
 // Rotations come out in degrees, slides in metres.
-std::vector<float> aircraftParameters(int aircraft,
+std::vector<float> aircraftParameters(Aircraft aircraft,
                                       std::span<const float, 3> controls,
                                       float lastField, float load = 0.f);
 
@@ -151,7 +152,6 @@ class ModelLibrary {
 public:
   static constexpr uint16_t kFirstModel = 0x1a90;
   static constexpr uint16_t kLastModel = 0x1ac2;
-  static constexpr uint16_t kAircraftCount = 5;     // 0x1a90..0x1a94
   static constexpr uint16_t kTextureLists = 0x1af4; // + (model - kFirstModel)
   static constexpr uint16_t kColorTable = 0x1ac7;
   static constexpr uint16_t kPaletteOffset =

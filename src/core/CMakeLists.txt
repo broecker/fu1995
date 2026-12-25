@@ -2,6 +2,7 @@
 # the extraction tools build and run without any renderer; glm (header-only) does the
 # vector maths, fuview_fixed (header-only) the game's 16.16 arithmetic.
 add_library(fuview_core STATIC
+    Aircraft.cpp
     IsoImage.cpp
     Lzw.cpp
     ResFile.cpp

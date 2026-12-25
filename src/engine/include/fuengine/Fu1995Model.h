@@ -19,6 +19,7 @@
 #include "fuengine/Fu1995Aero.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/Scalar.h"
+#include "fuview/Aircraft.h"
 
 namespace fuengine::fu1995 {
 
@@ -53,9 +54,9 @@ template <fufixed::Scalar S> struct Model {
   Body<S> lastGood;          // 0x1AF10C: position, velocity, quaternion
 
   // --- inputs ---
-  int aircraft = 0;          // 0x19D5FC
-  S throttle{};              // 0x18A194, lever 0..127
-  bool torqueEffects = true; // byte 0x138F98
+  fuview::Aircraft aircraft = fuview::Aircraft::Extra; // 0x19D5FC
+  S throttle{};                                        // 0x18A194, lever 0..127
+  bool torqueEffects = true;                           // byte 0x138F98
   Parameters<S> params;
 
   // --- outputs of the aerodynamics (0x6F5A0) ---
@@ -93,7 +94,7 @@ template <fufixed::Scalar S> struct Model {
   void derivative() {
     Body<S> &b = body;
     atmosphere(b.s[2].x);
-    if (aircraft == 4) { // the glider: no engine
+    if (isGlider(aircraft)) { // the glider: no engine
       eval.v[11] = S{};
       b.s[11].v = S{};
       b.s[11].a = S{};
@@ -122,14 +123,16 @@ template <fufixed::Scalar S> struct Model {
                 (propTorque + (-p.engineFriction) * eval.v[11] + lever);
     if (b.s[11].v < S{}) b.s[11].v = S{};
 
-    if (torqueEffects && aircraft != 4) {
+    if (torqueEffects && !isGlider(aircraft)) {
       const S engineSpeed = eval.v[11];
       const S gyro = p.gyroScale * p.inverseInertia[0] * omega[2] *
                      engineSpeed / p.engineInverseInertia;
       const S reaction =
           p.torqueScale * p.inverseInertia[1] *
           (p.engineThrottleGain * throttle + (-p.engineFriction) * engineSpeed);
-      if (aircraft == 3) { // the Sukhoi's propeller turns the other way
+      if (aircraft ==
+          fuview::Aircraft::
+              Sukhoi) { // the Sukhoi's propeller turns the other way
         omegaDot[0] = omegaDot[0] + gyro;
         omegaDot[1] = omegaDot[1] - reaction;
       } else {
@@ -444,7 +447,7 @@ template <fufixed::Scalar S> struct Model {
       if (k > raw(0x30000)) k = raw(0x30000);
       Ang::sinCos(k, a.s5c7, a.s5cb);
       S s{}, c = raw(0x10000);
-      if (aircraft == 4) Ang::sinCos(t.gliderAngle, s, c);
+      if (isGlider(aircraft)) Ang::sinCos(t.gliderAngle, s, c);
       for (int i = 0; i < 6; ++i) turn(a.w9d9[i], a.w9c1[i], c, s);
       for (int i = 4; i < 6; ++i) {
         S &x = a.w9d9[i], &y = a.w9c1[i];
@@ -453,7 +456,7 @@ template <fufixed::Scalar S> struct Model {
       }
       group(a.w9d9, a.w9c1, t.m182bf4, t.m183a04);
       S kl = t.k19d78c, kd = t.k19d790;
-      if (aircraft == 4) { // the glider's airbrakes, from the lever
+      if (isGlider(aircraft)) { // the glider's airbrakes, from the lever
         const S one = raw(0x10000), open = one - throttle * raw(0x201);
         kl = (one + t.airbrake * open) * t.k19d78c;
         kd = (one - t.airbrake * (one - throttle * raw(0x201))) * t.k19d790;
@@ -483,7 +486,7 @@ template <fufixed::Scalar S> struct Model {
     wing(t.aileronRight, -1);
 
     // The engine and propeller, the undercarriage.
-    if (aircraft != 4) {
+    if (!isGlider(aircraft)) {
       S thrust{}, torque{};
       if (engineHook)
         engineHook(*this, thrust, torque);
@@ -600,7 +603,7 @@ template <fufixed::Scalar S> struct Model {
     const S q0 = b.q(0).x, q1 = b.q(1).x, q2 = b.q(2).x, q3 = b.q(3).x;
     const S rate = raw(0x20000) * ((-q3) * b.q(1).v + q0 * b.q(2).v +
                                    q1 * b.q(3).v - q2 * b.q(0).v);
-    const S limit = raw(aircraft == 4 ? 0xA0000 : 0x140000);
+    const S limit = raw(isGlider(aircraft) ? 0xA0000 : 0x140000);
     if (abs(rate) > limit) {
       crashed = 100; // 0x7D71C
       return;

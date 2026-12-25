@@ -81,7 +81,8 @@ public:
   // the instructor's demo (the states are then the recording's). Throws if it
   // can't.
   using Flyer = fuinstructor::LessonSetup::Flyer;
-  void start(int aircraft, float highestGround, Flyer flyer = Flyer::Student);
+  void start(Aircraft aircraft, float highestGround,
+             Flyer flyer = Flyer::Student);
   // The lesson being flown from its first step again, if there is one.
   void restart();
   void stop();

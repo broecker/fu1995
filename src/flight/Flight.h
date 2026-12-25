@@ -111,7 +111,7 @@ struct Flight {
   bool demo = false; // placeholders: no game data
   std::shared_ptr<const TerrainArea> area;
   std::optional<Altimeter> altimeter;
-  int aircraft = 0;
+  Aircraft aircraft = Aircraft::Extra;
   Mesh exterior;
   std::shared_ptr<const ModelRig> rig;
   std::vector<glm::vec3> exteriorRest;
@@ -237,9 +237,9 @@ private:
   void place(float dt);
   // The aircraft's models and panel, from the game's data. Throws, with the
   // models as they were, if the exterior isn't there.
-  void loadAircraft(const GameFiles &files, int which);
+  void loadAircraft(const GameFiles &files, Aircraft which);
   // The same in flight, shown at once; on failure the models stay.
-  void showAircraft(int which);
+  void showAircraft(Aircraft which);
   // The student's try: from the start of the flight, at the lesson's
   // altitude, or from here (FlightLesson::atAltitude). Throws.
   void startTry(bool hush);
@@ -252,7 +252,7 @@ private:
   // The student's flight while the instructor demonstrates.
   struct {
     std::unique_ptr<Physics> physics;
-    int aircraft = 0;
+    Aircraft aircraft = Aircraft::Extra;
   } student_;
   fuengine::EngineRegistry replays_; // the demo's recording as an engine
   double demoEnd_ = 0;               // the recording's last time

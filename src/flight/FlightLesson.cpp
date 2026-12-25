@@ -272,7 +272,7 @@ bool FlightLesson::demoSaid() const {
          (log_.empty() || now_ - log_.back().time >= kShown);
 }
 
-void FlightLesson::start(int aircraft, float highestGround, Flyer flyer) {
+void FlightLesson::start(Aircraft aircraft, float highestGround, Flyer flyer) {
   if (selected < 0 || selected >= static_cast<int>(lessons.size()))
     throw std::runtime_error("no such lesson");
   Choice &c = lessons[selected];

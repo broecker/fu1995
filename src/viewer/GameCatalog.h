@@ -54,7 +54,7 @@ public:
   struct RecordingInfo {
     std::string name; // DEMO.03
     int area = 0;
-    int aircraft = 0;
+    Aircraft aircraft = Aircraft::Extra;
     float duration = 0;
   };
   const std::vector<RecordingInfo> &recordings() const;

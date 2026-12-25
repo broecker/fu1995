@@ -180,7 +180,7 @@ float SoundLibrary::seconds(uint16_t id) const {
   return seconds_[id] = isMovi(data) ? moviSeconds(data) : sound(id)->seconds();
 }
 
-EngineMix engineMix(int aircraft, float rpm, float timeScale) {
+EngineMix engineMix(Aircraft aircraft, float rpm, float timeScale) {
   // Per aircraft (Extra, Decathlon, Pitts, Sukhoi). The loops' recording
   // RPMs (0x138cf0) are the same for all; the band is the middle between
   // them +-45% for the Extra, +-25% for the others (set up at 0x1c858); the
@@ -188,7 +188,7 @@ EngineMix engineMix(int aircraft, float rpm, float timeScale) {
   constexpr float kLowRpm = 400, kHighRpm = 2200;
   constexpr float kBand[] = {0.45f, 0.25f, 0.25f, 0.25f};
   constexpr float kLow[] = {50, 100, 110, 65}, kHigh[] = {90, 90, 75, 100};
-  const int a = std::clamp(aircraft, 0, 3);
+  const int a = std::min(aircraftIndex(aircraft), 3);
   rpm = std::max(rpm, 100.f);
   timeScale = std::clamp(timeScale, 0.5f, 2.f);
   EngineMix m;
@@ -205,24 +205,22 @@ EngineMix engineMix(int aircraft, float rpm, float timeScale) {
   return m;
 }
 
-WindMix windMix(int aircraft, float speed) {
+WindMix windMix(Aircraft aircraft, float speed) {
   // The game passes the airspeed getter's whole mph (0x4fc44: m/s × 2.232).
   const float mph = std::abs(speed) * 2.232f;
   WindMix w;
   w.gain = std::min(mph / 300, 1.f); // × 127 / 300, out of 127
   // A rate of 0 leaves the sample at its own rate (0xa8784).
-  if (aircraft == 4) w.rate = 0.8f + mph / 500;
+  if (isGlider(aircraft)) w.rate = 0.8f + mph / 500;
   return w;
 }
 
 std::string soundName(uint16_t id) {
-  static const char *const kAircraft[] = {"Extra 300S", "Bellanca Decathlon",
-                                          "Pitts S-2B", "Sukhoi Su-31"};
   static const char *const kEngine[] = {"engine start", "engine, low loop",
                                         "engine, high loop", "engine catching"};
   if (id >= 0x4b0 && id < 0x4c0)
-    return std::string(kAircraft[(id - 0x4b0) / 4]) + ": " +
-           kEngine[(id - 0x4b0) % 4];
+    return std::string(aircraftName(*aircraftFromIndex((id - 0x4b0) / 4))) +
+           ": " + kEngine[(id - 0x4b0) % 4];
   switch (id) {
   case kWindSound:
     return "wind rush";

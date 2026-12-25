@@ -441,7 +441,7 @@ void controlsPanel(const fuengine::Controls &c) {
   ImGui::TextDisabled("as the game records them: + pitches up, rolls LEFT, "
                       "yaws LEFT");
   fuengine::AircraftState state;
-  fuengine::applyControlSurfaces(c, 0, state);
+  fuengine::applyControlSurfaces(c, fuengine::Aircraft::Extra, state);
   std::array<float, 3> surfaces{state.elevator, state.aileron, state.rudder};
   fuview::controlSliders(surfaces); // shows them; dragging changes nothing
 }

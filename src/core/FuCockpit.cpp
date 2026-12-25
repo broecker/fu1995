@@ -45,13 +45,14 @@ Dial round(Instrument i, float cx, float cy, float r, const Scale &s) {
   return dial(i, cx, cy, 0, -r, r, 0, s);
 }
 
-std::array<CockpitPanel, 5> makePanels() {
+std::array<CockpitPanel, kAircraftCount> makePanels() {
   using I = Instrument;
-  std::array<CockpitPanel, 5> p;
+  std::array<CockpitPanel, kAircraftCount> panels;
+  auto &[extra, decathlon, pitts, sukhoi, grob] = panels;
   // Extra 300S (0x1a95): the game's table, knots.
-  p[0].texture = 0x1b5d;
-  p[0].speedUnit = SpeedUnit::Knots;
-  p[0].dials = {
+  extra.texture = 0x1b5d;
+  extra.speedUnit = SpeedUnit::Knots;
+  extra.dials = {
       round(I::VerticalSpeed, 45, 62, 19, kVerticalSpeed),
       round(I::Altimeter, 97, 41, 20, kAltimeter),
       round(I::Airspeed, 154, 53, 27,
@@ -62,28 +63,29 @@ std::array<CockpitPanel, 5> makePanels() {
       round(I::Tachometer, 227, 113, 15, kTachometer)};
   // Bellanca Decathlon (0x1a96): dials drawn about three times as tall as
   // wide; airspeed in knots, read off the dial.
-  p[1].texture = 0x1b6a;
-  p[1].speedUnit = SpeedUnit::Knots;
-  p[1].dials = {dial(I::VerticalSpeed, 30, 126, 0, -52, 16, 0, kVerticalSpeed),
-                dial(I::Altimeter, 79, 158, 0, -50, 16, 0, kAltimeter),
-                dial(I::Airspeed, 132, 120, 0, -66, 20, 0,
-                     {{0, 0},
-                      {40, 20},
-                      {60, 45},
-                      {80, 75},
-                      {100, 108},
-                      {120, 145},
-                      {140, 180},
-                      {160, 215},
-                      {180, 252},
-                      {200, 290}}),
-                dial(I::GMeter, 186, 118, 0, -46, 16, 0, kGMeter),
-                dial(I::Tachometer, 230, 156, 0, -37, 12, 0, kTachometer)};
+  decathlon.texture = 0x1b6a;
+  decathlon.speedUnit = SpeedUnit::Knots;
+  decathlon.dials = {
+      dial(I::VerticalSpeed, 30, 126, 0, -52, 16, 0, kVerticalSpeed),
+      dial(I::Altimeter, 79, 158, 0, -50, 16, 0, kAltimeter),
+      dial(I::Airspeed, 132, 120, 0, -66, 20, 0,
+           {{0, 0},
+            {40, 20},
+            {60, 45},
+            {80, 75},
+            {100, 108},
+            {120, 145},
+            {140, 180},
+            {160, 215},
+            {180, 252},
+            {200, 290}}),
+      dial(I::GMeter, 186, 118, 0, -46, 16, 0, kGMeter),
+      dial(I::Tachometer, 230, 156, 0, -37, 12, 0, kTachometer)};
   // Pitts S-2B (0x1a97): tall dials too; the game's table, in mph (the dial
   // says MPH).
-  p[2].texture = 0x1b76;
-  p[2].speedUnit = SpeedUnit::MilesPerHour;
-  p[2].dials = {
+  pitts.texture = 0x1b76;
+  pitts.speedUnit = SpeedUnit::MilesPerHour;
+  pitts.dials = {
       dial(I::VerticalSpeed, 28, 187, 0, -30, 12, 0, kVerticalSpeed),
       dial(I::Altimeter, 67, 112, 0, -42, 16, 0, kAltimeter),
       dial(I::Airspeed, 127, 99, 0, -52, 17, 0,
@@ -94,24 +96,24 @@ std::array<CockpitPanel, 5> makePanels() {
       dial(I::Tachometer, 225, 181, 0, -28, 11, 0, kTachometer)};
   // Sukhoi Su-31 (0x1a98): the game's table, km/h. Its airspeed dial has a
   // needle painted in, at 450 km/h.
-  p[3].texture = 0x1b85;
-  p[3].speedUnit = SpeedUnit::KilometresPerHour;
-  p[3].dials = {round(I::Altimeter, 43, 68, 18, kAltimeter),
-                round(I::Airspeed, 97, 38, 21,
-                      percentTable({3.11f, 9, 15, 26.62f, 37.72f, 49.52f,
-                                    61.31f, 72.83f, 84.5f, 96},
-                                   50)),
-                round(I::Tachometer, 157, 31, 16, kTachometer),
-                round(I::VerticalSpeed, 123, 97, 20, kVerticalSpeed),
-                round(I::GMeter, 210, 68, 18, kGMeter)};
-  p[3].paintedNeedles = {{1, 96 * 3.6f}};
+  sukhoi.texture = 0x1b85;
+  sukhoi.speedUnit = SpeedUnit::KilometresPerHour;
+  sukhoi.dials = {round(I::Altimeter, 43, 68, 18, kAltimeter),
+                  round(I::Airspeed, 97, 38, 21,
+                        percentTable({3.11f, 9, 15, 26.62f, 37.72f, 49.52f,
+                                      61.31f, 72.83f, 84.5f, 96},
+                                     50)),
+                  round(I::Tachometer, 157, 31, 16, kTachometer),
+                  round(I::VerticalSpeed, 123, 97, 20, kVerticalSpeed),
+                  round(I::GMeter, 210, 68, 18, kGMeter)};
+  sukhoi.paintedNeedles = {{1, 96 * 3.6f}};
   // Grob G103 (0x1a99): wider than tall; airspeed in knots on a scale that
   // goes round once and on (100 knots near the top, 120 to 160 on an inner
   // ring), as on many European gliders; a variometer in knots.
-  p[4].texture = 0x1b8c;
-  p[4].speedUnit = SpeedUnit::Knots;
-  p[4].canopyTexture = 0x1b8b;
-  p[4].dials = {dial(I::Airspeed, 62, 56, 0, -23, 27, 0,
+  grob.texture = 0x1b8c;
+  grob.speedUnit = SpeedUnit::Knots;
+  grob.canopyTexture = 0x1b8b;
+  grob.dials = {dial(I::Airspeed, 62, 56, 0, -23, 27, 0,
                      {{0, -10},
                       {20, 33},
                       {40, 119},
@@ -125,7 +127,7 @@ std::array<CockpitPanel, 5> makePanels() {
                 dial(I::Altimeter, 79, 117, 0, -25, 28, 0, kAltimeter),
                 dial(I::VerticalSpeed, 172, 118, 0, -25, 28, 0, kVerticalSpeed),
                 dial(I::GMeter, 123, 188, 0, -20, 23, 0, kGMeter)};
-  return p;
+  return panels;
 }
 
 using Point = glm::vec2;
@@ -208,10 +210,9 @@ constexpr Rgba kLowest{215, 35, 30, 255}, kHighest{40, 185, 60, 255};
 
 } // namespace
 
-const CockpitPanel *cockpitPanel(int aircraft) {
-  static const std::array<CockpitPanel, 5> panels = makePanels();
-  return aircraft >= 0 && aircraft < 5 ? &panels[static_cast<size_t>(aircraft)]
-                                       : nullptr;
+const CockpitPanel &cockpitPanel(Aircraft aircraft) {
+  static const std::array<CockpitPanel, kAircraftCount> panels = makePanels();
+  return panels[static_cast<size_t>(aircraftIndex(aircraft))];
 }
 
 float dialAngle(const Dial &d, float value) {
@@ -333,13 +334,13 @@ std::vector<glm::vec3> YawString::lay(const glm::vec3 &flow,
   return points;
 }
 
-std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
+std::optional<YawString> yawString(Aircraft aircraft, const Mesh &exterior,
                                    const ModelRig &exteriorRig,
                                    const Mesh &cockpit,
                                    const ModelRig &cockpitRig,
                                    const glm::vec3 &eyeOffset) {
-  const CockpitPanel *panel = cockpitPanel(aircraft);
-  if (!panel || !panel->canopyTexture) return std::nullopt;
+  const CockpitPanel &panel = cockpitPanel(aircraft);
+  if (!panel.canopyTexture) return std::nullopt;
   const ModelCallback *at = nullptr;
   for (const ModelCallback &c : cockpitRig.callbacks)
     if (c.index == 1) at = &c;
@@ -348,7 +349,7 @@ std::optional<YawString> yawString(int aircraft, const Mesh &exterior,
     outside = outside || c.index == 1;
   if (!at || !outside) return std::nullopt;
   char name[16];
-  std::snprintf(name, sizeof name, "tex%04x", panel->canopyTexture);
+  std::snprintf(name, sizeof name, "tex%04x", panel.canopyTexture);
   YawString s;
   s.anchor = at->position;
   // The tape: red faces next to the callback; the string starts at their

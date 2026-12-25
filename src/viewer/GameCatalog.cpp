@@ -118,9 +118,7 @@ SceneItem GameCatalog::model(uint16_t id) const {
   RiggedModel m = models_->loadRigged(id);
   SceneItem item = SceneItem::of(std::move(m.mesh));
   item.rig = std::make_shared<const ModelRig>(std::move(m.rig));
-  if (id >= ModelLibrary::kFirstModel &&
-      id < ModelLibrary::kFirstModel + ModelLibrary::kAircraftCount)
-    item.aircraft = id - ModelLibrary::kFirstModel;
+  item.aircraft = aircraftOfModel(id);
   item.key = modelKey(id);
   return item;
 }

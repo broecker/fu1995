@@ -29,7 +29,7 @@ public:
   static void setParametersFile(std::string path);
   static std::string parametersFile();
   // Reads one aircraft's parameters from a parameters file.
-  static bool loadParameters(const std::string &path, int aircraft,
+  static bool loadParameters(const std::string &path, Aircraft aircraft,
                              fu1995::Parameters<fufixed::Fixed16> &out,
                              std::string *error = nullptr);
 

@@ -26,6 +26,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 
+#include "fuview/Aircraft.h"
 #include "fuview/Binary.h"
 #include "fuview/LgImage.h"
 #include "fuview/Mesh.h"
@@ -61,7 +62,7 @@ struct HoopScore {
   std::array<float, 4> splits{}; // s, at each quarter of the course
   int missed = 0;
   std::string pilot;
-  int aircraft = -1; // 0..4
+  std::optional<Aircraft> aircraft;
 };
 
 struct HoopCourse {

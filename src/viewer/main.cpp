@@ -80,8 +80,8 @@ void loadGameData(Viewer &v) {
   v.catalog = std::make_shared<GameCatalog>(v.args.data);
   if (!v.catalog->hasModels())
     throw std::runtime_error("MODELRES.RES not found");
-  for (uint16_t k = 0; k < ModelLibrary::kAircraftCount; ++k)
-    v.items.push_back(v.catalog->model(ModelLibrary::kFirstModel + k));
+  for (Aircraft a : kAllAircraft)
+    v.items.push_back(v.catalog->model(aircraftModel(a)));
 }
 
 int runHeadless(Viewer &v) {

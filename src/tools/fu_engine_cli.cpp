@@ -122,9 +122,10 @@ int cmdFly(const Args &args) {
   registerBuiltinEngines(engines);
 
   AircraftSetup setup;
-  setup.aircraft = std::clamp(static_cast<int>(args.number("aircraft", 0)), 0,
-                              kAircraftCount - 1);
-  const bool glider = setup.aircraft == kGlider;
+  setup.aircraft = *fuview::aircraftFromIndex(
+      std::clamp(static_cast<int>(args.number("aircraft", 0)), 0,
+                 static_cast<int>(fuview::kAircraftCount) - 1));
+  const bool glider = isGlider(setup.aircraft);
   const float seconds = std::clamp(args.number("seconds", 30), 0.f, 3600.f);
 
   Controls controls;
@@ -163,7 +164,8 @@ int cmdFly(const Args &args) {
   if (!outPath.empty()) {
     out = std::fopen(outPath.c_str(), "w");
     if (!out) throw std::runtime_error("cannot write " + outPath);
-    std::fprintf(out, "# fu_engine_cli fly: aircraft %d (%s)\n", setup.aircraft,
+    std::fprintf(out, "# fu_engine_cli fly: aircraft %d (%s)\n",
+                 aircraftIndex(setup.aircraft),
                  fuview::aircraftName(setup.aircraft));
     std::fprintf(out, "time,x,y,z,vx,vy,vz,right_x,right_y,right_z,forward_x,"
                       "forward_y,forward_z,up_x,up_y,up_z,elevator,aileron,"

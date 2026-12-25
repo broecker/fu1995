@@ -26,7 +26,7 @@ namespace {
 
 // The speeds the textbook engine rigs the aircraft for, hands off (m/s),
 // and the throttle it rigs them at (SimpleEngine.cpp).
-constexpr float kCruise[fuengine::kAircraftCount] = {75, 55, 70, 80, 28};
+constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr float kEyeHeight = 0.35f; // without a cockpit model
@@ -56,18 +56,17 @@ std::string lower(std::string s) {
 }
 
 // 0..4, or a word of the aircraft's name ("pitts", "sukhoi").
-int parseAircraft(const std::string &arg) {
+Aircraft parseAircraft(const std::string &arg) {
   const bool number =
       !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
         return std::isdigit(static_cast<unsigned char>(c));
       });
   if (number && arg.size() < 3) {
-    const int i = std::stoi(arg);
-    if (i < fuengine::kAircraftCount) return i;
+    if (const auto a = aircraftFromIndex(std::stoi(arg))) return *a;
   } else if (!arg.empty()) {
-    for (int i = 0; i < fuengine::kAircraftCount; ++i)
-      if (lower(aircraftName(i)).find(lower(arg)) != std::string::npos)
-        return i;
+    for (Aircraft a : kAllAircraft)
+      if (lower(aircraftName(a)).find(lower(arg)) != std::string::npos)
+        return a;
   }
   throw std::runtime_error("no aircraft \"" + arg +
                            "\" (0..4, or extra, decathlon, pitts, sukhoi, "
@@ -236,7 +235,7 @@ Flight::Flight(FlightArgs a)
   fuengine::registerBuiltinEngines(engines);
 }
 
-void Flight::loadAircraft(const GameFiles &files, int which) {
+void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
   const ModelLibrary models(files.openRes("MODELRES.RES"));
   RiggedModel outside = models.loadRigged(aircraftModel(which));
   exterior = std::move(outside.mesh);
@@ -258,22 +257,20 @@ void Flight::loadAircraft(const GameFiles &files, int which) {
   cockpitRest = cockpit.positions;
   // The panel's texture gets a copy of its own to paint the needles into.
   panelImage.reset();
-  if ((panel = cockpitPanel(which))) {
-    char name[16];
-    std::snprintf(name, sizeof name, "tex%04x", panel->texture);
-    bool found = false;
-    for (Material &m : cockpit.materials)
-      if (m.name == name && m.texture) {
-        panelClean = *m.texture;
-        panelImage = std::make_shared<Image>(*m.texture);
-        m.texture = panelImage;
-        found = true;
-      }
-    if (!found) panel = nullptr;
-  }
+  panel = nullptr;
+  const CockpitPanel &its = cockpitPanel(which);
+  char name[16];
+  std::snprintf(name, sizeof name, "tex%04x", its.texture);
+  for (Material &m : cockpit.materials)
+    if (m.name == name && m.texture) {
+      panel = &its;
+      panelClean = *m.texture;
+      panelImage = std::make_shared<Image>(*m.texture);
+      m.texture = panelImage;
+    }
 }
 
-void Flight::showAircraft(int which) {
+void Flight::showAircraft(Aircraft which) {
   if (which == aircraft) return;
   aircraft = which;
   if (demo) return; // one placeholder for all
@@ -366,15 +363,16 @@ void Flight::load() {
   if (demo) highestGround = highest;
 
   const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
-  const float speed = args.speed > 0 ? args.speed : kCruise[aircraft];
-  startThrottle = aircraft == fuengine::kGlider ? 1.f : kCruiseThrottle;
+  const float speed =
+      args.speed > 0 ? args.speed : kCruise[aircraftIndex(aircraft)];
+  startThrottle = isGlider(aircraft) ? 1.f : kCruiseThrottle;
   const fuengine::ControlScaling &scaling = fuengine::controlScaling(aircraft);
   start = {};
   start.position = glm::dvec3(startPoint, highest + args.height);
   start.axes = glm::mat3(glm::cross(forward, up), forward, up);
   start.velocity = forward * speed;
   start.airspeed = speed;
-  start.rpm = aircraft == fuengine::kGlider
+  start.rpm = isGlider(aircraft)
                   ? startThrottle * fuengine::ControlScaling::kLeverMax
                   : scaling.idleRpm +
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
@@ -482,7 +480,7 @@ void Flight::startDemo() {
       *c.demo, *area, ownArea, highestGround,
       static_cast<float>(c.script->minAltitude), glm::vec3(start.position)));
   // The placeholders' demos are flown by whatever is flying.
-  const int plane = demo ? aircraft : track->aircraft;
+  const Aircraft plane = demo ? aircraft : track->aircraft;
   lesson.start(plane, highestGround, FlightLesson::Flyer::Instructor);
 
   // The student's flight stops where it is.
@@ -650,7 +648,7 @@ void Flight::updateSound() {
     }
   };
   // The glider has no engine; a wreck's has stopped (0 RPM).
-  if (aircraft != fuengine::kGlider && now.rpm > 0) {
+  if (!isGlider(aircraft) && now.rpm > 0) {
     // Time compression pitches the engine, as in the game.
     engineLoops =
         engineMix(aircraft, now.rpm, static_cast<float>(physics->timeScale));

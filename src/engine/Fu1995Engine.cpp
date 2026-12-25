@@ -38,7 +38,7 @@ std::string Fu1995Engine::parametersFile() {
 // The file: 8 bytes of magic, a count of aircraft, then for each its index,
 // the number of values and the values (raw 16.16, little-endian), in the
 // order of fu1995::forEachParameter.
-bool Fu1995Engine::loadParameters(const std::string &path, int aircraft,
+bool Fu1995Engine::loadParameters(const std::string &path, Aircraft aircraft,
                                   fu1995::Parameters<fufixed::Fixed16> &out,
                                   std::string *error) {
   auto fail = [&](const std::string &why) {
@@ -60,7 +60,7 @@ bool Fu1995Engine::loadParameters(const std::string &path, int aircraft,
     std::vector<int32_t> values(size_t(n), 0);
     in.read(reinterpret_cast<char *>(values.data()), std::streamsize(4 * n));
     if (!in) break;
-    if (index != aircraft) continue;
+    if (index != aircraftIndex(aircraft)) continue;
     size_t at = 0;
     bool fits = true;
     fu1995::forEachParameter(out, [&](const char *, S *p, int count, uint32_t) {
@@ -76,7 +76,7 @@ bool Fu1995Engine::loadParameters(const std::string &path, int aircraft,
       return fail("written for another version of the port");
     return true;
   }
-  return fail("has no aircraft " + std::to_string(aircraft));
+  return fail("has no " + std::string(aircraftName(aircraft)));
 }
 
 const EngineInfo &Fu1995Engine::info() const {
@@ -121,7 +121,7 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
     b.q(i).x = fixed(w[i]);
     b.q(i).v = fixed(dw[i]);
   }
-  if (setup.aircraft != 4)
+  if (!isGlider(setup.aircraft))
     b.s[11].v = fixed(std::max(0.f, start.rpm) / kRpmPerRadPerSecond);
   m.engineSpeed = b.s[11].v;
   for (int i = 0; i < 3; ++i) m.wind[i] = fixed(world_->wind[i]);
@@ -172,8 +172,9 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
   state.elevator = float(m.elevator.value());
   state.aileron = float(m.aileron.value());
   state.rudder = float(m.rudder.value());
-  state.rpm = m.aircraft == 4 ? float(m.throttle.value())
-                              : float(b.s[11].v.value() * kRpmPerRadPerSecond);
+  state.rpm = isGlider(m.aircraft)
+                  ? float(m.throttle.value())
+                  : float(b.s[11].v.value() * kRpmPerRadPerSecond);
   state.load = float(m.aero.load.value());
   state.airspeed = float(m.aero.air[0].value());
   // The eye takes half of each spring (0x38144): slot 7 to the right, slot 8

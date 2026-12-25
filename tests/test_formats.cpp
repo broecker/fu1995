@@ -348,20 +348,21 @@ void testModel() {
   // lever goes from 127 (closed) to 0.
   {
     const float c[3] = {0.6f, 0.2f, -0.4f};
-    const auto p = aircraftParameters(0, c, 2400.f);
+    const auto p = aircraftParameters(Aircraft::Extra, c, 2400.f);
     CHECK(p.size() == 6 && near(p[0], 18.f) && near(p[1], -18.f) &&
           near(p[2], 36.f) && near(p[3], -36.f) && near(p[4], 18.f) &&
           near(p[5], -18.f));
-    const auto closed = aircraftParameters(4, c, 127.f);
-    const auto open = aircraftParameters(4, c, 0.f);
+    const auto closed = aircraftParameters(Aircraft::Grob, c, 127.f);
+    const auto open = aircraftParameters(Aircraft::Grob, c, 0.f);
     CHECK(closed.size() == 10 && open.size() == 10);
     CHECK(near(closed[8], 0.f) && near(closed[4], 0.f));
     CHECK(std::abs(open[8] - 0.124f) < 0.001f && open[9] == open[8]);
     // Wing bend: the load * 0xA7 / 65536 / 12 of a turn on all four hinges,
     // 0.749 deg at 1 g; nothing for the powered aircraft.
-    const auto bent = aircraftParameters(4, c, 127.f, kGameGravity);
+    const auto bent =
+        aircraftParameters(Aircraft::Grob, c, 127.f, kGameGravity);
     CHECK(std::abs(bent[4] - 0.7494f) < 0.001f && bent[7] == bent[4]);
-    CHECK(aircraftParameters(0, c, 0.f, 30.f) == p);
+    CHECK(aircraftParameters(Aircraft::Extra, c, 0.f, 30.f) == p);
   }
 
   // A texture index outside the model's list gets the placeholder colour, not a
@@ -612,7 +613,8 @@ void testHoops() {
   CHECK(c.number == 5 && c.hoops.size() == 2);
   CHECK(near(c.scores[0].splits[0], 10.f) && near(c.scores[2].splits[3], 42.f));
   CHECK(c.scores[3].missed == 3 && c.scores[4].pilot == "Pilot4");
-  CHECK(c.scores[0].aircraft == 0 && c.scores[4].aircraft == 4);
+  CHECK(c.scores[0].aircraft == Aircraft::Extra &&
+        c.scores[4].aircraft == Aircraft::Grob);
   if (c.hoops.size() != 2) return;
   const Hoop &h = c.hoops[0];
   CHECK(h.kind == 1 && !h.pulsing && h.size == 8 && h.colour == 21);
@@ -667,12 +669,11 @@ void testHoops() {
 
 void testCockpitPanels() {
   using I = Instrument;
-  for (int a = 0; a < 5; ++a) {
-    const CockpitPanel *p = cockpitPanel(a);
-    CHECK(p && p->texture >= 0x1b58 && p->dials.size() == 5);
-    if (!p) continue;
+  for (Aircraft a : kAllAircraft) {
+    const CockpitPanel &p = cockpitPanel(a);
+    CHECK(p.texture >= 0x1b58 && p.dials.size() == 5);
     int airspeed = 0, altimeter = 0, g = 0;
-    for (const Dial &d : p->dials) {
+    for (const Dial &d : p.dials) {
       airspeed += d.instrument == I::Airspeed;
       altimeter += d.instrument == I::Altimeter;
       g += d.instrument == I::GMeter;
@@ -682,14 +683,13 @@ void testCockpitPanels() {
     }
     CHECK(airspeed == 1 && altimeter == 1 && g == 1);
   }
-  CHECK(!cockpitPanel(5) && !cockpitPanel(-1));
 
   // Scales: interpolated, held at the ends; the Grob's goes round past 360.
-  const Dial &grob = cockpitPanel(4)->dials[0];
+  const Dial &grob = cockpitPanel(Aircraft::Grob).dials[0];
   CHECK(grob.instrument == I::Airspeed);
   CHECK(near(dialAngle(grob, 100), 352.f) && near(dialAngle(grob, 150), 438.f));
   CHECK(near(dialAngle(grob, 500), 459.f) && near(dialAngle(grob, -5), -10.f));
-  const Dial &vsi = cockpitPanel(0)->dials[0];
+  const Dial &vsi = cockpitPanel(Aircraft::Extra).dials[0];
   CHECK(near(dialAngle(vsi, 0), -90.f) && near(dialAngle(vsi, 1000), 0.f) &&
         near(dialAngle(vsi, -3000), -270.f));
 
@@ -941,7 +941,11 @@ void testRecording() {
            2);
   recBlock(w, {{1.5, 140, -180, 54, 0, 0, 40, 0}}, 1);
   const Recording r = Recording::parse(w.b, "DEMO.99");
-  CHECK(r.area == 2 && r.aircraft == 3 && r.width == 36 && r.depth == 54);
+  Bytes unknown = w.b;
+  unknown[5] = 5; // no sixth aircraft
+  CHECK(throwsFormatError([&] { Recording::parse(unknown, "DEMO.99"); }));
+  CHECK(r.area == 2 && r.aircraft == Aircraft::Sukhoi && r.width == 36 &&
+        r.depth == 54);
   CHECK(r.samples.size() == 4 && r.status.size() == 3);
   CHECK(near(r.startTime(), 0.f) && near(r.endTime(), 1.5f));
   const RecordingSample &s0 = r.samples[0];
@@ -1065,8 +1069,17 @@ void testRecording() {
         near(wrapped.samples[3].position, {270.f, 5.f, 0.f}) &&
         near(wrapped.samples[4].position, {190.f, -10.f, 0.f}));
 
-  CHECK(std::string(aircraftName(4)) == "Grob G103 Twin II" &&
-        aircraftModel(4) == 0x1a94);
+  CHECK(std::string(aircraftName(Aircraft::Grob)) == "Grob G103 Twin II" &&
+        aircraftModel(Aircraft::Grob) == 0x1a94);
+  // The game's numbers for the aircraft, there and back.
+  for (Aircraft a : kAllAircraft) {
+    CHECK(aircraftFromIndex(aircraftIndex(a)) == a);
+    CHECK(aircraftOfModel(aircraftModel(a)) == a);
+    CHECK(!aircraftOfModel(cockpitModel(a)));
+  }
+  CHECK(aircraftIndex(Aircraft::Extra) == 0 &&
+        aircraftIndex(Aircraft::Grob) == 4);
+  CHECK(!aircraftFromIndex(-1) && !aircraftFromIndex(5));
 }
 
 // A Creative Voice file from blocks (type, body).
@@ -1175,40 +1188,41 @@ void testVoc() {
   }));
 
   // Names and ids.
-  CHECK(engineSound(0, EngineSound::Start) == 0x4b0 &&
-        engineSound(3, EngineSound::Catch) == 0x4bf);
+  CHECK(engineSound(Aircraft::Extra, EngineSound::Start) == 0x4b0 &&
+        engineSound(Aircraft::Sukhoi, EngineSound::Catch) == 0x4bf);
   CHECK(soundName(0x4b5) == "Bellanca Decathlon: engine, low loop");
   CHECK(soundName(kWindSound) == "wind rush" &&
         soundName(0x4db) == "stall horn");
   CHECK(soundName(0x4af).empty() && soundName(0x4e7).empty());
 
   // The engine loops' cross-fade. Extra: across 715..1885 RPM.
-  EngineMix e = engineMix(0, 400);
+  EngineMix e = engineMix(Aircraft::Extra, 400);
   CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
   CHECK(near(e.lowGain, 50 / 127.f) && e.highGain == 0);
-  e = engineMix(0, 1300); // halfway: both at 3/4 of their level
+  e = engineMix(Aircraft::Extra, 1300); // halfway: both at 3/4 of their level
   CHECK(near(e.lowGain, 37.5f / 127) && near(e.highGain, 67.5f / 127));
-  e = engineMix(0, 2200);
+  e = engineMix(Aircraft::Extra, 2200);
   CHECK(near(e.lowRate, 5.5f) && near(e.highRate, 1));
   CHECK(e.lowGain == 0 && near(e.highGain, 90 / 127.f));
   // The others fade over a narrower band, 975..1625.
-  CHECK(near(engineMix(1, 975).lowGain, 100 / 127.f) &&
-        engineMix(1, 975).highGain == 0);
-  CHECK(engineMix(3, 1625).lowGain == 0 &&
-        near(engineMix(3, 1625).highGain, 100 / 127.f));
+  CHECK(near(engineMix(Aircraft::Decathlon, 975).lowGain, 100 / 127.f) &&
+        engineMix(Aircraft::Decathlon, 975).highGain == 0);
+  CHECK(engineMix(Aircraft::Sukhoi, 1625).lowGain == 0 &&
+        near(engineMix(Aircraft::Sukhoi, 1625).highGain, 100 / 127.f));
   // RPM floor, time scale and its clamp.
-  CHECK(near(engineMix(2, 0).lowRate, 0.25f));
-  CHECK(near(engineMix(2, 800, 2).lowRate, 4) &&
-        near(engineMix(2, 800, 5).lowRate, 4) &&
-        near(engineMix(2, 800, 0.1f).lowRate, 1));
+  CHECK(near(engineMix(Aircraft::Pitts, 0).lowRate, 0.25f));
+  CHECK(near(engineMix(Aircraft::Pitts, 800, 2).lowRate, 4) &&
+        near(engineMix(Aircraft::Pitts, 800, 5).lowRate, 4) &&
+        near(engineMix(Aircraft::Pitts, 800, 0.1f).lowRate, 1));
   // The wind: 300 mph is full volume; only the glider's pitch rises.
   const float mph = 1 / 2.232f; // in m/s
-  CHECK(near(windMix(0, 150 * mph).gain, 0.5f) &&
-        windMix(0, 150 * mph).rate == 1);
-  CHECK(near(windMix(4, -100 * mph).gain, 1 / 3.f) &&
-        near(windMix(4, 100 * mph).rate, 1));
-  CHECK(windMix(1, 400 * mph).gain == 1 && windMix(4, 0).gain == 0 &&
-        near(windMix(4, 0).rate, 0.8f));
+  CHECK(near(windMix(Aircraft::Extra, 150 * mph).gain, 0.5f) &&
+        windMix(Aircraft::Extra, 150 * mph).rate == 1);
+  CHECK(near(windMix(Aircraft::Grob, -100 * mph).gain, 1 / 3.f) &&
+        near(windMix(Aircraft::Grob, 100 * mph).rate, 1));
+  CHECK(windMix(Aircraft::Decathlon, 400 * mph).gain == 1 &&
+        windMix(Aircraft::Grob, 0).gain == 0 &&
+        near(windMix(Aircraft::Grob, 0).rate, 0.8f));
 }
 
 // Optional: the real game, if FU_DATA is set.
@@ -1234,9 +1248,9 @@ void testGameData() {
     }
   }
   const int expected[5] = {504, 604, 762, 585, 525}; // the five aircraft
-  for (int k = 0; k < 5; ++k)
-    CHECK(lib.load(static_cast<uint16_t>(ModelLibrary::kFirstModel + k))
-              .triangles.size() == size_t(expected[k]));
+  for (Aircraft a : kAllAircraft)
+    CHECK(lib.load(aircraftModel(a)).triangles.size() ==
+          size_t(expected[aircraftIndex(a)]));
   const float heightUnits[6] = {2.f, 1.75f, 1.25f, 1.5f, 1.f, 1.f};
   // Field elevations as stored (Springfield's 51 is the game's bug; the real
   // airport is at 577 ft), and the reference ground read from the game's
@@ -1314,11 +1328,12 @@ void testGameData() {
   const int partCounts[5] = {6, 8, 7, 8, 11};
   const int parameterCounts[5] = {4, 4, 6, 4, 10};
   for (int model = 0; model < 10; ++model) {
-    const int a = model % 5;
+    const int i = model % 5;
+    const Aircraft a = *aircraftFromIndex(i);
     const RiggedModel m =
         lib.loadRigged(model < 5 ? aircraftModel(a) : cockpitModel(a));
-    CHECK(static_cast<int>(m.rig.joints.size()) == partCounts[a] &&
-          m.rig.parameterCount == parameterCounts[a] &&
+    CHECK(static_cast<int>(m.rig.joints.size()) == partCounts[i] &&
+          m.rig.parameterCount == parameterCounts[i] &&
           m.rig.vertexJoint.size() == m.mesh.positions.size());
     for (int control = 0; control < 3; ++control) {
       float c[3] = {0, 0, 0};
@@ -1349,7 +1364,7 @@ void testGameData() {
   // Cockpit models: the origin is the pilot's eye. Lined up by the rudder
   // hinge, it lies inside the exterior model, in the forward half for the
   // Grob (front seat) and behind the exterior's origin for the others.
-  for (int a = 0; a < 5; ++a) {
+  for (Aircraft a : kAllAircraft) {
     const RiggedModel outside = lib.loadRigged(aircraftModel(a)),
                       inside = lib.loadRigged(cockpitModel(a));
     const auto eye = eyeOffset(outside.rig, inside.rig);
@@ -1358,16 +1373,17 @@ void testGameData() {
     const Bounds b = outside.mesh.bounds();
     CHECK(eye->x > b.min.x && eye->x < b.max.x && eye->y > b.min.y &&
           eye->y < b.max.y && eye->z > b.min.z && eye->z < b.max.z);
-    CHECK(std::abs(eye->x) < 0.1f);                 // on the centre line
-    CHECK(a == 4 ? eye->z < -1.f : eye->z > -0.1f); // viewer z: toward tail
+    CHECK(std::abs(eye->x) < 0.1f); // on the centre line
+    CHECK(isGlider(a) ? eye->z < -1.f
+                      : eye->z > -0.1f); // viewer z: toward tail
     // Callbacks: 0 at the propeller hub, ahead; the glider's 1, its slip
     // string, taped in front of the pilot, which only it has.
     for (const ModelCallback &c : outside.rig.callbacks)
-      CHECK(c.index == (a == 4 ? 1 : 0) && c.position.z < b.min.z + 1.f);
+      CHECK(c.index == (isGlider(a) ? 1 : 0) && c.position.z < b.min.z + 1.f);
     CHECK(inside.rig.callbacks.size() == 1);
     const auto slip =
         yawString(a, outside.mesh, outside.rig, inside.mesh, inside.rig, *eye);
-    CHECK(slip.has_value() == (a == 4));
+    CHECK(slip.has_value() == isGlider(a));
     if (slip) {
       // At the tape, about 0.68 m ahead of the eye's origin; under it the
       // exterior's canopy, a few centimetres off.
@@ -1381,9 +1397,9 @@ void testGameData() {
             points.back().y > slip->anchor.y); // up the canopy
     }
     // Its instrument panel: a 256 x 256 texture of its own.
-    const CockpitPanel *panel = cockpitPanel(a);
+    const CockpitPanel &panel = cockpitPanel(a);
     char name[16];
-    std::snprintf(name, sizeof name, "tex%04x", panel->texture);
+    std::snprintf(name, sizeof name, "tex%04x", panel.texture);
     int panels = 0;
     for (const Material &m : inside.mesh.materials)
       if (m.name == name && m.texture && m.texture->width == 256 &&
@@ -1406,7 +1422,7 @@ void testGameData() {
                        path.find("super.dmo") != std::string::npos;
     try {
       const Recording r = Recording::parse(files.read(path), path);
-      CHECK(!super && r.area < 6 && r.aircraft < 5);
+      CHECK(!super && r.area < 6);
       ++recordings;
     } catch (const FormatError &) {
       CHECK(super);
@@ -1431,7 +1447,7 @@ void testGameData() {
       continue;
     try {
       const Recording r = Recording::parse(files.read(path), path);
-      CHECK(r.area < 6 && r.aircraft < 4 && r.samples.size() > 300);
+      CHECK(r.area < 6 && !isGlider(r.aircraft) && r.samples.size() > 300);
       ++supers;
     } catch (const FormatError &) {
       // SUPER.DMO
