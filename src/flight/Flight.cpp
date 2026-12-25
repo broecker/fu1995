@@ -229,7 +229,8 @@ fuengine::EngineInfo Physics::engine() const {
   return thread_ ? thread_->engine() : sim_.engine();
 }
 
-Flight::Flight(FlightArgs a) : args(std::move(a)), renderer(width, height) {
+Flight::Flight(FlightArgs a) : args(std::move(a)),
+    renderer(a.resolution_w, a.resolution_h) {
   render.mirror = true; // the ground goes on, as in the game
   render.mirrorRadius = 8;
   fuengine::registerBuiltinEngines(engines);

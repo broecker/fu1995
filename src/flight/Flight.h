@@ -44,6 +44,10 @@ struct FlightArgs {
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
   bool demo = true; // the lesson starts with the instructor's demo
+
+  // Render args.
+  int resolution_w=640, resolution_h = 400; // VGA Resolution.
+  int scale = 2;                            // window pixels per rendered pixel.
 };
 
 enum class View {
@@ -101,8 +105,6 @@ struct Flight {
   explicit Flight(FlightArgs a);
 
   FlightArgs args;
-  int width = 640, height = 400; // render resolution
-  int scale = 2;                 // window pixels per rendered pixel
   RenderOptions render;
 
   // The scene.
@@ -225,6 +227,19 @@ struct Flight {
   // Writes the last frame to fu_flight_shot_NNN.png; returns the name.
   std::string screenshot();
   int shots = 0;
+
+  inline int getWindowWidth() const {
+    return args.resolution_w * args.scale;
+  }
+  inline int getWindowHeight() const {
+    return args.resolution_h * args.scale;
+  }
+  inline int getResolutionWidth() const {
+    return args.resolution_w;
+  }
+  inline int getResolutionHeight() const {
+    return args.resolution_h;
+  }
 
 private:
   void place(float dt);

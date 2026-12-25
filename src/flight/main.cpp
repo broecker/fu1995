@@ -42,6 +42,7 @@ void usage() {
       "ID]\n"
       "                 [--no-demo]]\n"
       "                 [--headless [--seconds S] [--out FILE]]\n"
+      "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
       "files;\n"
@@ -71,6 +72,8 @@ void usage() {
       "  --out FILE     that image (.png or .ppm; default fu_flight.png)\n"
       "\n"
       "  --silent       do not play sounds by default\n"
+      "  --resolution   renders at the given resolution\n"
+      "  --scale        per pixel render to window scale\n"
       "Keys: arrows/WASD = stick (up pushes forward), Z / X = rudder, = / - =\n"
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
       "%%,\n"
@@ -133,6 +136,21 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.out = next();
     else if (s == "--silent")
       a.sound = false;
+    else if (s == "--resolution") {
+      int width = 0, height = 0;
+      const std::string res = next();
+      if (sscanf(res.c_str(), "%dx%d", &width, &height) != 2) {
+        throw std::runtime_error("Unable to parse --resolution " + res);
+      }
+      a.resolution_w = width;
+      a.resolution_h = height;
+    }
+    else if (s == "--scale") {
+      a.scale = static_cast<int>(number());
+      if (a.scale <= 0) {
+        throw std::runtime_error("--scale must be positive and greate than 1");
+      }
+    }
     else
       throw std::runtime_error("unknown argument " + s);
   }
@@ -201,7 +219,7 @@ int runWindow(Flight &f) {
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
   SDL_Window *window = SDL_CreateWindow(
       ("fu_flight - " + f.title()).c_str(), SDL_WINDOWPOS_CENTERED,
-      SDL_WINDOWPOS_CENTERED, f.width * f.scale, f.height * f.scale,
+      SDL_WINDOWPOS_CENTERED, f.getWindowWidth(), f.getWindowHeight(),
       SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
   SDL_Renderer *sdl = window ? SDL_CreateRenderer(window, -1,
                                                   SDL_RENDERER_ACCELERATED |
@@ -216,7 +234,7 @@ int runWindow(Flight &f) {
   }
   SDL_Texture *texture =
       SDL_CreateTexture(sdl, SDL_PIXELFORMAT_RGBA32,
-                        SDL_TEXTUREACCESS_STREAMING, f.width, f.height);
+                        SDL_TEXTUREACCESS_STREAMING, f.getResolutionWidth(), f.getResolutionHeight());
 
   // Sound, if there is a device and the game's sounds; it flies without.
   SDL_AudioDeviceID audio = 0;
