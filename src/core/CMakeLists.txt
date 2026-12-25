@@ -18,6 +18,8 @@ add_library(fuview_core STATIC
     FuSound.cpp
     FuStrings.cpp
     FuInstructor.cpp
+    FuFlightTrail.cpp
+    FuLessonArrow.cpp
     FuLessons.cpp
     FuMovie.cpp
     FuBriefing.cpp

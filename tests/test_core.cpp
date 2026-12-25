@@ -11,6 +11,8 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuFlightTrail.h"
+#include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/Lzw.h"
@@ -281,6 +283,139 @@ void testGrade() {
   CHECK(g.maneuver == 0 && g.score == 25);
 }
 
+// The arrow points against the errors: where to go, not where it is.
+void testFlightTrail() {
+  FlightTrail trail;
+  CHECK(trail.crumbs().empty());
+  // North at 50 m/s for 20 s, the last 5 of them badly.
+  for (int i = 0; i <= 2000; ++i)
+    trail.add({1000, i * 0.5, 200}, i * 0.01, i <= 1500);
+  auto crumbs = trail.crumbs();
+  CHECK(crumbs.size() == size_t(FlightTrail::kCrumbs) + 1);
+  CHECK(crumbs.front().offset == glm::vec3(0.f) && !crumbs.front().good);
+  CHECK(crumbs.back().good);
+  CHECK(std::abs(crumbs.back().offset.y + 745.f) < 6.f); // 14.9 s ago
+  CHECK(crumbs.back().offset.x == 0.f && crumbs.back().offset.z == 0.f);
+  CHECK(!crumbs[45].good && crumbs[55].good);
+
+  // Seen from the east, north is to the right: the airplane at the cube's
+  // right end, half way up, the trail to its left.
+  const auto is = [](const uint8_t *p, int r, int g, int b) {
+    return p[0] == r && p[1] == g && p[2] == b && p[3] == 255;
+  };
+  const Image img = trailPicture(crumbs, glm::mat3(1.f), 0.f);
+  CHECK(img.width == kTrailWidth && img.height == kTrailHeight);
+  int red = 0, green = 0, white = 0, left = img.width, right = 0;
+  int top = img.height, bottom = 0;
+  for (int y = 0; y < img.height; ++y)
+    for (int x = 0; x < img.width; ++x) {
+      const uint8_t *p = img.pixel(x, y);
+      red += p[0] && !p[1];
+      green += p[1] && !p[0];
+      if (!is(p, 255, 255, 255)) continue;
+      ++white;
+      left = std::min(left, x), right = std::max(right, x);
+      top = std::min(top, y), bottom = std::max(bottom, y);
+    }
+  CHECK(red > 30 && green > 5 && white > 200);
+  // The near edges: 150 m at 458 - 150 m, by the focal length of 100.
+  CHECK(std::abs((right - left) - 97) <= 2);
+  CHECK(std::abs((bottom - top) - 97) <= 2);
+  CHECK(std::abs(right + left - 118) <= 2 && std::abs(top + bottom - 200) <= 2);
+  // 200 m back: 4 s, still red; it is left of the cube's middle.
+  CHECK(img.pixel(59 - 11, 100)[0] > 0);
+  CHECK(img.pixel(59 + 40, 100)[0] == 0);
+  // From the west it is the other way round.
+  const Image back = trailPicture(crumbs, glm::mat3(1.f), 3.14159265f);
+  CHECK(back.pixel(59 + 11, 100)[0] > 0 && back.pixel(59 - 40, 100)[0] == 0);
+
+  // A flight that starts over has a new trail, and so has a cleared one.
+  trail.add({0, 0, 0}, 1.0, true);
+  CHECK(trail.crumbs().size() == 2);
+  // After a long step one crumb, not all those missed.
+  trail.add({0, 90, 0}, 9.0, true);
+  trail.add({0, 91, 0}, 9.01, true);
+  CHECK(trail.crumbs().size() == 3);
+  trail.clear();
+  CHECK(trail.crumbs().empty());
+  // Nothing flown: black.
+  const Image none = trailPicture({}, glm::mat3(1.f), 0.f);
+  CHECK(is(none.pixel(59, 100), 0, 0, 0));
+}
+
+void testLessonArrow() {
+  const glm::vec3 nose(0, 0, -1), right(1, 0, 0);
+  CHECK(lessonArrowTurn(0, 0, 0) == glm::mat3(1.f));
+  CHECK((lessonArrowTurn(20, 0, 0) * nose).y < -0.3f); // too high: down
+  CHECK((lessonArrowTurn(0, 0, 20) * nose).x < -0.3f); // too far right: left
+  // Rolled too far right: the right side up.
+  CHECK((lessonArrowTurn(0, 20, 0) * right).y > 0.3f);
+
+  // From behind: the end of the shaft in blue at the back, the head's green
+  // side on its left and the red one on its right.
+  const Mesh m = lessonArrow();
+  const Bounds b = m.bounds();
+  CHECK(b.max.z == 0.f && b.min.z == -1.5625f);
+  CHECK(b.max.x - b.min.x == 1.5f && b.max.y - b.min.y == 0.5f);
+  const float middle = b.center().x;
+  int back = 0;
+  for (const Triangle &t : m.triangles) {
+    const glm::vec3 c =
+        (m.positions[t.v[0]] + m.positions[t.v[1]] + m.positions[t.v[2]]) / 3.f;
+    if (t.color.r) CHECK(c.x > middle);
+    if (t.color.g) CHECK(c.x < middle);
+    if (c.z == 0.f) {
+      ++back;
+      CHECK(t.color.b > 0 && t.color.r == 0 && t.color.g == 0);
+    }
+  }
+  CHECK(back == 1);
+
+  using S = StickSymbol;
+  CHECK(stickSymbols(7, -7, 7).empty());
+  CHECK((stickSymbols(8, 8, 8) ==
+         std::vector<S>{S::Push, S::Left, S::LeftPedal}));
+  CHECK((stickSymbols(-8, -8, -8) ==
+         std::vector<S>{S::Pull, S::Right, S::RightPedal}));
+}
+
+// A made-up resource laid out as the game's 0x48F: 24 pictures of 2 x 1, the
+// second pixel transparent, and one palette of two colours from index 5.
+void testStickPictures() {
+  constexpr int kCount = 24, kItem = 28 + 2;
+  Bytes r;
+  const auto u16 = [&](int v) {
+    r.push_back(uint8_t(v));
+    r.push_back(uint8_t(v >> 8));
+  };
+  const auto u32 = [&](int v) { u16(v & 0xffff), u16(v >> 16); };
+  const int start = 2 + 4 * (kCount + 1), palette = start + kCount * kItem;
+  u16(kCount);
+  for (int i = 0; i <= kCount; ++i) u32(start + i * kItem);
+  for (int i = 0; i < kCount; ++i) {
+    u32(0), u16(2), u16(1), u16(2), u16(1), u16(2), u16(0);
+    u32(0), u32(0), u32(i == 0 ? palette : 0);
+    r.push_back(i < 18 ? 5 : 6);
+    r.push_back(0);
+  }
+  u16(5), u16(2);
+  for (int c : {10, 20, 30, 40, 50, 60}) r.push_back(uint8_t(c));
+  const auto small = stickPictures(r, 0), large = stickPictures(r, 3);
+  for (int i = 0; i < kStickSymbols; ++i) {
+    CHECK(small[i].width == 2 && small[i].height == 1);
+    CHECK(small[i].rgba == (Bytes{10, 20, 30, 255, 0, 0, 0, 0}));
+    CHECK(large[i].rgba == (Bytes{40, 50, 60, 255, 0, 0, 0, 0}));
+  }
+  r.resize(r.size() - 1);
+  bool threw = false;
+  try {
+    stickPictures(r);
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(4, 2700.f) == 0.f);
@@ -391,6 +526,9 @@ int main() {
   testMeshRoundTrip();
   testSmoke();
   testGrade();
+  testFlightTrail();
+  testLessonArrow();
+  testStickPictures();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

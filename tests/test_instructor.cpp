@@ -1087,6 +1087,22 @@ void testHints() {
     s.velocity = axes[1] * 60.f;
     s.airspeed = 60;
     a.update(s, {});
+    // The arrow's errors are the ones behind the words.
+    const auto &g = a.progress().guidance;
+    CHECK(g.has_value());
+    if (g)
+      CHECK(a.progress().worstError >=
+            std::max({std::abs(g->noseHigh), std::abs(g->rolledRight),
+                      std::abs(g->noseRight)}));
+    for (const LessonHint &h : a.progress().hints) {
+      if (!g) break;
+      if (h.text == "push forward") CHECK(g->noseHigh > 3);
+      if (h.text == "pull back") CHECK(g->noseHigh < -3);
+      if (h.text == "roll left") CHECK(g->rolledRight > 3);
+      if (h.text == "roll right") CHECK(g->rolledRight < -3);
+      if (h.text == "left rudder") CHECK(g->noseRight > 3);
+      if (h.text == "right rudder") CHECK(g->noseRight < -3);
+    }
     return a.progress().hints;
   };
   int seen = 0;
@@ -1124,6 +1140,7 @@ void testHints() {
   setup.script = loopLesson();
   analyzeRecording(a, setup, loopFlight());
   CHECK(a.progress().status == Status::Ended && a.progress().hints.empty());
+  CHECK(!a.progress().guidance && a.progress().worstError == 0);
 }
 
 void testVoice() {

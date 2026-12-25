@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "fuengine/AircraftState.h"
@@ -320,6 +321,11 @@ void Flight::load() {
 
     loadAircraft(files, aircraft);
     lesson.load(files);
+    try {
+      stickPictures = fuview::stickPictures(files);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+    }
     highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
@@ -382,6 +388,7 @@ void Flight::load() {
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
+  renderer.setMarker(lessonArrow());
   cockpitShown_ = false;
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
   setView(startView);
@@ -496,6 +503,7 @@ void Flight::startDemo() {
   loadMin = loadMax = 1;
   snap_ = true;
   smoke.clear();
+  trail.clear();
   place(0.f);
 }
 
@@ -511,6 +519,7 @@ void Flight::endDemo() {
   loadMin = loadMax = 1;
   snap_ = true;
   smoke.clear();
+  trail.clear();
   place(0.f);
 }
 
@@ -546,6 +555,7 @@ void Flight::startOver(float above, bool hush) {
   steps = 0;
   loadMin = loadMax = 1;
   snap_ = true;
+  trail.clear();
   place(0.f);
 }
 
@@ -566,6 +576,11 @@ void Flight::update(float dt) {
     controls = instructors(now);
   }
   lesson.feed(flown, instructorVoice.busy());
+  if (lesson.takeFresh()) trail.clear();
+  for (const fuengine::FlownStep &s : flown)
+    trail.add(s.state.position, s.state.time, lesson.onCourse());
+  // Real time, also while paused: it helps to look around.
+  trailTurn = std::fmod(trailTurn + dt, glm::two_pi<float>());
   if (!now.crashed)
     lesson.watchGround(now.position.z -
                            world->ground(now.position.x, now.position.y),
@@ -691,6 +706,21 @@ void Flight::place(float dt) {
   // The look keys (I, J, K, L) turn the view while they are held.
   const float keyYaw = controls.viewYaw * 135.f,
               keyPitch = controls.viewPitch * 60.f;
+
+  // The lesson's arrow, before the pilot's eye in every view. Without a
+  // cockpit model the eye is where the game has it.
+  const auto errors = lesson.guidance();
+  glm::mat4 arrow(1.f);
+  if (errors) {
+    const glm::vec3 eye = cockpit.positions.empty()
+                              ? glm::vec3(0.f, 1.f, 0.f)
+                              : eyeOffset + glm::vec3(0.f, eyeHeight, 0.f);
+    arrow = m *
+            glm::translate(glm::mat4(1.f), eye + lessonArrowPlace(aircraft)) *
+            glm::mat4(lessonArrowTurn(errors->noseHigh, errors->rolledRight,
+                                      errors->noseRight));
+  }
+  renderer.setMarkerTransform(arrow, errors.has_value());
 
   if (smoke.hasActiveParticles()) {
     renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),

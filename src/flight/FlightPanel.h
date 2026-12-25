@@ -3,7 +3,8 @@
 // (engine, restart, pause, time, sound), what the physics engine reports, the
 // camera, performance and the graphics settings. F1 hides it; a crash or a
 // pause is announced over the picture either way. A second window (F2) has the
-// lesson: which one, who judges it, and what they say while it is flown.
+// lesson: which one, who judges it, and what they say while it is flown. A
+// third (F3) has the game's view of the path flown.
 
 #include <array>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <SDL.h>
 
 #include "CpuLoad.h"
+#include "fuview/FuLessonArrow.h"
 
 namespace fuview {
 
@@ -43,10 +45,13 @@ public:
 
   bool visible = true;
   bool lessonVisible = true; // the Lesson window
+  bool trailVisible = true;  // the view of the path flown
 
 private:
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
+  void stickSymbols(const Flight &f);
+  void trail(const Flight &f);
   void flight(Flight &f);
   void sound(Flight &f);
   void physics(Flight &f);
@@ -55,6 +60,8 @@ private:
   void graphics(Flight &f);
 
   SDL_Renderer *renderer_;
+  std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
+  SDL_Texture *trailTexture_ = nullptr;
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

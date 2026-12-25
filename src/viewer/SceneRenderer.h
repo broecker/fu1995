@@ -115,6 +115,10 @@ public:
   // an empty mesh removes it.
   void setProps(const Mesh &mesh);
   void clearOverlay();
+  // A marker in flat colours, unlit, that things nearer than it hide (the
+  // lesson's arrow). With the actor in the cockpit it is drawn in its pass.
+  void setMarker(const Mesh &mesh); // built once
+  void setMarkerTransform(const glm::mat4 &model, bool visible);
   // The window of mirrored terrain is centred on the camera's target.
   void render(const OrbitCamera &camera, const RenderOptions &options);
   Image image() const;
@@ -177,6 +181,7 @@ private:
                             std::span<const glm::vec3> positions);
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
   void drawOverlay(const RenderOptions &options);
+  void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
   std::shared_ptr<gfx1993::Texture>
@@ -194,11 +199,12 @@ private:
   bool hasMesh_ = false;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
-  MeshBuffers actor_, props_, smoke_;
+  MeshBuffers actor_, props_, smoke_, marker_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
   bool hasSmoke_ = false;
   bool actorInCockpit_ = false;
-  glm::mat4 actorModel_{1.f};
+  bool markerVisible_ = false;
+  glm::mat4 actorModel_{1.f}, markerModel_{1.f};
   gfx1993::VertexList trackVertices_;
   gfx1993::IndexList trackDoneIdx_, trackTodoIdx_;
   size_t trackDone_ = 0;

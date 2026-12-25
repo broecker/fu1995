@@ -71,6 +71,9 @@ public:
   bool retry = true;
   bool voice = true;    // say the instructor's lines, not only show them
   bool captions = true; // the latest words, over the picture too
+  // The arrow before the airplane and the symbols of the stick and the
+  // pedals, turned and shown by the errors of the step, as in the game.
+  bool guide = true;
 
   // Whether starting the selected lesson starts with its demo.
   bool demoDue() const;
@@ -102,6 +105,8 @@ public:
   Break::Phase pause() const { return break_.phase(); }
   // The instructor breaks off what is being said, since the last call.
   bool takeHush() { return std::exchange(hush_, false); }
+  // It started, or started over, or was stopped, since the last call.
+  bool takeFresh() { return std::exchange(fresh_, false); }
   // The instructor flies: nothing is graded.
   bool demonstrating() const {
     return active() && follower_.setup().flyer == Flyer::Instructor;
@@ -117,6 +122,10 @@ public:
   std::string stepName(int step) const;
   // What to do in the step now, in our own words ("dive until 160 mph").
   std::string task() const;
+  // The errors for the arrow and the symbols; none when they don't show.
+  std::optional<fuinstructor::LessonGuidance> guidance() const;
+  // All the errors are small, or nothing is judged: the trail's green.
+  bool onCourse() const;
   // What the panel's other slots show now ("pull back more").
   std::vector<std::string> panel() const;
   const std::vector<Line> &log() const { return log_; }
@@ -142,7 +151,7 @@ private:
   std::unique_ptr<InstructorScript> script_;
   fuinstructor::LessonBreak break_;
   unsigned tipsTaken_ = 0; // so far, to vary them
-  bool hush_ = false;
+  bool hush_ = false, fresh_ = false;
   bool warned_ = false; // until it is out of danger
   int flying_ = 0;      // the lesson started, an index into lessons
   bool crashed_ = false;

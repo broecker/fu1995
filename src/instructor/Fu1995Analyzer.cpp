@@ -127,10 +127,14 @@ void Fu1995Analyzer::updateManeuver() {
 void Fu1995Analyzer::updateHints() {
   auto &hints = progress_.hints;
   hints.clear();
+  progress_.guidance.reset();
+  progress_.worstError = 0;
   const int step = st_.step;
   if (progress_.status != Status::Running || step < 0 ||
       step >= int(script_.size()))
     return;
+  for (const int32_t e : st_.slots)
+    progress_.worstError = std::max(progress_.worstError, std::abs(e));
   const int type = script_[step].type;
   auto hint = [&](int error, const char *over, const char *under) {
     if (std::abs(error) > 3)
@@ -144,6 +148,9 @@ void Fu1995Analyzer::updateHints() {
     if (std::abs(st_.slots[2]) > 99)
       hint(st_.slots[2], "go lower", "go higher");
   } else {
+    // As the game turns its arrow: the panel's errors as they are, doubled
+    // by the level test or not (0x2DBF0). The level game shows none (0x553C4).
+    progress_.guidance = {st_.slots[2], st_.slots[1], st_.slots[3]};
     // The level test doubles these two.
     const int scale = type == 7 || type == 8 || type == 32 ? 2 : 1;
     hint(st_.slots[2], "push forward", "pull back");
@@ -204,6 +211,8 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   }
   if (progress_.status != Status::Running) return;
   progress_.hints.clear();
+  progress_.guidance.reset();
+  progress_.worstError = 0;
 
   // The manager's frame: the clock and what the lesson reads of the flight
   // model, the interpreter, the penalties.
