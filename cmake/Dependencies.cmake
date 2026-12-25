@@ -92,7 +92,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "3910bc605a89df63cd78954c2cfcf1f2d5e0d7dc")
+set(_fuview_gfx1993_tag "f0af21ca292aecea09d5a74a4d0fcc933352e03b")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()
