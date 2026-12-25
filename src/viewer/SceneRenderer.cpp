@@ -139,6 +139,9 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
           }
         }
       }
+      level.reversed = level.triangles;
+      for (size_t i = 0; i + 2 < level.reversed.size(); i += 3)
+        std::swap(level.reversed[i + 1], level.reversed[i + 2]);
       if (material) level.image = material->texture;
       buffers.levels.push_back(std::move(level));
     }
@@ -154,8 +157,8 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
 // Every cell within `radius` of (column, row): which tile, where, and
 // whether reflected. The tile's own vertices are reused; the model matrix
 // moves them from the tile's place in the area to the cell, mirroring about
-// the tile's centre. (Back faces are not culled, and the lighting is
-// two-sided, so the reversed winding of a mirrored copy does not matter.)
+// the tile's centre. A reflection along one axis reverses the winding of the
+// tile's triangles, one along both is a half turn and keeps it.
 void SceneRenderer::fillWindow(int column, int row, int radius) {
   const std::array<int, 3> key{column, row, radius};
   if (!window_.empty() && key == windowKey_) return;
@@ -174,6 +177,7 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
       TerrainInstance in;
       in.tile = cell.tile;
       in.mirrored = c < 0 || c >= a.columns || r < 0 || r >= a.rows;
+      in.reversed = cell.flipX != cell.flipZ;
       in.model =
           glm::translate(glm::mat4(1.f), glm::vec3(to.x, 0.f, to.z)) *
           glm::scale(glm::mat4(1.f), glm::vec3(cell.flipX ? -1.f : 1.f, 1.f,
@@ -339,7 +343,8 @@ void SceneRenderer::render(const OrbitCamera &camera,
   const glm::mat4 view = camera.view(), projection = camera.projection(aspect);
 
   config_.clearBuffers(kBackground);
-  // Decoded game meshes may not have consistent winding, so draw both sides.
+  // Decoded game meshes may not have consistent winding, so draw both sides
+  // (the terrain, whose winding is ours, sets this for itself).
   config_.cullBackFaces = false;
 
   if (options.sky)
@@ -399,6 +404,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
     stats_.windowRow = row;
     stats_.windowFills = windowFills_;
   }
+  config_.cullBackFaces = options.backfaceCulling;
   for (const TerrainInstance &in : *instances) {
     if (options.culling &&
         frustum.testIntersection(in.box) == gfx1993::Frustum::OUTSIDE) {
@@ -422,7 +428,8 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
       if (options.showMirrors && in.mirrored) surface_->tint *= 0.6f;
       config_.fragmentShader = surface_;
-      rasterizer_.drawTriangles(config_, level.vertices, level.triangles);
+      rasterizer_.drawTriangles(config_, level.vertices,
+                                in.reversed ? level.reversed : level.triangles);
       surface_->texture = nullptr;
       surface_->tint = glm::vec3(1.f);
     }
@@ -434,6 +441,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       rasterizer_.drawLines(config_, level.vertices, level.edges);
     }
   }
+  config_.cullBackFaces = false;
   transform_->modelMatrix = glm::mat4(1.f);
   surface_->hazeEnd = 0.f;
 }

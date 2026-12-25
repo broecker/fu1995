@@ -251,7 +251,8 @@ Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
 
   if (skirtDepth > 0) {
     // Each edge: a strip from the edge down by skirtDepth, textured with the
-    // edge texels.
+    // edge texels. The strips face away from the tile (counter-clockwise seen
+    // from outside), the side a crack is seen from.
     for (int edge = 0; edge < 4; ++edge) {
       auto ij = [&](int k) {
         switch (edge) {
@@ -273,10 +274,12 @@ Mesh Scenery::buildTile(int tile, const IndexedImage &h, int lod,
         mesh.addVertex(p);
       }
       for (int k = 0; k + 1 < n; ++k) {
-        const auto [i0, j0] = ij(k);
-        const auto [i1, j1] = ij(k + 1);
-        const uint32_t top0 = at(i0, j0), top1 = at(i1, j1), bottom0 = base + k,
-                       bottom1 = base + k + 1;
+        // Along the north and east edges k runs clockwise seen from outside.
+        const int k0 = edge == 0 || edge == 3 ? k + 1 : k, k1 = 2 * k + 1 - k0;
+        const auto [i0, j0] = ij(k0);
+        const auto [i1, j1] = ij(k1);
+        const uint32_t top0 = at(i0, j0), top1 = at(i1, j1),
+                       bottom0 = base + k0, bottom1 = base + k1;
         const Uv u0 = uv(i0, j0), u1 = uv(i1, j1);
         mesh.triangles.push_back(
             {{top0, bottom0, bottom1}, m.color, 0, {u0, u0, u1}});

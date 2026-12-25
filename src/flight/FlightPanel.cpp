@@ -869,6 +869,8 @@ void FlightPanel::graphics(Flight &f) {
                         "faster.");
   ImGui::Checkbox("frustum culling", &r.culling);
   ImGui::SameLine();
+  ImGui::Checkbox("backface culling", &r.backfaceCulling);
+  ImGui::SameLine();
   ImGui::Checkbox("tint levels", &r.showLods);
   ImGui::SetNextItemWidth(310);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,

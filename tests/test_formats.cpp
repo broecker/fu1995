@@ -823,6 +823,28 @@ void testArea() {
         near(b.min.z, -640.f) && near(b.max.z, 640.f));
   CHECK(b.min.y < 0.f); // skirts hang below the lowest point (height 0)
 
+  // Counter-clockwise is the front: the ground faces up, and each skirt faces
+  // away from the tile.
+  for (const Mesh &m : t3.lods) {
+    const size_t n = static_cast<size_t>(
+        std::lround(std::sqrt(m.positions.size() + 4.0)) - 2);
+    const size_t ground = 2 * (n - 1) * (n - 1);
+    const glm::vec3 centre{320.f, 0.f, 320.f};
+    bool up = true, outward = true;
+    for (size_t t = 0; t < m.triangles.size(); ++t) {
+      const auto &v = m.triangles[t].v;
+      const glm::vec3 p = m.positions[v[0]];
+      const glm::vec3 normal =
+          glm::cross(m.positions[v[1]] - p, m.positions[v[2]] - p);
+      if (t < ground)
+        up = up && normal.y > 0;
+      else
+        outward = outward && glm::dot(normal, p - centre) > 0;
+    }
+    CHECK(up);
+    CHECK(outward);
+  }
+
   // Neighbours meet exactly at every level (coarser levels subsample the full
   // heights).
   for (int lod = 0; lod < 3; ++lod) {

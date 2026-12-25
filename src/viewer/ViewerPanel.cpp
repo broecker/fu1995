@@ -1426,6 +1426,8 @@ void ViewerPanel::terrain(Viewer &v) {
     // Per frame: no rebuild needed.
     ImGui::Checkbox("frustum culling", &r.culling);
     ImGui::SameLine();
+    ImGui::Checkbox("backface culling", &r.backfaceCulling);
+    ImGui::SameLine();
     ImGui::Checkbox("tint levels", &r.showLods);
     ImGui::SetNextItemWidth(288);
     ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,

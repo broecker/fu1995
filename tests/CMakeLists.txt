@@ -37,6 +37,12 @@ target_link_libraries(fuview_instructor_tests PRIVATE fuview_instructor fuview_f
 target_compile_options(fuview_instructor_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_instructor COMMAND fuview_instructor_tests)
 
+# The renderer on a made-up area: backface culling and mirrored tiles.
+add_executable(fuview_render_tests test_render.cpp)
+target_link_libraries(fuview_render_tests PRIVATE fuview_render)
+target_compile_options(fuview_render_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_render COMMAND fuview_render_tests)
+
 if(FUVIEW_WITH_FIXES)
     add_executable(fuview_fixes_tests test_fixes.cpp)
     target_link_libraries(fuview_fixes_tests PRIVATE fuview_fixes)

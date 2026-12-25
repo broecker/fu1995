@@ -34,7 +34,8 @@ Status:
     - Each tile's level is chosen by its distance from the camera: full detail
       within 0.9 tile sizes by default, one level coarser each time the distance
       doubles.
-    - Tiles outside the view are culled with gfx1993's frustum test.
+    - Tiles outside the view are culled with gfx1993's frustum test, and triangles
+      facing away from the eye by their winding (counter-clockwise is the front).
     - Skirts hide cracks between neighbours drawn at different levels.
     - Optionally, as in the game, the area continues mirrored beyond its edges.
       A window of cells around the orbit point (by default 10 on each side)
@@ -192,7 +193,7 @@ The window has a control panel (Dear ImGui; F1 hides it):
   where the pilot looks, the field of view, head motion and head roll. Reset view,
   screenshot.
 - **Terrain:**
-  - culling, level tint and the full-detail distance, which apply immediately;
+  - frustum and backface culling, level tint and the full-detail distance, which apply immediately;
   - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
     a tint for the mirrored copies and haze; the Performance section then
     shows the window's centre cell and how often it was refilled;

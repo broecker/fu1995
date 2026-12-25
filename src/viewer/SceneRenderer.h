@@ -34,6 +34,10 @@ struct RenderOptions {
   // frustum are skipped.
   float lodDistance = 0.9f;
   bool culling = true;
+  // Skip terrain triangles that face away from the eye (counter-clockwise is
+  // the front, as in OpenGL), so the ground can't be seen from below. Other
+  // meshes are always drawn two-sided.
+  bool backfaceCulling = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -152,6 +156,9 @@ private:
   struct TileLevel {
     gfx1993::VertexList vertices;
     gfx1993::IndexList triangles, edges;
+    // The same triangles in the opposite winding, for copies reflected along
+    // one axis: the reflection turns them back to counter-clockwise.
+    gfx1993::IndexList reversed;
     std::shared_ptr<Image> image;
     std::shared_ptr<gfx1993::Texture> texture; // made on first use
   };
@@ -165,6 +172,7 @@ private:
   struct TerrainInstance {
     int tile = 0;
     bool mirrored = false; // outside the area
+    bool reversed = false; // reflected along one axis: the winding flips
     glm::mat4 model{1.f};
     Bounds bounds;
     gfx1993::AABB box;
