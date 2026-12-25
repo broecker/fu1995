@@ -40,6 +40,7 @@ public:
     Kind kind = Kind::Note;
     double time = 0; // the flight's
     std::string text;
+    bool written = false; // on the notepad, now or once it is spoken
   };
   // A step of the script that is over, and what it cost.
   struct Step {
@@ -144,6 +145,12 @@ public:
   // What the panel's other slots show now ("pull back more").
   std::vector<std::string> panel() const;
   const std::vector<Line> &log() const { return log_; }
+  // What the game's notepad shows: the instructor's last words, or the level
+  // game's targets, until something else is written there.
+  const std::string &notepad() const { return notepad_; }
+  // Each frame: the clip being spoken, 0 for none. The words go on the notepad
+  // as they are spoken, or at once if they aren't.
+  void write(uint16_t speaking);
   const std::vector<Step> &steps() const { return steps_; }
   // The debrief's own line about the grade, if the game's text has one.
   std::string debrief() const;
@@ -165,6 +172,10 @@ private:
   void again(); // the next try, keeping the log
   void note(const fuinstructor::LessonEvent &e);
   void add(Line::Kind kind, double time, std::string text);
+  // On the notepad too; `clip` speaks it, 0 if none does.
+  void say(double time, const std::string &text, uint16_t clip = 0);
+  // Over whatever is being said.
+  void breakOff(uint16_t clip);
 
   fuinstructor::LessonFollower follower_;
   std::unique_ptr<StringLibrary> strings_;
@@ -181,6 +192,10 @@ private:
   std::vector<uint16_t> clips_;
   unsigned remarks_ = 0; // made so far, to vary them
   std::vector<Line> log_;
+  std::string notepad_;
+  std::vector<std::pair<uint16_t, std::string>> unwritten_; // by clip
+  bool greeted_ = false; // since the program started
+  bool greet_ = false;   // with the next state
   std::vector<Step> steps_;
 };
 

@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "fuinstructor/eastereggs.h"
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuSound.h"
 
@@ -307,7 +308,13 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
   setup.seed = seed++;
   setup.flyer = flyer;
   follower_.start(analyzers.create(analyzer), setup);
+  // The same lesson goes on: what is on the notepad stays.
+  if (flying_ != selected) notepad_.clear();
   flying_ = selected;
+  // The game greets before a lesson's introduction, and those without any
+  // words have none.
+  if (!greeted_ && (!script_ || script_->say(c.number, 0, 0) || demo))
+    greeted_ = greet_ = true;
   if (demo) c.demoSeen = true;
   clear();
 }
@@ -331,6 +338,7 @@ void FlightLesson::clear() {
   noted_ = 0;
   notedTargets_ = {};
   clips_.clear();
+  unwritten_.clear();
   log_.clear();
   steps_.clear();
 }
@@ -343,6 +351,14 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
                         bool voiceBusy) {
   if (!flown.empty()) now_ = flown.back().state.time;
   if (crashed_ || !active()) return;
+  if (greet_ && !flown.empty()) {
+    greet_ = false;
+    if (const auto g = fuinstructor::greetingToday()) {
+      const std::string line = text(g->spoken.text);
+      say(flown.front().state.time, line.empty() ? g->text : line,
+          g->spoken.clip);
+    }
+  }
   follower_.setVoiceBusy(voiceBusy);
   const float ground = follower_.setup().highestGround;
   // The landing demo goes down to the runway; no demo is flown too low.
@@ -351,11 +367,9 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
     if (s.state.crashed) {
       crashed_ = true;
       add(Line::Kind::Bad, s.state.time, "Crashed.");
+      notepad_.clear(); // 0x2F56E
       break_.clear();
-      // Over whatever was being said, as in the game.
-      hush_ = true;
-      clips_.clear();
-      if (script_) clips_.push_back(InstructorScript::kCrashClip);
+      breakOff(InstructorScript::kCrashClip);
       break;
     }
     if (!follower_.following() && !break_.on()) continue; // over
@@ -372,10 +386,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
             follower_.progress().status != LessonProgress::Status::Aborted)
           break; // the end
         break_.fail(now);
-        // Over whatever was being said.
-        hush_ = true;
-        clips_.clear();
-        if (script_) clips_.push_back(InstructorScript::kFailedClip);
+        breakOff(InstructorScript::kFailedClip);
       }
     } else {
       const auto before = break_.phase();
@@ -406,10 +417,7 @@ void FlightLesson::watchGround(double aboveGround, float climb) {
   if (warned_ || !fuinstructor::aboutToCrash(aboveGround, climb)) return;
   warned_ = true;
   add(Line::Kind::Say, now_, "Jeez, you kill us flying like that.");
-  // It can't wait for what is being said.
-  hush_ = true;
-  clips_.clear();
-  if (script_) clips_.push_back(InstructorScript::kWarningClip);
+  breakOff(InstructorScript::kWarningClip); // it can't wait
 }
 
 void FlightLesson::noteEvents() {
@@ -423,8 +431,14 @@ void FlightLesson::noteTargets() {
   if (!t || notedTargets_ == std::pair(t->airspeed, t->altitude)) return;
   notedTargets_ = {t->airspeed, t->altitude};
   std::string line;
-  for (const std::string &s : targets()) line += (line.empty() ? "" : " ") + s;
+  notepad_.clear();
+  unwritten_.clear();
+  for (const std::string &s : targets()) {
+    line += (line.empty() ? "" : " ") + s;
+    notepad_ += (notepad_.empty() ? "" : "\n") + s;
+  }
   add(Line::Kind::Note, now_, line);
+  log_.back().written = true;
 }
 
 // How to do it, from the lesson's tips for the student's run of lines. The
@@ -437,8 +451,7 @@ void FlightLesson::tip() {
                                   static_cast<unsigned>(std::max(count, 4)));
   const auto t = script_->tip(lesson().number, n, run);
   if (!t) return;
-  add(Line::Kind::Say, now_, text(t->text));
-  clips_.push_back(t->clip);
+  say(now_, text(t->text), t->clip);
 }
 
 void FlightLesson::again() {
@@ -453,6 +466,33 @@ void FlightLesson::add(Line::Kind kind, double time, std::string text) {
   if (!text.empty()) log_.push_back({kind, time, std::move(text)});
 }
 
+void FlightLesson::say(double time, const std::string &text, uint16_t clip) {
+  if (clip && script_) clips_.push_back(clip);
+  if (text.empty()) return;
+  add(Line::Kind::Say, time, text);
+  log_.back().written = true;
+  unwritten_.emplace_back(clip, text);
+}
+
+void FlightLesson::breakOff(uint16_t clip) {
+  hush_ = true;
+  clips_.clear();
+  unwritten_.clear();
+  if (script_) clips_.push_back(clip);
+}
+
+void FlightLesson::write(uint16_t speaking) {
+  if (unwritten_.empty()) return;
+  auto it = unwritten_.end() - 1;
+  if (speaking) {
+    it = std::find_if(unwritten_.begin(), unwritten_.end(),
+                      [&](const auto &u) { return u.first == speaking; });
+    if (it == unwritten_.end()) return; // still on one before
+  }
+  notepad_ = it->second;
+  unwritten_.erase(unwritten_.begin(), it + 1);
+}
+
 void FlightLesson::note(const LessonEvent &e) {
   using Kind = LessonEvent::Kind;
   switch (e.kind) {
@@ -461,24 +501,25 @@ void FlightLesson::note(const LessonEvent &e) {
     break;
   case Kind::Say: {
     std::string line = e.text;
+    uint16_t clip = 0;
     if (line.empty() && script_)
       if (const auto s = script_->say(lesson().number, e.line, e.run)) {
         line = text(s->text);
-        clips_.push_back(s->clip);
+        clip = s->clip;
       }
-    add(Line::Kind::Say, e.time, line);
+    say(e.time, line, clip);
     break;
   }
   case Kind::Remark: {
     std::string line = e.text;
+    uint16_t clip = 0;
     if (line.empty() && script_) {
       // The game takes one of three at random; in turn does as well.
-      const auto clip = static_cast<uint16_t>(e.item + remarks_++ % 3);
+      clip = static_cast<uint16_t>(e.item + remarks_++ % 3);
       line = text(script_->clip(clip).text);
-      clips_.push_back(clip);
     }
     if (line.empty()) line = remarkText(e.item);
-    add(Line::Kind::Say, e.time, line);
+    say(e.time, line, clip);
     break;
   }
   case Kind::Penalty:
@@ -505,11 +546,12 @@ void FlightLesson::note(const LessonEvent &e) {
     if (lesson().script->segments[e.step].type == 6) // the level game's end
       add(Line::Kind::Good, e.time, text(TextLine{kCoaching, 15}));
     add(g->score >= 60 ? Line::Kind::Good : Line::Kind::Note, e.time, score);
-    add(Line::Kind::Say, e.time, debrief());
     // Its clip, if FLIGHT.EXE's tables tell (docs/FORMATS.md: not decoded).
+    uint16_t clip = 0;
     if (script_)
       if (const auto l = script_->debrief(lesson().number, g->debrief))
-        if (const auto clip = script_->clipOf(*l)) clips_.push_back(*clip);
+        clip = script_->clipOf(*l).value_or(0);
+    say(e.time, debrief(), clip);
     break;
   }
   case Kind::Panel:

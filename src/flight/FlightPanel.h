@@ -44,13 +44,15 @@ public:
   void startDemo(Flight &f); // the same for the instructor's demo of it
 
   bool visible = true;
-  bool lessonVisible = true; // the Lesson window
-  bool trailVisible = true;  // the view of the path flown
+  bool lessonVisible = true;  // the Lesson window
+  bool trailVisible = true;   // the view of the path flown
+  bool notepadVisible = true; // the instructor's words in writing
 
 private:
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
   void levelGame(const Flight &f);
+  void notepad(const Flight &f);
   void stickSymbols(const Flight &f);
   void trail(const Flight &f);
   void flight(Flight &f);
@@ -63,6 +65,7 @@ private:
   SDL_Renderer *renderer_;
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;
+  std::array<SDL_Texture *, kAircraftCount> notepadTextures_{}; // likewise
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

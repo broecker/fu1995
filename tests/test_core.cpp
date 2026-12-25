@@ -14,6 +14,7 @@
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
+#include "fuview/FuNotepad.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/Lzw.h"
 #include "fuview/MeshIO.h"
@@ -416,6 +417,36 @@ void testStickPictures() {
   CHECK(threw);
 }
 
+// A made-up resource laid out as the game's notepads: one picture, 2 x 2 in
+// rows of 3, and a palette of two colours from index 5.
+void testNotepad() {
+  Bytes r;
+  const auto u16 = [&](int v) {
+    r.push_back(uint8_t(v));
+    r.push_back(uint8_t(v >> 8));
+  };
+  const auto u32 = [&](int v) { u16(v & 0xffff), u16(v >> 16); };
+  u16(1), u32(10), u32(10 + 28 + 5 + 10);
+  u32(0), u16(2), u16(0), u16(2), u16(2), u16(3), u16(0);
+  u32(0), u32(0), u32(10 + 28 + 5);
+  for (int v : {5, 6, 0, 6, 0}) r.push_back(uint8_t(v));
+  u16(5), u16(2);
+  for (int c : {10, 20, 30, 40, 50, 60}) r.push_back(uint8_t(c));
+  const Image pad = notepadPicture(r);
+  CHECK(pad.width == 2 && pad.height == 2);
+  CHECK(pad.rgba == (Bytes{10, 20, 30, 255, 40, 50, 60, 255, 40, 50, 60, 255, 0,
+                           0, 0, 255}));
+  for (size_t size : {r.size() - 1, size_t(30), size_t(1)}) {
+    bool threw = false;
+    try {
+      notepadPicture(ByteView(r).first(size));
+    } catch (const FormatError &) {
+      threw = true;
+    }
+    CHECK(threw);
+  }
+}
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(Aircraft::Grob, 2700.f) == 0.f);
@@ -529,6 +560,7 @@ int main() {
   testFlightTrail();
   testLessonArrow();
   testStickPictures();
+  testNotepad();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

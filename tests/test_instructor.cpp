@@ -18,6 +18,7 @@
 #include "fuinstructor/InstructorVoice.h"
 #include "fuinstructor/LessonBreak.h"
 #include "fuinstructor/LessonFollower.h"
+#include "fuinstructor/eastereggs.h"
 
 namespace fuinstructor {
 namespace {
@@ -1212,6 +1213,7 @@ void testVoice() {
   CHECK(voice.busy());
   frame();
   CHECK(played == Played{1} && mixer.voiceCount() == 1);
+  CHECK(voice.clip() == 1);
   // Paused, it stays in mid-word, silent after the ramp.
   for (int i = 0; i < 5; ++i) frame(true);
   CHECK(out.back() == 0 && voice.busy() && played == Played{1});
@@ -1227,7 +1229,7 @@ void testVoice() {
   CHECK(played == Played{3});
   for (uint16_t id : {4, 5, 6}) voice.say(id);
   for (int i = 0; i < 12; ++i) frame();
-  CHECK((played == Played{3, 5, 6}) && !voice.busy());
+  CHECK((played == Played{3, 5, 6}) && !voice.busy() && voice.clip() == 0);
 
   voice.say(7);
   frame();
@@ -1294,6 +1296,14 @@ void testBreak() {
   CHECK(b.phase() == Phase::Low);
 }
 
+void testGreetings() {
+  const auto christmas = greeting(12, 25), newYear = greeting(1, 1);
+  CHECK(christmas && christmas->spoken.clip == 0x2398);
+  CHECK(christmas && christmas->spoken.text == (fuview::TextLine{0x25d, 0x14}));
+  CHECK(newYear && newYear->spoken.clip == 0x2399);
+  CHECK(!greeting(12, 24) && !greeting(25, 12) && !greeting(1, 2));
+}
+
 } // namespace
 } // namespace fuinstructor
 
@@ -1316,6 +1326,7 @@ int main() {
   testVoice();
   testVoiceBusy();
   testBreak();
+  testGreetings();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

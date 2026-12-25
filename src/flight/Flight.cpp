@@ -324,6 +324,13 @@ void Flight::load() {
     } catch (const std::exception &e) {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
+    try {
+      const ResFile screens = files.openRes("SCRNRES.RES");
+      for (Aircraft a : kAllAircraft)
+        notepads[aircraftIndex(a)] = notepadPicture(screens, a);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+    }
     highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
@@ -621,9 +628,9 @@ void Flight::handOver() {
 
 void Flight::updateVoice() {
   const std::vector<uint16_t> said = lesson.takeClips();
-  if (!mixer) return;
-  if (!instructor || !sound || !lesson.voice || !lesson.active()) {
-    instructorVoice.clear(*mixer);
+  if (!mixer || !instructor || !sound || !lesson.voice || !lesson.active()) {
+    if (mixer) instructorVoice.clear(*mixer);
+    lesson.write(0);
     return;
   }
   if (lesson.takeHush()) instructorVoice.clear(*mixer);
@@ -631,6 +638,7 @@ void Flight::updateVoice() {
   instructorVoice.update(
       *mixer, [this](uint16_t id) { return instructor->sound(id); },
       physics->paused);
+  if (!physics->paused) lesson.write(instructorVoice.clip());
 }
 
 void Flight::updateSound() {

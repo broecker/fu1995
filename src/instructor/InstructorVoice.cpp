@@ -18,6 +18,7 @@ void InstructorVoice::update(fuview::Mixer &mixer, const Clips &clips,
   while (!paused && !speaking_ && !waiting_.empty()) {
     const uint16_t clip = waiting_.front();
     waiting_.pop_front();
+    clip_ = clip;
     try {
       voice_ = mixer.play(clips(clip), settings);
     } catch (const std::exception &) {

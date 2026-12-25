@@ -11,6 +11,7 @@ add_library(fuview_instructor STATIC
     AnalyzerRegistry.cpp
     Fu1995Analyzer.cpp
     Fu1995Checks.cpp
+    eastereggs.cpp
 )
 target_include_directories(fuview_instructor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_instructor PUBLIC fuview_core fuview_engine
