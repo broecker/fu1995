@@ -186,6 +186,59 @@ std::shared_ptr<const Recording> placeholderDemo(bool loop) {
   return std::make_shared<const Recording>(std::move(r));
 }
 
+// The placeholder lessons' whiteboard, plainly not the game's: an empty board
+// on which the path is drawn in eight steps, a loop or a level line, and the
+// FLY sign where the game has it.
+Movie placeholderBriefing(bool loop) {
+  constexpr int kWidth = 320, kHeight = 240, kSteps = 8, kFrame = 12,
+                kEdge = 210;      // the board's lower one
+  constexpr float kPace = 1.714f; // seconds a step, as the game's
+  constexpr uint8_t kWood = 0, kBoard = 1, kPen = 2, kGround = 3;
+  Movie m;
+  m.width = kWidth;
+  m.height = kHeight;
+  m.seconds = kPace * (kSteps + 1);
+  m.palette[kWood] = {130, 90, 50};
+  m.palette[kBoard] = {240, 242, 240};
+  m.palette[kPen] = {40, 70, 170};
+  m.palette[kGround] = {60, 130, 60};
+  IndexedImage img{kWidth, kHeight,
+                   std::vector<uint8_t>(size_t(kWidth) * kHeight, kWood)};
+  const auto dot = [&](float x, float y, int size, uint8_t color) {
+    for (int dy = -size; dy <= size; ++dy)
+      for (int dx = -size; dx <= size; ++dx)
+        img.pixels[size_t(int(y) + dy) * kWidth + int(x) + dx] = color;
+  };
+  for (int y = kFrame; y < kEdge; ++y)
+    for (int x = kFrame; x < kWidth - kFrame; ++x)
+      img.pixels[size_t(y) * kWidth + x] = y == 200 ? kGround : kBoard;
+  constexpr FlySign kSign;
+  constexpr int kLeft = int(kSign.left * kWidth + 0.5f),
+                kTop = int(kSign.top * kHeight + 0.5f);
+  for (int y = kTop; y < int(kSign.bottom * kHeight); ++y)
+    for (int x = kLeft; x < int(kSign.right * kWidth); ++x)
+      img.pixels[size_t(y) * kWidth + x] = kBoard;
+  constexpr const char *kFly[] = {"### #   # #", "#   #   # #", "##  #    # ",
+                                  "#   #    # ", "#   ###  # "};
+  for (int y = 0; y < 5; ++y)
+    for (int x = 0; x < 11; ++x)
+      if (kFly[y][x] == '#')
+        img.pixels[size_t(kTop + 3 + y) * kWidth + kLeft + 9 + x] = kPen;
+  m.frames.push_back({0, img});
+  constexpr int kDots = 60; // a step
+  for (int step = 0; step < kSteps; ++step) {
+    for (int i = 0; i <= kDots; ++i) {
+      const float at = (float(step) + float(i) / kDots) / kSteps;
+      const float a = at * 2 * 3.14159265f;
+      const float x = loop ? 160 + 70 * std::sin(a) : 40 + 240 * at,
+                  y = loop ? 110 + 70 * std::cos(a) : 110;
+      dot(x, y, i == kDots ? 4 : 1, kPen);
+    }
+    m.frames.push_back({kPace * float(step + 1), img});
+  }
+  return m;
+}
+
 } // namespace
 
 FlightLesson::FlightLesson() {
@@ -210,6 +263,13 @@ void FlightLesson::load(const GameFiles &files) {
     std::fprintf(stderr, "no instructor's lines: %s\n", e.what());
   }
   try {
+    if (const auto path = files.find(folder, BriefingLibrary::kFile))
+      briefings_ = std::make_unique<BriefingLibrary>(
+          ResFile::fromBytes(files.read(*path), *path));
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no briefings: %s\n", e.what());
+  }
+  try {
     const LessonLibrary library(files.openRes(LessonLibrary::kFile));
     for (const LessonScript &s : library.lessons()) {
       Choice c;
@@ -219,6 +279,7 @@ void FlightLesson::load(const GameFiles &files) {
       c.flyable = flyable(s);
       c.script = std::make_shared<const LessonScript>(s);
       c.demo = loadDemo(files, c.number);
+      c.hasBriefing = briefings_ && briefings_->has(c.number);
       lessons.push_back(std::move(c));
     }
   } catch (const std::exception &e) {
@@ -274,6 +335,27 @@ void FlightLesson::loadPlaceholders() {
        std::make_shared<const LessonScript>(std::move(loop)), true,
        placeholderDemo(true)},
   };
+  for (Choice &c : lessons) c.hasBriefing = true;
+}
+
+bool FlightLesson::briefingDue() const {
+  if (selected < 0 || selected >= static_cast<int>(lessons.size()))
+    return false;
+  const Choice &c = lessons[selected];
+  return briefingFirst && c.hasBriefing && !c.briefingSeen &&
+         (c.flyable || c.demo);
+}
+
+BriefingPlayer FlightLesson::briefing() {
+  if (selected < 0 || selected >= static_cast<int>(lessons.size()))
+    throw std::runtime_error("no such lesson");
+  Choice &c = lessons[selected];
+  if (!c.hasBriefing)
+    throw std::runtime_error("\"" + c.name + "\" has no briefing");
+  c.briefingSeen = true; // a damaged one isn't tried again and again
+  if (!briefings_) return BriefingPlayer(placeholderBriefing(c.number == 6));
+  return BriefingPlayer(briefings_->briefing(c.number),
+                        briefings_->pageStarts(c.number));
 }
 
 bool FlightLesson::demoDue() const {

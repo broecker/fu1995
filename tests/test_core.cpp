@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 
+#include "fuview/FuBriefing.h"
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
@@ -448,6 +449,39 @@ void testNotepad() {
   }
 }
 
+void testBriefingPlayer() {
+  Movie m;
+  for (int i = 0; i < 5; ++i) m.frames.push_back({float(i) * 2, {}});
+  BriefingPlayer b(m, {0, 3, 9}); // a second board from the fourth step
+  CHECK(b.steps() == 5 && b.boards() == 2 && b.board() == 0 && b.step() == 0);
+  b.update(1.9f);
+  CHECK(b.step() == 0);
+  b.update(0.2f);
+  CHECK(b.step() == 1);
+  b.update(100); // the board fills, and stays
+  CHECK(b.step() == 2 && b.waits() && !b.atEnd());
+  b.next();
+  CHECK(b.step() == 3 && b.board() == 1 && !b.waits());
+  b.update(1.9f); // at its pace again
+  CHECK(b.step() == 3);
+  b.update(0.2f);
+  CHECK(b.step() == 4 && b.atEnd() && !b.waits());
+  b.next();
+  CHECK(b.step() == 4);
+  b.back(); // to be looked at
+  b.update(100);
+  CHECK(b.step() == 3);
+  b.next();
+  CHECK(b.step() == 4);
+  bool threw = false;
+  try {
+    BriefingPlayer empty{Movie{}};
+  } catch (const FormatError &) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(Aircraft::Grob, 2700.f) == 0.f);
@@ -639,6 +673,7 @@ int main() {
   testStickPictures();
   testNotepad();
   testLeImage();
+  testBriefingPlayer();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

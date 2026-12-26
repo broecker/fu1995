@@ -1,6 +1,8 @@
 #include "fuview/FuBriefing.h"
 
+#include <algorithm>
 #include <string>
+#include <utility>
 
 namespace fuview {
 
@@ -36,6 +38,43 @@ std::vector<int> BriefingLibrary::pageStarts(int lesson) const {
     starts.push_back(frame);
   }
   return starts;
+}
+
+BriefingPlayer::BriefingPlayer(Movie movie, std::vector<int> pageStarts)
+    : movie_(std::move(movie)), pageStarts_(std::move(pageStarts)) {
+  if (movie_.frames.empty()) throw FormatError("a briefing without a picture");
+  std::erase_if(pageStarts_, [this](int s) { return s <= 0 || s >= steps(); });
+  std::sort(pageStarts_.begin(), pageStarts_.end());
+  time_ = movie_.frames.front().time;
+}
+
+int BriefingPlayer::board() const {
+  return static_cast<int>(
+      std::upper_bound(pageStarts_.begin(), pageStarts_.end(), step_) -
+      pageStarts_.begin());
+}
+
+int BriefingPlayer::lastOfBoard() const {
+  const int b = board();
+  return (b + 1 < boards() ? pageStarts_[b] : steps()) - 1;
+}
+
+void BriefingPlayer::update(float seconds) {
+  if (!playing_) return;
+  time_ += seconds;
+  const int last = lastOfBoard();
+  while (step_ < last && movie_.frames[step_ + 1].time <= time_) ++step_;
+}
+
+void BriefingPlayer::next() {
+  if (!atEnd()) ++step_;
+  time_ = movie_.frames[step_].time;
+  playing_ = true;
+}
+
+void BriefingPlayer::back() {
+  if (step_ > 0) --step_;
+  playing_ = false;
 }
 
 } // namespace fuview

@@ -291,12 +291,22 @@ captions, with the instructor's words while the notepad is hidden, so the window
 50 m and sinking fast, you are warned first; the game has that line and looks for the
 danger, but never says it.
 
-The first time you start a lesson the instructor flies it, as in the game: the lesson's
-recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with the words
-for it, and then it is your turn. T takes over at once, "watch the demo" shows it again, and
-"demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the demo flies
-where it was flown; over any other it starts over the runway, high enough to stay clear. The
-landing (3) can only be shown over Sedona. Lessons 3 and 34 are only demonstrations.
+The first time you start a lesson its whiteboard comes first, as in the game: a stage of its
+own over the whole window, with the flight stopped behind it. The sketches and the text come
+at the game's pace and stay; Space, the right arrow or a click brings the next at once (and
+the second board, where there is one), the left arrow goes back. T, Enter or a click on the
+board's FLY sign starts the lesson (if you only looked the board up again while flying that
+lesson, the sign takes you back to it), Esc goes back to the flight. "whiteboard" shows it
+again, and "whiteboard first" (or `--no-briefing`) turns it off. `--headless` never shows
+it.
+
+After the whiteboard the instructor flies the lesson, the first time, as in the game: the
+lesson's recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with
+the words for it, and then it is your turn. T takes over at once, "watch the demo" shows it
+again, and "demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the
+demo flies where it was flown; over any other it starts over the runway, high enough to stay
+clear. The landing (3) can only be shown over Sedona. Lessons 3 and 34 are only
+demonstrations.
 
 While you fly, a solid arrow floats before the airplane, as in the game: it points where
 the nose should go and rolls the way to roll. Seen straight from behind (a blue triangle
