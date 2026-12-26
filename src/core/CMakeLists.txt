@@ -4,6 +4,7 @@
 add_library(fuview_core STATIC
     Aircraft.cpp
     IsoImage.cpp
+    LeImage.cpp
     Lzw.cpp
     ResFile.cpp
     Mesh.cpp

@@ -4,10 +4,15 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <vector>
 
 #include <glm/gtc/quaternion.hpp>
+
+#include "fuengine/Fu1995SetUp.h"
+#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -35,6 +40,21 @@ std::string Fu1995Engine::parametersFile() {
   return "fu1995.params";
 }
 
+bool Fu1995Engine::createParametersFile(const fuview::GameFiles &game) {
+  namespace fs = std::filesystem;
+  const std::string path = parametersFile();
+  if (fs::exists(path)) return false;
+  const auto exe = game.find("FLIGHT.EXE");
+  if (!exe) throw std::runtime_error("no FLIGHT.EXE in " + game.source());
+  const fuview::Bytes file = fu1995::parametersFile(game.read(*exe));
+  // Under another name first, so that a half-written file is never taken for
+  // a whole one.
+  const std::string unfinished = path + ".new";
+  fuview::writeFile(unfinished, file);
+  fs::rename(unfinished, path);
+  return true;
+}
+
 // The file: 8 bytes of magic, a count of aircraft, then for each its index,
 // the number of values and the values (raw 16.16, little-endian), in the
 // order of fu1995::forEachParameter.
@@ -46,7 +66,8 @@ bool Fu1995Engine::loadParameters(const std::string &path, Aircraft aircraft,
     return false;
   };
   std::ifstream in(path, std::ios::binary);
-  if (!in) return fail("cannot open (make it with research/oracle)");
+  if (!in)
+    return fail("cannot open (fu_flight --data DATA makes it from your game)");
   char magic[8];
   int32_t count = 0;
   if (!in.read(magic, 8) || std::memcmp(magic, kMagic, 8) != 0)
@@ -84,7 +105,8 @@ const EngineInfo &Fu1995Engine::info() const {
       kId, "Flight Unlimited (1995)",
       "The game's own flight model, ported from FLIGHT.EXE and checked "
       "against it to the bit. Needs a parameters file made from your own "
-      "game (research/oracle). No undercarriage yet: start in the air.",
+      "game (fu_flight --data makes it). No undercarriage yet: start in the "
+      "air.",
       float(kStepRaw / 65536.0), true};
   return info;
 }

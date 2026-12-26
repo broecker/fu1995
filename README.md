@@ -239,7 +239,7 @@ build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
 Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
 or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
 `--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
-game's own, with `--params FILE`: see below), `--height` the start height above the
+game's own: see below), `--height` the start height above the
 highest ground, `--speed` the start speed and `--view` the view.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
@@ -323,8 +323,8 @@ got lower than 100 m above the area's highest ground. "try again" turns that off
 went. The lessons and their text come from the game's data; without `--data` there are three
 placeholders, straight and level (0), the level game (2) and a loop (6).
 
-The judgement is closest to the game's with `--engine fu1995 --params FILE`, but any flight
-engine will do; without the parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
+The judgement is closest to the game's with `--engine fu1995`, but any flight
+engine will do; without its parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
 the game's hints.
 
 ## Tools
@@ -526,7 +526,7 @@ public:
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
 | `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
-| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Needs a parameters file made from your own game: `research/oracle/fu1995_params` writes it from a DOSBox memory dump. No undercarriage yet: touching the ground ends the flight |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Needs a parameters file made from your own game: `fu_flight --data` makes it from the CD's `FLIGHT.EXE` if there is none (`--params FILE`, else `$FU1995_PARAMS`, else `fu1995.params` in the working directory). It holds numbers from the game: don't share or commit it. No undercarriage yet: touching the ground ends the flight |
 
 #### The textbook model
 

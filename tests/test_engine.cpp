@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -18,6 +20,7 @@
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Fu1995Engine.h"
+#include "fuengine/Fu1995SetUp.h"
 #include "fuengine/Head.h"
 #include "fuengine/Input.h"
 #include "fuengine/ReplayEngine.h"
@@ -26,6 +29,7 @@
 #include "fuengine/SimulationThread.h"
 #include "fuengine/Validation.h"
 #include "fufixed/Fixed16.h"
+#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -1257,6 +1261,75 @@ void testFu1995() {
   fuengine::Fu1995Engine::setParametersFile("");
 }
 
+// Following set-up code, on a made-up piece of it. With the player's own
+// FLIGHT.EXE ($FU_DATA) and a file made from a memory dump ($FU1995_PARAMS),
+// also that both give the same parameters.
+void testFu1995SetUp() {
+  namespace fu = fuengine::fu1995;
+  const auto run = [](const fuview::Bytes &code, uint32_t shift = 0) {
+    fu::Globals g{{0x150000, 0x28000}};
+    fu::follow({[&](uint32_t address, size_t size) {
+                  return fuview::subspan(code, address - 0x10000, size);
+                },
+                shift},
+               0x10000, 0, g);
+    return g;
+  };
+  const auto g = run(
+      {
+          0x53,                               // push ebx
+          0xBB, 0x00, 0x00, 0x03, 0x00,       // mov ebx, 3.0
+          0xA1, 0x00, 0x10, 0x15, 0x00,       // mov eax, [0x150000]
+          0x89, 0xC2,                         // mov edx, eax
+          0xC1, 0xFA, 0x10,                   // sar edx, 16
+          0xC1, 0xE0, 0x10,                   // shl eax, 16
+          0xF7, 0xFB,                         // idiv ebx
+          0xA3, 0x04, 0x10, 0x15, 0x00,       // mov [0x150004], eax
+          0xBA, 0x00, 0x80, 0xFF, 0xFF,       // mov edx, -0.5
+          0xF7, 0xEA,                         // imul edx
+          0x0F, 0xAC, 0xD0, 0x10,             // shrd eax, edx, 16
+          0x89, 0x05, 0x08, 0x10, 0x15, 0x00, // mov [0x150008], eax
+          0x31, 0xDB,                         // xor ebx, ebx
+          0x29, 0xC3,                         // sub ebx, eax
+          0x89, 0x1D, 0x0C, 0x10, 0x15, 0x00, // mov [0x15000C], ebx
+          0x5B,                               // pop ebx
+          0xC3,                               // ret
+      },
+      0x1000);
+  CHECK(g.at(0x150004) == 0xD555); // 2.5 / 3
+  CHECK(g.at(0x150008) == -0x6AAB && g.at(0x15000C) == 0x6AAB);
+  using fuview::FormatError;
+  CHECK_THROWS(run({0xCC}), FormatError);                // unknown
+  CHECK_THROWS(run({0xA1, 4, 0, 0x15, 0}), FormatError); // not set yet
+  CHECK_THROWS(run({0x53}), FormatError);                // runs off the end
+  CHECK_THROWS(run({0xE8, 0, 0, 0, 0}), FormatError);    // an unknown call
+  CHECK_THROWS(fu::parametersFile(fuview::Bytes(100)), FormatError);
+
+  const char *data = std::getenv("FU_DATA");
+  if (!data) return;
+  const fuview::GameFiles files(data);
+  const auto exe = files.find("FLIGHT.EXE");
+  CHECK(exe.has_value());
+  if (!exe) return;
+  const fuview::Bytes made = fu::parametersFile(files.read(*exe));
+  if (const char *dumped = std::getenv("FU1995_PARAMS"))
+    CHECK(made == fuview::readFile(dumped));
+  // The engine reads it and flies.
+  namespace fs = std::filesystem;
+  const fs::path path = fs::temp_directory_path() / "fuview-test.params";
+  fs::remove(path);
+  Fu1995Engine::setParametersFile(path.string());
+  CHECK(Fu1995Engine::createParametersFile(files));
+  CHECK(!Fu1995Engine::createParametersFile(files)); // there now
+  CHECK(fuview::readFile(path.string()) == made);
+  Fu1995Engine engine;
+  engine.reset({}, levelFlight());
+  for (int i = 0; i < 30; ++i) engine.step({}, 0.03f);
+  CHECK(!engine.state().crashed && engine.parametersError().empty());
+  Fu1995Engine::setParametersFile("");
+  fs::remove(path);
+}
+
 } // namespace
 } // namespace fuengine
 
@@ -1277,6 +1350,7 @@ int main() {
   testValidation();
   testThread();
   testFu1995();
+  testFu1995SetUp();
   testHead();
   testTrim();
   if (failures) {

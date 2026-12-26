@@ -7,15 +7,20 @@
 #include "fuengine/Fu1995Model.h"
 #include "fufixed/Fixed16.h"
 
+namespace fuview {
+class GameFiles;
+}
+
 namespace fuengine {
 
 // Flight Unlimited's own flight model, ported from FLIGHT.EXE (see
 // docs/FLIGHT_MODEL.md), in the game's 16.16 fixed point and its fixed step
 // of 0x7AE / 65536 s.
 //
-// Its parameters come from the player's own game: a parameters file that
-// research/oracle/fu1995_params writes from a memory dump of the running
-// game. No parameters are in the repository. Without the file the aircraft
+// Its parameters come from the player's own game: a parameters file made from
+// its FLIGHT.EXE (createParametersFile), or from a memory dump of the running
+// game (research/oracle/fu1995_params); both give the same file. No
+// parameters are in the repository. Without the file the aircraft
 // does not fly (state().crashed is set and parametersError() says why).
 //
 // The undercarriage is not ported yet: touching the ground ends the flight.
@@ -28,6 +33,10 @@ public:
   // "fu1995.params" in the working directory.
   static void setParametersFile(std::string path);
   static std::string parametersFile();
+  // Makes the parameters file from the game's FLIGHT.EXE. True if there is
+  // one now that wasn't there; a file that exists is never touched. Throws
+  // std::runtime_error if it can't be made.
+  static bool createParametersFile(const fuview::GameFiles &game);
   // Reads one aircraft's parameters from a parameters file.
   static bool loadParameters(const std::string &path, Aircraft aircraft,
                              fu1995::Parameters<fufixed::Fixed16> &out,

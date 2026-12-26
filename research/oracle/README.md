@@ -40,6 +40,7 @@ Dumps A and B in `research/` start at 0.
 | `arrowtest DUMP [RUNS]` | the lesson's arrow (`src/core/FuLessonArrow`) against the game's drawing of it (`0x1B8F8`): the corners and colours of its faces, for random errors; prints its height for each aircraft |
 | `frametest DUMP PARAMS FRAMES PITCH ROLL YAW LEVER` | the frame (`0x36BB4`) with the stick held, against the engine's controls and step, with the parameters from a parameters file; counts the game's divide errors |
 | `trace DUMP OUT` | the addresses of every instruction one step executes |
+| `setuptest DUMP` | the port of the aircraft set-up (`fuengine/Fu1995SetUp.h`), following the dump's code, against the game's (`0x42CC0`): every parameter of the five aircraft. Needs fuview's build of the engine and core libraries |
 | `fu1995_params DUMP OUT` | **the parameters file** for the `fu1995` engine: runs the game's aircraft set-up (`0x42CC0`) for each of the five aircraft and writes what it sets |
 
 Divide errors are handled as the game's own handler does (skipped, the quotient
@@ -50,7 +51,8 @@ from disk too (see its source); in `frametest` a crash reads more from disk and 
 the oracle. A fault prints the return addresses on the game's stack.
 
 The parameters file holds numbers from your copy of the game. Keep it with your game
-files; do not commit it. `fu_flight --engine fu1995 --params FILE` flies with it, as
+files; do not commit it. `fu_flight --data` makes the same file from `FLIGHT.EXE`, without
+a dump. `fu_flight --engine fu1995 --params FILE` flies with it, as
 does any program that sets `FU1995_PARAMS`.
 
 `ENGINE_HOOK=1` makes the checks call the game's propeller (`0x742FC`) from the port

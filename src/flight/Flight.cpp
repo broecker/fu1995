@@ -305,6 +305,16 @@ void Flight::load() {
           "no area \"" + args.area + "\" (" + file +
           " is not in the data; areas: denali, sugarloaf, sedona, "
           "springfield, skybryce, dinan or 0..5)");
+    // Whatever engine flies first: the panel can switch to fu1995 later.
+    try {
+      if (fuengine::Fu1995Engine::createParametersFile(files))
+        std::printf("made the fu1995 engine's parameters file, %s, from the "
+                    "game's FLIGHT.EXE\n",
+                    fuengine::Fu1995Engine::parametersFile().c_str());
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no parameters file for the fu1995 engine: %s\n",
+                   e.what());
+    }
     const Scenery scenery(files.openRes(file));
     area = std::make_shared<const TerrainArea>(scenery.area());
     // Over the first start position on the runway, along the runway: towards
