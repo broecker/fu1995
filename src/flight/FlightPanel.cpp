@@ -674,7 +674,8 @@ void FlightPanel::lessonCaption(const Flight &f) {
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10", g->score / 10.);
     text(score, lineColor(FlightLesson::Line::Kind::Good));
-    text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
+    if (!notepadVisible) // it is written there
+      text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
   } else if (!l.log().empty()) {
     const auto &line = l.log().back();
     // The result stays until the next try. What is on the notepad isn't here
