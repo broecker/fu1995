@@ -165,9 +165,30 @@ The aircraft index is 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, 4 Grob, as in
 
 Running `0x42CC0` again on a dump reproduces every parameter and table the dump holds,
 so `research/oracle/fu1995_params` runs it for each aircraft and writes the results to
-the player's parameters file, which the engine reads. A portable set-up (the constants
-read out of the player's `FLIGHT.EXE`, the tables computed in C++) would remove the need
-for a dump.
+a parameters file, which the engine can read.
+
+`fuengine/Fu1995SetUp.h` works out the same from `FLIGHT.EXE` alone, in memory when a
+program starts with the game's data (`Fu1995Engine::setGame`), on any machine. It
+loads the program as DOS/4GW would (`fuview::LeImage`), follows the set-up code, which is
+straight lines of moves, sums and 16.16 multiplications and divisions, to get the
+numbers, and computes the tables in C++. It throws at any instruction it doesn't know.
+Besides `0x42CC0` it follows what the game runs once at its start: `0x39231` (idle throttle),
+`0x36B34` (sea-level density, limit of the circulation), `0x42BE6` (limits of the load,
+glider angle, airbrakes), `0x6EF20` (the view's springs) and `0x742D3` (pi). For all five
+aircraft the parameters are the oracle's to the bit (`research/oracle/setuptest`).
+
+The tables, for each surface (six strips, each a horseshoe vortex):
+
+- `0x40B90` (group 1), `0x4099C` (groups 2, 4 and 5) and `0x40D38` (group 3) lay out
+  the strips: a vortex, a control point and a point where the induced flow is wanted.
+  `0x40D38` ignores the size it is given.
+- `0x40834` is the downwash of a strip's vortex at a point; the 6 × 6 table of it at the
+  control points, inverted (`0x500C0`, Gauss-Jordan in single precision), is M1, the
+  one at the other points M2.
+- `0x2EEA0` is the same at three points off the surface, a 3 × 6 table.
+- `0x411AC` makes 25 of each, for angles 2° apart. Index 11 is 0° for M1 and M2. The third
+  is stored one place earlier, so its index 11 is 2°; and for group 1 two of its three
+  points have x and y swapped. Both look like slips; the port keeps them.
 
 ## Status of the port
 
@@ -181,11 +202,10 @@ for a dump.
 | view springs | 0x72FB8 | yes | bit-exact |
 | propeller | 0x742FC | yes | bit-exact, 300 steps |
 | frame: joystick, sub-steps | 0x36BB4 | yes | bit-exact, 300 frames, several stick positions |
-| parameters | 0x42CC0 | run by the oracle into a file | the file equals the dump's memory |
+| parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
 | undercarriage | 0x662CC | not yet (only reached near the ground) | |
 | wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
 | keyboard filter, limits, crash | 0x36BB4, 0x30E14 | not yet | |
-| portable set-up | 0x42CC0, 0x2E404 | not yet | |
 
 `Fu1995Engine` (id `fu1995`) wraps the model for `FlightEngine`: a step of 0x7AE
 (0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion

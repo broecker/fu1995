@@ -16,8 +16,11 @@ add_library(fuview_engine STATIC
     ReplayEngine.cpp
     SimpleEngine.cpp
     Fu1995Engine.cpp
+    Fu1995SetUp.cpp
     Validation.cpp
 )
 target_include_directories(fuview_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_engine PUBLIC fuview_core fuview_fixed Threads::Threads)
 target_compile_options(fuview_engine PRIVATE -Wall -Wextra)
+# Its results are compared with the game's to the bit: no fused multiply-adds.
+set_source_files_properties(Fu1995SetUp.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)

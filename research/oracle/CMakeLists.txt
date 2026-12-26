@@ -37,6 +37,10 @@ target_link_libraries(gradetest ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(frametest frametest.cpp oracle.cpp)
 target_link_libraries(frametest ${FUVIEW_BUILD}/lib/libfuview_engine.a
                       ${FUVIEW_BUILD}/lib/libfuview_core.a)
+# The aircraft's set-up as fuview makes it from FLIGHT.EXE, against the game's.
+add_executable(setuptest setuptest.cpp oracle.cpp)
+target_link_libraries(setuptest ${FUVIEW_BUILD}/lib/libfuview_engine.a
+                      ${FUVIEW_BUILD}/lib/libfuview_core.a)
 # The lesson's arrow, its shape, colours and turn, against the game's drawing.
 add_executable(arrowtest arrowtest.cpp oracle.cpp)
 target_link_libraries(arrowtest ${FUVIEW_BUILD}/lib/libfuview_core.a)

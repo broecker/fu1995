@@ -4,10 +4,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <vector>
+#include <stdexcept>
 
 #include <glm/gtc/quaternion.hpp>
+
+#include "fuengine/Fu1995SetUp.h"
+#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -21,6 +23,12 @@ std::string &fileSetting() {
   return path;
 }
 
+// Made from the game's FLIGHT.EXE, as a parameters file holds them.
+fuview::Bytes &gameParameters() {
+  static fuview::Bytes parameters;
+  return parameters;
+}
+
 S fixed(double v) { return S::from(v); }
 
 } // namespace
@@ -29,62 +37,86 @@ void Fu1995Engine::setParametersFile(std::string path) {
   fileSetting() = std::move(path);
 }
 
-std::string Fu1995Engine::parametersFile() {
-  if (!fileSetting().empty()) return fileSetting();
-  if (const char *env = std::getenv("FU1995_PARAMS")) return env;
-  return "fu1995.params";
+void Fu1995Engine::setGame(const fuview::GameFiles &game) {
+  const auto exe = game.find("FLIGHT.EXE");
+  if (!exe) throw std::runtime_error("no FLIGHT.EXE in " + game.source());
+  gameParameters() = fu1995::parametersFile(game.read(*exe));
+}
+
+bool Fu1995Engine::findParameters(Aircraft aircraft,
+                                  fu1995::Parameters<fufixed::Fixed16> &out,
+                                  std::string *error) {
+  if (!fileSetting().empty())
+    return loadParameters(fileSetting(), aircraft, out, error);
+  if (const char *env = std::getenv("FU1995_PARAMS"); env && *env)
+    return loadParameters(env, aircraft, out, error);
+  if (!gameParameters().empty())
+    return parseParameters(gameParameters(), "FLIGHT.EXE", aircraft, out,
+                           error);
+  if (error) *error = "they come from the game's data (--data)";
+  return false;
 }
 
 // The file: 8 bytes of magic, a count of aircraft, then for each its index,
 // the number of values and the values (raw 16.16, little-endian), in the
 // order of fu1995::forEachParameter.
+bool Fu1995Engine::parseParameters(fuview::ByteView file,
+                                   const std::string &name, Aircraft aircraft,
+                                   fu1995::Parameters<fufixed::Fixed16> &out,
+                                   std::string *error) {
+  auto fail = [&](const std::string &why) {
+    if (error) *error = name + ": " + why;
+    return false;
+  };
+  if (file.size() < 12 || std::memcmp(file.data(), kMagic, 8) != 0)
+    return fail("not a parameters file");
+  try {
+    const int32_t count = fuview::readI32(file, 8);
+    size_t at = 12;
+    for (int32_t k = 0; k < count; ++k) {
+      const int32_t index = fuview::readI32(file, at);
+      const int32_t n = fuview::readI32(file, at + 4);
+      if (n < 0 || n > 100000) return fail("damaged");
+      const fuview::ByteView values =
+          fuview::subspan(file, at + 8, 4 * size_t(n));
+      at += 8 + values.size();
+      if (index != aircraftIndex(aircraft)) continue;
+      size_t next = 0;
+      fu1995::forEachParameter(
+          out, [&](const char *, S *p, int count, uint32_t) {
+            for (int i = 0; i < count; ++i, next += 4)
+              if (next < values.size())
+                p[i] = S::fromRaw(fuview::readI32(values, next));
+          });
+      if (next != values.size())
+        return fail("written for another version of the port");
+      return true;
+    }
+  } catch (const fuview::FormatError &) {
+    return fail("cut short");
+  }
+  return fail("has no " + std::string(aircraftName(aircraft)));
+}
+
 bool Fu1995Engine::loadParameters(const std::string &path, Aircraft aircraft,
                                   fu1995::Parameters<fufixed::Fixed16> &out,
                                   std::string *error) {
-  auto fail = [&](const std::string &why) {
-    if (error) *error = path + ": " + why;
+  fuview::Bytes file;
+  try {
+    file = fuview::readFile(path);
+  } catch (const std::exception &e) {
+    if (error) *error = e.what();
     return false;
-  };
-  std::ifstream in(path, std::ios::binary);
-  if (!in) return fail("cannot open (make it with research/oracle)");
-  char magic[8];
-  int32_t count = 0;
-  if (!in.read(magic, 8) || std::memcmp(magic, kMagic, 8) != 0)
-    return fail("not a parameters file");
-  in.read(reinterpret_cast<char *>(&count), 4);
-  for (int32_t k = 0; in && k < count; ++k) {
-    int32_t index = 0, n = 0;
-    in.read(reinterpret_cast<char *>(&index), 4);
-    in.read(reinterpret_cast<char *>(&n), 4);
-    if (!in || n < 0 || n > 100000) break;
-    std::vector<int32_t> values(size_t(n), 0);
-    in.read(reinterpret_cast<char *>(values.data()), std::streamsize(4 * n));
-    if (!in) break;
-    if (index != aircraftIndex(aircraft)) continue;
-    size_t at = 0;
-    bool fits = true;
-    fu1995::forEachParameter(out, [&](const char *, S *p, int count, uint32_t) {
-      for (int i = 0; i < count; ++i) {
-        if (at >= values.size()) {
-          fits = false;
-          return;
-        }
-        p[i] = S::fromRaw(values[at++]);
-      }
-    });
-    if (!fits || at != values.size())
-      return fail("written for another version of the port");
-    return true;
   }
-  return fail("has no " + std::string(aircraftName(aircraft)));
+  return parseParameters(file, path, aircraft, out, error);
 }
 
 const EngineInfo &Fu1995Engine::info() const {
   static const EngineInfo info{
       kId, "Flight Unlimited (1995)",
       "The game's own flight model, ported from FLIGHT.EXE and checked "
-      "against it to the bit. Needs a parameters file made from your own "
-      "game (research/oracle). No undercarriage yet: start in the air.",
+      "against it to the bit. Its parameters come from your own game's "
+      "data. No undercarriage yet: start in the air.",
       float(kStepRaw / 65536.0), true};
   return info;
 }
@@ -95,7 +127,7 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   state_ = start;
   auto &m = *model_;
   m = fu1995::Model<S>{};
-  ready_ = loadParameters(parametersFile(), setup.aircraft, m.params, &error_);
+  ready_ = findParameters(setup.aircraft, m.params, &error_);
   if (!ready_) {
     state_.crashed = true;
     return;

@@ -16,6 +16,7 @@
 #include "fuview/FuLessons.h"
 #include "fuview/FuNotepad.h"
 #include "fuview/FuSmoke.h"
+#include "fuview/LeImage.h"
 #include "fuview/Lzw.h"
 #include "fuview/MeshIO.h"
 #include "fuview/ResFile.h"
@@ -545,6 +546,82 @@ void testSmoke() {
   }
 }
 
+// A made-up DOS/4GW program: a bound extender in front (its own MZ header),
+// two objects of which the second is mostly not in the file, and fixups
+// between them.
+void testLeImage() {
+  Bytes f;
+  const auto put = [&](size_t at, uint32_t v, int bytes = 4) {
+    if (f.size() < at + bytes) f.resize(at + bytes);
+    for (int b = 0; b < bytes; ++b) f[at + b] = uint8_t(v >> (8 * b));
+  };
+  const size_t stub = 0x200, le = stub + 0x80, page = 0x100;
+  put(0, 0x5a4d, 2); // the extender; its 0x3c points at nothing
+  put(stub, 0x5a4d, 2);
+  put(stub + 0x3c, 0x80);
+  put(le, 0x454c, 2);
+  put(le + 8, 2, 2);
+  put(le + 10, 1, 2);
+  put(le + 0x14, 3); // pages
+  put(le + 0x28, page);
+  put(le + 0x40, 0xb0); // object table
+  put(le + 0x44, 2);
+  put(le + 0x48, 0xe0);  // page table
+  put(le + 0x68, 0xf0);  // fixup pages
+  put(le + 0x6c, 0x100); // fixup records
+  put(le + 0x80, 0x400); // data pages, from the inner stub
+  const auto object = [&](int i, uint32_t size, uint32_t base,
+                          uint32_t firstPage, uint32_t pages) {
+    const size_t at = le + 0xb0 + 24 * i;
+    put(at, size), put(at + 4, base), put(at + 12, firstPage);
+    put(at + 16, pages);
+  };
+  object(0, 0x180, 0x10000, 1, 2);
+  object(1, 0x1000, 0x20000, 3, 1);
+  for (int i = 0; i < 3; ++i) put(le + 0xe0 + 4 * i + 2, i + 1, 1);
+  // Page 1: a 32-bit offset (object 2, 0x34) at 0x10; a list of two (object
+  // 2, 32-bit 0x12345) at 0x20 and across the end of the page; a selector.
+  // Page 2: the same address again, from the page before; a relative one.
+  size_t r = le + 0x100;
+  const auto bytes = [&](std::initializer_list<int> v) {
+    for (const int b : v) put(r++, uint32_t(b), 1);
+  };
+  put(le + 0xf0, 0);
+  bytes({0x07, 0x00, 0x10, 0x00, 2, 0x34, 0x00});
+  bytes({0x27, 0x10, 2, 2, 0x45, 0x23, 0x01, 0x00, 0x20, 0x00, 0xfe, 0x00});
+  bytes({0x02, 0x00, 0x30, 0x00, 1});
+  put(le + 0xf4, uint32_t(r - le - 0x100));
+  bytes({0x07, 0x10, 0xfe, 0xff, 2, 0x45, 0x23, 0x01, 0x00});
+  bytes({0x08, 0x00, 0x10, 0x00, 1, 0x00, 0x00});
+  put(le + 0xf8, uint32_t(r - le - 0x100));
+  put(le + 0xfc, uint32_t(r - le - 0x100));
+  const size_t data = stub + 0x400;
+  put(data + 0x30, 0xabcd, 2);
+  put(data + 2 * page + 4, 0x11223344);
+
+  const LeImage image(f);
+  CHECK(readU32(image.at(0x10010, 4), 0) == 0x20034);
+  CHECK(readU32(image.at(0x10020, 4), 0) == 0x32345);
+  CHECK(readU32(image.at(0x100fe, 4), 0) == 0x32345);
+  CHECK(readU16(image.at(0x10030, 2), 0) == 0xabcd); // left as it was
+  CHECK(readU32(image.at(0x10110, 4), 0) == uint32_t(0x10000 - 0x10114));
+  CHECK(readU32(image.at(0x20004, 4), 0) == 0x11223344);
+  CHECK(readU32(image.at(0x20ffc, 4), 0) == 0); // not in the file
+  const auto throws = [](auto &&run) {
+    try {
+      run();
+    } catch (const FormatError &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(throws([&] { image.at(0x20ffd, 4); }));
+  CHECK(throws([&] { image.at(0x30000, 1); }));
+  CHECK(throws([] { LeImage(Bytes(1000, 0)); }));
+  // Cut short in the fixups.
+  CHECK(throws([&] { LeImage(ByteView(f).first(le + 0x108)); }));
+}
+
 } // namespace
 } // namespace fuview
 
@@ -561,6 +638,7 @@ int main() {
   testLessonArrow();
   testStickPictures();
   testNotepad();
+  testLeImage();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

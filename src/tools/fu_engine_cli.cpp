@@ -33,6 +33,7 @@
 #include <glm/trigonometric.hpp>
 
 #include "fuengine/EngineRegistry.h"
+#include "fuengine/Fu1995Engine.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/Validation.h"
 #include "fuview/FuRecording.h"
@@ -271,6 +272,12 @@ int cmdValidate(const Args &args) {
     if (!path) throw std::runtime_error(file + " not found in " + data);
     rec = fuview::Recording::parse(files.read(*path), file);
     world = worldFor(files, rec);
+    try {
+      Fu1995Engine::setGame(files);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "no parameters for the fu1995 engine: %s\n",
+                   e.what());
+    }
   }
   rec.unwrap();
   std::printf("%s: %s, %.0f s, %zu samples%s\n", rec.name.c_str(),
