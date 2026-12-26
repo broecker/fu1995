@@ -250,7 +250,7 @@ airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and 
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 S takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
-window, F3 the view of the flight path. Drag to look or turn the camera, the wheel zooms.
+window, F3 the view of the flight path, F4 the notepad. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -284,8 +284,10 @@ over). The aircraft goes back over the runway at the altitude the lesson wants, 
 flown the window shows the step and what to do in it, how far along the maneuver is, what
 to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
 the end, the score. The instructor speaks the lines too (the game's English recordings;
-"voice" turns it off, M all sound). The same goes over the picture as captions, so the window can be
-hidden. If you crash in a lesson, the instructor screams, as in the game. Under
+"voice" turns it off, M all sound), and what was said last stays on the notepad at the lower
+right, as in the game: yellow or white paper, by the aircraft. Drag it where you like, pull
+its corner to resize it, F4 hides it. What to do and the score also go over the picture as
+captions, with the instructor's words while the notepad is hidden, so the window can be hidden. If you crash in a lesson, the instructor screams, as in the game. Under
 50 m and sinking fast, you are warned first; the game has that line and looks for the
 danger, but never says it.
 
@@ -308,11 +310,10 @@ where not, in a cube of 300 m (its floor and ceiling are the white squares) with
 airplane in green lines. It starts afresh with every try.
 
 The level game (2) sets three targets, picked anew each time you start it: an airspeed and
-an altitude, on the yellow note, and a heading, which the game only gives as how far to
-turn. Beside the note is what is left to correct, red until it is near enough (10°,
+an altitude, on the notepad, and a heading, which the game only gives as how far to
+turn. Over the picture is what is left to correct, red until it is near enough (10°,
 19 mph, 99 feet), then blue. Hold all three for 9 seconds. The altitude is the
-altimeter's, not the height above the ground. The note and the corrections go with
-"captions".
+altimeter's, not the height above the ground. The corrections go with "captions".
 
 After a failed maneuver the lesson starts again from its first step after a moment, with a
 tip from the instructor, wherever you are; so it does once you have climbed back when you

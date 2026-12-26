@@ -62,6 +62,11 @@ add_test(NAME fuview_flight_headless
 add_test(NAME fuview_flight_lesson
          COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
 set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10")
+# On Christmas the first lesson starts with a greeting.
+add_test(NAME fuview_flight_greeting
+         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/greeting.png)
+set_tests_properties(fuview_flight_greeting PROPERTIES ENVIRONMENT "FU_DATE=12-25"
+                     PASS_REGULAR_EXPRESSION "Merry Christmas")
 # The level game notes its targets.
 add_test(NAME fuview_flight_level_game
          COMMAND fu_flight --headless --lesson 2 --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/level_game.png)

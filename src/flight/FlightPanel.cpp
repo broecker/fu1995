@@ -127,6 +127,8 @@ FlightPanel::~FlightPanel() {
   for (SDL_Texture *t : stickTextures_)
     if (t) SDL_DestroyTexture(t);
   if (trailTexture_) SDL_DestroyTexture(trailTexture_);
+  for (SDL_Texture *t : notepadTextures_)
+    if (t) SDL_DestroyTexture(t);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -137,7 +139,7 @@ void FlightPanel::processEvent(const SDL_Event &e) {
 }
 
 bool FlightPanel::wantsMouse() const {
-  return (visible || lessonVisible || trailVisible) &&
+  return (visible || lessonVisible || trailVisible || notepadVisible) &&
          ImGui::GetIO().WantCaptureMouse;
 }
 
@@ -207,13 +209,15 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "R: restart   P: pause   M: sound   S: screenshot\n"
             "T: start the lesson, start it over, or take over from the "
             "demo\n"
-            "F1: panel   F2: lesson   F3: flight path   Esc: quit");
+            "F1: panel   F2: lesson   F3: flight path   F4: notepad\n"
+            "Esc: quit");
       }
     }
     ImGui::End();
   }
   if (lessonVisible) lesson(f);
   if (trailVisible) trail(f);
+  if (notepadVisible && f.lesson.active()) notepad(f);
   if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
   stickSymbols(f);
   ImGui::Render();
@@ -389,9 +393,9 @@ void FlightPanel::lesson(Flight &f) {
                                   "off all sound).");
   ImGui::SameLine();
   ImGui::Checkbox("captions", &l.captions);
-  ImGui::SetItemTooltip("The instructor's latest words, what to do and the "
-                        "largest error, "
-                        "over the picture.");
+  ImGui::SetItemTooltip("What to do, the largest error and the score, over the "
+                        "picture;\nthe instructor's latest words too while the "
+                        "notepad (F4) is hidden.");
   ImGui::SameLine();
   ImGui::Checkbox("try again", &l.retry);
   ImGui::SetItemTooltip("After a failed maneuver, or too close to the ground, "
@@ -524,11 +528,14 @@ void FlightPanel::lessonCaption(const Flight &f) {
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10", g->score / 10.);
     text(score, lineColor(FlightLesson::Line::Kind::Good));
-    text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
+    if (!notepadVisible) // it is written there
+      text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
   } else if (!l.log().empty()) {
     const auto &line = l.log().back();
-    // The result stays until the next try.
-    if (!l.following() || l.now() - line.time < kShown)
+    // The result stays until the next try. What is on the notepad isn't here
+    // too, if that shows.
+    if (!(line.written && notepadVisible) &&
+        (!l.following() || l.now() - line.time < kShown))
       text(line.text, lineColor(line.kind));
   }
   if (l.demonstrating()) {
@@ -548,10 +555,9 @@ void FlightPanel::lessonCaption(const Flight &f) {
   if (!hints.empty()) text(hints.front().text, kHintColor);
 }
 
-// The level game's targets, over the picture's upper part: on the left what to
-// correct, on the right the game's notepad. The game has them at the picture's
-// left and beside it; here the windows are there, so both are nearer the
-// middle.
+// What the level game has to correct, over the picture's upper part. The game
+// has it at the picture's left; here the windows are there, so it is nearer
+// the middle.
 void FlightPanel::levelGame(const Flight &f) {
   const FlightLesson &l = f.lesson;
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
@@ -582,20 +588,80 @@ void FlightPanel::levelGame(const Flight &f) {
         c.text.c_str());
     at.y += line;
   }
+}
 
-  const std::vector<std::string> note = l.targets();
-  float noteWide = 0;
-  for (const std::string &s : note) noteWide = std::max(noteWide, width(s));
-  const ImVec2 from(right + pad, top),
-      to(from.x + noteWide + 2 * pad, top + 2 * pad + line * note.size());
-  draw->AddRectFilled(from, to, IM_COL32(255, 247, 150, 255), 3.f);
-  at = ImVec2(from.x + pad, from.y + pad);
-  for (const std::string &s : note) {
-    draw->AddLine(ImVec2(from.x, at.y + px * 1.1f),
-                  ImVec2(to.x, at.y + px * 1.1f), IM_COL32(150, 170, 210, 255));
-    draw->AddText(font, px, at, IM_COL32(40, 40, 40, 255), s.c_str());
-    at.y += line;
+// The game's notepad at the right of its screen: the instructor's last words,
+// or the level game's targets.
+void FlightPanel::notepad(const Flight &f) {
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const auto plane = static_cast<size_t>(aircraftIndex(f.aircraft));
+  const Image &picture = f.notepads[plane];
+  constexpr float kShape = 226.f / 141.f; // the pictures' height by width
+  // Below the Lesson window, where both open.
+  const float height = std::max(display.y * 0.36f, 200.f);
+  ImGui::SetNextWindowPos(ImVec2(display.x - 10, display.y - 10),
+                          ImGuiCond_FirstUseEver, ImVec2(1, 1));
+  ImGui::SetNextWindowSize(ImVec2(height / kShape, height),
+                           ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSizeConstraints(
+      ImVec2(100, 100 * kShape), ImVec2(1000, 1000 * kShape),
+      [](ImGuiSizeCallbackData *d) {
+        d->DesiredSize.y = d->DesiredSize.x * kShape;
+      });
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+  if (ImGui::Begin("Notepad", nullptr,
+                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar |
+                       ImGuiWindowFlags_NoScrollWithMouse |
+                       ImGuiWindowFlags_NoBackground |
+                       ImGuiWindowFlags_NoFocusOnAppearing)) {
+    ImDrawList *draw = ImGui::GetWindowDrawList();
+    const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    const ImVec2 end(at.x + size.x, at.y + size.y);
+    constexpr NotepadPaper kPaper;
+    SDL_Texture *&texture = notepadTextures_[plane];
+    if (!texture && picture.width > 0) {
+      texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
+                                  SDL_TEXTUREACCESS_STATIC, picture.width,
+                                  picture.height);
+      if (texture) {
+        SDL_UpdateTexture(texture, nullptr, picture.rgba.data(),
+                          picture.width * 4);
+        SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+      }
+    }
+    if (texture) {
+      draw->AddImage(reinterpret_cast<ImTextureID>(texture), at, end);
+    } else {
+      draw->AddRectFilled(at, end, IM_COL32(255, 247, 150, 255), 4.f);
+      constexpr int kRules = 13;
+      for (int k = 0; k < kRules; ++k) {
+        const float y =
+            at.y + size.y * (kPaper.top + (kPaper.bottom - kPaper.top) *
+                                              float(k) / float(kRules));
+        draw->AddLine(ImVec2(at.x, y), ImVec2(end.x, y),
+                      IM_COL32(150, 170, 210, 255));
+      }
+      draw->AddRectFilled(ImVec2(at.x + size.x * 0.28f, at.y),
+                          ImVec2(at.x + size.x * 0.78f, at.y + size.y * 0.13f),
+                          IM_COL32(110, 110, 110, 255), 3.f);
+    }
+    // As large as fits: the longest lines take more of the paper.
+    const std::string &words = f.lesson.notepad();
+    const float wide = size.x * (kPaper.right - kPaper.left),
+                high = size.y * (kPaper.bottom - kPaper.top);
+    float px = size.x * 0.095f;
+    while (px > 8.f &&
+           ImGui::GetFont()->CalcTextSizeA(px, FLT_MAX, wide, words.c_str()).y >
+               high)
+      px -= 1.f;
+    draw->AddText(
+        ImGui::GetFont(), px,
+        ImVec2(at.x + size.x * kPaper.left, at.y + size.y * kPaper.top),
+        IM_COL32(30, 30, 40, 255), words.c_str(), nullptr, wide);
   }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
 }
 
 // Where the game has them (0x2D550): the push at the top, the pull below, the

@@ -23,6 +23,7 @@
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuModel.h"
+#include "fuview/FuNotepad.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/FuTerrain.h"
 
@@ -142,6 +143,8 @@ struct Flight {
   FlightLesson lesson;
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
+  // The game's notepads, by aircraft; empty without its data.
+  std::array<Image, kAircraftCount> notepads;
   float highestGround = 0; // game metres
   // The path flown, for the window's view of it, and how far round its camera
   // is (radians).

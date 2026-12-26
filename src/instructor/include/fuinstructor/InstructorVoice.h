@@ -32,10 +32,13 @@ public:
   void clear(fuview::Mixer &mixer);
   // Speaking, or about to.
   bool busy() const { return speaking_ || !waiting_.empty(); }
+  // The clip spoken as of the last update(); 0 if none is.
+  uint16_t clip() const { return speaking_ ? clip_ : 0; }
 
 private:
   std::deque<uint16_t> waiting_;
   fuview::Mixer::VoiceId voice_ = fuview::Mixer::kNoVoice;
+  uint16_t clip_ = 0;     // the last one started
   bool speaking_ = false; // as of the last update()
 };
 

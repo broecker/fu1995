@@ -694,6 +694,20 @@ address + 0x728A4.
 - **Two runs start from constants in the code** (`mov ecx, clip; mov edx, reference`):
   the flight fundamentals demo (`0x256` from `0x1e66`, at `0x175be`) and the landing demo
   (`0x238` from `0x1e30`, at `0x175cd`).
+- **The greetings** (`0x17c48`, the manager's mode 26, the first in a lesson): before the
+  introduction, once a run, clip `0x2397` + n with `0x25d` #0x13 + n if today is a day in
+  the table at `0x138b9b`: month, day, n, a byte not looked into, done; 25 December is
+  n = 1, 1 January n = 2. n = 0, "Happy Birthday!", is for the day of birth in the pilot's
+  logbook, read from what was typed there. Lessons without an introduction (2, 32) don't
+  greet. `fuinstructor::greeting()`.
+- **The notepad** at the right of the screen (`[0x19e018]`; `0x69888` takes a line's
+  reference, `0x698b0` a text, up to 511 characters) gets the text of every line as its
+  clip starts, and the level game's targets. It keeps it until the next, or a crash
+  (`0x2f56e` → `0x69b50`). Its pictures are in `SCRNRES.RES`, four sizes each from `0x1d83`,
+  `0x1d7f`, `0x1d8b`, `0x1d8f`, `0x1d87` for aircraft 0–4 (`0x13abb8`; the third is 141 × 226, at
+  640 × 480): a compound resource of one bitmap, header and palette as in the stick's
+  pictures (`0x48f`, below). Yellow paper in the Decathlon, white in the Pitts, the others
+  not seen in a dump. `fuview::notepadPicture()`.
 - **Three prompts** the lesson code repeats while the student isn't there yet call
   `0x18aa8` (`mov edx, clip; mov ebx, reference; mov ecx, 3`), which says one of the first
   three of a group at random: "Now level out." (`0x25d` #0x1a from `0x239a`, at

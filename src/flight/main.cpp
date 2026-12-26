@@ -83,7 +83,7 @@ void usage() {
       "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
       "held, C = view, R = restart, P = pause, M = sound, S = screenshot,\n"
       "T = start the lesson over, or take over from its demo, F1 = panel, F2 = "
-      "lesson, F3 = flight path, Esc = quit. Mouse: "
+      "lesson, F3 = flight path, F4 = notepad, Esc = quit. Mouse: "
       "drag to look or turn the camera, wheel\n"
       "to zoom, double-click to look ahead. With the game's data and a sound\n"
       "device: the engine and the wind, as the game plays them.\n");
@@ -322,6 +322,9 @@ int runWindow(Flight &f) {
           break;
         case SDLK_F3:
           panel.trailVisible = !panel.trailVisible;
+          break;
+        case SDLK_F4:
+          panel.notepadVisible = !panel.notepadVisible;
           break;
         case SDLK_t:
           panel.startLesson(f);
