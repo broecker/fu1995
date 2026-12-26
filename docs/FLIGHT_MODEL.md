@@ -165,16 +165,17 @@ The aircraft index is 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, 4 Grob, as in
 
 Running `0x42CC0` again on a dump reproduces every parameter and table the dump holds,
 so `research/oracle/fu1995_params` runs it for each aircraft and writes the results to
-a parameters file, which the engine reads.
+a parameters file, which the engine can read.
 
-`fuengine/Fu1995SetUp.h` makes the same file from `FLIGHT.EXE` alone, on any machine. It
+`fuengine/Fu1995SetUp.h` works out the same from `FLIGHT.EXE` alone, in memory when a
+program starts with the game's data (`Fu1995Engine::setGame`), on any machine. It
 loads the program as DOS/4GW would (`fuview::LeImage`), follows the set-up code, which is
 straight lines of moves, sums and 16.16 multiplications and divisions, to get the
 numbers, and computes the tables in C++. It throws at any instruction it doesn't know.
 Besides `0x42CC0` it follows what the game runs once at its start: `0x39231` (idle throttle),
 `0x36B34` (sea-level density, limit of the circulation), `0x42BE6` (limits of the load,
 glider angle, airbrakes), `0x6EF20` (the view's springs) and `0x742D3` (pi). For all five
-aircraft the file is the oracle's to the byte (`research/oracle/setuptest`).
+aircraft the parameters are the oracle's to the bit (`research/oracle/setuptest`).
 
 The tables, for each surface (six strips, each a horseshoe vortex):
 

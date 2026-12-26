@@ -324,7 +324,7 @@ went. The lessons and their text come from the game's data; without `--data` the
 placeholders, straight and level (0), the level game (2) and a loop (6).
 
 The judgement is closest to the game's with `--engine fu1995`, but any flight
-engine will do; without its parameters file `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
+engine will do; without the game's data `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
 the game's hints.
 
 ## Tools
@@ -526,7 +526,7 @@ public:
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
 | `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
-| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Needs a parameters file made from your own game: `fu_flight --data` makes it from the CD's `FLIGHT.EXE` if there is none (`--params FILE`, else `$FU1995_PARAMS`, else `fu1995.params` in the working directory). It holds numbers from the game: don't share or commit it. No undercarriage yet: touching the ground ends the flight |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. No undercarriage yet: touching the ground ends the flight |
 
 #### The textbook model
 

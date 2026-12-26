@@ -17,11 +17,11 @@ namespace fuengine {
 // docs/FLIGHT_MODEL.md), in the game's 16.16 fixed point and its fixed step
 // of 0x7AE / 65536 s.
 //
-// Its parameters come from the player's own game: a parameters file made from
-// its FLIGHT.EXE (createParametersFile), or from a memory dump of the running
-// game (research/oracle/fu1995_params); both give the same file. No
-// parameters are in the repository. Without the file the aircraft
-// does not fly (state().crashed is set and parametersError() says why).
+// Its parameters come from the player's own game: setGame works them out from
+// its FLIGHT.EXE, in memory. A parameters file, made from a memory dump of
+// the running game (research/oracle/fu1995_params), can be used instead. No
+// parameters are in the repository. Without them the aircraft does not fly
+// (state().crashed is set and parametersError() says why).
 //
 // The undercarriage is not ported yet: touching the ground ends the flight.
 class Fu1995Engine : public FlightEngine {
@@ -29,18 +29,27 @@ public:
   static constexpr const char *kId = "fu1995";
   static constexpr int32_t kStepRaw = 0x7AE;
 
-  // Where the parameters file is: by default $FU1995_PARAMS, else
-  // "fu1995.params" in the working directory.
+  // Takes the parameters of all aircraft from the game's FLIGHT.EXE, for
+  // every engine reset from now on. Throws std::runtime_error if it can't.
+  // Not to be called while an engine is being reset on another thread.
+  static void setGame(const fuview::GameFiles &game);
+  // A parameters file to use instead of the game's; $FU1995_PARAMS is the
+  // same. "" for none.
   static void setParametersFile(std::string path);
-  static std::string parametersFile();
-  // Makes the parameters file from the game's FLIGHT.EXE. True if there is
-  // one now that wasn't there; a file that exists is never touched. Throws
-  // std::runtime_error if it can't be made.
-  static bool createParametersFile(const fuview::GameFiles &game);
-  // Reads one aircraft's parameters from a parameters file.
+  // An aircraft's parameters: from the file if one was named, else from the
+  // game. False, with the reason, if there are none.
+  static bool findParameters(Aircraft aircraft,
+                             fu1995::Parameters<fufixed::Fixed16> &out,
+                             std::string *error = nullptr);
+  // Reads one aircraft's parameters from a parameters file, or from the
+  // contents of one (`name` is for the error).
   static bool loadParameters(const std::string &path, Aircraft aircraft,
                              fu1995::Parameters<fufixed::Fixed16> &out,
                              std::string *error = nullptr);
+  static bool parseParameters(fuview::ByteView file, const std::string &name,
+                              Aircraft aircraft,
+                              fu1995::Parameters<fufixed::Fixed16> &out,
+                              std::string *error = nullptr);
 
   const EngineInfo &info() const override;
   void reset(const AircraftSetup &setup, const AircraftState &start) override;

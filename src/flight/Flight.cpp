@@ -307,12 +307,9 @@ void Flight::load() {
           "springfield, skybryce, dinan or 0..5)");
     // Whatever engine flies first: the panel can switch to fu1995 later.
     try {
-      if (fuengine::Fu1995Engine::createParametersFile(files))
-        std::printf("made the fu1995 engine's parameters file, %s, from the "
-                    "game's FLIGHT.EXE\n",
-                    fuengine::Fu1995Engine::parametersFile().c_str());
+      fuengine::Fu1995Engine::setGame(files);
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "no parameters file for the fu1995 engine: %s\n",
+      std::fprintf(stderr, "no parameters for the fu1995 engine: %s\n",
                    e.what());
     }
     const Scenery scenery(files.openRes(file));
@@ -445,11 +442,9 @@ std::string Flight::engineProblem(const std::string &id) const {
   std::string error;
   auto params =
       std::make_unique<fuengine::fu1995::Parameters<fufixed::Fixed16>>();
-  if (fuengine::Fu1995Engine::loadParameters(
-          fuengine::Fu1995Engine::parametersFile(), aircraft, *params, &error))
+  if (fuengine::Fu1995Engine::findParameters(aircraft, *params, &error))
     return "";
-  return "the fu1995 engine can't fly without its parameters (--params): " +
-         error;
+  return "the fu1995 engine can't fly without its parameters: " + error;
 }
 
 void Flight::startLesson() {

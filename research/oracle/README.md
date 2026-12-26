@@ -51,8 +51,8 @@ from disk too (see its source); in `frametest` a crash reads more from disk and 
 the oracle. A fault prints the return addresses on the game's stack.
 
 The parameters file holds numbers from your copy of the game. Keep it with your game
-files; do not commit it. `fu_flight --data` makes the same file from `FLIGHT.EXE`, without
-a dump. `fu_flight --engine fu1995 --params FILE` flies with it, as
+files; do not commit it. `fu_flight --data` needs no such file: it gets the same
+numbers from `FLIGHT.EXE`. `fu_flight --engine fu1995 --params FILE` flies with it, as
 does any program that sets `FU1995_PARAMS`.
 
 `ENGINE_HOOK=1` makes the checks call the game's propeller (`0x742FC`) from the port

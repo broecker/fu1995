@@ -81,5 +81,7 @@ set_tests_properties(fuview_flight_after_demo PROPERTIES PASS_REGULAR_EXPRESSION
                      FAIL_REGULAR_EXPRESSION "the instructor flies")
 # Without its parameters fu1995 can't fly: said so, not taken for a crash.
 add_test(NAME fuview_flight_no_parameters
-         COMMAND fu_flight --headless --engine fu1995 --params no-such-file --lesson 0)
-set_tests_properties(fuview_flight_no_parameters PROPERTIES PASS_REGULAR_EXPRESSION "can't fly without its parameters")
+         COMMAND fu_flight --headless --engine fu1995 --lesson 0
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/no_parameters.png)
+set_tests_properties(fuview_flight_no_parameters PROPERTIES ENVIRONMENT "FU1995_PARAMS="
+                     PASS_REGULAR_EXPRESSION "can't fly without its parameters")

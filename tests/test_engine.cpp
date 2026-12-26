@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -1305,6 +1304,22 @@ void testFu1995SetUp() {
   CHECK_THROWS(run({0xE8, 0, 0, 0, 0}), FormatError);    // an unknown call
   CHECK_THROWS(fu::parametersFile(fuview::Bytes(100)), FormatError);
 
+  // Damaged files are refused.
+  fuview::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,
+                     0,   0,   0,   0,   2,   0,   0,   0,   9, 9, 9, 9};
+  auto p = std::make_unique<fu::Parameters<fufixed::Fixed16>>();
+  std::string why;
+  const auto parse = [&](Aircraft aircraft) {
+    return Fu1995Engine::parseParameters(file, "file", aircraft, *p, &why);
+  };
+  CHECK(!parse(Aircraft::Extra) && why == "file: cut short");
+  file[16] = 1;
+  CHECK(!parse(Aircraft::Extra) &&
+        why == "file: written for another version of the port");
+  CHECK(!parse(Aircraft::Pitts) && why.find("has no") != std::string::npos);
+  file[0] = 'X';
+  CHECK(!parse(Aircraft::Extra) && why == "file: not a parameters file");
+
   const char *data = std::getenv("FU_DATA");
   if (!data) return;
   const fuview::GameFiles files(data);
@@ -1314,20 +1329,18 @@ void testFu1995SetUp() {
   const fuview::Bytes made = fu::parametersFile(files.read(*exe));
   if (const char *dumped = std::getenv("FU1995_PARAMS"))
     CHECK(made == fuview::readFile(dumped));
-  // The engine reads it and flies.
-  namespace fs = std::filesystem;
-  const fs::path path = fs::temp_directory_path() / "fuview-test.params";
-  fs::remove(path);
-  Fu1995Engine::setParametersFile(path.string());
-  CHECK(Fu1995Engine::createParametersFile(files));
-  CHECK(!Fu1995Engine::createParametersFile(files)); // there now
-  CHECK(fuview::readFile(path.string()) == made);
+  // The engine takes them from memory and flies.
+  Fu1995Engine::setGame(files);
+  for (const Aircraft aircraft : fuview::kAllAircraft) {
+    fu::Parameters<fufixed::Fixed16> p;
+    CHECK(Fu1995Engine::parseParameters(made, "made", aircraft, p));
+    CHECK(p.inverseMass.raw() > 0);
+  }
+  if (std::getenv("FU1995_PARAMS")) return; // it would take that file
   Fu1995Engine engine;
   engine.reset({}, levelFlight());
   for (int i = 0; i < 30; ++i) engine.step({}, 0.03f);
   CHECK(!engine.state().crashed && engine.parametersError().empty());
-  Fu1995Engine::setParametersFile("");
-  fs::remove(path);
 }
 
 } // namespace
