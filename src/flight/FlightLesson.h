@@ -48,12 +48,18 @@ public:
     double penalty = 0; // before its weight
   };
 
+  // What the level game says of one of its targets.
+  struct Correction {
+    std::string text;  // "rise 313 feet"
+    bool held = false; // near enough
+  };
+
   FlightLesson();
 
   // The game's 35 lessons, with its instructor's lines and names, in English.
   // What is missing is reported and done without.
   void load(const GameFiles &files);
-  // Two lessons of our own, for flying without the game's data.
+  // Three lessons of our own, for flying without the game's data.
   void loadPlaceholders();
 
   // What to fly and who judges it. Neither changes a lesson in progress:
@@ -74,6 +80,8 @@ public:
   // The arrow before the airplane and the symbols of the stick and the
   // pedals, turned and shown by the errors of the step, as in the game.
   bool guide = true;
+  // For the level game's targets; the next start takes the next one.
+  uint32_t seed = 1;
 
   // Whether starting the selected lesson starts with its demo.
   bool demoDue() const;
@@ -81,7 +89,8 @@ public:
   // the instructor's demo (the states are then the recording's). Throws if it
   // can't.
   using Flyer = fuinstructor::LessonSetup::Flyer;
-  void start(Aircraft aircraft, float highestGround,
+  // `altimeterOffset`: feet it shows less than the height over z = 0.
+  void start(Aircraft aircraft, float highestGround, float altimeterOffset,
              Flyer flyer = Flyer::Student);
   // The lesson being flown from its first step again, if there is one.
   void restart();
@@ -125,6 +134,11 @@ public:
   std::string task() const;
   // The errors for the arrow and the symbols; none when they don't show.
   std::optional<fuinstructor::LessonGuidance> guidance() const;
+  // The level game's targets as the game notes them, a line each ("Targets:",
+  // "149 mph", "3661 feet"), and what is left to do for the altitude, the
+  // heading and the airspeed; empty in other lessons.
+  std::vector<std::string> targets() const;
+  std::vector<Correction> corrections() const;
   // All the errors are small, or nothing is judged: the trail's green.
   bool onCourse() const;
   // What the panel's other slots show now ("pull back more").
@@ -140,8 +154,13 @@ private:
   std::shared_ptr<const Recording> loadDemo(const GameFiles &files,
                                             int number) const;
   std::string text(std::optional<TextLine> line) const;
+  // A line of the game's coaching (0x25c) with its %d or %s filled in, or
+  // `ours` without the game's text.
+  std::string coaching(uint16_t line, const std::string &value,
+                       const char *ours) const;
   void clear();
   void noteEvents();
+  void noteTargets();
   void tip();
   void again(); // the next try, keeping the log
   void note(const fuinstructor::LessonEvent &e);
@@ -157,7 +176,8 @@ private:
   int flying_ = 0;      // the lesson started, an index into lessons
   bool crashed_ = false;
   double now_ = 0;
-  size_t noted_ = 0; // the follower's events in the log so far
+  std::pair<int, int> notedTargets_; // the airspeed and altitude in the log
+  size_t noted_ = 0;                 // the follower's events in the log so far
   std::vector<uint16_t> clips_;
   unsigned remarks_ = 0; // made so far, to vary them
   std::vector<Line> log_;

@@ -944,6 +944,51 @@ void testLastChecks() {
   c::levelGame(ctx, st, s);
   CHECK(st.step == 1 && st.started == raw(12) && st.items[0] == 3);
 
+  // The analyzer tells the targets, the altitude as the altimeter shows it.
+  {
+    auto game = std::make_shared<LessonScript>();
+    game->segments = {segment(2), segment(5), segment(6)};
+    Fu1995Analyzer a;
+    LessonSetup setup;
+    setup.script = game;
+    setup.highestGround = 100;
+    setup.altimeterOffset = -653;
+    a.reset(setup);
+    fuengine::AircraftState state;
+    state.axes = glm::mat3(1.f); // north, level
+    state.velocity = {0, 60, 0};
+    state.position = {0, 0, 500};
+    const auto fly = [&](double t) {
+      state.time = t;
+      a.update(state, {});
+      return a.progress().targets;
+    };
+    fly(0);
+    for (int k = 1; k < 50; ++k) fly(k * 0.05); // re-picks included
+    auto t = fly(2.5);
+    CHECK(t && t->airspeed >= 100 && t->airspeed < 150);
+    CHECK(t && t->altitude > 981 + 1000 && t->altitude <= 981 + 2000);
+    CHECK(t && std::abs(t->tooHigh - (1640 + 653 - t->altitude)) <= 1);
+    CHECK(t && !t->airspeedHeld && !t->secondsLeft);
+    CHECK(!a.progress().guidance);
+    if (t) {
+      const double turn = t->turnRight * d; // to the right of north
+      state.velocity = {float(60 * std::sin(turn)), float(60 * std::cos(turn)),
+                        0};
+      state.airspeed = float((t->airspeed + 0.5) / 2.232);
+      state.position.z = (t->altitude - 653) / 3.28;
+    }
+    t = fly(2.55);
+    CHECK(t && t->headingHeld && t->airspeedHeld && t->altitudeHeld);
+    CHECK(t && std::abs(t->turnRight) <= 1 && t->tooFast == 0);
+    CHECK(t && t->secondsLeft == 9);
+    CHECK(a.progress().hints.empty());
+    t = fly(5.6);
+    CHECK(t && t->secondsLeft == 6);
+    t = fly(11.6); // held long enough
+    CHECK(!t && a.progress().status == Status::Ended);
+  }
+
   // It ends with 100, whatever it took.
   auto ls = std::make_shared<LessonScript>();
   ls->segments = {segment(2), segment(6)};

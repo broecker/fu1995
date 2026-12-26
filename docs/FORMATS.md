@@ -1090,7 +1090,19 @@ the game frame by frame, through every lesson that uses these steps).
     (`+0x33`), and the altitude, 1,001–1,999 ft over the area's highest ground (`+0x2f`).
     Slots 3, 4 and 2 get the errors and lines of text (item 38). With all three held,
     within 10°, 19 mph and 99 ft, it counts down in slot 0, and after 9 s goes on.
-  - Its end (6, `0x60180`) sets the score to 100, whatever it took.
+    A pick below 100 mph or at exactly 1,000 ft is picked again on the next frame.
+  - The texts are from `0x25c`: #4/#5 how far to turn right/left, #6/#7 to rise/descend,
+    #8/#9 to speed up/slow down, #1 and #2 for a heading and an altitude met to the
+    unit ("PERFECT airspeed" is in the code, `0x131a8c`). Within its range a line goes
+    through #14 ("%s-Good!") and `0x54d88`, else through `0x54db0`: the slot's flag at
+    the panel's `+0x600`, by which `0x2dc28` draws it in colour 23 (blue) or 3 (red).
+    Slot 0 is red always: "establish level", or the countdown (#0).
+  - The first frame also writes #10, #11 and #12 ("Targets:", mph, feet) to the notepad
+    (`0x698b0`, object `[0x19e018]`), once: it has the airspeed and the altitude, not the
+    heading, and stays until something else is written there. As it is written before a
+    second pick, the game's note is wrong when the first airspeed was under 100;
+    `fu_flight` waits for the final one.
+  - Its end (6, `0x60180`) sets the score to 100, whatever it took, and shows #15.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
 - After an abort the lesson starts over at its first step ("Between two tries", below).

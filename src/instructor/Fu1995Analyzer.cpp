@@ -102,6 +102,7 @@ void Fu1995Analyzer::reset(const LessonSetup &setup) {
   ctx_.lesson = setup_.lesson;
   ctx_.highestGround = int(std::floor(setup_.highestGround));
   ctx_.altitude = setup_.script->minAltitude;
+  ctx_.altimeterOffset = raw(setup_.altimeterOffset);
   ctx_.demo = demo;
   st_ = {};
   st_.random = setup_.seed;
@@ -128,6 +129,7 @@ void Fu1995Analyzer::updateHints() {
   auto &hints = progress_.hints;
   hints.clear();
   progress_.guidance.reset();
+  progress_.targets.reset();
   progress_.worstError = 0;
   const int step = st_.step;
   if (progress_.status != Status::Running || step < 0 ||
@@ -140,14 +142,24 @@ void Fu1995Analyzer::updateHints() {
     if (std::abs(error) > 3)
       hints.push_back({error > 0 ? over : under, float(std::abs(error))});
   };
-  if (type == 5) { // the level game: its targets, within its own ranges
-    if (std::abs(st_.slots[3]) > 10)
-      hint(st_.slots[3], "turn right", "turn left");
-    if (std::abs(st_.slots[4]) > 19)
-      hint(st_.slots[4], "slow down", "speed up");
-    if (std::abs(st_.slots[2]) > 99)
-      hint(st_.slots[2], "go lower", "go higher");
-  } else {
+  // The level game. A speed under 100 is picked again the next frame.
+  if (type == 5 && st_.gameSpeed >= 100) {
+    LevelGameTargets t;
+    t.airspeed = st_.gameSpeed;
+    t.altitude = st_.gameAltitude;
+    t.turnRight = st_.slots[3];
+    t.tooFast = st_.slots[4];
+    t.tooHigh = st_.slots[2];
+    t.headingHeld = std::abs(t.turnRight) < checks::kGameHeadingRange;
+    t.airspeedHeld = std::abs(t.tooFast) < checks::kGameSpeedRange;
+    t.altitudeHeld = std::abs(t.tooHigh) < checks::kGameAltitudeRange;
+    if (t.headingHeld && t.airspeedHeld && t.altitudeHeld)
+      t.secondsLeft = (checks::kGameCount - (st_.now - st_.started)) >> 16;
+    progress_.targets = t;
+    if (!t.headingHeld) hint(t.turnRight, "turn right", "turn left");
+    if (!t.airspeedHeld) hint(t.tooFast, "slow down", "speed up");
+    if (!t.altitudeHeld) hint(t.tooHigh, "go lower", "go higher");
+  } else if (type != 5) {
     // As the game turns its arrow: the panel's errors as they are, doubled
     // by the level test or not (0x2DBF0). The level game shows none (0x553C4).
     progress_.guidance = {st_.slots[2], st_.slots[1], st_.slots[3]};
@@ -212,6 +224,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
   if (progress_.status != Status::Running) return;
   progress_.hints.clear();
   progress_.guidance.reset();
+  progress_.targets.reset();
   progress_.worstError = 0;
 
   // The manager's frame: the clock and what the lesson reads of the flight

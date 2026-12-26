@@ -280,6 +280,9 @@ ImVec4 lineColor(FlightLesson::Line::Kind kind) {
 }
 
 constexpr ImVec4 kHintColor{1.f, 0.75f, 0.3f, 1.f};
+// The level game's, as the game colours them: held or not.
+constexpr ImVec4 kHeldColor{0.5f, 0.7f, 1.f, 1.f};
+constexpr ImVec4 kMissedColor{1.f, 0.4f, 0.35f, 1.f};
 constexpr float kLessonWidth = 340.f;
 constexpr ImVec4 kDemoColor{0.55f, 0.8f, 1.f, 1.f};
 // An error this large fills a hint's bar (the checks cap most at 45).
@@ -429,9 +432,20 @@ void FlightPanel::lesson(Flight &f) {
                        p.maneuver < 0 ? "not begun yet" : nullptr);
     for (const std::string &s : l.panel())
       ImGui::TextColored(kHintColor, "%s", s.c_str());
+    const auto corrections = l.corrections();
+    if (!corrections.empty()) {
+      std::string note;
+      for (const std::string &s : l.targets())
+        note += (note.empty() ? "" : " ") + s;
+      ImGui::TextUnformatted(note.c_str());
+      for (const auto &c : corrections)
+        ImGui::TextColored(c.held ? kHeldColor : kMissedColor, "%s",
+                           c.text.c_str());
+    }
     // Always as many lines, so the window doesn't jump.
     constexpr size_t kHints = 3;
-    for (size_t i = 0; i < kHints && !l.demonstrating(); ++i) {
+    for (size_t i = 0; i < kHints && corrections.empty() && !l.demonstrating();
+         ++i) {
       if (i < p.hints.size()) {
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram,
                               ImVec4(0.65f, 0.4f, 0.1f, 1.f));
@@ -524,10 +538,64 @@ void FlightPanel::lessonCaption(const Flight &f) {
     return;
   }
   if (!l.following()) return;
+  if (l.follower().progress().targets) {
+    levelGame(f); // says what to do
+    return;
+  }
   if (const std::string task = l.task(); !task.empty())
     text(task, ImVec4(1.f, 1.f, 1.f, 1.f));
   const auto &hints = l.follower().progress().hints;
   if (!hints.empty()) text(hints.front().text, kHintColor);
+}
+
+// The level game's targets, over the picture's upper part: on the left what to
+// correct, on the right the game's notepad. The game has them at the picture's
+// left and beside it; here the windows are there, so both are nearer the
+// middle.
+void FlightPanel::levelGame(const Flight &f) {
+  const FlightLesson &l = f.lesson;
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const float px = ImGui::GetFontSize() * 1.5f, pad = px * 0.5f,
+              line = px * 1.25f;
+  const float middle = ImGui::GetIO().DisplaySize.x * 0.5f, top = 12.f;
+
+  std::vector<FlightLesson::Correction> lines = l.corrections();
+  // The phase, or the countdown: the game has that red either way.
+  lines.insert(lines.begin(), {l.phase(), false});
+  const auto width = [&](const std::string &s) {
+    return font->CalcTextSizeA(px, FLT_MAX, 0.f, s.c_str()).x;
+  };
+  // Wide enough for most, so that it doesn't jump with every number.
+  float wide = px * 13;
+  for (const auto &c : lines) wide = std::max(wide, width(c.text));
+  // Between the windows where they open.
+  const float right = middle + px * 7;
+  ImVec2 at(right - wide - 2 * pad, top);
+  draw->AddRectFilled(at, ImVec2(right, top + 2 * pad + line * lines.size()),
+                      IM_COL32(0, 0, 0, 130), 4.f);
+  at = ImVec2(at.x + pad, at.y + pad);
+  for (const auto &c : lines) {
+    draw->AddText(
+        font, px, at,
+        ImGui::ColorConvertFloat4ToU32(c.held ? kHeldColor : kMissedColor),
+        c.text.c_str());
+    at.y += line;
+  }
+
+  const std::vector<std::string> note = l.targets();
+  float noteWide = 0;
+  for (const std::string &s : note) noteWide = std::max(noteWide, width(s));
+  const ImVec2 from(right + pad, top),
+      to(from.x + noteWide + 2 * pad, top + 2 * pad + line * note.size());
+  draw->AddRectFilled(from, to, IM_COL32(255, 247, 150, 255), 3.f);
+  at = ImVec2(from.x + pad, from.y + pad);
+  for (const std::string &s : note) {
+    draw->AddLine(ImVec2(from.x, at.y + px * 1.1f),
+                  ImVec2(to.x, at.y + px * 1.1f), IM_COL32(150, 170, 210, 255));
+    draw->AddText(font, px, at, IM_COL32(40, 40, 40, 255), s.c_str());
+    at.y += line;
+  }
 }
 
 // Where the game has them (0x2D550): the push at the top, the pull below, the

@@ -399,6 +399,11 @@ void flyLevelAt(const CheckContext &c, CheckState &st, int mph,
 // altitude, and goes on once all three are held for 9 s: within 10 degrees,
 // 19 mph and 99 ft.
 void levelGame(const CheckContext &c, CheckState &st, const Sample &s);
+// A target is held closer than this: degrees, mph, feet; and the 16.16 seconds
+// it counts down from.
+inline constexpr int kGameHeadingRange = 11, kGameSpeedRange = 20,
+                     kGameAltitudeRange = 100;
+inline constexpr int32_t kGameCount = 0xA0000;
 // Type 6 (0x60180): its end, shown for 5 s; the score is always 100.
 void levelGameOver(CheckState &st);
 // Type 51 (0x54300): "Under construction!", for good.

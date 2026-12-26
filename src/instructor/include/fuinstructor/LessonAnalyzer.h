@@ -70,6 +70,9 @@ struct LessonSetup {
   // Metres: the area's highest ground, which the lesson's climb is measured
   // from (Scenery::highestGround).
   float highestGround = 0;
+  // Feet the altimeter shows less than the height over z = 0
+  // (fuview::Altimeter): the level game's altitude is one to read off it.
+  float altimeterOffset = 0;
   // The lesson's demonstration, for analyzers that compare the student's
   // flight with it. May be null.
   std::shared_ptr<const fuview::Recording> demo;
@@ -139,6 +142,20 @@ struct LessonGuidance {
   int noseRight = 0;   // the nose too far to the airplane's right
 };
 
+// The level game (lesson 2): what to fly, and how far off it the airplane is.
+struct LevelGameTargets {
+  int airspeed = 0; // mph
+  int altitude = 0; // feet, as the altimeter shows it
+  // Off by, and whether that is near enough. The heading has no number of
+  // its own in the game, only how far to turn.
+  int turnRight = 0; // degrees still to turn; < 0 to the left
+  int tooFast = 0;   // mph
+  int tooHigh = 0;   // feet
+  bool headingHeld = false, airspeedHeld = false, altitudeHeld = false;
+  // With all three held, the seconds left to hold them, as the game counts.
+  std::optional<int> secondsLeft;
+};
+
 // Where the flight is in the lesson.
 struct LessonProgress {
   enum class Status {
@@ -160,6 +177,8 @@ struct LessonProgress {
   std::vector<LessonHint> hints;
   // The same as an attitude; none if the step isn't judged by one.
   std::optional<LessonGuidance> guidance;
+  // Only while the level game is on.
+  std::optional<LevelGameTargets> targets;
   // The largest error in the panel's slots, whatever its unit (degrees, mostly):
   // the game's trail is green up to 8 (fuview/FuFlightTrail.h).
   int worstError = 0;
