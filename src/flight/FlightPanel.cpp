@@ -157,6 +157,8 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   ImGui_ImplSDL2_NewFrame();
   ImGui::NewFrame();
 
+  // The windows keep their order meanwhile: none takes the focus when it is
+  // back (NoFocusOnAppearing).
   if (f.briefing) {
     briefing(f);
     ImGui::Render();
@@ -204,7 +206,8 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
     if (ImGui::Begin("fu_flight  (F1 hides this)", nullptr,
-                     ImGuiWindowFlags_AlwaysAutoResize)) {
+                     ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoFocusOnAppearing)) {
       flight(f);
       physics(f);
       camera(f);
@@ -314,8 +317,18 @@ bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
     }
     return true;
   case SDL_MOUSEBUTTONDOWN:
-    if (e.button.button == SDL_BUTTON_LEFT && !ImGui::GetIO().WantCaptureMouse)
+    if (e.button.button != SDL_BUTTON_LEFT || ImGui::GetIO().WantCaptureMouse)
+      return true;
+    if (onFlySign(float(e.button.x), float(e.button.y))) {
+      lessonError_.clear();
+      try {
+        f.flyFromBriefing();
+      } catch (const std::exception &ex) {
+        lessonError_ = ex.what();
+      }
+    } else {
       f.briefing->next();
+    }
     return true;
   case SDL_MOUSEMOTION:
   case SDL_MOUSEWHEEL:
@@ -323,6 +336,12 @@ bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
   default:
     return false;
   }
+}
+
+bool FlightPanel::onFlySign(float x, float y) const {
+  return briefingAt_.w > 0 && briefingAt_.h > 0 &&
+         FlySign{}.contains((x - briefingAt_.x) / briefingAt_.w,
+                            (y - briefingAt_.y) / briefingAt_.h);
 }
 
 // The whiteboard over the whole window, as large as fits above a row of
@@ -356,6 +375,16 @@ void FlightPanel::briefing(Flight &f) {
   if (briefingTexture_)
     draw->AddImage(reinterpret_cast<ImTextureID>(briefingTexture_), at,
                    {at.x + size.x, at.y + size.y});
+  briefingAt_ = {at.x, at.y, size.x, size.y};
+  // The FLY sign lights up under the pointer.
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  if (!ImGui::GetIO().WantCaptureMouse && onFlySign(mouse.x, mouse.y)) {
+    constexpr FlySign kSign;
+    draw->AddRect({at.x + kSign.left * size.x, at.y + kSign.top * size.y},
+                  {at.x + kSign.right * size.x, at.y + kSign.bottom * size.y},
+                  IM_COL32(255, 220, 90, 255), 0, 0, 2.f);
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  }
 
   // The buttons, in the middle below it.
   ImGui::SetNextWindowPos(ImVec2(display.x / 2, display.y), ImGuiCond_Always,
@@ -439,7 +468,8 @@ void FlightPanel::lesson(Flight &f) {
       ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowBgAlpha(0.7f);
   if (!ImGui::Begin("Lesson  (F2 hides this)", nullptr,
-                    ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGuiWindowFlags_AlwaysAutoResize |
+                        ImGuiWindowFlags_NoFocusOnAppearing)) {
     ImGui::End();
     return;
   }

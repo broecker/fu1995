@@ -12,6 +12,16 @@
 
 namespace fuview {
 
+// Where the FLY sign is on a board, as parts of its width and height (measured
+// on lesson 1's, to a pixel or two; its place in the game's data isn't known).
+struct FlySign {
+  float left = 343 / 640.f, top = 433 / 480.f;
+  float right = 402 / 640.f, bottom = 457 / 480.f;
+  bool contains(float x, float y) const {
+    return x >= left && x < right && y >= top && y < bottom;
+  }
+};
+
 class BriefingLibrary {
 public:
   static constexpr const char *kFile = "GRSCHOOL.RES";

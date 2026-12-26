@@ -187,9 +187,11 @@ std::shared_ptr<const Recording> placeholderDemo(bool loop) {
 }
 
 // The placeholder lessons' whiteboard, plainly not the game's: an empty board
-// on which the path is drawn in eight steps, a loop or a level line.
+// on which the path is drawn in eight steps, a loop or a level line, and the
+// FLY sign where the game has it.
 Movie placeholderBriefing(bool loop) {
-  constexpr int kWidth = 320, kHeight = 240, kSteps = 8, kFrame = 12;
+  constexpr int kWidth = 320, kHeight = 240, kSteps = 8, kFrame = 12,
+                kEdge = 210;      // the board's lower one
   constexpr float kPace = 1.714f; // seconds a step, as the game's
   constexpr uint8_t kWood = 0, kBoard = 1, kPen = 2, kGround = 3;
   Movie m;
@@ -207,9 +209,21 @@ Movie placeholderBriefing(bool loop) {
       for (int dx = -size; dx <= size; ++dx)
         img.pixels[size_t(int(y) + dy) * kWidth + int(x) + dx] = color;
   };
-  for (int y = kFrame; y < kHeight - kFrame; ++y)
+  for (int y = kFrame; y < kEdge; ++y)
     for (int x = kFrame; x < kWidth - kFrame; ++x)
-      img.pixels[size_t(y) * kWidth + x] = y == 205 ? kGround : kBoard;
+      img.pixels[size_t(y) * kWidth + x] = y == 200 ? kGround : kBoard;
+  constexpr FlySign kSign;
+  constexpr int kLeft = int(kSign.left * kWidth + 0.5f),
+                kTop = int(kSign.top * kHeight + 0.5f);
+  for (int y = kTop; y < int(kSign.bottom * kHeight); ++y)
+    for (int x = kLeft; x < int(kSign.right * kWidth); ++x)
+      img.pixels[size_t(y) * kWidth + x] = kBoard;
+  constexpr const char *kFly[] = {"### #   # #", "#   #   # #", "##  #    # ",
+                                  "#   #    # ", "#   ###  # "};
+  for (int y = 0; y < 5; ++y)
+    for (int x = 0; x < 11; ++x)
+      if (kFly[y][x] == '#')
+        img.pixels[size_t(kTop + 3 + y) * kWidth + kLeft + 9 + x] = kPen;
   m.frames.push_back({0, img});
   constexpr int kDots = 60; // a step
   for (int step = 0; step < kSteps; ++step) {

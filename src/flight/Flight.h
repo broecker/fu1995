@@ -147,6 +147,9 @@ struct Flight {
   // The selected lesson's whiteboard, while it is read: a stage of its own,
   // before the lesson starts. The flight stands still behind it.
   std::optional<BriefingPlayer> briefing;
+  // Its FLY sign: into the lesson, or, if it was only looked up again while
+  // that lesson is flown, back to flying it. Throws as startLesson().
+  void flyFromBriefing();
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
   // The game's notepads, by aircraft; empty without its data.
@@ -270,6 +273,7 @@ private:
   fuengine::EngineRegistry replays_; // the demo's recording as an engine
   double demoEnd_ = 0;               // the recording's last time
   bool threaded_ = false;
+  bool briefingStarts_ = false; // `briefing` is on the way into a lesson
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;

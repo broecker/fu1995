@@ -294,9 +294,11 @@ danger, but never says it.
 The first time you start a lesson its whiteboard comes first, as in the game: a stage of its
 own over the whole window, with the flight stopped behind it. The sketches and the text come
 at the game's pace and stay; Space, the right arrow or a click brings the next at once (and
-the second board, where there is one), the left arrow goes back. T or Enter starts the
-lesson, Esc goes back to the flight. "whiteboard" shows it again, and "whiteboard first" (or
-`--no-briefing`) turns it off. `--headless` never shows it.
+the second board, where there is one), the left arrow goes back. T, Enter or a click on the
+board's FLY sign starts the lesson (if you only looked the board up again while flying that
+lesson, the sign takes you back to it), Esc goes back to the flight. "whiteboard" shows it
+again, and "whiteboard first" (or `--no-briefing`) turns it off. `--headless` never shows
+it.
 
 After the whiteboard the instructor flies the lesson, the first time, as in the game: the
 lesson's recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with

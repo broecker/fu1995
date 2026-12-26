@@ -45,7 +45,7 @@ public:
   void startDemo(Flight &f);    // the same for the instructor's demo of it
   void showBriefing(Flight &f); // and for its whiteboard
   // The keys and clicks while the whiteboard shows: the next step, a step
-  // back, into the lesson, back to the flight. True if the event was for it.
+  // back, into the lesson (also its FLY sign), back to the flight. True if the event was for it.
   bool briefingEvent(Flight &f, const SDL_Event &e);
 
   bool visible = true;
@@ -55,6 +55,7 @@ public:
 
 private:
   void briefing(Flight &f);
+  bool onFlySign(float x, float y) const; // of the whiteboard, in the window
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
   void levelGame(const Flight &f);
@@ -75,6 +76,7 @@ private:
   // The whiteboard's step in the texture, remade for each one shown.
   SDL_Texture *briefingTexture_ = nullptr;
   int briefingDrawn_ = -1; // the step in it
+  SDL_FRect briefingAt_{}; // where it is in the window
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

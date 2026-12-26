@@ -1255,7 +1255,8 @@ as PNGs.
 The whiteboard isn't a resource of its own: each movie's first frame is the whole
 picture (the wooden wall, the board with the lesson's title and introduction, the FBO
 and FLY signs), and every further frame draws one step on top: a sketch of the
-airplane at that point of the maneuver and its numbered text. The English movies have
+airplane at that point of the maneuver and its numbered text. The FLY sign is at
+x 343–402, y 434–456 (FBO: x 238–297), measured on lesson 1's board. The English movies have
 1 to 12 frames (234 in all), 1.714 s apart (the header's frame rate, `0x14`, is
 0.583/s); the French and German ones mostly have a single frame with the whole
 translated board (48 and 47 frames).

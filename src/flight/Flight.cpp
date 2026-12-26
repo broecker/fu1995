@@ -466,6 +466,7 @@ void Flight::startLesson() {
     }
     try {
       showBriefing();
+      briefingStarts_ = true;
       return;
     } catch (const std::exception &e) {
       std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
@@ -479,7 +480,17 @@ void Flight::startLesson() {
 
 void Flight::showBriefing() {
   briefing = lesson.briefing();
+  briefingStarts_ = false;
   physics->hold();
+}
+
+void Flight::flyFromBriefing() {
+  const bool flying =
+      lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
+  if (flying && !briefingStarts_)
+    briefing.reset();
+  else
+    startLesson();
 }
 
 void Flight::startTry(bool hush) {
