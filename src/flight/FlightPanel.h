@@ -4,7 +4,8 @@
 // camera, performance and the graphics settings. F1 hides it; a crash or a
 // pause is announced over the picture either way. A second window (F2) has the
 // lesson: which one, who judges it, and what they say while it is flown. A
-// third (F3) has the game's view of the path flown.
+// third (F3) has the game's view of the path flown. A lesson's whiteboard takes
+// the whole window while it is read.
 
 #include <array>
 #include <cstddef>
@@ -41,7 +42,11 @@ public:
 
   // Starts the selected lesson; says so in the Lesson window if it can't.
   void startLesson(Flight &f);
-  void startDemo(Flight &f); // the same for the instructor's demo of it
+  void startDemo(Flight &f);    // the same for the instructor's demo of it
+  void showBriefing(Flight &f); // and for its whiteboard
+  // The keys and clicks while the whiteboard shows: the next step, a step
+  // back, into the lesson, back to the flight. True if the event was for it.
+  bool briefingEvent(Flight &f, const SDL_Event &e);
 
   bool visible = true;
   bool lessonVisible = true;  // the Lesson window
@@ -49,6 +54,7 @@ public:
   bool notepadVisible = true; // the instructor's words in writing
 
 private:
+  void briefing(Flight &f);
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
   void levelGame(const Flight &f);
@@ -66,6 +72,9 @@ private:
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;
   std::array<SDL_Texture *, kAircraftCount> notepadTextures_{}; // likewise
+  // The whiteboard's step in the texture, remade for each one shown.
+  SDL_Texture *briefingTexture_ = nullptr;
+  int briefingDrawn_ = -1; // the step in it
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

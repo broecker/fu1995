@@ -44,7 +44,8 @@ struct FlightArgs {
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
-  bool demo = true; // the lesson starts with the instructor's demo
+  bool demo = true;     // the lesson starts with the instructor's demo
+  bool briefing = true; // and before that with its whiteboard
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.
@@ -76,6 +77,8 @@ public:
   // or is paused, advances it by seconds * timeScale. Returns the engine
   // steps taken here (0 on a thread).
   int update(const fuengine::Controls &controls, double seconds);
+  // Nothing is flown until the next update(), on a thread either.
+  void hold();
   fuengine::AircraftState state() const;
   fuengine::EngineInfo engine() const;
   // Simulation::takeSteps(): every step flown since the last call.
@@ -141,6 +144,9 @@ struct Flight {
 
   // The lesson, if one is flown.
   FlightLesson lesson;
+  // The selected lesson's whiteboard, while it is read: a stage of its own,
+  // before the lesson starts. The flight stands still behind it.
+  std::optional<BriefingPlayer> briefing;
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
   // The game's notepads, by aircraft; empty without its data.
@@ -185,10 +191,14 @@ struct Flight {
   // Back to the start, with the engine flying now; a lesson in progress
   // starts over.
   void restart();
-  // Starts the selected lesson (again): with the instructor's demo if one is
-  // due (FlightLesson::demoDue()), else with the student's try, which also
+  // Starts the selected lesson (again): with its whiteboard if that is due
+  // (FlightLesson::briefingDue()); called again from there it goes on, with
+  // the instructor's demo if one is due (demoDue()), else with the student's try, which also
   // cuts a demo of it short. Throws.
   void startLesson();
+  // The selected lesson's whiteboard over the flight, which goes on as it was
+  // once `briefing` is reset, or into the lesson with startLesson(). Throws.
+  void showBriefing();
   // The instructor flies the selected lesson: its recording is replayed, with
   // the instructor's airplane, and the student's flight waits. The student's
   // try follows by itself. Throws.

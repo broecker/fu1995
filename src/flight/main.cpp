@@ -3,7 +3,7 @@
 //
 //   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
 //             [--height M] [--speed M/S] [--view VIEW]
-//             [--lesson N [--analyzer ID] [--no-demo]]
+//             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--headless [--seconds S] [--out FILE]]
 //
 // The aircraft starts well above the terrain (over the area's highest
@@ -41,7 +41,7 @@ void usage() {
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--speed M/S] [--view V] [--lesson N [--analyzer "
       "ID]\n"
-      "                 [--no-demo]]\n"
+      "                 [--no-briefing] [--no-demo]]\n"
       "                 [--headless [--seconds S] [--out FILE]]\n"
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
@@ -68,6 +68,7 @@ void usage() {
       "loop),\n"
       "                 placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
+      "  --no-briefing  without the lesson's whiteboard first\n"
       "  --no-demo      without the instructor's demonstration first\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
@@ -129,6 +130,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.lesson = static_cast<int>(n);
     } else if (s == "--analyzer")
       a.analyzer = next();
+    else if (s == "--no-briefing")
+      a.briefing = false;
     else if (s == "--no-demo")
       a.demo = false;
     else if (s == "--headless")
@@ -298,6 +301,7 @@ int runWindow(Flight &f) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       panel.processEvent(e);
+      if (panel.briefingEvent(f, e)) continue;
       switch (e.type) {
       case SDL_QUIT:
         running = false;
@@ -396,7 +400,7 @@ int runWindow(Flight &f) {
     f.update(
         std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count()));
     lastUpdate = t0;
-    f.draw();
+    if (!f.briefing) f.draw(); // else it is all behind the whiteboard
     renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
                                           std::chrono::steady_clock::now() - t0)
                                           .count();
@@ -461,6 +465,10 @@ int main(int argc, char **argv) {
   Flight flight(args);
   // Other targets every time; without a window the same, to be repeatable.
   if (!args.headless) flight.lesson.seed = std::random_device{}();
+#ifndef FUVIEW_HAS_SDL
+  flight.args.briefing = false;
+#endif
+  if (args.headless) flight.args.briefing = false; // nobody reads it
   try {
     flight.load();
 #ifdef FUVIEW_HAS_SDL

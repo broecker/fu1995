@@ -33,4 +33,33 @@ private:
   ResFile res_;
 };
 
+// A briefing being shown: the steps come at the movie's own pace until the
+// board is full, and it stays until the reader goes on to the next one.
+class BriefingPlayer {
+public:
+  explicit BriefingPlayer(Movie movie, std::vector<int> pageStarts = {});
+
+  void update(float seconds); // since the last call
+  void next();                // the next step at once, or the next board
+  void back();                // a step back; it then waits for next()
+
+  int step() const { return step_; }
+  int steps() const { return static_cast<int>(movie_.frames.size()); }
+  bool atEnd() const { return step_ + 1 >= steps(); }
+  int board() const; // 0 for the first
+  int boards() const { return static_cast<int>(pageStarts_.size()) + 1; }
+  // Nothing more comes by itself, but there is another board.
+  bool waits() const { return !atEnd() && step_ == lastOfBoard(); }
+  const Movie &movie() const { return movie_; }
+
+private:
+  int lastOfBoard() const;
+
+  Movie movie_;
+  std::vector<int> pageStarts_; // without the first board's
+  int step_ = 0;
+  float time_ = 0; // in the movie
+  bool playing_ = true;
+};
+
 } // namespace fuview

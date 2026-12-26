@@ -216,6 +216,10 @@ int Physics::update(const fuengine::Controls &controls, double seconds) {
   return paused ? 0 : sim_.advance(controls, seconds * timeScale);
 }
 
+void Physics::hold() {
+  if (thread_) thread_->setPaused(true);
+}
+
 fuengine::AircraftState Physics::state() const {
   return thread_ ? thread_->state() : sim_.state();
 }
@@ -403,6 +407,7 @@ void Flight::load() {
     lesson.analyzers.create(args.analyzer); // throws, naming those there are
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
+  lesson.briefingFirst = args.briefing;
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -447,10 +452,34 @@ void Flight::startLesson() {
   const bool skip = demonstrating() && lesson.demonstrating() &&
                     &lesson.lesson() == &lesson.lessons[lesson.selected] &&
                     lesson.lesson().flyable;
+  if (briefing) {
+    briefing.reset(); // read
+  } else if (!skip && lesson.briefingDue()) {
+    // Say so now, not once it has been read.
+    if (lesson.lessons[lesson.selected].flyable) {
+      const Physics &students = demonstrating() ? *student_.physics : *physics;
+      const std::string problem = engineProblem(students.engine().id);
+      if (!problem.empty()) {
+        if (!demonstrating()) engineError = problem;
+        throw std::runtime_error(problem);
+      }
+    }
+    try {
+      showBriefing();
+      return;
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
+    }
+  }
   if (!skip && lesson.demoDue())
     startDemo();
   else
     startTry(true);
+}
+
+void Flight::showBriefing() {
+  briefing = lesson.briefing();
+  physics->hold();
 }
 
 void Flight::startTry(bool hush) {
@@ -538,6 +567,7 @@ void Flight::stopLesson() {
 void Flight::setThreaded(bool on) {
   threaded_ = on;
   if (!demonstrating()) physics->setThreaded(on);
+  if (briefing) physics->hold();
 }
 
 void Flight::startOver(float above, bool hush) {
@@ -567,6 +597,15 @@ void Flight::startOver(float above, bool hush) {
 }
 
 void Flight::update(float dt) {
+  if (briefing) {
+    briefing->update(dt);
+    physics->hold();
+    stopSound();
+    if (mixer && instructor)
+      instructorVoice.update(
+          *mixer, [this](uint16_t id) { return instructor->sound(id); }, true);
+    return;
+  }
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();
