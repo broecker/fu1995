@@ -130,6 +130,7 @@ void SceneRenderer::clear() {
       .clear(); // keyed by address: only valid for the current mesh's images
   terrain_.reset();
   tiles_.clear();
+  grids_.clear();
   inPlace_.clear();
   window_.clear();
   windowFills_ = 0;
@@ -143,13 +144,13 @@ RenderMemory SceneRenderer::memory() const {
   };
   RenderMemory out;
   out.terrain = bytes(tiles_) + bytes(inPlace_) + bytes(window_);
-  for (const TerrainTileBuffers &tile : tiles_) {
-    out.terrain += bytes(tile.levels);
-    for (const TileLevel &l : tile.levels) {
-      out.terrain += bytes(l.vertices) + bytes(l.triangles) + bytes(l.edges) +
-                     bytes(l.reversed);
-    }
+  for (const std::vector<TileLevel> &tile : tiles_) {
+    out.terrain += bytes(tile);
+    for (const TileLevel &l : tile) out.terrain += bytes(l.vertices);
   }
+  for (const auto &[key, g] : grids_)
+    out.terrain +=
+        bytes(g.uvs) + bytes(g.triangles) + bytes(g.edges) + bytes(g.reversed);
   for (const MeshBuffers *m :
        {&mesh_, &actor_, &props_, &smoke_, &marker_, &outside_}) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
@@ -172,54 +173,68 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
   clear();
   terrain_ = std::move(area);
   if (!terrain_) return;
-  for (const auto &tile : terrain_->tiles) {
-    TerrainTileBuffers buffers;
-    buffers.bounds = tile.bounds;
-    buffers.box.min = tile.bounds.min;
-    buffers.box.max = tile.bounds.max;
-    for (const Mesh &mesh : tile.lods) {
-      // Terrain uvs are per vertex, so the grid's vertices can be shared (a
-      // quarter of the vertices to transform compared with one copy per
-      // triangle corner).
-      TileLevel level;
-      const Material *material =
-          mesh.materials.empty() ? nullptr : &mesh.materials.front();
-      const Rgba c = material ? material->color : Rgba{};
-      level.vertices.reserve(mesh.positions.size());
-      // Normals over this level's own spacing, or the coarse levels would pick
-      // up bumps they don't have. A skirt has those of the edge it hangs from.
-      const float spacing = terrain_->sampleSpacing() *
-                            static_cast<float>(1 << (&mesh - tile.lods.data()));
-      for (const glm::vec3 &p : mesh.positions)
-        level.vertices.emplace_back(
-            glm::vec4(p, 1.f), terrain_->normalAt(p.x, p.z, spacing),
-            glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f),
-            glm::vec2(0.f));
-      std::set<std::pair<uint32_t, uint32_t>> seen;
-      for (const auto &t : mesh.triangles) {
-        for (int k = 0; k < 3; ++k) {
-          level.vertices[t.v[k]].texcoord = t.uv[k];
-          level.triangles.push_back(t.v[k]);
-          const uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
-          if (seen.insert({std::min(a, b), std::max(a, b)}).second) {
-            level.edges.push_back(a);
-            level.edges.push_back(b);
-          }
-        }
-      }
-      level.reversed = level.triangles;
-      for (size_t i = 0; i + 2 < level.reversed.size(); i += 3)
-        std::swap(level.reversed[i + 1], level.reversed[i + 2]);
-      if (material) level.image = material->texture;
-      buffers.levels.push_back(std::move(level));
-    }
+  tiles_.reserve(terrain_->tiles.size());
+  for (const TerrainTile &tile : terrain_->tiles) {
     TerrainInstance in;
     in.tile = static_cast<int>(tiles_.size());
-    in.bounds = buffers.bounds;
-    in.box = buffers.box;
+    in.bounds = tile.bounds;
+    in.box.min = tile.bounds.min;
+    in.box.max = tile.bounds.max;
     inPlace_.push_back(in);
-    tiles_.push_back(std::move(buffers));
+    tiles_.emplace_back(tile.levels.size());
   }
+}
+
+const SceneRenderer::LevelGrid &SceneRenderer::levelGrid(int lod, bool skirts) {
+  const auto [it, added] = grids_.try_emplace({lod, skirts});
+  LevelGrid &grid = it->second;
+  if (!added) return grid;
+  TileGrid tile = tileGrid(lod, skirts);
+  grid.uvs = std::move(tile.uvs);
+  grid.triangles.assign(tile.triangles.begin(), tile.triangles.end());
+  grid.reversed = grid.triangles;
+  for (size_t i = 0; i + 2 < grid.reversed.size(); i += 3)
+    std::swap(grid.reversed[i + 1], grid.reversed[i + 2]);
+  std::set<std::pair<uint32_t, uint32_t>> seen;
+  for (size_t i = 0; i < grid.triangles.size(); ++i) {
+    const uint32_t a = grid.triangles[i],
+                   b = grid.triangles[i % 3 == 2 ? i - 2 : i + 1];
+    if (seen.insert({std::min(a, b), std::max(a, b)}).second) {
+      grid.edges.push_back(a);
+      grid.edges.push_back(b);
+    }
+  }
+  return grid;
+}
+
+// Terrain uvs are per vertex, so the grid's vertices can be shared (a quarter
+// of the vertices to transform compared with one copy per triangle corner).
+void SceneRenderer::makeVertices(const TerrainTile &tile, int lod,
+                                 const LevelGrid &grid,
+                                 gfx1993::VertexList &out) const {
+  const Rgba c = tile.levels[lod].color;
+  const glm::vec4 color(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f);
+  // Normals over this level's own spacing, or the coarse levels would pick up
+  // bumps they don't have. A skirt has those of the edge it hangs from.
+  const float spacing =
+      terrain_->sampleSpacing() * static_cast<float>(1 << lod);
+  const std::vector<glm::vec3> positions = tilePositions(
+      tile.heights, lod, terrain_->tileSize,
+      terrain_->cellCenter(tile.column, tile.row), tile.skirtDepth);
+  out.reserve(positions.size());
+  for (size_t i = 0; i < positions.size(); ++i) {
+    const glm::vec3 &p = positions[i];
+    out.emplace_back(glm::vec4(p, 1.f), terrain_->normalAt(p.x, p.z, spacing),
+                     color, grid.uvs[i]);
+  }
+}
+
+void SceneRenderer::dropUnusedVertices() {
+  for (std::vector<TileLevel> &tile : tiles_)
+    for (TileLevel &level : tile)
+      if (!level.vertices.empty() &&
+          terrainFrame_ - level.lastDrawn > kKeptFrames)
+        gfx1993::VertexList().swap(level.vertices); // gives the memory back
 }
 
 // Every cell within `radius` of (column, row): which tile, where, and
@@ -253,7 +268,7 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
           glm::translate(glm::mat4(1.f), glm::vec3(-from.x, 0.f, -from.z));
       // The box is symmetric about the tile's centre, so it just moves.
       const glm::vec3 shift{to.x - from.x, 0.f, to.z - from.z};
-      const Bounds &b = tiles_[cell.tile].bounds;
+      const Bounds &b = tile.bounds;
       in.bounds.extend(b.min + shift);
       in.bounds.extend(b.max + shift);
       in.box.min = in.bounds.min;
@@ -567,6 +582,9 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
     stats_.windowRow = row;
     stats_.windowFills = windowFills_;
   }
+  // Before any is drawn: the rasterizer reads them until its flush().
+  ++terrainFrame_;
+  dropUnusedVertices();
   config_.cullBackFaces = options.backfaceCulling;
   surface_->smooth = options.smoothTerrain;
   for (const TerrainInstance &in : *instances) {
@@ -579,18 +597,22 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       continue;
     }
     const int lod = selectLod(in.bounds, eye, distance, lodCount);
-    TileLevel &level = tiles_[in.tile].levels[lod];
+    const TerrainTile &tile = terrain_->tiles[in.tile];
+    TileLevel &level = tiles_[in.tile][lod];
+    const LevelGrid &grid = levelGrid(lod, tile.skirtDepth > 0);
+    if (level.vertices.empty()) makeVertices(tile, lod, grid, level.vertices);
+    level.lastDrawn = terrainFrame_;
     transform_->modelMatrix = scene_ * in.model;
     ++stats_.tilesDrawn;
     ++stats_.tilesPerLod[lod];
-    stats_.triangles += level.triangles.size() / 3;
+    stats_.triangles += grid.triangles.size() / 3;
 
     if (!options.wireframe || options.lighting) {
       static const glm::vec3 kLodTints[Scenery::kMaxAreaLods] = {
           {1.f, 1.f, 1.f},    {0.55f, 0.7f, 1.3f}, {1.35f, 0.6f, 0.55f},
           {0.6f, 0.9f, 1.2f}, {1.3f, 1.2f, 0.45f}, {0.2f, 1.0f, 1.5f}};
       if (options.textures && !level.texture)
-        level.texture = toTexture(level.image);
+        level.texture = toTexture(tile.levels[lod].texture);
       surface_->texture = options.textures ? level.texture : nullptr;
       surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
       if (options.showMirrors && in.mirrored) surface_->tint *= 0.6f;
@@ -600,8 +622,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
               : nullptr;
       config_.fragmentShader = surface_;
       rasterizer_->drawTriangles(config_, level.vertices,
-                                 in.reversed ? level.reversed
-                                             : level.triangles);
+                                 in.reversed ? grid.reversed : grid.triangles);
       surface_->texture = nullptr;
       surface_->tint = glm::vec3(1.f);
     }
@@ -610,7 +631,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
           options.lighting
               ? std::static_pointer_cast<gfx1993::FragmentShader>(edgeColor_)
               : std::static_pointer_cast<gfx1993::FragmentShader>(unlit_);
-      rasterizer_->drawLines(config_, level.vertices, level.edges);
+      rasterizer_->drawLines(config_, level.vertices, grid.edges);
     }
   }
   config_.cullBackFaces = false;
