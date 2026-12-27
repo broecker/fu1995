@@ -44,7 +44,7 @@ namespace {
 
 void usage() {
   std::printf(
-      "usage: flight_unlimited [--data DATA] [--area AREA]\n"
+      "usage: flight_unlimited [--data DATA] [--area AREA] [--areas FOLDER]\n"
       "                 [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
@@ -60,7 +60,12 @@ void usage() {
       "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
       "                 skybryce, dinan, or 0..5; with the Windows 95 disc\n"
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
-      "                 california, or 6..10\n"
+      "                 california, or 6..10; or a custom area's name\n"
+#ifdef FUVIEW_HAS_AREAS
+      "  --areas FOLDER custom areas are here, not in\n"
+      "                 $XDG_DATA_HOME/fu1995/areas (~/.local/share if that\n"
+      "                 isn't set)\n"
+#endif
       "  --aircraft A   extra, decathlon, pitts, sukhoi, grob, or 0..4 "
       "(default:\n"
       "                 the lesson's, else extra)\n"
@@ -147,6 +152,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.data = next();
     else if (s == "--area")
       a.area = next();
+#ifdef FUVIEW_HAS_AREAS
+    else if (s == "--areas")
+      a.areas = next();
+#endif
     else if (s == "--aircraft")
       a.aircraft = next();
     else if (s == "--engine")

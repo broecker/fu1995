@@ -360,15 +360,22 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
             : 0.f;
     a.addTile(tileSource(t, a.heightStep), lods, skirt);
   }
-  if (const auto info = airfield()) {
-    // The ground under the first start position, as the game measures it.
-    const StartPosition &p = info->starts[0];
-    const float k = o.tileSize / TerrainOptions::kGameTileSize;
-    if (const auto h = a.heightAt(p.x * k - columns_ * o.tileSize * 0.5f,
-                                  -p.y * k - rows_ * o.tileSize * 0.5f))
-      a.altimeter = Altimeter{info->elevationFeet, *h * a.gameHeightScale()};
-  }
+  if (const auto info = airfield()) a.setAltimeter(*info);
   return a;
+}
+
+LoadedArea loadArea(const Scenery &scenery) {
+  return {std::make_shared<const TerrainArea>(scenery.area()),
+          scenery.airfield(), scenery.highestGround()};
+}
+
+void TerrainArea::setAltimeter(const AirfieldInfo &field) {
+  // The ground under the first start position, as the game measures it.
+  const StartPosition &p = field.starts[0];
+  const float k = tileSize / TerrainOptions::kGameTileSize;
+  if (const auto h = heightAt(p.x * k - columns * tileSize * 0.5f,
+                              -p.y * k - rows * tileSize * 0.5f))
+    altimeter = Altimeter{field.elevationFeet, *h * gameHeightScale()};
 }
 
 std::optional<AirfieldInfo> Scenery::airfield() const {
