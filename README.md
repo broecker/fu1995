@@ -285,7 +285,8 @@ start speed and `--view` the view (`cockpit`, the default, `chase` or `orbit`). 
 
 Without `--data` it looks for the game's CD image in its own folder (for the AppImage, the
 folder with the `.AppImage` file): any `*.iso` that holds Flight Unlimited, whatever its name,
-and the Windows 95 edition's before the DOS one's. Without one, or with `--data none`, a
+and the Windows 95 edition's before the DOS one's. The image may be a symbolic link, and a
+program started through one looks in the link's folder too. Without one, or with `--data none`, a
 placeholder flies over placeholder hills. `flight_unlimited --help` lists it all.
 
 It starts with the logo and the game's startup sound, for three seconds or until you press

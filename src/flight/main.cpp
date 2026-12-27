@@ -246,9 +246,7 @@ void findGame(FlightArgs &a) {
     if (a.data == "none") a.data.clear();
     return;
   }
-  const auto folder = programFolder();
-  if (!folder) return;
-  if (const auto image = findGameImage(*folder)) {
+  if (const auto image = findGameImage(programFolders())) {
     a.data = image->path;
     std::printf("the game: %s (the %s disc)\n", image->path.c_str(),
                 image->windows95 ? "Windows 95" : "DOS");

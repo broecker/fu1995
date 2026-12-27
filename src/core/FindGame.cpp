@@ -1,9 +1,12 @@
 #include "fu/FindGame.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <sstream>
+#include <system_error>
 #include <vector>
 
 #include "fu/GameData.h"
@@ -14,6 +17,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -46,44 +51,89 @@ std::optional<GameImage> gameImage(const fs::path &file) {
   return GameImage{path, isWindowsProgram(files.read(*exe))};
 }
 
+#ifndef _WIN32
+// Where the program was started: `name` as it was typed, with a folder or
+// found on the PATH. Nothing if that isn't `program` or a link to it.
+std::optional<fs::path> startedAs(const std::string &name,
+                                  const fs::path &program) {
+  if (name.empty()) return std::nullopt;
+  std::vector<fs::path> places;
+  if (name.find('/') != std::string::npos) {
+    places.push_back(name);
+  } else if (const char *path = std::getenv("PATH")) {
+    std::istringstream in(path);
+    for (std::string folder; std::getline(in, folder, ':');)
+      places.push_back(fs::path(folder) / name);
+  }
+  for (const fs::path &place : places) {
+    std::error_code ec;
+    if (fs::equivalent(place, program, ec)) {
+      fs::path file = fs::absolute(place, ec).lexically_normal();
+      if (!ec) return file;
+    }
+  }
+  return std::nullopt;
+}
+#endif
+
 } // namespace
 
-std::optional<fs::path> programFolder() {
+std::vector<fs::path> programFolders() {
 #ifdef _WIN32
   std::wstring path(32768, L'\0'); // the longest there is
   const DWORD length =
       GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-  if (length == 0 || length >= path.size()) return std::nullopt;
+  if (length == 0 || length >= path.size()) return {};
   path.resize(length);
-  return fs::path(path).parent_path();
+  return {fs::path(path).parent_path()};
 #else
   std::error_code ec;
-  const fs::path program = fs::read_symlink("/proc/self/exe", ec);
-  if (ec) return std::nullopt;
-  // The AppImage's own start sets both. A program started from some other
+  fs::path program = fs::read_symlink("/proc/self/exe", ec);
+  if (ec) return {};
+  std::string started;
+#ifdef __linux__
+  // What was executed, before any link was followed.
+  if (const auto name = getauxval(AT_EXECFN))
+    started = reinterpret_cast<const char *>(name);
+#endif
+  // The AppImage's own start sets these. A program started from some other
   // AppImage inherits them, but isn't inside that one.
   const char *image = std::getenv("APPIMAGE");
   const char *unpacked = std::getenv("APPDIR");
   if (image && image[0] == '/' && unpacked && unpacked[0] == '/') {
     const fs::path inside =
         program.lexically_relative(fs::weakly_canonical(unpacked, ec));
-    if (!ec && !inside.empty() && *inside.begin() != "..")
-      return fs::path(image).parent_path();
+    if (!ec && !inside.empty() && *inside.begin() != "..") {
+      program = image;
+      const char *typed = std::getenv("ARGV0");
+      started = typed ? typed : "";
+    }
   }
-  return program.parent_path();
+  std::vector<fs::path> folders;
+  if (const auto link = startedAs(started, program))
+    folders.push_back(link->parent_path());
+  if (folders.empty() || folders.front() != program.parent_path())
+    folders.push_back(program.parent_path());
+  return folders;
 #endif
 }
 
-std::optional<GameImage> findGameImage(const fs::path &folder) {
+std::optional<GameImage> findGameImage(const std::vector<fs::path> &folders) {
   std::vector<fs::path> candidates;
-  std::error_code ec;
-  for (fs::directory_iterator it(folder, ec), end; !ec && it != end;
-       it.increment(ec)) {
-    std::error_code unreadable;
-    if (namedIso(it->path()) && it->is_regular_file(unreadable))
-      candidates.push_back(it->path());
+  for (const fs::path &folder : folders) {
+    const auto before = static_cast<std::ptrdiff_t>(candidates.size());
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      std::error_code unreadable;
+      if (it->is_regular_file(unreadable) &&
+          (namedIso(it->path()) ||
+           (it->is_symlink(unreadable) &&
+            namedIso(fs::canonical(it->path(), unreadable)))))
+        candidates.push_back(it->path());
+    }
+    std::sort(candidates.begin() + before, candidates.end());
   }
-  std::sort(candidates.begin(), candidates.end());
 
   std::optional<GameImage> found;
   for (const fs::path &file : candidates) {
