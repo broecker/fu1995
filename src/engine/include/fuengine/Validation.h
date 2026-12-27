@@ -25,7 +25,7 @@
 //   (AircraftState.h).
 // It is a measure of how closely an engine follows the game, not a proof of
 // equality; the exact check for the decoded model is a step-by-step
-// comparison with the game's own code (docs/REVERSE_ENGINEERING.md).
+// comparison with the game's own code (docs/FLIGHT_MODEL.md).
 
 #include <memory>
 #include <string>

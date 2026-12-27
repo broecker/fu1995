@@ -707,8 +707,14 @@ fallen(scalarFromRaw<Fixed16>(0x9CCCC), scalar<Fixed16>(2.5)); // the game's bit
 fallen(scalarFromRaw<float>(0x9CCCC), 2.5f);                    // the same, smooth
 ```
 
-See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for what this buys and
-where it stops.
+The `Fixed16` build is the one checked against the game, to the bit. The float build has
+neither the 1/65536 grain nor the overflow at 32768, so it can only be checked to a
+tolerance, and in aerobatics it drifts from the fixed build within seconds.
+
+Plain operators are not enough where the game's code leans on the representation: shifts
+used as divisions, values that are meant to wrap, tables indexed by an angle's bits, and
+formats other than 16.16. Each of those needs a small named operation with a fixed and a
+float version.
 
 #### Adding an engine
 
@@ -829,7 +835,6 @@ tests        unit tests: container fixtures generated with Looking Glass's origi
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
 packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats;
-             REVERSE_ENGINEERING.md: the plan for decoding the flight model;
              FLIGHT_MODEL.md: what the game's flight model does, and the port;
              INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers;
              HUMAN_FACTORS.md: gray-out, black-out, glare and the lens flare
@@ -866,11 +871,10 @@ You need your own copy of Flight Unlimited; no game data is included.
 - The biggest (and least defined) task is to decompile and rebuild the initial
 physics engine. It is legendarily complex and all we have is the compiled code.
 Maybe we can use the existing tracks as verification for this game. The interface
-it will sit behind and the validation against the tracks are in `src/engine`; the
-plan is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md). The model in
-flight and its undercarriage are ported and checked to the bit
-([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)); the wind and thermals, the keyboard's filter and a portable
-parameter set-up remain.
+it will sit behind and the validation against the tracks are in `src/engine`. The model
+in flight and its undercarriage are ported and checked to the bit
+([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)); the wind and thermals, the keyboard's
+filter and the validation against the tracks remain.
 
 - The second biggest item is the virtual flight instructor that monitors how you
 fly and gives suggestions. No idea yet how to even approach this.
