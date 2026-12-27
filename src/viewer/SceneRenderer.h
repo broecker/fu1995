@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <BoundingVolumes.h>
@@ -129,7 +130,7 @@ struct FrameStats {
 // the TerrainArea and the meshes it was given are their owner's, and so are the
 // textures, which it reads in place.
 struct RenderMemory {
-  size_t terrain = 0; // the tiles' vertices and indices
+  size_t terrain = 0; // the vertices of the tiles in view, and the indices
   size_t models = 0;  // all other meshes
   size_t picture = 0; // the picture, its depth buffer and the shadow maps
 };
@@ -214,21 +215,23 @@ private:
     std::vector<uint32_t> source, lineSource;
   };
 
-  // One detail level of a terrain tile: shared vertices, built once.
-  struct TileLevel {
-    gfx1993::VertexList vertices;
+  // What all tiles share at one detail level.
+  struct LevelGrid {
+    std::vector<Uv> uvs; // of the vertices
     gfx1993::IndexList triangles, edges;
     // The same triangles in the opposite winding, for copies reflected along
     // one axis: the reflection turns them back to counter-clockwise.
     gfx1993::IndexList reversed;
-    std::shared_ptr<Image> image;
+  };
+  // One detail level of one tile. The vertices are made when it is drawn and
+  // dropped once it hasn't been for kKeptFrames.
+  struct TileLevel {
+    gfx1993::VertexList vertices;
+    int lastDrawn = 0;                         // the frame
     std::shared_ptr<gfx1993::Texture> texture; // made on first use
   };
-  struct TerrainTileBuffers {
-    Bounds bounds;
-    gfx1993::AABB box;
-    std::vector<TileLevel> levels;
-  };
+  // Long enough to look around without making them again.
+  static constexpr int kKeptFrames = 600;
 
   // A tile drawn somewhere: in place, or as a copy in a mirrored cell.
   struct TerrainInstance {
@@ -242,6 +245,10 @@ private:
 
   void clear();
   void fillWindow(int column, int row, int radius);
+  const LevelGrid &levelGrid(int lod, bool skirts);
+  void makeVertices(const TerrainTile &tile, int lod, const LevelGrid &grid,
+                    gfx1993::VertexList &out) const;
+  void dropUnusedVertices();
   // hazyGround: below the horizon stays the horizon's colour (endless,
   // hazed terrain) instead of darkening towards the ground.
   void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
@@ -304,7 +311,9 @@ private:
   std::shared_ptr<gfx1993::SingleColorShader> trackDone_s_, trackTodo_s_;
 
   std::shared_ptr<const TerrainArea> terrain_;
-  std::vector<TerrainTileBuffers> tiles_;
+  std::vector<std::vector<TileLevel>> tiles_; // the area's, level by level
+  std::map<std::pair<int, bool>, LevelGrid> grids_; // by level and skirts
+  int terrainFrame_ = 0;
   std::vector<TerrainInstance> inPlace_; // the area itself
   std::vector<TerrainInstance> window_;  // the mirrored window
   std::array<int, 3> windowKey_{};       // column, row, radius it was made for

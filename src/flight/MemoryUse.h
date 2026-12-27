@@ -26,7 +26,7 @@ ProcessMemory processMemory();
 enum class MemoryPart {
   TerrainHeights, // the area's heights, which its meshes are made from
   TerrainPhotos,  // its photos, 4 bytes a pixel, which are drawn as they are
-  DrawnTerrain,   // the renderer's meshes
+  DrawnTerrain,   // the renderer's meshes, of the tiles in view
   Airplane,       // models, cockpit and textures, the renderer's copy too
   Sound,          // the game's sound files and what was decoded of them
   Picture,        // the picture, its depth buffer, the shadow maps

@@ -1112,9 +1112,9 @@ namespace {
 // By MemoryPart, then what is left over.
 constexpr ImU32 kMemoryColors[kMemoryParts + 1] = {
     IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
-    IM_COL32(0x00, 0xa8, 0x88, 255),
-    IM_COL32(0xe2, 0x4d, 0x8b, 255), IM_COL32(0x0a, 0xac, 0x23, 255),
-    IM_COL32(0x98, 0x87, 0xef, 255), IM_COL32(0x80, 0x80, 0x80, 255)};
+    IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
+    IM_COL32(0x0a, 0xac, 0x23, 255), IM_COL32(0x98, 0x87, 0xef, 255),
+    IM_COL32(0x80, 0x80, 0x80, 255)};
 
 double megabytes(size_t bytes) { return static_cast<double>(bytes) / 1048576.; }
 
@@ -1214,8 +1214,9 @@ void FlightPanel::memory() {
   for (size_t i = kMemoryParts; i-- > 0;) {
     const MemoryPart p = static_cast<MemoryPart>(i);
     row(i, memoryPartName(p),
-        p == MemoryPart::DrawnTerrain ? "The renderer's own copy of the meshes."
-                                      : nullptr,
+        p == MemoryPart::DrawnTerrain
+            ? "The meshes of the tiles in view, or lately in view."
+            : nullptr,
         now.parts[i], memoryFirst_.parts[i]);
   }
   ImGui::EndTable();
