@@ -44,4 +44,8 @@ target_sources(fuview_core PRIVATE ${version_source})
 add_dependencies(fuview_core fuview_version)
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_core PUBLIC fuview_glm PRIVATE fuview_fixed)
+if(WIN32)
+    # The user's folders (ConfigFile.cpp).
+    target_link_libraries(fuview_core PRIVATE shell32 ole32 uuid)
+endif()
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)

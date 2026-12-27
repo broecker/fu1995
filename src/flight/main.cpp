@@ -64,8 +64,12 @@ void usage() {
       "                 california, or 6..10; or a custom area's name\n"
 #ifdef FUVIEW_HAS_AREAS
       "  --areas FOLDER custom areas are here, not in\n"
+#ifdef _WIN32
+      "                 %%LOCALAPPDATA%%\\fu1995\\areas\n"
+#else
       "                 $XDG_DATA_HOME/fu1995/areas (~/.local/share if that\n"
       "                 isn't set)\n"
+#endif
 #endif
       "  --aircraft A   extra, decathlon, pitts, sukhoi, grob, or 0..4 "
       "(default:\n"
@@ -113,7 +117,11 @@ void usage() {
       "(default\n"
       "                 1, more for a small picture: the menu needs 800x500)\n"
       "What you change in the options is kept for the next time, in\n"
+#ifdef _WIN32
+      "%%APPDATA%%\\fu1995\\settings.conf; "
+#else
       "$XDG_CONFIG_HOME/fu1995/settings.conf (~/.config if that isn't set); "
+#endif
       "the\n"
       "options above count for this run. --headless leaves it alone.\n"
       "\n"

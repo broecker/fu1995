@@ -6,6 +6,17 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// After windows.h, whose types they need.
+#include <knownfolders.h>
+#include <shlobj.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace fu {
@@ -35,7 +46,17 @@ std::vector<std::string> readLines(const fs::path &file) {
   return lines;
 }
 
-#ifndef _WIN32
+#ifdef _WIN32
+// This project's folder in one of the user's folders that Windows knows.
+std::optional<fs::path> knownFolder(const KNOWNFOLDERID &id) {
+  PWSTR path = nullptr;
+  std::optional<fs::path> out;
+  if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &path)))
+    out = fs::path(path) / "fu1995";
+  CoTaskMemFree(path); // also if it failed
+  return out;
+}
+#else
 // The XDG base directory specification: an absolute path, or it is ignored.
 std::optional<fs::path> xdgFolder(const char *variable, const char *inHome) {
   if (const char *xdg = std::getenv(variable); xdg && xdg[0] == '/')
@@ -50,10 +71,7 @@ std::optional<fs::path> xdgFolder(const char *variable, const char *inHome) {
 
 std::optional<fs::path> configFolder() {
 #ifdef _WIN32
-  // TODO(windows): the user's roaming application data, %APPDATA%\fu1995, by
-  // SHGetKnownFolderPath(FOLDERID_RoamingAppData). The rest of this file is
-  // standard C++. Until then nothing is stored there.
-  return std::nullopt;
+  return knownFolder(FOLDERID_RoamingAppData);
 #else
   return xdgFolder("XDG_CONFIG_HOME", ".config");
 #endif
@@ -61,7 +79,9 @@ std::optional<fs::path> configFolder() {
 
 std::optional<fs::path> dataFolder() {
 #ifdef _WIN32
-  return std::nullopt; // TODO(windows): as above
+  // Not the roaming one, which may be copied over the network at each login:
+  // an area takes many megabytes.
+  return knownFolder(FOLDERID_LocalAppData);
 #else
   return xdgFolder("XDG_DATA_HOME", ".local/share");
 #endif

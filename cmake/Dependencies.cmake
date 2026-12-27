@@ -8,7 +8,8 @@
 
 include(FetchContent)
 
-# SDL2 for the viewer window.
+# SDL2 for the viewer window. Not 2.30.0 on Windows: it doesn't compile with current
+# MinGW-w64 headers (XINPUT_CAPABILITIES_EX).
 if(FUVIEW_WITH_SDL)
     find_package(SDL2 CONFIG QUIET)
     if(NOT SDL2_FOUND)
@@ -17,7 +18,7 @@ if(FUVIEW_WITH_SDL)
         set(SDL_TEST OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(SDL2
             GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG        release-2.30.0
+            GIT_TAG        release-2.30.12
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(SDL2)
     endif()
