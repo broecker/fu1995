@@ -2021,7 +2021,7 @@ void testGameData() {
     }
     std::printf("  selection screens: %zu lessons\n", lessons.size());
     std::sort(lessons.begin(), lessons.end());
-    CHECK(!lessons.empty() && lessons.front() >= 0 && lessons.back() <= 34);
+    CHECK(lessons.size() == 35 && lessons.front() == 0 && lessons.back() == 34);
     CHECK(std::adjacent_find(lessons.begin(), lessons.end()) == lessons.end());
   }
 

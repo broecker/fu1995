@@ -61,7 +61,7 @@ Layout readLayout(const ResFile &file, uint16_t id);
 Layout aircraftLayout(const ResFile &file, Aircraft aircraft);
 
 // The whiteboards with the lessons: the game's groups (0x57753).
-inline constexpr int kLessonLayouts = 7;
+inline constexpr int kLessonLayouts = 8;
 constexpr uint16_t lessonLayoutId(int group) {
   return static_cast<uint16_t>(0x438 + 6 * group);
 }
