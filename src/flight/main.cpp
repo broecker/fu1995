@@ -103,7 +103,9 @@ void usage() {
       "\n"
       "  --silent       do not play sounds by default\n"
       "  --resolution   renders at the given resolution\n"
-      "  --scale        per pixel render to window scale\n"
+      "  --scale N      window pixels per rendered pixel at the start "
+      "(default\n"
+      "                 1, more for a small picture: the menu needs 800x500)\n"
       "What you change in the options is kept for the next time, in\n"
       "$XDG_CONFIG_HOME/fu1995/settings.conf (~/.config if that isn't set); "
       "the\n"
@@ -195,7 +197,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
     else if (s == "--resolution") {
       int width = 0, height = 0;
       const std::string res = next();
-      if (sscanf(res.c_str(), "%dx%d", &width, &height) != 2) {
+      if (sscanf(res.c_str(), "%dx%d", &width, &height) != 2 || width < 1 ||
+          height < 1) {
         throw std::runtime_error("Unable to parse --resolution " + res);
       }
       a.resolution_w = width;
@@ -255,6 +258,15 @@ int runHeadless(Flight &f) {
 }
 
 #ifdef FUVIEW_HAS_SDL
+// The window opens at the picture's size, unless the menu doesn't fit in that:
+// then at the first multiple of it that is large enough.
+int windowScale(int width, int height) {
+  constexpr int kLeastWidth = 800, kLeastHeight = 500;
+  int scale = 1;
+  while (width * scale < kLeastWidth || height * scale < kLeastHeight) ++scale;
+  return scale;
+}
+
 // The window, with the menu and one flight after the other.
 class Window {
 public:
@@ -607,10 +619,12 @@ int Window::run() {
     return 1;
   }
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
+  // The settings' size: the file's, unless the command line has another.
+  const int width = context_.settings.width, height = context_.settings.height;
+  const int scale = args_.scale > 0 ? args_.scale : windowScale(width, height);
   window_ = SDL_CreateWindow(
       "flight_unlimited", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-      args_.resolution_w * args_.scale, args_.resolution_h * args_.scale,
-      SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+      width * scale, height * scale, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
   sdl_ = window_ ? SDL_CreateRenderer(window_, -1,
                                       SDL_RENDERER_ACCELERATED |
                                           SDL_RENDERER_PRESENTVSYNC)

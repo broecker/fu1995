@@ -281,6 +281,11 @@ for one run, and deleting a line, or the file, brings the default back. `--headl
 reads nor writes it. Windows isn't done; there it belongs in `%APPDATA%\fu1995`, and
 `configFolder()` in `src/core/ConfigFile.cpp` is the one place that has to know.
 
+The window opens at the resolution set there (`picture_width`, `picture_height`) or with
+`--resolution`. One too small for the menu, under 800x500, is enlarged by a whole number:
+640x400, the default, opens at 1280x800. `--scale N` sets that number. Changing the
+resolution in the options leaves the open window as it is.
+
 Esc (or Start on the gamepad) stops the flight and shows the pause screen: resume, start
 over, the FBO sign, quit, the same settings and graphics, and the controls. Those are drawn from the
 bindings in use, and light up while you press them.
