@@ -22,6 +22,8 @@
 // (1.0 ... 2.0 per area). TerrainOptions can override both.
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -54,6 +56,29 @@ struct TerrainTile {
   Bounds bounds; // all levels, skirts included
   std::vector<Mesh> lods;
 };
+
+// A tile's heights are 65x65 samples, the edge rows shared with the
+// neighbours; its detail levels go down to 2x2.
+inline constexpr int kTileSamples = 65, kTileLods = 7;
+
+// What a tile's meshes are made from, whatever file it comes from.
+struct TileSource {
+  std::string areaName; // for the names of the meshes
+  int index = 0;
+  std::vector<float>
+      heights; // kTileSamples squared, in metres, north row first
+  // The photo for a detail level, 0 the finest; never null.
+  std::function<std::shared_ptr<Image>(int lod)> photo;
+};
+
+// One detail level of a tile centred on `offset`, draped with its photo.
+// `skirtDepth` > 0 hangs strips of that depth below its edges.
+Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
+                   glm::vec3 offset, float skirtDepth);
+// The largest gap between a tile's full-detail edge and the same edge at the
+// first `lodCount` levels, in the unit of the heights: the crack a neighbour
+// at another level could leave there.
+float tileEdgeGap(const std::vector<float> &heights, int lodCount);
 
 // Where an aircraft starts on the runway (scenery resource 0x0807, the first
 // two 24-byte records): tile column and row, texel x and y in the tile, and a
@@ -112,6 +137,10 @@ struct TerrainArea {
     return heightStep != 0 && heightUnit > 0 ? 3.f * heightUnit / heightStep
                                              : 1.f;
   }
+
+  // Adds the next tile, row by row from the north-west, with its first `lods`
+  // detail levels. The grid and tileSize must be set.
+  void addTile(const TileSource &source, int lods, float skirtDepth);
 
   Bounds bounds() const;
   size_t lodCount() const {
@@ -178,7 +207,7 @@ public:
   static constexpr uint16_t kAirfield = 0x0807; // AirfieldInfo
   static constexpr uint16_t kFirstTile = 0x0908;
   static constexpr uint16_t kTileStride = 19;
-  static constexpr int kLods = 7, kMips = 9;
+  static constexpr int kLods = kTileLods, kMips = 9;
   static constexpr int kMaxAreaLods = 6; // 65, 33, 17, 9, 5, 3 samples
 
   explicit Scenery(ResFile res); // throws FormatError
@@ -224,9 +253,9 @@ public:
 
 private:
   const ResEntry &entry(int tile, int offset) const;
-  Mesh buildTile(int tile, const IndexedImage &heights, int lod,
-                 const TerrainOptions &o, glm::vec3 offset,
-                 float skirtDepth) const;
+  // The tile's heights in units of `unit` metres per step, and its photos. It
+  // reads from this object, so it must not outlive it.
+  TileSource tileSource(int tile, float unit) const;
 
   ResFile res_;
   Palette palette_{};

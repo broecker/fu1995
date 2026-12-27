@@ -836,6 +836,52 @@ void testYawString() {
   CHECK(pixels > 1.f && pixels < 1.5f);
 }
 
+// An area built from heights in metres rather than from a scenery file.
+void testAreaFromHeights() {
+  // A slope in quarter metres, 1 m per sample going east, on 2 x 1 tiles.
+  auto source = [](int index) {
+    TileSource t;
+    t.areaName = "MADEUP";
+    t.index = index;
+    for (int j = 0; j < kTileSamples; ++j)
+      for (int i = 0; i < kTileSamples; ++i)
+        t.heights.push_back(1700.25f + index * 64 + i + (j % 2) * 0.5f);
+    t.photo = [](int lod) {
+      auto photo = std::make_shared<Image>();
+      photo->width = photo->height = 512 >> lod;
+      photo->rgba.assign(size_t(photo->width) * photo->height * 4, 128);
+      return photo;
+    };
+    return t;
+  };
+  TerrainArea a;
+  a.columns = 2;
+  a.rows = 1;
+  a.tileSize = 768;
+  for (int t = 0; t < 2; ++t) a.addTile(source(t), 3, 5.f);
+  CHECK(a.tiles.size() == 2 && a.lodCount() == 3);
+  CHECK(a.tiles[1].column == 1 && a.tiles[1].row == 0);
+  CHECK(a.tiles[1].lods[2].name == "MADEUP tile 1 LOD2");
+  CHECK(a.tiles[1].lods[1].materials[0].texture->width == 256);
+  CHECK(a.bounds().min.x == -768 && a.bounds().max.x == 768);
+  CHECK(a.bounds().min.y == 1695.25f && a.bounds().max.y == 1828.75f);
+  CHECK(a.heightAt(-768, -384) == 1700.25f);
+  CHECK(a.heightAt(12, -384) == 1765.25f);
+  // The north edge is straight. The west edge zigzags by half a metre, which
+  // the coarser levels, taking every second sample, leave out.
+  CHECK(tileEdgeGap(source(0).heights, 1) == 0);
+  CHECK(tileEdgeGap(source(0).heights, 3) == 0.5f);
+  bool threw = false;
+  try {
+    TileSource broken = source(0);
+    broken.heights.pop_back();
+    a.addTile(broken, 1, 0);
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  CHECK(threw && a.tiles.size() == 2);
+}
+
 void testArea() {
   Scenery sc(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
   TerrainOptions o;
@@ -2158,6 +2204,7 @@ int main() {
   testModel();
   testScenery();
   testArea();
+  testAreaFromHeights();
   testAirfield();
   testHoops();
   testCockpitPanels();
