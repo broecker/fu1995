@@ -24,6 +24,8 @@ keeps them in `~/.cache/fu1995`. It then
 | Recipe | Tiles | Photo | Heights |
 |---|---|---|---|
 | `samedan` | 12 x 12 | SWISSIMAGE, 1.5 m a pixel | swissALTI3D |
+| `boulder` | 39 x 18 | NAIP, 3 m a pixel | 3DEP, 10 m |
+| `truckee` | 28 x 35 | NAIP, 3 m a pixel | 3DEP, 10 m |
 
 A recipe is a short TOML file; [`recipes/samedan.toml`](recipes/samedan.toml) shows what
 goes into it. Its file name becomes the area's name for `--area`. Places are latitude and
@@ -39,13 +41,18 @@ python fu_area.py build my-field.toml --photo a.tif b.tif --heights c.tif
 ```
 
 `credit = "..."` adds a line for your own sources, `lakes = false` leaves the lakes out, and
-`photo_year = 2019` takes photos no newer than that.
+`photo_year = 2019` takes photos no newer than that. `even_lakes = true` gives lakes of a
+square kilometre and more one colour, the photo's own middle one, from 300 m off the shore
+on: photos of large lakes are a patchwork of blues and glare (Truckee uses it for Lake
+Tahoe).
 
 ## Sources
 
 | | For | Terms |
 |---|---|---|
 | swisstopo | photos and heights of Switzerland | [any use](https://www.swisstopo.admin.ch/ogd-conditions), naming the source |
+| NAIP, from Microsoft's Planetary Computer | photos of the United States, mostly the lower 48 | public domain |
+| USGS 3DEP | heights of the United States, 1/3 arc-second | no restrictions |
 | Copernicus GLO-30 | lakes; heights elsewhere (`heights = "copernicus"`, 30 m) | free, with a fixed notice |
 
 The tool writes what each source asks for into the area's `credit`. No photos or heights

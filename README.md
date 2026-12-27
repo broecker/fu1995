@@ -417,8 +417,9 @@ only with **custom content** switched on in the options, which it isn't at first
 then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
 either way. One that can't be read is named on the console and left out.
 
-`src/tools/fu_area` makes them from open aerial photos and heights, for now Samedan in
-Switzerland:
+`src/tools/fu_area` makes them from open aerial photos and heights. There are
+recipes for Samedan in Switzerland, Boulder in Colorado and Truckee with Lake Tahoe in
+California:
 
 ```sh
 pip install -r src/tools/fu_area/requirements.txt     # Python 3.11 or later

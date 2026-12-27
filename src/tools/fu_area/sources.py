@@ -176,6 +176,54 @@ def swisstopo_heights(bounds, resolution):
     return pieces, SWISS_CREDIT
 
 
+# --- NAIP and 3DEP, the United States ----------------------------------------
+
+NAIP_CREDIT = "USDA National Agriculture Imagery Program"
+USGS_CREDIT = "USGS 3D Elevation Program"
+PLANETARY = "https://planetarycomputer.microsoft.com/api"
+
+
+def newest_quads(items, year):
+    """NAIP comes in quarter quads, each photographed every two or three years,
+    some by two states. Of each the latest, or not later than `year`."""
+    quads = {}
+    for item in items:
+        # m_4010563_sw_13_030_20230925 or ca_m_3912001_ne_10_060_20220721
+        quad = "_".join(item["id"].split("_m_")[1].split("_")[:2])
+        date = item["properties"]["datetime"][:10]
+        if year and int(date[:4]) > year:
+            continue
+        if quad not in quads or quads[quad]["properties"]["datetime"][:10] < date:
+            quads[quad] = item
+    return [quads[q] for q in sorted(quads)]
+
+
+def naip_photo(bounds, resolution, year):
+    items = []
+    body = {"collections": ["naip"], "bbox": list(bounds), "limit": 500}
+    while body:
+        page = read_json(f"{PLANETARY}/stac/v1/search", body)
+        items += page["features"]
+        body = next((l.get("body") for l in page["links"] if l["rel"] == "next"), None)
+    items = newest_quads(items, year)
+    if not items:
+        raise SourceError("NAIP has no photos here")
+    # Lets anyone read the files, for about an hour.
+    token = read_json(f"{PLANETARY}/sas/v1/token/naip")["token"]
+    pieces = [Piece(f"{i['assets']['image']['href']}?{token}", i["id"], resolution, bounds, 3) for i in items]
+    return pieces, sorted({i["properties"]["datetime"][:10] for i in items}), NAIP_CREDIT
+
+
+def usgs_heights(bounds, resolution):
+    """1/3 arc-second, about 10 m; the files are named by their north-west corner."""
+    pieces = []
+    for lat, lon in degrees(bounds):
+        square = f"{'n' if lat + 1 >= 0 else 's'}{abs(lat + 1):02d}{'e' if lon >= 0 else 'w'}{abs(lon):03d}"
+        url = f"https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{square}/USGS_13_{square}.tif"
+        pieces.append(Piece(url, f"USGS_13_{square}", 1, bounds))
+    return pieces, USGS_CREDIT
+
+
 # --- Copernicus --------------------------------------------------------------
 
 
@@ -212,5 +260,5 @@ def copernicus_lakes(bounds):
     return list(copernicus(bounds, "WBM")), COPERNICUS_CREDIT
 
 
-PHOTOS = {"swisstopo": swisstopo_photo}
-HEIGHTS = {"swisstopo": swisstopo_heights, "copernicus": copernicus_heights}
+PHOTOS = {"swisstopo": swisstopo_photo, "naip": naip_photo}
+HEIGHTS = {"swisstopo": swisstopo_heights, "usgs": usgs_heights, "copernicus": copernicus_heights}

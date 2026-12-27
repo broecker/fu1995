@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 import area  # noqa: E402
+import sources  # noqa: E402
 
 RECIPE = """
 name = "Test"
@@ -151,6 +152,42 @@ class Build(unittest.TestCase):
                 self.assertTrue((heights[rows // 2 + i, columns // 2 + j] == np.float32(level)).all())
         self.assertAlmostEqual(level, before[64, int((-100 + 45 * 30) / 12)], delta=1.5)
         self.assertTrue((heights[:20, :20] == before[:20, :20]).all())
+
+    def test_even_lakes(self):
+        # Blue water with glare in it, over the area's south edge; a pond.
+        lakes = np.zeros((256, 384), bool)
+        lakes[56:, 100:300] = True
+        lakes[10:20, 10:20] = True
+        photo = np.full((512, 768, 3), (90, 80, 60), np.uint8)
+        photo[np.kron(lakes, np.ones((2, 2), bool))] = (10, 50, 90)
+        photo[300:400, 200:400] = (200, 200, 200)
+        photo[480:, 400:420] = (150, 150, 160)
+        photo[112:118, 300:500] = (60, 140, 130)  # shallows, 18 m of them
+        before = photo.copy()
+        self.assertEqual(area.even_lakes(photo, lakes), 1)
+        self.assertTrue((photo[250:, 320:480] == (10, 50, 90)).all())
+        # Glare goes nearer to the shore too; land, ponds and shallows stay.
+        self.assertLess(photo[350, 240].max(), 100)
+        land = ~np.kron(lakes, np.ones((2, 2), bool))
+        self.assertTrue((photo[land] == before[land]).all())
+        self.assertTrue((photo[:112] == before[:112]).all())
+        self.assertTrue((photo[112:118, 300:500] == before[112:118, 300:500]).all())
+
+    def test_american_sources(self):
+        def item(name, date):
+            return {"id": name, "properties": {"datetime": f"{date}T16:00:00Z"}}
+
+        items = [
+            item("ca_m_3912001_ne_10_060_20220721", "2022-07-21"),
+            item("nv_m_3912001_ne_10_060_20220614", "2022-06-14"),
+            item("ca_m_3912001_ne_10_030_20240727", "2024-07-27"),
+            item("co_m_4010563_sw_13_030_20230925_20240104", "2023-09-25"),
+        ]
+        names = lambda year: [i["id"][:2] + i["properties"]["datetime"][:4] for i in sources.newest_quads(items, year)]  # noqa: E731
+        self.assertEqual(names(0), ["ca2024", "co2023"])
+        self.assertEqual(names(2022), ["ca2022"])
+        pieces, _ = sources.usgs_heights((-120.1, 39.2, -119.9, 39.3), 4)
+        self.assertEqual([p.id for p in pieces], ["USGS_13_n40w121", "USGS_13_n40w120"])
 
     def test_recipes(self):
         for path in (HERE / "recipes").glob("*.toml"):
