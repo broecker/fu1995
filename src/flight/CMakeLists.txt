@@ -15,6 +15,7 @@ if(FUVIEW_WITH_SDL)
     if(TARGET SDL2::SDL2main)
         target_link_libraries(fu_flight PRIVATE SDL2::SDL2main)
     endif()
-    target_sources(fu_flight PRIVATE FlightPanel.cpp CpuLoad.cpp)
+    target_sources(fu_flight PRIVATE BoardView.cpp ControlsPage.cpp CpuLoad.cpp
+                   FlightMenu.cpp FlightPanel.cpp Settings.cpp)
     target_link_libraries(fu_flight PRIVATE SDL2::SDL2 fuview_imgui)
 endif()

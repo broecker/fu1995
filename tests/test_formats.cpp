@@ -24,6 +24,7 @@
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuScreens.h"
 #include "fuview/FuSound.h"
 #include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
@@ -1959,6 +1960,25 @@ void testGameData() {
       threw = true;
     }
     CHECK(threw);
+  }
+
+  // The screens (SCRNRES.RES): each aircraft's pages and the first picture.
+  for (const InstructorLanguage &l : kInstructorLanguages) {
+    const auto path = files.find(l.folder, kScreensFile);
+    CHECK(path.has_value());
+    if (!path) continue;
+    const ResFile screens = ResFile::fromBytes(files.read(*path), *path);
+    for (Aircraft a : kAllAircraft) {
+      const ScreenRange range = aircraftPages(a);
+      const auto pages = aircraftPages(screens, a);
+      CHECK(pages.size() == size_t(range.last - range.first + 1));
+      for (uint16_t id : pages) {
+        const Image page = screenPicture(screens, id);
+        CHECK(page.width == 640 && page.height == 480);
+      }
+    }
+    const Image start = startPicture(screens);
+    CHECK(start.width == 640 && start.height == 480);
   }
 
   // The instructor: 1,571 clips in each language, the same ids, mostly at

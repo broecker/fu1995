@@ -188,7 +188,7 @@ std::shared_ptr<const Recording> placeholderDemo(bool loop) {
 
 // The placeholder lessons' whiteboard, plainly not the game's: an empty board
 // on which the path is drawn in eight steps, a loop or a level line, and the
-// FLY sign where the game has it.
+// FLY and FBO signs where the game has them.
 Movie placeholderBriefing(bool loop) {
   constexpr int kWidth = 320, kHeight = 240, kSteps = 8, kFrame = 12,
                 kEdge = 210;      // the board's lower one
@@ -212,18 +212,21 @@ Movie placeholderBriefing(bool loop) {
   for (int y = kFrame; y < kEdge; ++y)
     for (int x = kFrame; x < kWidth - kFrame; ++x)
       img.pixels[size_t(y) * kWidth + x] = y == 200 ? kGround : kBoard;
-  constexpr FlySign kSign;
-  constexpr int kLeft = int(kSign.left * kWidth + 0.5f),
-                kTop = int(kSign.top * kHeight + 0.5f);
-  for (int y = kTop; y < int(kSign.bottom * kHeight); ++y)
-    for (int x = kLeft; x < int(kSign.right * kWidth); ++x)
-      img.pixels[size_t(y) * kWidth + x] = kBoard;
-  constexpr const char *kFly[] = {"### #   # #", "#   #   # #", "##  #    # ",
-                                  "#   #    # ", "#   ###  # "};
-  for (int y = 0; y < 5; ++y)
-    for (int x = 0; x < 11; ++x)
-      if (kFly[y][x] == '#')
-        img.pixels[size_t(kTop + 3 + y) * kWidth + kLeft + 9 + x] = kPen;
+  const auto sign = [&](const BoardSign &where, const char *const(&word)[5]) {
+    const int left = int(where.left * kWidth + 0.5f),
+              top = int(where.top * kHeight + 0.5f);
+    for (int y = top; y < int(where.bottom * kHeight); ++y)
+      for (int x = left; x < int(where.right * kWidth); ++x)
+        img.pixels[size_t(y) * kWidth + x] = kBoard;
+    for (int y = 0; y < 5; ++y)
+      for (int x = 0; word[y][x]; ++x)
+        if (word[y][x] == '#')
+          img.pixels[size_t(top + 3 + y) * kWidth + left + 9 + x] = kPen;
+  };
+  sign(kFlySign, {"### #   # #", "#   #   # #", "##  #    # ", "#   #    # ",
+                  "#   ###  # "});
+  sign(kFboSign, {"### ##   # ", "#   # # # #", "##  ##  # #", "#   # # # #",
+                  "#   ##   # "});
   m.frames.push_back({0, img});
   constexpr int kDots = 60; // a step
   for (int step = 0; step < kSteps; ++step) {

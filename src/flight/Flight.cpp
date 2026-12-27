@@ -55,30 +55,6 @@ std::string lower(std::string s) {
   return s;
 }
 
-// 0..4, or a word of the aircraft's name ("pitts", "sukhoi").
-Aircraft parseAircraft(const std::string &arg) {
-  const bool number =
-      !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
-        return std::isdigit(static_cast<unsigned char>(c));
-      });
-  if (number && arg.size() < 3) {
-    if (const auto a = aircraftFromIndex(std::stoi(arg))) return *a;
-  } else if (!arg.empty()) {
-    for (Aircraft a : kAllAircraft)
-      if (lower(aircraftName(a)).find(lower(arg)) != std::string::npos)
-        return a;
-  }
-  throw std::runtime_error("no aircraft \"" + arg +
-                           "\" (0..4, or extra, decathlon, pitts, sukhoi, "
-                           "grob)");
-}
-
-View parseView(const std::string &arg) {
-  for (View v : {View::Chase, View::Orbit, View::Cockpit})
-    if (lower(arg) == viewName(v)) return v;
-  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
-}
-
 // Placeholder terrain, plainly not the game's: 6 x 6 tiles of rolling hills
 // in a checker pattern, built the way Scenery::area() builds an area, so the
 // renderer, the mirroring and TerrainArea::heightAt take it as one.
@@ -155,6 +131,36 @@ Mesh demoAircraft() {
 }
 
 } // namespace
+
+Aircraft parseAircraft(const std::string &arg) {
+  const bool number =
+      !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c));
+      });
+  if (number && arg.size() < 3) {
+    if (const auto a = aircraftFromIndex(std::stoi(arg))) return *a;
+  } else if (!arg.empty()) {
+    for (Aircraft a : kAllAircraft)
+      if (lower(aircraftName(a)).find(lower(arg)) != std::string::npos)
+        return a;
+  }
+  throw std::runtime_error("no aircraft \"" + arg +
+                           "\" (0..4, or extra, decathlon, pitts, sukhoi, "
+                           "grob)");
+}
+
+View parseView(const std::string &arg) {
+  for (View v : {View::Chase, View::Orbit, View::Cockpit})
+    if (lower(arg) == viewName(v)) return v;
+  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
+}
+
+RenderOptions flightRendering() {
+  RenderOptions r;
+  r.mirror = true; // the ground goes on, as in the game
+  r.mirrorRadius = 8;
+  return r;
+}
 
 const char *viewName(View v) {
   switch (v) {
@@ -234,8 +240,7 @@ fuengine::EngineInfo Physics::engine() const {
 
 Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
-  render.mirror = true; // the ground goes on, as in the game
-  render.mirrorRadius = 8;
+  render = flightRendering();
   fuengine::registerBuiltinEngines(engines);
 }
 
@@ -415,6 +420,8 @@ void Flight::load() {
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
+  for (FlightLesson::Choice &c : lesson.lessons)
+    c.demoSeen = args.demosSeen.count(c.number) > 0;
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -450,6 +457,14 @@ std::string Flight::engineProblem(const std::string &id) const {
   if (fuengine::Fu1995Engine::findParameters(aircraft, *params, &error))
     return "";
   return "the fu1995 engine can't fly without its parameters: " + error;
+}
+
+std::string Flight::switchEngine(const std::string &id) {
+  if (const std::string problem = engineProblem(id); !problem.empty())
+    return problem;
+  physics->switchEngine(id);
+  if (!engineError.empty()) restart(); // it never flew
+  return "";
 }
 
 void Flight::startLesson() {

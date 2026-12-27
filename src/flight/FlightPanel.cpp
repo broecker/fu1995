@@ -114,7 +114,7 @@ void drawStickSymbol(ImDrawList *draw, ImVec2 at, float scale, StickSymbol s) {
 } // namespace
 
 FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
-    : renderer_(renderer) {
+    : renderer_(renderer), board_(renderer) {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the binary
@@ -124,10 +124,10 @@ FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 FlightPanel::~FlightPanel() {
+  board_.reset();
   for (SDL_Texture *t : stickTextures_)
     if (t) SDL_DestroyTexture(t);
   if (trailTexture_) SDL_DestroyTexture(trailTexture_);
-  if (briefingTexture_) SDL_DestroyTexture(briefingTexture_);
   for (SDL_Texture *t : notepadTextures_)
     if (t) SDL_DestroyTexture(t);
   ImGui_ImplSDLRenderer2_Shutdown();
@@ -148,27 +148,28 @@ bool FlightPanel::wantsKeyboard() const {
   return (visible || lessonVisible) && ImGui::GetIO().WantCaptureKeyboard;
 }
 
+void FlightPanel::newFrame() {
+  ImGui_ImplSDLRenderer2_NewFrame();
+  ImGui_ImplSDL2_NewFrame();
+  ImGui::NewFrame();
+}
+
 void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   const size_t slot = frames_++ % kHistory;
   renderHistory_[slot] = static_cast<float>(renderMs);
   loadHistory_[slot] = f.now.load / kGameGravity;
 
-  ImGui_ImplSDLRenderer2_NewFrame();
-  ImGui_ImplSDL2_NewFrame();
-  ImGui::NewFrame();
+  newFrame();
 
   // The windows keep their order meanwhile: none takes the focus when it is
   // back (NoFocusOnAppearing).
   if (f.briefing) {
-    briefing(f);
+    act(f, board_.build(*f.briefing, "back to the flight (Esc)",
+                        f.lesson.briefingFirst));
     ImGui::Render();
     return;
   }
-  if (briefingTexture_) { // it was read; the next may have another size
-    SDL_DestroyTexture(briefingTexture_);
-    briefingTexture_ = nullptr;
-    briefingDrawn_ = -1;
-  }
+  board_.reset(); // it was read; the next may have another size
 
   // Over the picture, panel or not.
   const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
@@ -221,11 +222,11 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "PgUp / PgDn: trim nose up / down (stays)\n"
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
-            "R: restart   P: pause   M: sound   S: screenshot\n"
+            "R: restart   P: pause   M: sound   PrtSc: screenshot\n"
             "T: start the lesson, start it over, or take over from the "
             "demo\n"
             "F1: panel   F2: lesson   F3: flight path   F4: notepad\n"
-            "Esc: quit");
+            "Esc: pause, settings, the controls, back to the menu");
       }
     }
     ImGui::End();
@@ -291,144 +292,40 @@ void FlightPanel::showBriefing(Flight &f) {
   }
 }
 
+void FlightPanel::act(Flight &f, BoardView::Action action) {
+  switch (action) {
+  case BoardView::Action::None:
+    return;
+  case BoardView::Action::Fly:
+    lessonError_.clear();
+    try {
+      f.flyFromBriefing();
+    } catch (const std::exception &e) {
+      lessonError_ = e.what();
+    }
+    return;
+  case BoardView::Action::Back:
+    f.briefing.reset();
+    return;
+  case BoardView::Action::Menu:
+    menuWanted_ = true;
+    return;
+  }
+}
+
 bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
   if (!f.briefing) return false;
-  switch (e.type) {
-  case SDL_KEYDOWN:
-    switch (e.key.keysym.sym) {
-    case SDLK_SPACE:
-    case SDLK_RIGHT:
-      f.briefing->next();
-      break;
-    case SDLK_LEFT:
-    case SDLK_BACKSPACE:
-      f.briefing->back();
-      break;
-    case SDLK_t:
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-      if (!e.key.repeat) startLesson(f); // not the T that opened it, held
-      break;
-    case SDLK_ESCAPE:
-      if (!e.key.repeat) f.briefing.reset();
-      break;
-    default:
-      break;
-    }
-    return true;
-  case SDL_MOUSEBUTTONDOWN:
-    if (e.button.button != SDL_BUTTON_LEFT || ImGui::GetIO().WantCaptureMouse)
-      return true;
-    if (onFlySign(float(e.button.x), float(e.button.y))) {
-      lessonError_.clear();
-      try {
-        f.flyFromBriefing();
-      } catch (const std::exception &ex) {
-        lessonError_ = ex.what();
-      }
-    } else {
-      f.briefing->next();
-    }
-    return true;
-  case SDL_MOUSEMOTION:
-  case SDL_MOUSEWHEEL:
-    return true;
-  default:
-    return false;
-  }
+  bool used = false;
+  act(f, board_.event(*f.briefing, e, used));
+  return used;
 }
 
-bool FlightPanel::onFlySign(float x, float y) const {
-  return briefingAt_.w > 0 && briefingAt_.h > 0 &&
-         FlySign{}.contains((x - briefingAt_.x) / briefingAt_.w,
-                            (y - briefingAt_.y) / briefingAt_.h);
-}
-
-// The whiteboard over the whole window, as large as fits above a row of
-// buttons.
-void FlightPanel::briefing(Flight &f) {
-  const Movie &m = f.briefing->movie();
-  if (!briefingTexture_) {
-    briefingTexture_ =
-        SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
-                          SDL_TEXTUREACCESS_STATIC, m.width, m.height);
-    if (briefingTexture_)
-      SDL_SetTextureScaleMode(briefingTexture_, SDL_ScaleModeLinear);
-    briefingDrawn_ = -1;
-  }
-  const int step = f.briefing->step();
-  if (briefingTexture_ && briefingDrawn_ != step) {
-    const Image rgba = toRgba(m.frames[step].image, m.palette);
-    SDL_UpdateTexture(briefingTexture_, nullptr, rgba.rgba.data(),
-                      rgba.width * 4);
-    briefingDrawn_ = step;
-  }
-
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float bar = ImGui::GetFrameHeight() + 20;
-  const float w = display.x, h = std::max(display.y - bar, 1.f);
-  const float scale = std::min(w / m.width, h / m.height);
-  const ImVec2 size(m.width * scale, m.height * scale);
-  const ImVec2 at((w - size.x) / 2, (h - size.y) / 2);
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  draw->AddRectFilled({0, 0}, display, IM_COL32(20, 20, 20, 255));
-  if (briefingTexture_)
-    draw->AddImage(reinterpret_cast<ImTextureID>(briefingTexture_), at,
-                   {at.x + size.x, at.y + size.y});
-  briefingAt_ = {at.x, at.y, size.x, size.y};
-  // The FLY sign lights up under the pointer.
-  const ImVec2 mouse = ImGui::GetIO().MousePos;
-  if (!ImGui::GetIO().WantCaptureMouse && onFlySign(mouse.x, mouse.y)) {
-    constexpr FlySign kSign;
-    draw->AddRect({at.x + kSign.left * size.x, at.y + kSign.top * size.y},
-                  {at.x + kSign.right * size.x, at.y + kSign.bottom * size.y},
-                  IM_COL32(255, 220, 90, 255), 0, 0, 2.f);
-    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  }
-
-  // The buttons, in the middle below it.
-  ImGui::SetNextWindowPos(ImVec2(display.x / 2, display.y), ImGuiCond_Always,
-                          ImVec2(0.5f, 1.f));
-  ImGui::SetNextWindowBgAlpha(0.f);
-  bool fly = false, close = false;
-  if (ImGui::Begin("##briefing", nullptr,
-                   ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                       ImGuiWindowFlags_NoSavedSettings |
-                       ImGuiWindowFlags_AlwaysAutoResize)) {
-    BriefingPlayer &b = *f.briefing;
-    ImGui::BeginDisabled(b.step() == 0);
-    if (ImGui::ArrowButton("##back", ImGuiDir_Left)) b.back();
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    // As wide with either label, so that the row stays put.
-    const float wide = ImGui::CalcTextSize("next board (Space)").x +
-                       2 * ImGui::GetStyle().FramePadding.x;
-    ImGui::BeginDisabled(b.atEnd());
-    if (ImGui::Button(b.waits() ? "next board (Space)###next"
-                                : "next (Space)###next",
-                      ImVec2(wide, 0)))
-      b.next();
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    fly = ImGui::Button("start the lesson (T)");
-    ImGui::SameLine();
-    close = ImGui::Button("back to the flight (Esc)");
-    ImGui::SameLine();
-    ImGui::Checkbox("whiteboard first", &f.lesson.briefingFirst);
-    ImGui::SetItemTooltip("Show a lesson's whiteboard the first time you "
-                          "start it.");
-    ImGui::SameLine();
-    if (b.boards() > 1)
-      ImGui::TextDisabled("board %d of %d", b.board() + 1, b.boards());
-    else
-      ImGui::TextDisabled("step %d of %d", b.step() + 1, b.steps());
-  }
-  ImGui::End();
-  // Last: they end the briefing.
-  if (fly)
-    startLesson(f);
-  else if (close)
-    f.briefing.reset();
+void FlightPanel::endFlight() {
+  board_.reset();
+  menuWanted_ = false;
+  status_.clear();
+  lessonError_.clear();
+  logShown_ = 0;
 }
 
 namespace {
@@ -955,11 +852,7 @@ void FlightPanel::physics(Flight &f) {
       if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
           e.id != engine.id) {
         try {
-          status_ = f.engineProblem(e.id);
-          if (status_.empty()) {
-            f.physics->switchEngine(e.id); // in mid-air, from where it is
-            if (!f.engineError.empty()) f.restart(); // it never flew
-          }
+          status_ = f.switchEngine(e.id);
         } catch (const std::exception &x) {
           status_ = x.what();
         }

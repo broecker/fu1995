@@ -15,7 +15,7 @@
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
-#include "fuview/FuNotepad.h"
+#include "fuview/FuScreens.h"
 #include "fuview/FuSmoke.h"
 #include "fuview/LeImage.h"
 #include "fuview/Lzw.h"
@@ -421,7 +421,7 @@ void testStickPictures() {
 
 // A made-up resource laid out as the game's notepads: one picture, 2 x 2 in
 // rows of 3, and a palette of two colours from index 5.
-void testNotepad() {
+void testScreenPicture() {
   Bytes r;
   const auto u16 = [&](int v) {
     r.push_back(uint8_t(v));
@@ -434,18 +434,25 @@ void testNotepad() {
   for (int v : {5, 6, 0, 6, 0}) r.push_back(uint8_t(v));
   u16(5), u16(2);
   for (int c : {10, 20, 30, 40, 50, 60}) r.push_back(uint8_t(c));
-  const Image pad = notepadPicture(r);
+  const Image pad = screenPicture(r);
   CHECK(pad.width == 2 && pad.height == 2);
   CHECK(pad.rgba == (Bytes{10, 20, 30, 255, 40, 50, 60, 255, 40, 50, 60, 255, 0,
                            0, 0, 255}));
   for (size_t size : {r.size() - 1, size_t(30), size_t(1)}) {
     bool threw = false;
     try {
-      notepadPicture(ByteView(r).first(size));
+      screenPicture(ByteView(r).first(size));
     } catch (const FormatError &) {
       threw = true;
     }
     CHECK(threw);
+  }
+  // The aircraft's pages: apart from each other, in the order of the aircraft.
+  uint16_t after = 0;
+  for (Aircraft a : kAllAircraft) {
+    const ScreenRange pages = aircraftPages(a);
+    CHECK(pages.first > after && pages.last >= pages.first + 2);
+    after = pages.last;
   }
 }
 
@@ -671,7 +678,7 @@ int main() {
   testFlightTrail();
   testLessonArrow();
   testStickPictures();
-  testNotepad();
+  testScreenPicture();
   testLeImage();
   testBriefingPlayer();
   if (failures) {

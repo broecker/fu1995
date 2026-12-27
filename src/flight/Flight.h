@@ -7,6 +7,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,14 +39,16 @@ struct FlightArgs {
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
   std::string view = "chase"; // chase, orbit or cockpit
+  bool menu = true;           // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
-  bool demo = true;     // the lesson starts with the instructor's demo
-  bool briefing = true; // and before that with its whiteboard
+  bool demo = true;        // the lesson starts with the instructor's demo
+  bool briefing = true;    // and before that with its whiteboard
+  std::set<int> demosSeen; // lessons whose demo was flown since the start
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.
@@ -58,6 +61,11 @@ enum class View {
   Cockpit, // from the pilot's eye, in the cockpit model
 };
 const char *viewName(View v);
+View parseView(const std::string &arg); // throws, naming those there are
+// 0..4, or a word of the aircraft's name ("pitts", "sukhoi"). Throws.
+Aircraft parseAircraft(const std::string &arg);
+// How a flight is drawn unless it is set otherwise.
+RenderOptions flightRendering();
 
 // The flight's physics: a fuengine::Simulation stepped by the frame loop, or
 // the same on a thread of its own (fuengine::SimulationThread). Either way
@@ -216,6 +224,9 @@ struct Flight {
   // Why this flight engine can't fly the aircraft (fu1995 without its
   // parameters file: it would hand back a wreck at once); empty if it can.
   std::string engineProblem(const std::string &id) const;
+  // Another engine takes over in mid-air, from where the aircraft is. Returns
+  // why it can't, or nothing if it does. Throws for an unknown engine.
+  std::string switchEngine(const std::string &id);
   // Of the engine flying now, as of the flight's start.
   std::string engineError;
   // One frame, dt real seconds after the last: the controls, the physics,

@@ -1299,8 +1299,19 @@ before.
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
 - `FBO*.RES` — hangar scenes.
-- `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language; not yet looked at (the game's
-  screens, by the name).
+- `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language: the game's still screens, mostly
+  640 × 480 with a palette each, in the format of the notepad's picture. The ids below are
+  read from FLIGHT.EXE's code; `0x612`–`0x62a` and `0x1ce9` have not been compared with
+  the running game yet.
+
+  | Id | Screen |
+  |---|---|
+  | `0x5e5` + lesson | shown while the lesson loads |
+  | `0x5dd` + area | the area's postcard |
+  | `0x609`–`0x610` | general pages shown while something loads |
+  | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
+  | `0x1ce9` | the first screen (`0x102ec`): a plain bitmap, its palette is `0x1ce8` |
+  | `0x1d7f`–`0x1d92` | the notepads, see above |
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
 - `GENPILE/FBOREC0*.RAW` — not yet looked at.

@@ -13,6 +13,7 @@
 
 #include <SDL.h>
 
+#include "BoardView.h"
 #include "CpuLoad.h"
 #include "fuview/FuLessonArrow.h"
 
@@ -34,6 +35,9 @@ public:
   bool wantsMouse() const;
   bool wantsKeyboard() const;
 
+  // Starts an ImGui frame, for whatever is drawn instead of the flight's
+  // windows: the menu, the pause screen.
+  void newFrame();
   // Builds this frame's UI. renderMs is gfx1993's time for the frame,
   // frameMs the time between frames (including presenting).
   void build(Flight &f, double renderMs, double frameMs);
@@ -44,9 +48,13 @@ public:
   void startLesson(Flight &f);
   void startDemo(Flight &f);    // the same for the instructor's demo of it
   void showBriefing(Flight &f); // and for its whiteboard
-  // The keys and clicks while the whiteboard shows: the next step, a step
-  // back, into the lesson (also its FLY sign), back to the flight. True if the event was for it.
+  // The keys and clicks while the whiteboard shows (BoardView). True if the
+  // event was for it.
   bool briefingEvent(Flight &f, const SDL_Event &e);
+  // The whiteboard's FBO sign was clicked: the flight is to end.
+  bool menuWanted() const { return menuWanted_; }
+  // The flight shown is over; the next is another one.
+  void endFlight();
 
   bool visible = true;
   bool lessonVisible = true;  // the Lesson window
@@ -54,8 +62,7 @@ public:
   bool notepadVisible = true; // the instructor's words in writing
 
 private:
-  void briefing(Flight &f);
-  bool onFlySign(float x, float y) const; // of the whiteboard, in the window
+  void act(Flight &f, BoardView::Action action);
   void lesson(Flight &f);
   void lessonCaption(const Flight &f);
   void levelGame(const Flight &f);
@@ -73,10 +80,8 @@ private:
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;
   std::array<SDL_Texture *, kAircraftCount> notepadTextures_{}; // likewise
-  // The whiteboard's step in the texture, remade for each one shown.
-  SDL_Texture *briefingTexture_ = nullptr;
-  int briefingDrawn_ = -1; // the step in it
-  SDL_FRect briefingAt_{}; // where it is in the window
+  BoardView board_; // the lesson's whiteboard
+  bool menuWanted_ = false;
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;

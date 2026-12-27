@@ -132,11 +132,61 @@ inline void pollJoystick(ControlMapper &input, SDL_Joystick *joystick) {
 // right on the view, the triggers as a pair of rudder pedals, the d-pad
 // trimming and the shoulder buttons working the throttle.
 //
-// Which axis or button each of those is comes from SDL's mapping for the pad
-// rather than from fixed numbers, because the raw numbering is the driver's:
-// an Xbox pad reports its left trigger above its right, where SDL's own axis
-// enum has them the other way round. Signs are Controls.h's, the pilot's,
-// and SDL points a stick's y downwards.
+// Signs are Controls.h's, the pilot's, and SDL points a stick's y downwards.
+struct GamepadAxis {
+  SDL_GameControllerAxis axis;
+  ControlAxis control;
+  float scale, offset, deadzone;
+};
+// A stick rests at its centre and drifts there, so it wants a dead zone; a
+// trigger rests hard at one end, where a dead zone would do nothing but eat
+// the middle of its travel.
+inline constexpr float kStickDead = 0.1f;
+inline constexpr GamepadAxis kGamepadAxes[] = {
+    {SDL_CONTROLLER_AXIS_LEFTX, ControlAxis::Roll, 1.f, 0.f, kStickDead},
+    {SDL_CONTROLLER_AXIS_LEFTY, ControlAxis::Pitch, 1.f, 0.f, kStickDead},
+    // Each trigger is half the rudder: resting at -1 they cancel, and pressed
+    // alone each reaches its own full pedal. Two bindings on one control add
+    // up, so a split pair needs no mode of its own.
+    {SDL_CONTROLLER_AXIS_TRIGGERLEFT, ControlAxis::Rudder, -0.5f, -0.5f, 0.f},
+    {SDL_CONTROLLER_AXIS_TRIGGERRIGHT, ControlAxis::Rudder, 0.5f, 0.5f, 0.f},
+    {SDL_CONTROLLER_AXIS_RIGHTX, ControlAxis::ViewYaw, 1.f, 0.f, kStickDead},
+    {SDL_CONTROLLER_AXIS_RIGHTY, ControlAxis::ViewPitch, -1.f, 0.f, kStickDead},
+};
+// These are levers: they move their control while held and leave it where it
+// is let go.
+struct GamepadButton {
+  SDL_GameControllerButton button;
+  ControlAxis control;
+  float value;
+};
+inline constexpr GamepadButton kGamepadButtons[] = {
+    // Trim nose down on d-pad up, as PageUp does on the keyboard.
+    {SDL_CONTROLLER_BUTTON_DPAD_UP, ControlAxis::Trim, -1.f},
+    {SDL_CONTROLLER_BUTTON_DPAD_DOWN, ControlAxis::Trim, 1.f},
+    {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, ControlAxis::Throttle, -1.f},
+    {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, ControlAxis::Throttle, 1.f},
+};
+
+// The code a gamepad's button arrives with, -1 without one. Most pads report
+// the d-pad as a hat, a few as four buttons; SDL's mapping says which.
+inline int gamepadKey(SDL_GameController *gc, SDL_JoystickID id,
+                      SDL_GameControllerButton button) {
+  const SDL_GameControllerButtonBind bind =
+      SDL_GameControllerGetBindForButton(gc, button);
+  if (bind.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
+    const int dir = hatDirection(static_cast<Uint8>(bind.value.hat.hat_mask));
+    return dir >= 0 ? keys::hatCode(id, bind.value.hat.hat, dir) : -1;
+  }
+  if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON)
+    return keys::buttonCode(id, bind.value.button);
+  return -1;
+}
+
+// The tables above for one gamepad. Which axis or button each entry is comes
+// from SDL's mapping for the pad rather than from fixed numbers, because the
+// raw numbering is the driver's: an Xbox pad reports its left trigger above
+// its right, where SDL's own axis enum has them the other way round.
 struct GamepadBindings {
   std::vector<AxisBinding> axes;
   std::vector<KeyBinding> keys;
@@ -146,56 +196,16 @@ inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
   GamepadBindings out;
   SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
   if (!gc) return out;
-  using enum ControlAxis;
-
-  const auto axisOf = [gc](SDL_GameControllerAxis a) {
-    const SDL_GameControllerButtonBind b =
-        SDL_GameControllerGetBindForAxis(gc, a);
-    return b.bindType == SDL_CONTROLLER_BINDTYPE_AXIS ? b.value.axis : -1;
-  };
-  // A stick rests at its centre and drifts there, so it wants a dead zone; a
-  // trigger rests hard at one end, where a dead zone would do nothing but eat
-  // the middle of its travel.
-  constexpr float kStickDead = 0.1f;
-  const auto axis = [&](SDL_GameControllerAxis a, ControlAxis control,
-                        float scale, float offset, float deadzone) {
-    const int n = axisOf(a);
-    if (n >= 0)
-      out.axes.push_back({id, n, control, scale, offset, deadzone, 0.f});
-  };
-  axis(SDL_CONTROLLER_AXIS_LEFTX, Roll, 1.f, 0.f, kStickDead);
-  axis(SDL_CONTROLLER_AXIS_LEFTY, Pitch, 1.f, 0.f, kStickDead);
-  // Each trigger is half the rudder: resting at -1 they cancel, and pressed
-  // alone each reaches its own full pedal. Two bindings on one control add
-  // up, so a split pair needs no mode of its own.
-  axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, Rudder, -0.5f, -0.5f, 0.f);
-  axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, Rudder, 0.5f, 0.5f, 0.f);
-  axis(SDL_CONTROLLER_AXIS_RIGHTX, ViewYaw, 1.f, 0.f, kStickDead);
-  axis(SDL_CONTROLLER_AXIS_RIGHTY, ViewPitch, -1.f, 0.f, kStickDead);
-
-  // Most pads report the d-pad as a hat, a few as four buttons; the mapping
-  // says which. Both of these are levers: they move their control while held
-  // and leave it where it is let go.
-  const auto button = [&](SDL_GameControllerButton b, ControlAxis control,
-                          float value) {
+  for (const GamepadAxis &a : kGamepadAxes) {
     const SDL_GameControllerButtonBind bind =
-        SDL_GameControllerGetBindForButton(gc, b);
-    int key = -1;
-    if (bind.bindType == SDL_CONTROLLER_BINDTYPE_HAT) {
-      const int dir = hatDirection(static_cast<Uint8>(bind.value.hat.hat_mask));
-      if (dir >= 0) key = keys::hatCode(id, bind.value.hat.hat, dir);
-    } else if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON) {
-      key = keys::buttonCode(id, bind.value.button);
-    }
-    if (key >= 0)
-      out.keys.push_back({key, control, KeyAction::Adjust, value, 0.f});
-  };
-  // Trim nose down on d-pad up, as PageUp does on the keyboard.
-  button(SDL_CONTROLLER_BUTTON_DPAD_UP, Trim, -1.f);
-  button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, Trim, 1.f);
-  button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER, Throttle, -1.f);
-  button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, Throttle, 1.f);
-
+        SDL_GameControllerGetBindForAxis(gc, a.axis);
+    if (bind.bindType == SDL_CONTROLLER_BINDTYPE_AXIS)
+      out.axes.push_back(
+          {id, bind.value.axis, a.control, a.scale, a.offset, a.deadzone, 0.f});
+  }
+  for (const GamepadButton &b : kGamepadButtons)
+    if (const int key = gamepadKey(gc, id, b.button); key >= 0)
+      out.keys.push_back({key, b.control, KeyAction::Adjust, b.value, 0.f});
   SDL_GameControllerClose(gc); // the caller's own joystick handle keeps it open
   return out;
 }

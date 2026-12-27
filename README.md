@@ -244,12 +244,29 @@ highest ground, `--speed` the start speed and `--view` the view.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
 
+It starts with a menu, a stand-in until there is a 3D FBO:
+- **Free flight** opens a book with the game's pages about each aircraft. Left, right,
+  Space, the wheel or a click on a page turns them; up, down or the tabs go to another
+  aircraft. Enter flies the one the book is open at.
+- **Lessons** lists the lessons on a whiteboard. Picking one shows its briefing, and the
+  board's FLY sign (or T) flies it.
+- **Options** has the settings, and the controls on a picture of the keyboard and the
+  gamepad.
+
+An FBO sign on any screen goes back to the top of the menu, and Esc one screen back.
+`--fly` skips the menu and flies the aircraft, area and engine of the command line at once,
+and so does `--lesson N`. The settings last until you quit; they aren't saved.
+
+Esc (or Start on the gamepad) stops the flight and shows the pause screen: resume, start
+over, quit, the FBO sign, the same settings, and the controls. Those are drawn from the
+bindings in use, and light up while you press them.
+
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
-S takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
+PrtSc takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
@@ -296,7 +313,7 @@ own over the whole window, with the flight stopped behind it. The sketches and t
 at the game's pace and stay; Space, the right arrow or a click brings the next at once (and
 the second board, where there is one), the left arrow goes back. T, Enter or a click on the
 board's FLY sign starts the lesson (if you only looked the board up again while flying that
-lesson, the sign takes you back to it), Esc goes back to the flight. "whiteboard" shows it
+lesson, the sign takes you back to it), Esc goes back to the flight and the FBO sign to the menu. "whiteboard" shows it
 again, and "whiteboard first" (or `--no-briefing`) turns it off. `--headless` never shows
 it.
 
@@ -747,8 +764,8 @@ src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and
 src/tools    fu_res and fu_engine_cli command-line tools
 src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with fu_flight) +
              optional SDL2 window
-src/flight   fu_flight: flies an aircraft over an area with a flight engine, with a
-             small overlay panel
+src/flight   fu_flight: flies an aircraft over an area with a flight engine: the
+             menu, the pause screen and a small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; the flight engines on made-up flights;
              the fixed-point arithmetic;
