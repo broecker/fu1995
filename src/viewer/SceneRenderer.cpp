@@ -30,12 +30,12 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
       const glm::vec2 f = t - glm::floor(t);
       auto at = [&](int dx, int dy) {
         return texture->getTexel(i + glm::ivec2(dx, dy),
-                                 gfx1993::Texture8::CLAMP);
+                                 gfx1993::Texture::CLAMP);
       };
       texel = glm::mix(glm::mix(at(0, 0), at(1, 0), f.x),
                        glm::mix(at(0, 1), at(1, 1), f.x), f.y);
     } else {
-      texel = texture->getTexel(in.texcoord, gfx1993::Texture8::CLAMP);
+      texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
     }
     base = modulate ? texel * in.color : texel;
     // Nothing to blend in (a puff's empty corners): skip the blend.
@@ -99,12 +99,12 @@ SceneRenderer::SceneRenderer(int width, int height) {
       glm::vec4(0.95f, 0.95f, 1.f, 1.f)); // to come: white
 }
 
-std::shared_ptr<gfx1993::Texture8>
+std::shared_ptr<gfx1993::Texture>
 SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
   if (!image || image->width <= 0 || image->height <= 0) return nullptr;
   auto &slot = textures_[image.get()];
   if (!slot) // the image's own pixels, which the texture keeps alive
-    slot = gfx1993::Texture8::fromBytes(
+    slot = gfx1993::Texture::fromBytes(
         image->width, image->height,
         std::shared_ptr<const uint8_t>(image, image->rgba.data()));
   return slot;
