@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace fuview {
+namespace fu {
 
 // Threads sharing a name are counted together: a pool of sixteen is one row
 // carrying their total, not sixteen rows of a sixteenth each.
@@ -60,4 +60,4 @@ private:
   std::vector<CoreTicks> cores_;
 };
 
-} // namespace fuview
+} // namespace fu

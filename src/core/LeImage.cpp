@@ -1,8 +1,8 @@
-#include "fuview/LeImage.h"
+#include "fu/LeImage.h"
 
 #include <algorithm>
 
-namespace fuview {
+namespace fu {
 namespace {
 
 // Larger than any DOS game's; keeps a damaged header from asking for more.
@@ -134,4 +134,4 @@ ByteView LeImage::at(uint32_t address, size_t size) const {
                     std::to_string(address));
 }
 
-} // namespace fuview
+} // namespace fu

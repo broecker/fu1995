@@ -147,7 +147,7 @@ inline void fromMemory(M &m) {
   }
   m.crashed = i32(0x1AF108);
   m.invulnerable = *mem(0x138EF0) != 0;
-  m.aircraft = fuview::aircraftFromIndex(i32(0x19D5FC)).value();
+  m.aircraft = fu::aircraftFromIndex(i32(0x19D5FC)).value();
   m.throttle = fx(0x18A194);
   m.params.throttleIdle = fx(0x18A1D4);
   m.torqueEffects = *mem(0x138F98) != 0;

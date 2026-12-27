@@ -1,4 +1,4 @@
-#include "fuview/FuTerrain.h"
+#include "fu/FuTerrain.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -10,7 +10,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -472,4 +472,4 @@ int selectLod(const Bounds &b, const glm::vec3 &eye, float distance,
   return std::min(level, lodCount - 1);
 }
 
-} // namespace fuview
+} // namespace fu

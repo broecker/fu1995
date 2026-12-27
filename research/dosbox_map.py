@@ -128,7 +128,7 @@ PANEL_ITEMS, PANEL_ON, PANEL_SINCE, PANEL_TOTAL, PANEL_NOW = 0x5D0, 0x600, 0x606
 # them at 0x2D1xx..0x2D3xx.
 PANEL_TEXTS, PANEL_SLOT, ITEMS, TEXT_PTR = 0x100, 0xA4, 41, 0x18
 MGR_FAULTS = 0x1223         # item reported, by slot (x 0x100) and step (x 4)
-# The grade (0x4F2A8, 0x4F750; fuview::gradeLesson): three penalties a step, 16.16,
+# The grade (0x4F2A8, 0x4F750; fu::gradeLesson): three penalties a step, 16.16,
 # and what the debrief computed from them.
 MGR_PENALTIES = (0x1823, 0x1923, 0x1A23)
 MGR_GRADE = [(0x1B4F, 'score (shown / 10)', 1), (0x1B53, 'debrief: score item '

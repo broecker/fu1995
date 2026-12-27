@@ -40,22 +40,22 @@
 #include <string>
 #include <vector>
 
-#include "fuview/FuBriefing.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuSound.h"
-#include "fuview/FuStrings.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/GameData.h"
-#include "fuview/IsoImage.h"
-#include "fuview/MeshIO.h"
-#include "fuview/ResFile.h"
+#include "fu/FuBriefing.h"
+#include "fu/FuInstructor.h"
+#include "fu/FuLessons.h"
+#include "fu/FuModel.h"
+#include "fu/FuRecording.h"
+#include "fu/FuSound.h"
+#include "fu/FuStrings.h"
+#include "fu/FuTerrain.h"
+#include "fu/GameData.h"
+#include "fu/IsoImage.h"
+#include "fu/MeshIO.h"
+#include "fu/ResFile.h"
 
 namespace fs = std::filesystem;
 
-namespace fuview {
+namespace fu {
 namespace {
 
 std::string identify(ByteView head, uintmax_t size) {
@@ -521,10 +521,10 @@ void usage() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main(int argc, char **argv) {
-  using namespace fuview;
+  using namespace fu;
   try {
     if (argc >= 3 && std::strcmp(argv[1], "list") == 0) {
       int rc = 0;

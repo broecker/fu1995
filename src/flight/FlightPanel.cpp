@@ -11,7 +11,7 @@
 
 #include "Flight.h"
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -214,7 +214,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
-    if (ImGui::Begin("fu_flight  (F1 hides this)", nullptr,
+    if (ImGui::Begin("flight_unlimited  (F1 hides this)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoFocusOnAppearing)) {
       flight(f);
@@ -763,7 +763,7 @@ void FlightPanel::stickSymbols(const Flight &f) {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float scale = std::max(1.f, std::floor(display.y / 700.f));
   constexpr float kSide = 0.15f; // of the width, from the middle
-  for (const StickSymbol s : fuview::stickSymbols(
+  for (const StickSymbol s : fu::stickSymbols(
            errors->noseHigh, errors->rolledRight, errors->noseRight)) {
     const auto i = static_cast<size_t>(s);
     const bool pedals =
@@ -1128,4 +1128,4 @@ void FlightPanel::graphics(Flight &f) {
   }
 }
 
-} // namespace fuview
+} // namespace fu

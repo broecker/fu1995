@@ -35,11 +35,11 @@ namespace {
 // The lesson object's weights and score items (16.16; an item per step).
 constexpr uint32_t kWeights = 0x59C3, kScoreItems = 0x7CC3;
 
-std::shared_ptr<fuview::LessonScript> scriptOf(const Lesson &ls) {
-  auto script = std::make_shared<fuview::LessonScript>();
+std::shared_ptr<fu::LessonScript> scriptOf(const Lesson &ls) {
+  auto script = std::make_shared<fu::LessonScript>();
   script->minAltitude = ls.altitude();
   for (int s = 0; s <= ls.last(); ++s) {
-    fuview::LessonSegment g;
+    fu::LessonSegment g;
     g.type = uint8_t(ls.type(s));
     g.param = ls.param(s);
     g.value = ls.value(s);

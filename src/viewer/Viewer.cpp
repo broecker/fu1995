@@ -7,12 +7,12 @@
 #include <stdexcept>
 
 #include "GameCatalog.h"
-#include "fuview/Spring.h"
+#include "fu/Spring.h"
 #ifdef FUVIEW_HAS_FIXES
-#include "fuview/GameFixes.h"
+#include "fu/GameFixes.h"
 #endif
 
-namespace fuview {
+namespace fu::viewer {
 
 namespace {
 
@@ -557,4 +557,4 @@ void Viewer::stopSound() {
   engineLow = engineHigh = wind = Mixer::kNoVoice;
 }
 
-} // namespace fuview
+} // namespace fu::viewer

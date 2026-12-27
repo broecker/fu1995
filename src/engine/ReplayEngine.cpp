@@ -5,7 +5,7 @@
 
 namespace fuengine {
 
-ReplayEngine::ReplayEngine(std::shared_ptr<const fuview::Recording> recording)
+ReplayEngine::ReplayEngine(std::shared_ptr<const fu::Recording> recording)
     : recording_(std::move(recording)) {
   if (!recording_ || recording_->samples.empty())
     throw std::invalid_argument("ReplayEngine: no recording to play");
@@ -26,7 +26,7 @@ bool ReplayEngine::finished() const {
 }
 
 void ReplayEngine::sample(double time) {
-  const fuview::Recording &r = *recording_;
+  const fu::Recording &r = *recording_;
   const float t =
       static_cast<float>(std::clamp(time, static_cast<double>(r.startTime()),
                                     static_cast<double>(r.endTime())));

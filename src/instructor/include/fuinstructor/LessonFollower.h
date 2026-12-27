@@ -48,9 +48,7 @@ public:
   const std::vector<LessonEvent> &events() const { return events_; }
   // Of the analyzer; the lesson must be active.
   const LessonProgress &progress() const { return analyzer_->progress(); }
-  std::optional<fuview::LessonGrade> grade() const {
-    return analyzer_->grade();
-  }
+  std::optional<fu::LessonGrade> grade() const { return analyzer_->grade(); }
   const AnalyzerInfo &analyzer() const { return analyzer_->info(); }
   const LessonSetup &setup() const { return setup_; }
 

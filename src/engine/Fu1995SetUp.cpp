@@ -8,19 +8,19 @@
 #include <utility>
 #include <vector>
 
+#include "fu/LeImage.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/FixMath.h"
-#include "fuview/LeImage.h"
 
 namespace fuengine::fu1995 {
 namespace {
 
+using fu::ByteView;
+using fu::FormatError;
 using fufixed::fixDiv;
 using fufixed::fixMul;
-using fuview::ByteView;
-using fuview::FormatError;
 
-// FLIGHT.EXE as on the CD (fuview::InstructorScript reads the same one).
+// FLIGHT.EXE as on the CD (fu::InstructorScript reads the same one).
 constexpr size_t kExeSize = 2358231;
 
 [[noreturn]] void unexpected(uint32_t address, const char *what) {
@@ -336,7 +336,7 @@ void follow(const GameCode &code, uint32_t from, uint32_t to,
     const uint32_t start = ip;
     const auto byte = [&] { return code.at(ip++, 1)[0]; };
     const auto word = [&] {
-      const uint32_t v = fuview::readU32(code.at(ip, 4), 0);
+      const uint32_t v = fu::readU32(code.at(ip, 4), 0);
       ip += 4;
       return v;
     };
@@ -486,17 +486,17 @@ Globals setUp(const GameCode &code, Aircraft aircraft) {
   return g;
 }
 
-fuview::Bytes parametersFile(const GameCode &code) {
-  fuview::Bytes out;
+fu::Bytes parametersFile(const GameCode &code) {
+  fu::Bytes out;
   const auto put = [&](int32_t v) {
     for (int b = 0; b < 4; ++b) out.push_back(uint8_t(uint32_t(v) >> (8 * b)));
   };
   for (const char c : {'F', 'U', '1', '9', '9', '5', 'P', '1'})
     out.push_back(uint8_t(c));
-  put(int32_t(fuview::kAircraftCount));
-  for (const Aircraft aircraft : fuview::kAllAircraft) {
+  put(int32_t(fu::kAircraftCount));
+  for (const Aircraft aircraft : fu::kAllAircraft) {
     const Globals g = setUp(code, aircraft);
-    const int32_t index = int32_t(fuview::aircraftIndex(aircraft));
+    const int32_t index = int32_t(fu::aircraftIndex(aircraft));
     std::vector<int32_t> values;
     Parameters<fufixed::Fixed16> p;
     forEachParameter(
@@ -513,12 +513,12 @@ fuview::Bytes parametersFile(const GameCode &code) {
   return out;
 }
 
-fuview::Bytes parametersFile(ByteView flightExe) {
+fu::Bytes parametersFile(ByteView flightExe) {
   if (flightExe.size() != kExeSize)
     throw FormatError("FLIGHT.EXE: not the CD's (" +
                       std::to_string(flightExe.size()) + " bytes, not " +
                       std::to_string(kExeSize) + ")");
-  const fuview::LeImage image(flightExe);
+  const fu::LeImage image(flightExe);
   return parametersFile(GameCode{
       [&](uint32_t address, size_t size) { return image.at(address, size); },
       0});

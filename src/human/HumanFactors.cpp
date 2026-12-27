@@ -6,7 +6,7 @@
 
 namespace fuhuman {
 
-void applyVision(fuview::Image &picture, const Vision &v) {
+void applyVision(fu::Image &picture, const Vision &v) {
   if (v.clear()) return;
   const float glare = std::clamp(v.glare, 0.f, 1.f),
               gray = std::clamp(v.gray, 0.f, 1.f),

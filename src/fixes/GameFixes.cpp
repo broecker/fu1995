@@ -1,8 +1,8 @@
-#include "fuview/GameFixes.h"
+#include "fu/GameFixes.h"
 
 #include <cstring>
 
-namespace fuview::fixes {
+namespace fu::fixes {
 namespace {
 
 constexpr int kSpringfield = 3;
@@ -71,4 +71,4 @@ int apply(TerrainArea &area) {
   return changed;
 }
 
-} // namespace fuview::fixes
+} // namespace fu::fixes

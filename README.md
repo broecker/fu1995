@@ -85,7 +85,7 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
-The programs (`fu_viewer`, `fu_flight`, `fu_res`, `fu_engine_cli`) and the test
+The programs (`fu_viewer`, `flight_unlimited`, `fu_res`, `fu_engine_cli`) and the test
 executables end up in `build/bin`.
 With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every joystick
 (including ones plugged in while it runs), shows its axes, buttons and hats live, and
@@ -101,21 +101,21 @@ is used if CMake finds one.
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
 | `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
-| `FUVIEW_VERSION` | (empty: from `git describe`) | the version `fu_flight` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
+| `FUVIEW_VERSION` | (empty: from `git describe`) | the version `flight_unlimited` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
 ### A portable release (AppImage)
 
-`packaging/linux/build-appimage.sh` builds `fu_flight` and `fu_res` and packs them into
-one file, `dist/fu_flight-<version>-x86_64.AppImage`, which runs without installing
+`packaging/linux/build-appimage.sh` builds `flight_unlimited` and `fu_res` and packs them into
+one file, `dist/flight_unlimited-<version>-x86_64.AppImage`, which runs without installing
 anything:
 
 ```sh
-chmod +x fu_flight-*.AppImage
-./fu_flight-*.AppImage --data FlightU.iso          # the simulator
-./fu_flight-*.AppImage fu_res models FlightU.iso   # fu_res: "fu_res" as the first argument
-ln -s fu_flight-*.AppImage fu_res                  # ...or through a link named fu_res
+chmod +x flight_unlimited-*.AppImage
+./flight_unlimited-*.AppImage --data FlightU.iso          # the simulator
+./flight_unlimited-*.AppImage fu_res models FlightU.iso   # fu_res: "fu_res" as the first argument
+ln -s flight_unlimited-*.AppImage fu_res                  # ...or through a link named fu_res
 ```
 
 It holds the two programs, SDL2 (built from source); libstdc++ is linked in.
@@ -226,15 +226,15 @@ same render time (a little more tiles, a little less detail).
 
 ## Flying
 
-`fu_flight` flies one of the aircraft over one of the areas with a flight engine (see
+`flight_unlimited` flies one of the aircraft over one of the areas with a flight engine (see
 [Flight engines](#flight-engines)), seen from the cockpit. The aircraft starts well above the terrain, 300 m
 above the area's highest ground, over the runway and along it, in level flight at its
 cruise speed and power.
 
 ```sh
-build/bin/fu_flight --data FlightU.iso --area sedona --aircraft pitts
-build/bin/fu_flight --data FlightU.iso --area denali --aircraft grob --view chase
-build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
+build/bin/flight_unlimited --data FlightU.iso --area sedona --aircraft pitts
+build/bin/flight_unlimited --data FlightU.iso --area denali --aircraft grob --view chase
+build/bin/flight_unlimited --data FlightU.iso --headless --seconds 10 --out flight.png
 ```
 
 Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
@@ -244,7 +244,7 @@ data, `simple`, the default without, or `ballistic`: see below), `--height` the 
 highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the
 start speed and `--view` the view (`cockpit`, the default, `chase` or `orbit`). `--human` picks what the g and the sun do to your sight
 (`fu1995`, the default, or `none`), and `--no-flare` turns off the lens flare.
-Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
+Without `--data` a placeholder flies over placeholder hills. `flight_unlimited --help` lists it
 all.
 
 It starts with the logo and the game's startup sound, for three seconds or until you press
@@ -442,7 +442,7 @@ aerodynamics and the propeller, checked against `FLIGHT.EXE`'s own code to the b
 parameters come from your own game (below); the undercarriage, the game's wind and the
 thermals are not ported yet. The other engines are a textbook model (which does fly spins
 and hammerheads), a null model and recording playback. Nothing here has been run against the real game files
-yet. `fu_flight` flies them ([Flying](#flying)); the viewer doesn't use them yet.
+yet. `flight_unlimited` flies them ([Flying](#flying)); the viewer doesn't use them yet.
 
 ### Files
 
@@ -474,7 +474,7 @@ Everything is in the game's own frame and units, as its recordings store them (s
 - turn rates are about those three axes: pitching up, rolling right and yawing left are
   positive.
 
-So an `AircraftState` converts to a `fuview::RecordingSample` and back
+So an `AircraftState` converts to a `fu::RecordingSample` and back
 (`sampleFromState`, `stateFromSample`), and whatever draws a recording can draw a live
 flight.
 
@@ -564,7 +564,7 @@ public:
 ```
 
 - `AircraftSetup` names the aircraft (0–4) and the `World`: a ground-height function, wind,
-  gravity and air density. `worldFromArea()` makes one from a `fuview::TerrainArea`,
+  gravity and air density. `worldFromArea()` makes one from a `fu::TerrainArea`,
   mirrored copies included.
 - `reset()` takes a complete state. That is what makes switching possible, and what lets
   the validation restart an engine anywhere along a recording.
@@ -583,7 +583,7 @@ public:
 |---|---|---|
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
-| `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
+| `replay` | `ReplayEngine` | Plays a `fu::Recording`; ignores the controls. The reference |
 | `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. No undercarriage yet: touching the ground ends the flight |
 
 #### The textbook model
@@ -740,7 +740,7 @@ build/bin/fu_engine_cli validate RECORDING [--data DATA] [--engine ID]... [--hor
 
 ### Using it from a program
 
-`fu_flight` (`src/flight`) shows how: it links `fuview_engine`, feeds SDL events to a
+`flight_unlimited` (`src/flight`) shows how: it links `fuview_engine`, feeds SDL events to a
 `ControlMapper` (`SdlInput.h`), keeps the flight in a `Simulation` stepped from its frame
 loop or in a `SimulationThread`, and draws the state with the viewer's renderer. The viewer
 itself doesn't use the engines yet; to fly a recording's aircraft from where it is, it
@@ -760,7 +760,7 @@ with the code that draws a recording's sample.
   and has not been exercised here.
 - **`simple` is tuned by test, not by hand.** Its manoeuvres are flown by scripts. How
   it feels on a keyboard, and whether the spin and the hammerhead look right from the
-  cockpit, needs someone flying it in `fu_flight`. It treats the Pitts as a monoplane;
+  cockpit, needs someone flying it in `flight_unlimited`. It treats the Pitts as a monoplane;
   inverted and flat spins, tail slides and snap rolls are untried; it has no flaps, no
   wheel brakes and no damage short of a wreck.
 - **Collisions are with the terrain only.** `World` has no buildings, hoops or other
@@ -769,6 +769,10 @@ with the code that draws a recording's sample.
   the engine's step may want to interpolate between steps.
 
 ## Layout
+
+The code is in the namespace `fu`, with the viewer program's own (state, panel, catalogue)
+in `fu::viewer`; the engine, instructor, human-factors and fixed-point libraries have
+their own (`fuengine`, `fuinstructor`, `fuhuman`, `fufixed`).
 
 ```
 src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,
@@ -795,9 +799,9 @@ src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
 src/tools    fu_res and fu_engine_cli command-line tools
-src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with fu_flight) +
-             optional SDL2 window
-src/flight   fu_flight: flies an aircraft over an area with a flight engine: the
+src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with
+             flight_unlimited) + optional SDL2 window
+src/flight   flight_unlimited: flies an aircraft over an area with a flight engine: the
              menu, the pause screen and a small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; the flight engines on made-up flights;

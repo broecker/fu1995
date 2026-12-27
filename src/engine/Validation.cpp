@@ -8,14 +8,13 @@
 
 namespace fuengine {
 
-ValidationResult validate(FlightEngine &engine,
-                          const fuview::Recording &recording,
+ValidationResult validate(FlightEngine &engine, const fu::Recording &recording,
                           std::shared_ptr<const World> world,
                           const ValidationOptions &options) {
   ValidationResult result;
   result.engine = engine.info().id;
 
-  fuview::Recording rec = recording;
+  fu::Recording rec = recording;
   rec.unwrap();
   const auto &samples = rec.samples;
   const AircraftSetup setup{rec.aircraft, std::move(world)};

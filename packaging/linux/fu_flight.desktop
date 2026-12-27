@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=fu_flight
-GenericName=Aerobatic flight simulator
-Comment=Flies the aircraft, areas and lessons of Flight Unlimited (1995) from the game's CD
-Exec=fu_flight
-Icon=fu_flight
-Terminal=false
-Categories=Game;Simulation;

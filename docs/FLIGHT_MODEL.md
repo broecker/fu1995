@@ -161,7 +161,7 @@ Pitts, `0x7E190` Sukhoi, `0x44270` Grob), all `mov [global], constant`, then
 the circulation and induction tables from the strips' geometry with the x87
 (`0x4099C`, `0x40B90`, `0x40D38`, `0x411AC`: a vortex lattice, by the look of it).
 The aircraft index is 0 Extra, 1 Decathlon, 2 Pitts, 3 Sukhoi, 4 Grob, as in
-`fuview::Aircraft`.
+`fu::Aircraft`.
 
 Running `0x42CC0` again on a dump reproduces every parameter and table the dump holds,
 so `research/oracle/fu1995_params` runs it for each aircraft and writes the results to
@@ -169,7 +169,7 @@ a parameters file, which the engine can read.
 
 `fuengine/Fu1995SetUp.h` works out the same from `FLIGHT.EXE` alone, in memory when a
 program starts with the game's data (`Fu1995Engine::setGame`), on any machine. It
-loads the program as DOS/4GW would (`fuview::LeImage`), follows the set-up code, which is
+loads the program as DOS/4GW would (`fu::LeImage`), follows the set-up code, which is
 straight lines of moves, sums and 16.16 multiplications and divisions, to get the
 numbers, and computes the tables in C++. It throws at any instruction it doesn't know.
 Besides `0x42CC0` it follows what the game runs once at its start: `0x39231` (idle throttle),
@@ -212,5 +212,5 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 (normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
 starts from any `AircraftState`; touching the ground ends the flight until the
 undercarriage is ported. `AircraftState::head` carries the head (slots 7 and 8, halved
-as the game's eye takes them); fu_flight's cockpit view adds it to the eye. At 4.4 g
+as the game's eye takes them); flight_unlimited's cockpit view adds it to the eye. At 4.4 g
 the eye sits about 5 cm low.

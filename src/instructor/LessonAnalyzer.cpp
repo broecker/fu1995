@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "fuview/FuStrings.h"
+#include "fu/FuStrings.h"
 
 namespace fuinstructor {
 
-std::optional<fuview::TextLine> panelLine(int slot, int item) {
+std::optional<fu::TextLine> panelLine(int slot, int item) {
   struct Entry {
     int8_t slot, item;
     uint8_t line;
@@ -28,13 +28,13 @@ std::optional<fuview::TextLine> panelLine(int slot, int item) {
       {5, 23, 0x5b}};
   for (const Entry &e : kItems)
     if (e.slot == slot && e.item == item)
-      return fuview::TextLine{fuview::kInstructorCalls, e.line};
+      return fu::TextLine{fu::kInstructorCalls, e.line};
   return std::nullopt;
 }
 
 std::vector<LessonEvent>
 analyzeRecording(LessonAnalyzer &analyzer, const LessonSetup &setup,
-                 std::span<const fuview::RecordingSample> samples) {
+                 std::span<const fu::RecordingSample> samples) {
   std::vector<LessonEvent> out;
   analyzer.reset(setup);
   if (samples.empty()) return out;
@@ -44,9 +44,8 @@ analyzeRecording(LessonAnalyzer &analyzer, const LessonSetup &setup,
   // game's playback does every frame.
   for (float t = samples.front().time; t <= samples.back().time; t += step) {
     while (i + 1 < samples.size() && samples[i + 1].time < t) ++i;
-    const fuview::RecordingSample &a = samples[i];
-    const fuview::RecordingSample &b =
-        samples[std::min(i + 1, samples.size() - 1)];
+    const fu::RecordingSample &a = samples[i];
+    const fu::RecordingSample &b = samples[std::min(i + 1, samples.size() - 1)];
     const float u = b.time > a.time
                         ? std::clamp((t - a.time) / (b.time - a.time), 0.f, 1.f)
                         : 0.f;

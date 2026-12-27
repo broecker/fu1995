@@ -16,7 +16,7 @@
 
 #include <glm/vec3.hpp>
 
-#include "fuview/Mesh.h"
+#include "fu/Mesh.h"
 
 namespace fuhuman {
 
@@ -66,6 +66,6 @@ public:
 };
 
 // Lays a vision over a picture. Alpha is left alone.
-void applyVision(fuview::Image &picture, const Vision &vision);
+void applyVision(fu::Image &picture, const Vision &vision);
 
 } // namespace fuhuman

@@ -19,13 +19,13 @@ int main(int argc, char **argv) {
   }
   load(argv[1]);
   const fuengine::fu1995::GameCode code{[](uint32_t address, size_t size) {
-                                          return fuview::ByteView(mem(address),
-                                                                  size);
+                                          return fu::ByteView(mem(address),
+                                                              size);
                                         },
                                         kDataShift};
   int compared = 0, different = 0;
-  for (const fuview::Aircraft aircraft : fuview::kAllAircraft) {
-    const uint32_t index = uint32_t(fuview::aircraftIndex(aircraft));
+  for (const fu::Aircraft aircraft : fu::kAllAircraft) {
+    const uint32_t index = uint32_t(fu::aircraftIndex(aircraft));
     reset();
     const auto port = fuengine::fu1995::setUp(code, aircraft);
     Regs in;
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
             if (it != port.end() && it->second == game) continue;
             ++different;
             std::printf("%s, %s[%d]: %#x, the game %#x\n",
-                        fuview::aircraftName(aircraft), name, i,
+                        fu::aircraftName(aircraft), name, i,
                         it == port.end() ? 0 : it->second, game);
           }
         });

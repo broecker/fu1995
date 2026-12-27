@@ -1,5 +1,5 @@
 #pragma once
-// fu_flight's state: an area and an aircraft from the game data (or
+// flight_unlimited's state: an area and an aircraft from the game data (or
 // placeholders without it), the flight engine flying the aircraft, the
 // pilot's controls and the camera. Shared by the window, its overlay panel
 // and the headless renderer.
@@ -15,22 +15,22 @@
 #include "FlightLesson.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fu/FuAudio.h"
+#include "fu/FuCockpit.h"
+#include "fu/FuFlightTrail.h"
+#include "fu/FuLessonArrow.h"
+#include "fu/FuModel.h"
+#include "fu/FuNotepad.h"
+#include "fu/FuSmoke.h"
+#include "fu/FuTerrain.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
 #include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
-#include "fuview/FuAudio.h"
-#include "fuview/FuCockpit.h"
-#include "fuview/FuFlightTrail.h"
-#include "fuview/FuLessonArrow.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuNotepad.h"
-#include "fuview/FuSmoke.h"
-#include "fuview/FuTerrain.h"
 
-namespace fuview {
+namespace fu {
 
 // Where a free flight starts: at the height below, or standing on the field.
 enum class StartAt { Air, Runway, Taxiway };
@@ -53,7 +53,7 @@ struct FlightArgs {
   bool menu = true; // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
-  std::string out = "fu_flight.png";
+  std::string out = "flight_unlimited.png";
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
@@ -285,7 +285,7 @@ struct Flight {
 
   Readout readout() const;
   std::string title() const; // "Extra 300S over Sedona, Arizona"
-  // Writes the last frame to fu_flight_shot_NNN.png; returns the name.
+  // Writes the last frame to flight_unlimited_shot_NNN.png; returns the name.
   std::string screenshot();
   int shots = 0;
 
@@ -338,4 +338,4 @@ private:
   bool cockpitShown_ = false; // which model the renderer has
 };
 
-} // namespace fuview
+} // namespace fu

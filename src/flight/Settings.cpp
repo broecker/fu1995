@@ -11,7 +11,7 @@
 #include "Flight.h"
 #include "fuengine/Fu1995Engine.h"
 
-namespace fuview {
+namespace fu {
 
 Settings::Settings(const FlightArgs &a)
     : engine(a.engine), view(parseView(a.view)), sound(a.sound),
@@ -191,4 +191,4 @@ void SettingsFile::save(const Settings &s) {
   }
 }
 
-} // namespace fuview
+} // namespace fu

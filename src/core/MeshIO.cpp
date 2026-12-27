@@ -1,4 +1,4 @@
-#include "fuview/MeshIO.h"
+#include "fu/MeshIO.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,7 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace fuview {
+namespace fu {
 namespace fs = std::filesystem;
 
 // -----------------------------------------------------------------------------
@@ -372,4 +372,4 @@ Mesh readMesh(const std::string &path) {
                            ": unsupported mesh format (use .ply or .obj)");
 }
 
-} // namespace fuview
+} // namespace fu

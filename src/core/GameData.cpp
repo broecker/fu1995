@@ -1,11 +1,11 @@
-#include "fuview/GameData.h"
+#include "fu/GameData.h"
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <stdexcept>
 
-namespace fuview {
+namespace fu {
 namespace fs = std::filesystem;
 
 namespace {
@@ -102,4 +102,4 @@ ResFile GameFiles::openRes(const std::string &name) const {
   return ResFile::fromBytes(read(*path), *path);
 }
 
-} // namespace fuview
+} // namespace fu

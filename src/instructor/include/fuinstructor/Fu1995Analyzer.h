@@ -15,7 +15,7 @@
 // spins, the tail slide, rolls on a vertical line, snaps, turns, rolling
 // turns, the level game and the debriefs. So it follows those steps as the game does, shows
 // what the game's panel shows, and grades the student's flight at the
-// debrief as the game does (fuview::gradeLesson).
+// debrief as the game does (fu::gradeLesson).
 //
 // Its input is an AircraftState, not the game's own samples: the attitude,
 // the speeds and the acceleration go into the game's 16.16 numbers as they
@@ -61,7 +61,7 @@ public:
   const std::vector<LessonEvent> &events() const override { return events_; }
   const LessonProgress &progress() const override { return progress_; }
   // At the debrief, for a student.
-  std::optional<fuview::LessonGrade> grade() const override { return grade_; }
+  std::optional<fu::LessonGrade> grade() const override { return grade_; }
 
   // The game's lesson state as the checks left it (the panel's errors, the
   // tracked angles, the exit) and the penalties so far, for a host that
@@ -88,7 +88,7 @@ private:
   fu1995::CheckState st_;
   fu1995::Penalties pen_;
   fu1995::SampleHistory history_;
-  std::optional<fuview::LessonGrade> grade_;
+  std::optional<fu::LessonGrade> grade_;
   std::vector<LessonEvent> events_;
   LessonProgress progress_;
   // The scored part: from the first "begin" step to the first debrief.

@@ -17,23 +17,23 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include "fu/FuBriefing.h"
+#include "fu/FuCockpit.h"
+#include "fu/FuHoops.h"
+#include "fu/FuInstructor.h"
+#include "fu/FuLayout.h"
+#include "fu/FuLessons.h"
+#include "fu/FuModel.h"
+#include "fu/FuRecording.h"
+#include "fu/FuScreens.h"
+#include "fu/FuSound.h"
+#include "fu/FuStrings.h"
+#include "fu/FuTerrain.h"
+#include "fu/GameData.h"
+#include "fu/LgImage.h"
 #include "fuinstructor/Fu1995Analyzer.h"
-#include "fuview/FuBriefing.h"
-#include "fuview/FuCockpit.h"
-#include "fuview/FuHoops.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuLayout.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuScreens.h"
-#include "fuview/FuSound.h"
-#include "fuview/FuStrings.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/GameData.h"
-#include "fuview/LgImage.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 int failures = 0;
@@ -2107,10 +2107,10 @@ void testGameData() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main() {
-  using namespace fuview;
+  using namespace fu;
   testBitmap();
   testModel();
   testScenery();

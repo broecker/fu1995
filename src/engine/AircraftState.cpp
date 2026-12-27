@@ -23,7 +23,7 @@ void applyControlSurfaces(const Controls &controls, Aircraft aircraft,
   state.rudder = -c.rudder * s.rudder;
 }
 
-Controls controlsFromSample(const fuview::RecordingSample &sample,
+Controls controlsFromSample(const fu::RecordingSample &sample,
                             Aircraft aircraft) {
   const ControlScaling &s = controlScaling(aircraft);
   Controls c;
@@ -36,7 +36,7 @@ Controls controlsFromSample(const fuview::RecordingSample &sample,
   return clamped(c);
 }
 
-AircraftState stateFromSample(const fuview::RecordingSample &sample) {
+AircraftState stateFromSample(const fu::RecordingSample &sample) {
   AircraftState s;
   s.time = sample.time;
   s.position = glm::dvec3(sample.position);
@@ -51,8 +51,8 @@ AircraftState stateFromSample(const fuview::RecordingSample &sample) {
   return s;
 }
 
-fuview::RecordingSample sampleFromState(const AircraftState &state) {
-  fuview::RecordingSample s;
+fu::RecordingSample sampleFromState(const AircraftState &state) {
+  fu::RecordingSample s;
   s.time = static_cast<float>(state.time);
   s.position = glm::vec3(state.position);
   s.axes = state.axes;
@@ -89,13 +89,13 @@ glm::vec3 angularVelocityBetween(const glm::mat3 &from, const glm::mat3 &to,
 }
 
 std::shared_ptr<World>
-worldFromArea(std::shared_ptr<const fuview::TerrainArea> area) {
+worldFromArea(std::shared_ptr<const fu::TerrainArea> area) {
   auto world = std::make_shared<World>();
   if (!area) return world;
   // The mesh may be scaled; game metres per mesh unit of height.
   const float up = area->gameHeightScale();
   world->groundHeight = [area, up](double x, double y) {
-    const glm::vec3 p = fuview::gameToArea(
+    const glm::vec3 p = fu::gameToArea(
         *area, glm::vec3(static_cast<float>(x), static_cast<float>(y), 0.f));
     return area->heightAtMirrored(p.x, p.z).value_or(0.f) * up;
   };

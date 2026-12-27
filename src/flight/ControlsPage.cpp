@@ -10,7 +10,7 @@
 
 #include "fuengine/SdlInput.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 using fuengine::ControlAxis;
@@ -529,4 +529,4 @@ void controlsPage(const fuengine::ControlMapper &input, const Pads &pads) {
   drawGamepad(PadBindings(input, -1, nullptr), padHigh);
 }
 
-} // namespace fuview
+} // namespace fu

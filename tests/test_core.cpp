@@ -14,22 +14,22 @@
 #include <iterator>
 #include <string>
 
-#include "fuview/ConfigFile.h"
-#include "fuview/FuBriefing.h"
-#include "fuview/FuFlightTrail.h"
-#include "fuview/FuLayout.h"
-#include "fuview/FuLessonArrow.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuScreens.h"
-#include "fuview/FuSmoke.h"
-#include "fuview/LeImage.h"
-#include "fuview/Lzw.h"
-#include "fuview/MeshIO.h"
-#include "fuview/ResFile.h"
+#include "fu/ConfigFile.h"
+#include "fu/FuBriefing.h"
+#include "fu/FuFlightTrail.h"
+#include "fu/FuLayout.h"
+#include "fu/FuLessonArrow.h"
+#include "fu/FuLessons.h"
+#include "fu/FuScreens.h"
+#include "fu/FuSmoke.h"
+#include "fu/LeImage.h"
+#include "fu/Lzw.h"
+#include "fu/MeshIO.h"
+#include "fu/ResFile.h"
 
 namespace fs = std::filesystem;
 
-namespace fuview {
+namespace fu {
 namespace {
 
 int failures = 0;
@@ -828,10 +828,10 @@ void testConfigFile() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main() {
-  using namespace fuview;
+  using namespace fu;
   testLzw();
   testResFileFromLgWriter();
   testCompound();

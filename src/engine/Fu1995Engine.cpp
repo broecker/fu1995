@@ -8,8 +8,8 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include "fu/GameData.h"
 #include "fuengine/Fu1995SetUp.h"
-#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -24,8 +24,8 @@ std::string &fileSetting() {
 }
 
 // Made from the game's FLIGHT.EXE, as a parameters file holds them.
-fuview::Bytes &gameParameters() {
-  static fuview::Bytes parameters;
+fu::Bytes &gameParameters() {
+  static fu::Bytes parameters;
   return parameters;
 }
 
@@ -37,7 +37,7 @@ void Fu1995Engine::setParametersFile(std::string path) {
   fileSetting() = std::move(path);
 }
 
-void Fu1995Engine::setGame(const fuview::GameFiles &game) {
+void Fu1995Engine::setGame(const fu::GameFiles &game) {
   const auto exe = game.find("FLIGHT.EXE");
   if (!exe) throw std::runtime_error("no FLIGHT.EXE in " + game.source());
   gameParameters() = fu1995::parametersFile(game.read(*exe));
@@ -60,8 +60,8 @@ bool Fu1995Engine::findParameters(Aircraft aircraft,
 // The file: 8 bytes of magic, a count of aircraft, then for each its index,
 // the number of values and the values (raw 16.16, little-endian), in the
 // order of fu1995::forEachParameter.
-bool Fu1995Engine::parseParameters(fuview::ByteView file,
-                                   const std::string &name, Aircraft aircraft,
+bool Fu1995Engine::parseParameters(fu::ByteView file, const std::string &name,
+                                   Aircraft aircraft,
                                    fu1995::Parameters<fufixed::Fixed16> &out,
                                    std::string *error) {
   auto fail = [&](const std::string &why) {
@@ -71,14 +71,13 @@ bool Fu1995Engine::parseParameters(fuview::ByteView file,
   if (file.size() < 12 || std::memcmp(file.data(), kMagic, 8) != 0)
     return fail("not a parameters file");
   try {
-    const int32_t count = fuview::readI32(file, 8);
+    const int32_t count = fu::readI32(file, 8);
     size_t at = 12;
     for (int32_t k = 0; k < count; ++k) {
-      const int32_t index = fuview::readI32(file, at);
-      const int32_t n = fuview::readI32(file, at + 4);
+      const int32_t index = fu::readI32(file, at);
+      const int32_t n = fu::readI32(file, at + 4);
       if (n < 0 || n > 100000) return fail("damaged");
-      const fuview::ByteView values =
-          fuview::subspan(file, at + 8, 4 * size_t(n));
+      const fu::ByteView values = fu::subspan(file, at + 8, 4 * size_t(n));
       at += 8 + values.size();
       if (index != aircraftIndex(aircraft)) continue;
       size_t next = 0;
@@ -86,13 +85,13 @@ bool Fu1995Engine::parseParameters(fuview::ByteView file,
           out, [&](const char *, S *p, int count, uint32_t) {
             for (int i = 0; i < count; ++i, next += 4)
               if (next < values.size())
-                p[i] = S::fromRaw(fuview::readI32(values, next));
+                p[i] = S::fromRaw(fu::readI32(values, next));
           });
       if (next != values.size())
         return fail("written for another version of the port");
       return true;
     }
-  } catch (const fuview::FormatError &) {
+  } catch (const fu::FormatError &) {
     return fail("cut short");
   }
   return fail("has no " + std::string(aircraftName(aircraft)));
@@ -101,9 +100,9 @@ bool Fu1995Engine::parseParameters(fuview::ByteView file,
 bool Fu1995Engine::loadParameters(const std::string &path, Aircraft aircraft,
                                   fu1995::Parameters<fufixed::Fixed16> &out,
                                   std::string *error) {
-  fuview::Bytes file;
+  fu::Bytes file;
   try {
-    file = fuview::readFile(path);
+    file = fu::readFile(path);
   } catch (const std::exception &e) {
     if (error) *error = e.what();
     return false;

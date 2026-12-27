@@ -1,10 +1,10 @@
-#include "fuview/FuFlightTrail.h"
+#include "fu/FuFlightTrail.h"
 
 #include <algorithm>
 #include <cmath>
 #include <optional>
 
-namespace fuview {
+namespace fu {
 
 void FlightTrail::clear() {
   dropped_.clear();
@@ -147,4 +147,4 @@ Image trailPicture(const std::vector<FlightTrail::Crumb> &crumbs,
   return img;
 }
 
-} // namespace fuview
+} // namespace fu

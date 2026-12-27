@@ -1,9 +1,9 @@
-#include "fuview/FuSound.h"
+#include "fu/FuSound.h"
 
 #include <algorithm>
 #include <cstring>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -284,4 +284,4 @@ std::string soundName(uint16_t id) {
   }
 }
 
-} // namespace fuview
+} // namespace fu

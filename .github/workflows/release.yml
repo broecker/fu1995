@@ -60,14 +60,14 @@ jobs:
         run: |
           app="$(basename dist/*.AppImage)"
           docker run --rm -v "$PWD:/w" -w /w ubuntu:22.04 sh -ec "
-            dist/$app --appimage-extract-and-run --version | grep '^fu_flight '
+            dist/$app --appimage-extract-and-run --version | grep '^flight_unlimited '
             dist/$app --appimage-extract-and-run fu_res list tests/fixtures/lgwriter.res
             SDL_VIDEODRIVER=offscreen dist/$app --appimage-extract-and-run --headless --out /tmp/smoke.png
           "
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fu_flight-AppImage
+          name: flight_unlimited-AppImage
           path: dist/*.AppImage
           if-no-files-found: error
 

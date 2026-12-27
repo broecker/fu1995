@@ -1,4 +1,4 @@
-#include "fuview/FuModel.h"
+#include "fu/FuModel.h"
 
 #include <algorithm>
 #include <array>
@@ -14,9 +14,9 @@
 #include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
 
-#include "fuview/LgImage.h"
+#include "fu/LgImage.h"
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -655,4 +655,4 @@ RiggedModel ModelLibrary::loadRigged(uint16_t id) const {
   return decodeRiggedModel(data, vcolors_, materials);
 }
 
-} // namespace fuview
+} // namespace fu

@@ -7,7 +7,7 @@
 #include "fuengine/Fu1995Model.h"
 #include "fufixed/Fixed16.h"
 
-namespace fuview {
+namespace fu {
 class GameFiles;
 }
 
@@ -32,7 +32,7 @@ public:
   // Takes the parameters of all aircraft from the game's FLIGHT.EXE, for
   // every engine reset from now on. Throws std::runtime_error if it can't.
   // Not to be called while an engine is being reset on another thread.
-  static void setGame(const fuview::GameFiles &game);
+  static void setGame(const fu::GameFiles &game);
   // A parameters file to use instead of the game's; $FU1995_PARAMS is the
   // same. "" for none.
   static void setParametersFile(std::string path);
@@ -46,7 +46,7 @@ public:
   static bool loadParameters(const std::string &path, Aircraft aircraft,
                              fu1995::Parameters<fufixed::Fixed16> &out,
                              std::string *error = nullptr);
-  static bool parseParameters(fuview::ByteView file, const std::string &name,
+  static bool parseParameters(fu::ByteView file, const std::string &name,
                               Aircraft aircraft,
                               fu1995::Parameters<fufixed::Fixed16> &out,
                               std::string *error = nullptr);

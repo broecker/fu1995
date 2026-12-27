@@ -1,6 +1,6 @@
 #pragma once
-// fu_flight's Dear ImGui overlay, smaller than the viewer's panel: the flight
-// (engine, restart, pause, time, sound), what the physics engine reports, the
+// flight_unlimited's Dear ImGui overlay, smaller than the viewer's panel: the
+// flight (engine, restart, pause, time, sound), what the physics engine reports, the
 // camera, performance and the graphics settings. F1 shows it; a crash or a
 // pause is announced over the picture either way. A second window (F2) has the
 // lesson: which one, who judges it, and what they say while it is flown. A
@@ -16,9 +16,9 @@
 #include "BoardView.h"
 #include "CpuLoad.h"
 #include "Settings.h"
-#include "fuview/FuLessonArrow.h"
+#include "fu/FuLessonArrow.h"
 
-namespace fuview {
+namespace fu {
 
 struct Flight;
 
@@ -107,4 +107,4 @@ private:
   size_t logShown_ = 0; // lines of the lesson's log, to scroll to a new one
 };
 
-} // namespace fuview
+} // namespace fu

@@ -16,10 +16,10 @@
 #include <cstdint>
 #include <functional>
 
+#include "fu/Aircraft.h"
 #include "fuengine/Fu1995Aero.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/Scalar.h"
-#include "fuview/Aircraft.h"
 
 namespace fuengine::fu1995 {
 
@@ -54,9 +54,9 @@ template <fufixed::Scalar S> struct Model {
   Body<S> lastGood;          // 0x1AF10C: position, velocity, quaternion
 
   // --- inputs ---
-  fuview::Aircraft aircraft = fuview::Aircraft::Extra; // 0x19D5FC
-  S throttle{};                                        // 0x18A194, lever 0..127
-  bool torqueEffects = true;                           // byte 0x138F98
+  fu::Aircraft aircraft = fu::Aircraft::Extra; // 0x19D5FC
+  S throttle{};                                // 0x18A194, lever 0..127
+  bool torqueEffects = true;                   // byte 0x138F98
   Parameters<S> params;
 
   // --- outputs of the aerodynamics (0x6F5A0) ---
@@ -131,8 +131,7 @@ template <fufixed::Scalar S> struct Model {
           p.torqueScale * p.inverseInertia[1] *
           (p.engineThrottleGain * throttle + (-p.engineFriction) * engineSpeed);
       if (aircraft ==
-          fuview::Aircraft::
-              Sukhoi) { // the Sukhoi's propeller turns the other way
+          fu::Aircraft::Sukhoi) { // the Sukhoi's propeller turns the other way
         omegaDot[0] = omegaDot[0] + gyro;
         omegaDot[1] = omegaDot[1] - reaction;
       } else {

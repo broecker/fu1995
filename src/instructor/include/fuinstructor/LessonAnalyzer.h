@@ -28,11 +28,11 @@
 #include <string>
 #include <vector>
 
+#include "fu/FuInstructor.h"
+#include "fu/FuLessons.h"
+#include "fu/FuRecording.h"
 #include "fuengine/AircraftState.h"
 #include "fuengine/Controls.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuRecording.h"
 
 namespace fuinstructor {
 
@@ -51,8 +51,8 @@ struct AnalyzerInfo {
 // What is being flown, and by whom.
 struct LessonSetup {
   int lesson = -1; // 0..34, the game's numbering (DEMO.nn is lesson nn's)
-  std::shared_ptr<const fuview::LessonScript> script; // LESSRES.RES
-  fuview::Aircraft aircraft = fuview::Aircraft::Extra;
+  std::shared_ptr<const fu::LessonScript> script; // LESSRES.RES
+  fu::Aircraft aircraft = fu::Aircraft::Extra;
 
   enum class Flyer {
     // The instructor's demonstration: the game narrates (the lesson's third
@@ -71,11 +71,11 @@ struct LessonSetup {
   // from (Scenery::highestGround).
   float highestGround = 0;
   // Feet the altimeter shows less than the height over z = 0
-  // (fuview::Altimeter): the level game's altitude is one to read off it.
+  // (fu::Altimeter): the level game's altitude is one to read off it.
   float altimeterOffset = 0;
   // The lesson's demonstration, for analyzers that compare the student's
   // flight with it. May be null.
-  std::shared_ptr<const fuview::Recording> demo;
+  std::shared_ptr<const fu::Recording> demo;
   // Picks what a lesson draws at random: the level game's targets.
   uint32_t seed = 1;
 };
@@ -123,7 +123,7 @@ enum PanelSlot : int {
 // for the items whose text the game makes itself (targets, the grade) and
 // for those a slot doesn't have. From the panel's text objects in memory
 // dumps of three lessons, which agree (docs/FORMATS.md).
-std::optional<fuview::TextLine> panelLine(int slot, int item);
+std::optional<fu::TextLine> panelLine(int slot, int item);
 
 // What the pilot should do about an error now, in plain words.
 struct LessonHint {
@@ -134,7 +134,7 @@ struct LessonHint {
 };
 
 // How far the airplane's attitude is off what the step asks for, in degrees:
-// what the game's arrow and stick symbols show (fuview/FuLessonArrow.h).
+// what the game's arrow and stick symbols show (fu/FuLessonArrow.h).
 struct LessonGuidance {
   int noseHigh = 0;    // the nose too far up, in the airplane's own frame
   int rolledRight = 0; // rolled too far right (in a roll: too fast, if to
@@ -180,7 +180,7 @@ struct LessonProgress {
   // Only while the level game is on.
   std::optional<LevelGameTargets> targets;
   // The largest error in the panel's slots, whatever its unit (degrees, mostly):
-  // the game's trail is green up to 8 (fuview/FuFlightTrail.h).
+  // the game's trail is green up to 8 (fu/FuFlightTrail.h).
   int worstError = 0;
 };
 
@@ -209,7 +209,7 @@ public:
 
   // The grade, once the debrief is reached, from an analyzer that grades a
   // student's flight; otherwise nothing.
-  virtual std::optional<fuview::LessonGrade> grade() const = 0;
+  virtual std::optional<fu::LessonGrade> grade() const = 0;
 };
 
 // Follows a recorded flight (a demo, or a student's attempt) with an
@@ -222,6 +222,6 @@ public:
 // where it ended.
 std::vector<LessonEvent>
 analyzeRecording(LessonAnalyzer &analyzer, const LessonSetup &setup,
-                 std::span<const fuview::RecordingSample> samples);
+                 std::span<const fu::RecordingSample> samples);
 
 } // namespace fuinstructor

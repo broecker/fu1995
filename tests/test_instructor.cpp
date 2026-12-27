@@ -33,8 +33,8 @@ int failures = 0;
     }                                                                          \
   } while (0)
 
-using fuview::LessonScript;
-using fuview::LessonSegment;
+using fu::LessonScript;
+using fu::LessonSegment;
 using Kind = LessonEvent::Kind;
 using Status = LessonProgress::Status;
 
@@ -70,9 +70,9 @@ std::shared_ptr<LessonScript> loopLesson() {
 // centripetal acceleration and gravity along the up axis).
 // With `slowAfter` >= 0 the loop opens out that many seconds in, to 45
 // degrees a second.
-std::vector<fuview::RecordingSample> loopFlight(float startZ = 1000,
-                                                float slowAfter = -1) {
-  std::vector<fuview::RecordingSample> out;
+std::vector<fu::RecordingSample> loopFlight(float startZ = 1000,
+                                            float slowAfter = -1) {
+  std::vector<fu::RecordingSample> out;
   const float fast = glm::radians(60.f), slow = glm::radians(45.f);
   const float speed = 60;
   glm::vec3 pos(0, 0, startZ);
@@ -87,7 +87,7 @@ std::vector<fuview::RecordingSample> loopFlight(float startZ = 1000,
     glm::vec3 fwd(0, std::cos(a), std::sin(a)),
         up(0, -std::sin(a), std::cos(a));
     pos += fwd * speed * 0.25f;
-    fuview::RecordingSample s;
+    fu::RecordingSample s;
     s.time = t;
     s.position = pos;
     s.axes = glm::mat3(glm::vec3(1, 0, 0), fwd, up);
@@ -279,12 +279,12 @@ void testStudent() {
 
 // Level at 60 m/s heading north for 3 s, then rolling right at 90 degrees a
 // second, one turn, then level; sampled 4 times a second.
-std::vector<fuview::RecordingSample> rollFlight() {
-  std::vector<fuview::RecordingSample> out;
+std::vector<fu::RecordingSample> rollFlight() {
+  std::vector<fu::RecordingSample> out;
   const float rate = glm::radians(90.f);
   for (float t = 0; t <= 9.f; t += 0.25f) {
     const float b = std::clamp((t - 3) * rate, 0.f, 6.2831853f);
-    fuview::RecordingSample s;
+    fu::RecordingSample s;
     s.time = t;
     s.position = {0, 60 * t, 1000};
     s.axes =
@@ -1190,12 +1190,12 @@ void testHints() {
 }
 
 void testVoice() {
-  fuview::Mixer mixer(1000);
+  fu::Mixer mixer(1000);
   std::vector<uint16_t> played;
   const InstructorVoice::Clips clips = [&](uint16_t id) {
     if (id == 9) throw std::runtime_error("no such clip");
     played.push_back(id);
-    auto s = std::make_shared<fuview::Sound>();
+    auto s = std::make_shared<fu::Sound>();
     s->rate = 1000;
     s->samples.assign(100, 1000);
     return s;
@@ -1262,8 +1262,8 @@ void testVoiceBusy() {
 
 void testPanelLines() {
   // As the loop lesson's dump shows them (docs/FORMATS.md).
-  CHECK(panelLine(kPhase, 12) == (fuview::TextLine{0x226, 0x0e}));
-  CHECK(panelLine(kStick, 9) == (fuview::TextLine{0x226, 0x36}));
+  CHECK(panelLine(kPhase, 12) == (fu::TextLine{0x226, 0x0e}));
+  CHECK(panelLine(kStick, 9) == (fu::TextLine{0x226, 0x36}));
   CHECK(!panelLine(kPhase, 38) && !panelLine(kPhase, -1) && !panelLine(1, 4));
 }
 
@@ -1314,7 +1314,7 @@ void testBreak() {
 void testGreetings() {
   const auto christmas = greeting(12, 25), newYear = greeting(1, 1);
   CHECK(christmas && christmas->spoken.clip == 0x2398);
-  CHECK(christmas && christmas->spoken.text == (fuview::TextLine{0x25d, 0x14}));
+  CHECK(christmas && christmas->spoken.text == (fu::TextLine{0x25d, 0x14}));
   CHECK(newYear && newYear->spoken.clip == 0x2399);
   CHECK(!greeting(12, 24) && !greeting(25, 12) && !greeting(1, 2));
 }

@@ -9,7 +9,7 @@
 
 #include "fuengine/Input.h"
 
-namespace fuview {
+namespace fu {
 
 // A joystick that is plugged in; `controller` too if SDL knows its layout.
 struct Pad {
@@ -21,4 +21,4 @@ using Pads = std::map<SDL_JoystickID, Pad>;
 // Draws both in the current ImGui window, over its width.
 void controlsPage(const fuengine::ControlMapper &input, const Pads &pads);
 
-} // namespace fuview
+} // namespace fu

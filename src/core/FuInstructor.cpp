@@ -1,10 +1,10 @@
-#include "fuview/FuInstructor.h"
+#include "fu/FuInstructor.h"
 
 #include <algorithm>
 #include <iterator>
 #include <set>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -329,4 +329,4 @@ std::optional<uint16_t> InstructorScript::clipOf(TextLine line) const {
   return std::nullopt;
 }
 
-} // namespace fuview
+} // namespace fu

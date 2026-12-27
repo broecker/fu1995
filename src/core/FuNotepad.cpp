@@ -1,8 +1,8 @@
-#include "fuview/FuNotepad.h"
+#include "fu/FuNotepad.h"
 
-#include "fuview/FuScreens.h"
+#include "fu/FuScreens.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 // The first of an aircraft's four pictures ([0x13ABB8], used at 0x696A8).
@@ -18,4 +18,4 @@ Image notepadPicture(const ResFile &screens, Aircraft aircraft, int size) {
                                     kPictures[aircraftIndex(aircraft)] + size));
 }
 
-} // namespace fuview
+} // namespace fu

@@ -1,6 +1,6 @@
 #pragma once
-// fu_flight's screens outside the flight: the menu it starts with, until the
-// game's hangar (its FBO) takes over that job, and the pause screen.
+// flight_unlimited's screens outside the flight: the menu it starts with, until
+// the game's hangar (its FBO) takes over that job, and the pause screen.
 //
 //   logo    for a moment, at the program's start
 //   menu    free flight   the magazine's page about an aircraft, a flight
@@ -27,9 +27,9 @@
 #include "GraphicsPreview.h"
 #include "LayoutView.h"
 #include "Settings.h"
-#include "fuview/ResFile.h"
+#include "fu/ResFile.h"
 
-namespace fuview {
+namespace fu {
 
 // What the screens show and change; the window owns it.
 struct MenuContext {
@@ -155,4 +155,4 @@ private:
   std::string status_;
 };
 
-} // namespace fuview
+} // namespace fu

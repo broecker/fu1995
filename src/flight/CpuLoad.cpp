@@ -7,7 +7,7 @@
 #include <string>
 #include <unistd.h>
 
-namespace fuview {
+namespace fu {
 namespace {
 
 struct Stat {
@@ -134,4 +134,4 @@ CpuSample CpuLoad::take() {
   return out;
 }
 
-} // namespace fuview
+} // namespace fu

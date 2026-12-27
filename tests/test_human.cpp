@@ -119,7 +119,7 @@ void testGlare() {
 
 void testApply() {
   const auto pixel = [](const Vision &v) {
-    fuview::Image image(1, 1);
+    fu::Image image(1, 1);
     uint8_t *p = image.pixel(0, 0);
     p[0] = 200;
     p[1] = 100;

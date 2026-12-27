@@ -443,7 +443,7 @@ void controlsPanel(const fuengine::Controls &c) {
   fuengine::AircraftState state;
   fuengine::applyControlSurfaces(c, fuengine::Aircraft::Extra, state);
   std::array<float, 3> surfaces{state.elevator, state.aileron, state.rudder};
-  fuview::controlSliders(surfaces); // shows them; dragging changes nothing
+  fu::controlSliders(surfaces); // shows them; dragging changes nothing
 }
 
 void drawStick(Stick &s) {

@@ -65,41 +65,41 @@ add_test(NAME fuview_engine_cli_fly
 add_test(NAME fuview_viewer_headless
          COMMAND fu_viewer --headless --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
 add_test(NAME fuview_flight_headless
-         COMMAND fu_flight --headless --seconds 2 --out ${CMAKE_CURRENT_BINARY_DIR}/flight.png)
+         COMMAND flight_unlimited --headless --seconds 2 --out ${CMAKE_CURRENT_BINARY_DIR}/flight.png)
 add_test(NAME fuview_flight_lesson
-         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 12 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
+         COMMAND flight_unlimited --headless --lesson 0 --no-demo --seconds 12 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
 set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Welcome.*Score [0-9.]+ of 10.*Press T to restart lesson")
 # Lessons are flown in the instructor's airplane unless another is asked for.
 add_test(NAME fuview_flight_lesson_aircraft
-         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson_aircraft.png)
+         COMMAND flight_unlimited --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson_aircraft.png)
 set_tests_properties(fuview_flight_lesson_aircraft PROPERTIES PASS_REGULAR_EXPRESSION "flies as the Bellanca Decathlon")
-add_test(NAME fuview_flight_version COMMAND fu_flight --version)
-set_tests_properties(fuview_flight_version PROPERTIES PASS_REGULAR_EXPRESSION "fu_flight [0-9]+[.][0-9]+[.][0-9]+")
+add_test(NAME fuview_flight_version COMMAND flight_unlimited --version)
+set_tests_properties(fuview_flight_version PROPERTIES PASS_REGULAR_EXPRESSION "flight_unlimited [0-9]+[.][0-9]+[.][0-9]+")
 # On Christmas the first lesson starts with a greeting.
 add_test(NAME fuview_flight_greeting
-         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/greeting.png)
+         COMMAND flight_unlimited --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/greeting.png)
 set_tests_properties(fuview_flight_greeting PROPERTIES ENVIRONMENT "FU_DATE=12-25"
                      PASS_REGULAR_EXPRESSION "Merry Christmas")
 # The level game notes its targets.
 add_test(NAME fuview_flight_level_game
-         COMMAND fu_flight --headless --lesson 2 --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/level_game.png)
+         COMMAND flight_unlimited --headless --lesson 2 --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/level_game.png)
 set_tests_properties(fuview_flight_level_game PROPERTIES PASS_REGULAR_EXPRESSION "Targets: 1[0-9][0-9] mph [0-9]+ feet")
 # The instructor shows it first, then the student's try follows by itself.
 add_test(NAME fuview_flight_demo
-         COMMAND fu_flight --headless --lesson 6 --seconds 5 --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
+         COMMAND flight_unlimited --headless --lesson 6 --seconds 5 --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
 set_tests_properties(fuview_flight_demo PROPERTIES PASS_REGULAR_EXPRESSION "the instructor flies")
 add_test(NAME fuview_flight_after_demo
-         COMMAND fu_flight --headless --lesson 0 --seconds 26 --out ${CMAKE_CURRENT_BINARY_DIR}/after_demo.png)
+         COMMAND flight_unlimited --headless --lesson 0 --seconds 26 --out ${CMAKE_CURRENT_BINARY_DIR}/after_demo.png)
 set_tests_properties(fuview_flight_after_demo PROPERTIES PASS_REGULAR_EXPRESSION "Now it's your turn.*Score [0-9.]+ of 10"
                      FAIL_REGULAR_EXPRESSION "the instructor flies")
 # The introduction comes before the demo, over the student's own flight.
 add_test(NAME fuview_flight_welcome
-         COMMAND fu_flight --headless --lesson 6 --seconds 2.5 --out ${CMAKE_CURRENT_BINARY_DIR}/welcome.png)
+         COMMAND flight_unlimited --headless --lesson 6 --seconds 2.5 --out ${CMAKE_CURRENT_BINARY_DIR}/welcome.png)
 set_tests_properties(fuview_flight_welcome PROPERTIES PASS_REGULAR_EXPRESSION "Welcome.*I'll show you first"
                      FAIL_REGULAR_EXPRESSION "the instructor flies;step  0")
 # Without its parameters fu1995 can't fly: said so, not taken for a crash.
 add_test(NAME fuview_flight_no_parameters
-         COMMAND fu_flight --headless --engine fu1995 --lesson 0
+         COMMAND flight_unlimited --headless --engine fu1995 --lesson 0
                  --out ${CMAKE_CURRENT_BINARY_DIR}/no_parameters.png)
 set_tests_properties(fuview_flight_no_parameters PROPERTIES ENVIRONMENT "FU1995_PARAMS="
                      PASS_REGULAR_EXPRESSION "can't fly without its parameters")

@@ -1,6 +1,6 @@
-#include "fuview/FuRecording.h"
+#include "fu/FuRecording.h"
 
-#include "fuview/FuModel.h"
+#include "fu/FuModel.h"
 
 #include <algorithm>
 #include <cctype>
@@ -9,7 +9,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -235,4 +235,4 @@ std::vector<std::string> recordingPaths(const GameFiles &files) {
   return paths;
 }
 
-} // namespace fuview
+} // namespace fu

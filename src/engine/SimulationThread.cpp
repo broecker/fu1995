@@ -13,7 +13,7 @@ namespace {
 constexpr std::chrono::milliseconds kTick(2);
 
 // Gives the thread a name of its own, so that it can be told from the
-// program's others in a debugger, in top, or on fu_flight's CPU graphs.
+// program's others in a debugger, in top, or on flight_unlimited's CPU graphs.
 // Linux caps the name at 15 characters and ignores a longer one.
 void nameThisThread([[maybe_unused]] const char *name) {
 #if defined(__linux__)

@@ -3,7 +3,7 @@
 // drawing (0x1B8F8) into a 3D view set to the identity.
 //
 //   arrowtest DUMP.flat [RUNS]
-#include "fuview/FuLessonArrow.h"
+#include "fu/FuLessonArrow.h"
 #include "oracle.h"
 
 #include <algorithm>
@@ -66,10 +66,10 @@ int main(int argc, char **argv) {
     const int shade = (index - 1) % 10;
     const uint8_t v = shade == 3 ? 207 : shade == 4 ? 166 : 125;
     const int ramp = (index - 1) / 10;
-    return fuview::Rgba{uint8_t(ramp == 0 ? v : 0), uint8_t(ramp == 1 ? v : 0),
-                        uint8_t(ramp == 2 ? v : 0)};
+    return fu::Rgba{uint8_t(ramp == 0 ? v : 0), uint8_t(ramp == 1 ? v : 0),
+                    uint8_t(ramp == 2 ? v : 0)};
   };
-  const fuview::Mesh ours = fuview::lessonArrow();
+  const fu::Mesh ours = fu::lessonArrow();
   std::mt19937 random(1);
   std::uniform_int_distribution<int> degrees(-180, 180);
   double worst = 0;
@@ -108,11 +108,11 @@ int main(int argc, char **argv) {
 
     // Every polygon of the game's must be one of ours: the same corners (in
     // any order) and colour.
-    const glm::mat3 turn = fuview::lessonArrowTurn(pitch, roll, yaw);
+    const glm::mat3 turn = fu::lessonArrowTurn(pitch, roll, yaw);
     uint32_t p = kLog;
     int polygons = 0;
     for (; p < uint32_t(at(kLogEnd)); ++polygons) {
-      const fuview::Rgba want = colour(at(p));
+      const fu::Rgba want = colour(at(p));
       const int n = at(p + 4);
       for (int k = 0; k < n; ++k) {
         const uint32_t q = uint32_t(at(p + 8 + 4 * uint32_t(k)));
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
                           at(q + 8) / 65536.f);
         const glm::vec3 v(g.y, g.z, g.x); // the viewer's axes
         double nearest = 1e9;
-        for (const fuview::Triangle &t : ours.triangles)
+        for (const fu::Triangle &t : ours.triangles)
           if (t.color == want)
             for (uint32_t i : t.v)
               nearest = std::min(

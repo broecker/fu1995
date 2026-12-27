@@ -82,7 +82,7 @@ set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 #   the calling thread (about 9x faster on terrain).
 # The pin is newer than that:
 # - 938f6b7 drops OpenMP, whose second set of threads cost more than it saved;
-# - dcc1b90 names the pool's threads ("gfx-worker"), which fu_flight's CPU display shows;
+# - dcc1b90 names the pool's threads ("gfx-worker"), which flight_unlimited's CPU display shows;
 # - edb16ae interpolates colours and texture coordinates perspective-correctly;
 # - fea831d draws triangles about 12 to 15 times faster, with the same images;
 # - 4dc7514 keeps lines inside the screen; they could write past the depth buffer and crash
