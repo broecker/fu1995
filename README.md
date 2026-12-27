@@ -107,15 +107,15 @@ is used if CMake finds one.
 
 ### A portable release (AppImage)
 
-`packaging/linux/build-appimage.sh` builds `fu_viewer` and `fu_res` and packs them into
-one file, `dist/fu_viewer-<version>-x86_64.AppImage`, which runs without installing
+`packaging/linux/build-appimage.sh` builds `fu_flight` and `fu_res` and packs them into
+one file, `dist/fu_flight-<version>-x86_64.AppImage`, which runs without installing
 anything:
 
 ```sh
-chmod +x fu_viewer-*.AppImage
-./fu_viewer-*.AppImage --data FlightU.iso          # the viewer
-./fu_viewer-*.AppImage fu_res models FlightU.iso   # fu_res: "fu_res" as the first argument
-ln -s fu_viewer-*.AppImage fu_res                  # ...or through a link named fu_res
+chmod +x fu_flight-*.AppImage
+./fu_flight-*.AppImage --data FlightU.iso          # the simulator
+./fu_flight-*.AppImage fu_res models FlightU.iso   # fu_res: "fu_res" as the first argument
+ln -s fu_flight-*.AppImage fu_res                  # ...or through a link named fu_res
 ```
 
 It holds the two programs, SDL2 (built from source); libstdc++ is linked in.
