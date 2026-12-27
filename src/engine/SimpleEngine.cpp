@@ -192,6 +192,7 @@ constexpr int kWingStrips = 4;           // on each side
 constexpr float kWingDragZero = 0.007f;  // profile drag of the wing
 constexpr float kStallBlend = 14 * kDeg; // from attached to separated flow
 constexpr float kShielding = 0.8f; // lift lost at the root, flow fully across
+constexpr float kBraking = 0.2f;   // a wheel's friction with its brake on
 constexpr float kPropEfficiency = 0.8f;
 constexpr float kEngineLag = 0.7f;   // seconds to follow the throttle
 constexpr float kIdleThrust = 0.03f; // of what is available
@@ -568,7 +569,11 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     const glm::vec3 across(along.y, -along.x, 0.f);
     const float vAlong = glm::dot(vp, along), vAcross = glm::dot(vp, across);
     // A wreck's wheels don't roll any more.
-    const float rolling = s.crashed ? 0.6f : contact.rolling;
+    // Brakes add less than would tip it onto its nose.
+    const float brake = contact.wheel && contact.at.y > 0
+                            ? (contact.at.x < 0 ? c.brakeLeft : c.brakeRight)
+                            : 0.f;
+    const float rolling = s.crashed ? 0.6f : contact.rolling + kBraking * brake;
     const glm::vec3 f =
         glm::vec3(0, 0, normal) -
         normal *

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace fuengine {
 namespace {
@@ -52,6 +53,11 @@ ControlMapper ControlMapper::defaultKeyboard() {
   m.bind(KeyBinding{keys::kK, ViewPitch, Deflect, -1.f});
   m.bind(KeyBinding{keys::kPageUp, Trim, Adjust, -1.f});
   m.bind(KeyBinding{keys::kPageDown, Trim, Adjust, 1.f}); // nose up
+  for (const auto &[key, brake] :
+       {std::pair{keys::kB, BrakeLeft}, std::pair{keys::kB, BrakeRight},
+        std::pair{keys::kComma, BrakeLeft},
+        std::pair{keys::kPeriod, BrakeRight}})
+    m.bind(KeyBinding{key, brake, Deflect, 1.f});
   return m;
 }
 

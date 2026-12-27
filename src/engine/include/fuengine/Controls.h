@@ -20,8 +20,10 @@ enum class ControlAxis {
   ViewYaw,
   ViewPitch,
   Trim,
+  BrakeLeft,
+  BrakeRight,
 };
-inline constexpr int kControlAxisCount = 7;
+inline constexpr int kControlAxisCount = 9;
 
 struct Controls {
   float roll = 0;   // -1 stick left ... +1 stick right (rolls right)
@@ -36,16 +38,23 @@ struct Controls {
   // Elevator trim: -1 nose down ... +1 nose up, in stick travel. It holds
   // the elevator off centre with the stick let go (elevatorInput()).
   float trim = 0;
+  // The brakes of the two main wheels: 0 off ... 1 on.
+  float brakeLeft = 0, brakeRight = 0;
 
   float &axis(ControlAxis a);
   float axis(ControlAxis a) const;
 };
 
-// "roll", "pitch", "rudder", "throttle", "view yaw", "view pitch", "trim".
+// "roll", "pitch", "rudder", "throttle", "view yaw", "view pitch", "trim",
+// "left brake", "right brake".
 const char *controlAxisName(ControlAxis a);
-// The lowest value an axis takes: 0 for the throttle, -1 for the others.
+// The lowest value an axis takes: 0 for the throttle and the brakes, -1 for
+// the others.
 inline float controlAxisMin(ControlAxis a) {
-  return a == ControlAxis::Throttle ? 0.f : -1.f;
+  return a == ControlAxis::Throttle || a == ControlAxis::BrakeLeft ||
+                 a == ControlAxis::BrakeRight
+             ? 0.f
+             : -1.f;
 }
 // A lever stays where it is put: the throttle and the trim. The others
 // spring back to the middle when let go.

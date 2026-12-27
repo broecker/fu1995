@@ -139,6 +139,16 @@ inline void writeState(const M &m) {
   i32(0x1AF108) = m.crashed;
 }
 
+// The game's terrain height (0x602A4) at a point.
+inline S gameGround(S x, S y) {
+  int32_t *at = reinterpret_cast<int32_t *>(uintptr_t(0x50000020));
+  at[0] = x.raw(), at[1] = y.raw();
+  Regs r;
+  r.eax = 0x50000020, r.edx = 0x50000024, r.ebx = 0x50000028;
+  call(0x602A4, r);
+  return S::fromRaw(at[2]);
+}
+
 inline void fromMemory(M &m) {
   readBody(m.body);
   for (int j = 0; j < 12; ++j) {
@@ -251,25 +261,15 @@ inline void fromMemory(M &m) {
       torque = fx(0x1ACD34);
       m.propTorque = fx(0x1ACD38);
     };
-  m.groundHook = [](M &m, S f[3], S mo[3]) {
-    for (auto &b : aeroBindings(m))
-      for (int i = 0; i < b.count; ++i) put(b.address + 4 * i, b.p[i]);
-    writeBody(m.body);
-    for (int j = 0; j < 12; ++j) {
-      put(kEval + 12 * j, m.eval.x[j]);
-      put(kEval + 12 * j + 4, m.eval.v[j]);
-    }
-    int32_t *out = reinterpret_cast<int32_t *>(uintptr_t(0x50000000));
-    std::memset(out, 0, 24);
-    Regs r;
-    r.eax = 0;
-    r.edx = 0x50000000;
-    r.ebx = 0x5000000C;
-    call(0x662CC, r);
-    for (int i = 0; i < 3; ++i) {
-      f[i] = S::fromRaw(out[i]);
-      mo[i] = S::fromRaw(out[3 + i]);
-    }
-    readBody(m.body);
-  };
+  for (int i = 0; i < 32; ++i) t.contacts[i] = fx(0x19D6AC + 4 * i);
+  t.contactHeight = fx(kParams + 0x64);
+  t.contactReach = fx(0x19D67C);
+  t.tailSteering = fx(0x19D780);
+  m.brakeRight = i32(0x1396B8) != 0;
+  m.brakeLeft = i32(0x1396B4) != 0;
+  m.elevator = fx(0x18A19C);
+  m.aileron = fx(0x18A198);
+  m.rudder = fx(0x18A190);
+  m.propTorque = fx(0x1ACD38); // the glider keeps the last one
+  m.ground = gameGround;
 }

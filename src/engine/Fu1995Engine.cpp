@@ -16,6 +16,7 @@ namespace {
 
 using S = fufixed::Fixed16;
 constexpr char kMagic[8] = {'F', 'U', '1', '9', '9', '5', 'P', '1'};
+constexpr float kStanding = 0.5f; // m/s: slower is standing still
 constexpr double kRpmPerRadPerSecond = 0x97D70 / 65536.0; // 0x4FCE4
 
 std::string &fileSetting() {
@@ -115,7 +116,7 @@ const EngineInfo &Fu1995Engine::info() const {
       kId, "Flight Unlimited (1995)",
       "The game's own flight model, ported from FLIGHT.EXE and checked "
       "against it to the bit. Its parameters come from your own game's "
-      "data. No undercarriage yet: start in the air.",
+      "data.",
       float(kStepRaw / 65536.0), true};
   return info;
 }
@@ -158,7 +159,24 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   for (int i = 0; i < 3; ++i) m.wind[i] = fixed(world_->wind[i]);
   m.atmosphere(b.s[2].x);
   m.controls(0, 0, 0, 0);
+  m.ground = [world = world_](S x, S y) {
+    return fixed(world->ground(x.value(), y.value()));
+  };
+  closedLever_ = -1;
+  parked_ = start.onGround && !start.crashed &&
+            glm::length(start.velocity) < kStanding;
+  if (parked_) settle();
   publish();
+}
+
+// The game puts the aircraft just above the ground, its propeller standing,
+// and runs a frame of 10 s (0x616F5).
+void Fu1995Engine::settle() {
+  auto &m = *model_;
+  m.body.s[11].v = m.engineSpeed = S{};
+  m.brakeLeft = m.brakeRight = true;
+  for (int i = 0; i < int(10 * 65536 / kStepRaw) && !m.crashed; ++i)
+    m.step(S::fromRaw(kStepRaw));
 }
 
 void Fu1995Engine::step(const Controls &c, float) {
@@ -167,19 +185,19 @@ void Fu1995Engine::step(const Controls &c, float) {
   auto position = [](float v) {
     return int(std::lround(std::clamp(v, -1.f, 1.f) * 127.f));
   };
-  const int lever = int(std::lround(std::clamp(c.throttle, 0.f, 1.f) * 127.f));
+  const int set = int(std::lround(std::clamp(c.throttle, 0.f, 1.f) * 127.f));
+  if (set != closedLever_) closedLever_ = -1;
+  const int lever = closedLever_ < 0 ? set : 0;
+  if (lever > 0) parked_ = false;
+  m.brakeLeft = parked_ || c.brakeLeft > 0.5f; // on or off, in the game
+  m.brakeRight = parked_ || c.brakeRight > 0.5f;
   m.controls(position(elevatorInput(c)), position(c.roll), position(c.rudder),
              lever);
   m.step(S::fromRaw(kStepRaw));
   state_.time += kStepRaw / 65536.0;
   publish();
-  const double ground = world_->ground(state_.position.x, state_.position.y);
-  if (state_.position.z <= ground) {
-    state_.position.z = ground;
-    state_.onGround = true;
-    state_.crashed = true;
-  }
-  if (m.crashed) state_.crashed = true;
+  if (m.noseStruck) closedLever_ = set;
+  if (m.crashed || m.wrecked()) state_.crashed = true;
 }
 
 void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
@@ -216,7 +234,7 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
 
 void Fu1995Engine::publish() {
   stateOf(*model_, state_);
-  state_.onGround = false;
+  state_.onGround = model_->touching != 0;
 }
 
 } // namespace fuengine
