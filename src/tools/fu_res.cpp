@@ -134,7 +134,7 @@ int cmdScan(const std::string &dir) {
     const uintmax_t size = fs::file_size(p);
     Bytes head(std::min<uintmax_t>(size, 512));
     {
-      std::FILE *f = std::fopen(p.c_str(), "rb");
+      std::FILE *f = std::fopen(p.string().c_str(), "rb");
       if (f) {
         head.resize(std::fread(head.data(), 1, head.size(), f));
         std::fclose(f);
@@ -142,7 +142,7 @@ int cmdScan(const std::string &dir) {
     }
     std::string kind = identify(head, size);
     std::printf("%10ju  %-24s %s\n", size, kind.c_str(),
-                fs::relative(p, dir).c_str());
+                fs::relative(p, dir).string().c_str());
     auto &t = totals[kind];
     t.first++;
     t.second += size;

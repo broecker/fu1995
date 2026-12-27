@@ -5,9 +5,19 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace fu {
+
+#ifdef _WIN32
+
+// Not done: it has neither /proc nor sysconf.
+CpuSample CpuLoad::take() { return {}; }
+
+#else
+
 namespace {
 
 struct Stat {
@@ -133,5 +143,7 @@ CpuSample CpuLoad::take() {
   out.valid = canCompare;
   return out;
 }
+
+#endif
 
 } // namespace fu
