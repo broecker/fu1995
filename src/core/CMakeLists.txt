@@ -3,6 +3,7 @@
 # vector maths, fuview_fixed (header-only) the game's 16.16 arithmetic.
 add_library(fuview_core STATIC
     Aircraft.cpp
+    ConfigFile.cpp
     IsoImage.cpp
     LeImage.cpp
     Lzw.cpp

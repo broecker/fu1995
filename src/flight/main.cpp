@@ -99,6 +99,11 @@ void usage() {
       "  --silent       do not play sounds by default\n"
       "  --resolution   renders at the given resolution\n"
       "  --scale        per pixel render to window scale\n"
+      "What you change in the options is kept for the next time, in\n"
+      "$XDG_CONFIG_HOME/fu1995/settings.conf (~/.config if that isn't set); "
+      "the\n"
+      "options above count for this run. --headless leaves it alone.\n"
+      "\n"
       "Keys: arrows/WASD = stick (up pushes forward), Z / X = rudder, = / - =\n"
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
       "%%,\n"
@@ -115,6 +120,7 @@ void usage() {
 bool parse(int argc, char **argv, FlightArgs &a) {
   for (int i = 1; i < argc; ++i) {
     const std::string s = argv[i];
+    a.given.insert(s);
     auto next = [&]() -> std::string {
       if (i + 1 >= argc) throw std::runtime_error("missing value for " + s);
       return argv[++i];
@@ -245,7 +251,9 @@ int runHeadless(Flight &f) {
 // The window, with the menu and one flight after the other.
 class Window {
 public:
-  explicit Window(const FlightArgs &args) : args_(args), context_(args) {}
+  explicit Window(const FlightArgs &args) : args_(args), context_(args) {
+    file_.open(context_.settings, args.given);
+  }
   int run();
 
 private:
@@ -253,6 +261,7 @@ private:
   void begin(const FlightArgs &a);
   // The flight is over: back to the menu.
   void end();
+  void saveSettings();
   void openSound();
   void addPad(int deviceIndex);
   void removePad(SDL_JoystickID id);
@@ -265,6 +274,8 @@ private:
 
   FlightArgs args_;
   MenuContext context_;
+  SettingsFile file_;
+  std::chrono::steady_clock::time_point saved_{}; // the settings, last
   SDL_Window *window_ = nullptr;
   SDL_Renderer *sdl_ = nullptr;
   PictureTexture picture_; // the flight's
@@ -298,6 +309,7 @@ void Window::openSound() {
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
     return;
   }
+  mixer->setMasterGain(context_.settings.volume);
   context_.mixer = std::move(mixer);
   SDL_PauseAudioDevice(audio_, 0);
 }
@@ -329,6 +341,13 @@ void Window::begin(const FlightArgs &a) {
   ImGui::GetIO().ConfigFlags &=
       ~(ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad);
   ImGui::GetIO().ConfigNavCursorVisibleAlways = false;
+}
+
+// What was changed since the last time, also in the flight's own windows.
+void Window::saveSettings() {
+  if (flight_) context_.settings.take(*flight_);
+  file_.save(context_.settings);
+  saved_ = std::chrono::steady_clock::now();
 }
 
 void Window::end() {
@@ -458,17 +477,17 @@ void Window::key(const SDL_KeyboardEvent &e) {
     pause_.open(f);
     break;
   case SDLK_F1:
-    panel_->visible = !panel_->visible;
+    context_.settings.panel = !context_.settings.panel;
     break;
   case SDLK_F2:
-    panel_->lessonVisible = !panel_->lessonVisible;
+    panel_->toggleLesson();
     break;
   case SDLK_F3:
     panel_->trailVisible(f) = !panel_->trailVisible(f);
     break;
   case SDLK_F4:
     if (f.lesson.active()) // the only time it shows
-      panel_->notepadVisible = !panel_->notepadVisible;
+      context_.settings.notepad = !context_.settings.notepad;
     break;
   case SDLK_t:
     panel_->startLesson(f);
@@ -595,8 +614,7 @@ int Window::run() {
     return 1;
   }
   openSound();
-  panel_ = std::make_unique<FlightPanel>(window_, sdl_);
-  context_.panel = panel_.get();
+  panel_ = std::make_unique<FlightPanel>(window_, sdl_, context_.settings);
 
   long frames = 0;
   // FU_FLIGHT_FRAMES=n closes the window after n frames (for testing).
@@ -606,8 +624,11 @@ int Window::run() {
   try {
     if (args_.menu)
       end();
-    else
-      begin(args_);
+    else {
+      FlightArgs a = args_;
+      context_.settings.apply(a);
+      begin(a);
+    }
     auto last = std::chrono::steady_clock::now();
     while (running_) {
       SDL_Event e;
@@ -642,7 +663,10 @@ int Window::run() {
         drawMenu(dt);
       SDL_RenderPresent(sdl_);
       if (++frames == maxFrames) running_ = false;
+      // Soon, in case the program doesn't end well.
+      if (now - saved_ > std::chrono::seconds(1)) saveSettings();
     }
+    saveSettings();
     std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
                 renderMs_);
   } catch (const std::exception &e) {
