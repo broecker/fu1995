@@ -113,6 +113,8 @@ public:
 // centred on the grid): positions use the area's tile size and height step,
 // so recorded altitudes stay on the ground the mesh shows.
 glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game);
+// The same without rounding to a float, which holds only 2 mm at 16 km.
+glm::dvec3 gameToAreaPrecise(const TerrainArea &area, const glm::dvec3 &game);
 // Directions (axes, velocity): (x, y, z) -> (x, z, -y), not scaled.
 inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
 

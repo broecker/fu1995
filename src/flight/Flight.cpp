@@ -944,7 +944,12 @@ void Flight::updateSmoke(float dt) {
 
 void Flight::place(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
-  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
+  // Everything around the airplane is placed from the whole metre next to it:
+  // far out in a large area a float is too coarse, and the cockpit shook.
+  const glm::vec3 lastEye = camera.origin + camera.eye(); // in the area
+  const glm::dvec3 at = gameToAreaPrecise(*area, now.position);
+  camera.origin = glm::vec3(glm::round(at));
+  const glm::vec3 p(at - glm::dvec3(camera.origin));
   const glm::mat4 m = aircraftMatrix(p, now.axes, k);
   // The control surfaces as the game draws them for these values.
   const std::array<float, 3> surfaces{now.elevator, now.aileron, now.rudder};
@@ -973,8 +978,8 @@ void Flight::place(float dt) {
   renderer.setMarkerTransform(arrow, errors.has_value());
 
   if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
-                                         render.smokePuffs));
+    renderer.setSmoke(
+        smoke.getParticles(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
   } else {
     renderer.setSmoke(std::nullopt);
   }

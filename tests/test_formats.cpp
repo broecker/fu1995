@@ -1157,6 +1157,9 @@ void testRecording() {
   a.tileSize = 1536.f;
   a.heightStep = 7.5f;
   CHECK(near(gameToArea(a, {768, -768, 30}), {-3072, 60, -5376}));
+  // Finer than a float, which has steps of 2 mm at 16 km.
+  CHECK(std::abs(gameToAreaPrecise(a, {16500.0001, -768, 30}).x -
+                 (33000.0002 - 4608)) < 1e-6);
   std::swap(a.columns, a.rows);
   CHECK(!r.matches(a));
   CHECK(near(r.origin(a), {0, 0, 0}));
