@@ -1,6 +1,6 @@
 # The renderer and the orbit camera (SceneRenderer.h, OrbitCamera.h), shared
 # with flight_unlimited.
-add_library(fuview_render STATIC SceneRenderer.cpp)
+add_library(fuview_render STATIC SceneRenderer.cpp ShadowMap.cpp)
 target_include_directories(fuview_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(fuview_render PUBLIC fuview_core gfx1993)
 target_compile_options(fuview_render PRIVATE -Wall -Wextra)

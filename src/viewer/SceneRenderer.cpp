@@ -44,13 +44,29 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
   }
   base *= glm::vec4(tint, 1.f);
   glm::vec3 c(base);
+  float light = 1.f;
   if (lighting) {
     // The blended normal isn't made unit length again, so its product with the
     // light is the vertices' blended: Gouraud shading.
     const glm::vec3 &normal = smooth ? in.normal : in.surfaceNormal;
     const float diffuse = std::abs(glm::dot(normal, lightDirection));
-    c = glm::clamp(c * (ambient + (1.f - ambient) * diffuse), 0.f, 1.f);
+    light = ambient + (1.f - ambient) * diffuse;
   }
+  if (shadowOnSelf[0]) {
+    // Either side of a triangle may be its front: the one to look at is.
+    const float toLight = glm::dot(in.surfaceNormal, lightDirection);
+    float lit = 0.f;
+    if (toLight * glm::dot(in.surfaceNormal, eye - in.position) > 0.f) {
+      const glm::vec3 n = toLight > 0 ? in.surfaceNormal : -in.surfaceNormal;
+      const ShadowMap *map = shadowOnSelf[0];
+      if (shadowOnSelf[1] && !map->covers(in.position)) map = shadowOnSelf[1];
+      lit = map->lightOnSelf(in.position, n);
+    }
+    light = glm::mix(ambient, light, lit);
+  } else if (shadowOnGround) {
+    light = glm::mix(ambient, light, shadowOnGround->lightOnOther(in.position));
+  }
+  if (light != 1.f) c = glm::clamp(c * light, 0.f, 1.f);
   if (hazeEnd > 0.f) {
     const float d =
         glm::length(glm::vec2(in.position.x, in.position.z) - hazeCenter);
@@ -341,8 +357,78 @@ void SceneRenderer::drawMarker(const RenderOptions &options) {
   transform_->modelMatrix = glm::mat4(1.f);
 }
 
+void SceneRenderer::setOutside(const Mesh &mesh) { buildMesh(mesh, outside_); }
+
+void SceneRenderer::setOutsideTransform(const glm::mat4 &model,
+                                        std::span<const glm::vec3> positions) {
+  outsideModel_ = model;
+  movePositions(outside_, positions);
+}
+
+// The airplane as the light sees it, for the frame's shadows.
+void SceneRenderer::drawShadowMaps(const OrbitCamera &camera,
+                                   const RenderOptions &options) {
+  selfShadows_ = {};
+  groundShadow_ = nullptr;
+  if (!hasActor_ || !actorVisible_ || !terrain_) return;
+  const bool cockpit = actorInCockpit_ && camera.pose;
+  const glm::vec3 light =
+      options.sun ? options.sunDirection : options.lightDirection;
+  const auto draw = [&](ShadowMap &map, const MeshBuffers &m,
+                        const glm::mat4 &model, bool aroundEye) {
+    Bounds b;
+    for (const gfx1993::Vertex &v : m.vertices) b.extend(glm::vec3(v.position));
+    if (!b.valid()) return;
+    const float metre = glm::length(glm::vec3(model[0]));
+    const glm::vec3 center(model * glm::vec4(b.center(), 1.f));
+    const float radius = b.radius() * metre;
+    if (aroundEye)
+      map.begin(options.shadowMapSize, light, model, camera.eye(),
+                1.25f * metre, 2.f * radius);
+    else
+      map.begin(options.shadowMapSize, light, model, center, radius * 1.02f,
+                radius * 1.02f);
+    for (const DrawGroup &g : m.groups)
+      if (!g.indices.empty()) map.draw(model, m.vertices, g.indices);
+  };
+  const bool outside = cockpit && outside_.triangles > 0;
+  if (options.shadowOnAirplane || (options.shadowOnGround && !outside))
+    draw(actorShadow_, actor_, actorModel_, false);
+  if (options.shadowOnAirplane) {
+    selfShadows_ = {&actorShadow_, nullptr};
+    if (cockpit) {
+      // Closer to the eye than the texels of the whole are small.
+      draw(nearShadow_, actor_, actorModel_, true);
+      selfShadows_ = {&nearShadow_, &actorShadow_};
+    }
+  }
+  if (options.shadowOnGround) {
+    groundShadow_ = &actorShadow_;
+    if (outside) {
+      draw(outsideShadow_, outside_, outsideModel_, false);
+      groundShadow_ = &outsideShadow_;
+    }
+  }
+}
+
+void SceneRenderer::drawActor(const OrbitCamera &camera,
+                              const RenderOptions &options) {
+  transform_->modelMatrix = actorModel_;
+  if (selfShadows_[0]) {
+    // Lit from where the shadows are cast.
+    surface_->shadowOnSelf = selfShadows_;
+    surface_->eye = camera.eye();
+    if (options.sun) surface_->lightDirection = options.sunDirection;
+  }
+  drawMesh(actor_, options);
+  surface_->shadowOnSelf = {};
+  surface_->lightDirection = options.lightDirection;
+  stats_.triangles += actor_.triangles;
+}
+
 void SceneRenderer::clearOverlay() {
   actor_ = {};
+  outside_ = {};
   props_ = {};
   hasActor_ = actorVisible_ = hasProps_ = markerVisible_ = false;
   trackVertices_.clear();
@@ -376,16 +462,15 @@ void SceneRenderer::render(const OrbitCamera &camera,
 
   stats_ = {};
   if (terrain_) {
+    drawShadowMaps(camera, options);
     drawTerrain(camera, view, projection, options);
-    drawOverlay(options);
+    drawOverlay(camera, options);
     hideSun();
     if (actorInCockpit_ && hasActor_ && actorVisible_) {
       // Around the eye: its own depth range, in front of everything.
       config_.depthbuffer->clear();
       transform_->projectionMatrix = camera.cockpitProjection(aspect);
-      transform_->modelMatrix = actorModel_;
-      drawMesh(actor_, options);
-      stats_.triangles += actor_.triangles;
+      drawActor(camera, options);
       drawMarker(options);
       transform_->projectionMatrix = projection;
       hideSun();
@@ -450,6 +535,10 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       surface_->texture = options.textures ? level.texture : nullptr;
       surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
       if (options.showMirrors && in.mirrored) surface_->tint *= 0.6f;
+      surface_->shadowOnGround =
+          groundShadow_ && groundShadow_->reaches(in.box.min, in.box.max)
+              ? groundShadow_
+              : nullptr;
       config_.fragmentShader = surface_;
       rasterizer_.drawTriangles(config_, level.vertices,
                                 in.reversed ? level.reversed : level.triangles);
@@ -468,6 +557,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   transform_->modelMatrix = glm::mat4(1.f);
   surface_->hazeEnd = 0.f;
   surface_->smooth = false;
+  surface_->shadowOnGround = nullptr;
 }
 
 void SceneRenderer::drawMesh(const MeshBuffers &m,
@@ -495,7 +585,8 @@ void SceneRenderer::drawMesh(const MeshBuffers &m,
 }
 
 // The replayed aircraft and its track, over whatever else is drawn.
-void SceneRenderer::drawOverlay(const RenderOptions &options) {
+void SceneRenderer::drawOverlay(const OrbitCamera &camera,
+                                const RenderOptions &options) {
   if (trackVertices_.size() >= 2) {
     const size_t n = trackVertices_.size();
     const size_t done = std::min(trackDone_, n - 1);
@@ -530,11 +621,8 @@ void SceneRenderer::drawOverlay(const RenderOptions &options) {
     drawMesh(props_, options);
     stats_.triangles += props_.triangles;
   }
-  if (hasActor_ && actorVisible_ && !actorInCockpit_) {
-    transform_->modelMatrix = actorModel_;
-    drawMesh(actor_, options);
-    stats_.triangles += actor_.triangles;
-  }
+  if (hasActor_ && actorVisible_ && !actorInCockpit_)
+    drawActor(camera, options);
   if (!(actorInCockpit_ && hasActor_ && actorVisible_)) drawMarker(options);
   if (hasSmoke_) {
     // All the smoke particles are in world space, sorted back to front.

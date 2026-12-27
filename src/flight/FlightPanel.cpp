@@ -1106,6 +1106,9 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
   ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
                         "faster.");
+  ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
+  ImGui::SameLine();
+  ImGui::Checkbox("on the ground", &r.shadowOnGround);
   ImGui::Checkbox("frustum culling", &r.culling);
   ImGui::SameLine();
   ImGui::Checkbox("backface culling", &r.backfaceCulling);

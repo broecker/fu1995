@@ -39,6 +39,10 @@ Status:
       facing away from the eye by their winding (counter-clockwise is the front).
     - The ground is lit smoothly (Gouraud shading: the light at each vertex, blended
       across the triangles), or flat, one shade per triangle.
+    - The airplane casts shadows, by a shadow map of 512x512 texels drawn from the sun:
+      on itself or in its cockpit, and on the ground, where the edge gets softer and the
+      shadow fainter with height, since the sun isn't a point. The cockpit around the
+      pilot has a map of its own, with texels of 5 mm.
     - Skirts hide cracks between neighbours drawn at different levels.
     - Optionally, as in the game, the area continues mirrored beyond its edges.
       A window of cells around the orbit point (by default 10 on each side)
@@ -193,7 +197,7 @@ The window has a control panel (Dear ImGui; F1 hides it):
   - triangles drawn;
   - for areas, how many tiles were drawn at each detail level and how many were
     culled.
-- **Rendering:** lighting, textures, wireframe, sky and the light direction.
+- **Rendering:** lighting, textures, wireframe, sky, the replayed aircraft's shadows and the light direction.
 - **Camera:** during a replay, the *view*: free orbit, follow (orbit around the
   aircraft), chase (from behind, along its heading) or cockpit (F: first person, from
   the pilot's eye in the cockpit model). Yaw, pitch and distance, or in the cockpit
@@ -317,7 +321,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
 - **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
-  lighting, textures, wireframe, sky, culling, smooth terrain, detail distance and mirrored terrain, which
+  lighting, textures, wireframe, sky, culling, the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.
 
 A crash is announced over the picture; R starts again.
