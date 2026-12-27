@@ -14,6 +14,7 @@ photo_pixels = 256 # per tile: 3 m each
 photo = "naip"
 heights = "usgs"
 season = "summer"
+map_offset = [2, 10] # out of the way of the game's California
 even_lakes = true # Tahoe's photos are full of glare
 
 # The ends are the runways', as OurAirports has them. Every runway is levelled to

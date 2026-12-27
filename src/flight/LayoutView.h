@@ -24,6 +24,7 @@ public:
     std::string tip = {};   // shown under the pointer
     bool enabled = true;
     bool chosen = false; // what is picked already: its look for that
+    std::string beside = {}; // written beside it, in the maps' red
   };
   // Shows a layout. The button that `focus` counts to is the one Enter takes.
   void show(Layout layout, std::vector<Note> notes, int focus);

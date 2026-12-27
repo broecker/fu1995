@@ -8,6 +8,7 @@
 //                         whiteboard, the lesson
 //           map           the area to fly over
 //           options       settings and controls
+//           credits       whose game, photos and heights are loaded
 //
 // The magazine, the boards and the maps are the game's, or ours without its data. The
 // FBO sign on any screen goes back to the top. Both are drawn inside an
@@ -72,7 +73,7 @@ public:
   std::set<int> demosSeen, lessonsTried;
 
 private:
-  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options };
+  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options, Credits };
 
   void go(Screen s);
   void back(); // one screen up
@@ -86,6 +87,7 @@ private:
   void lessonBoard();
   void map();
   void options(float dt);
+  void credits();
   void preview(float dt);            // beside the graphics settings
   void flightChoices(bool lesson);   // the aircraft (a lesson's), area, view
   void turn(int by);                 // to another aircraft, or lesson board
@@ -98,6 +100,9 @@ private:
   // Looks for custom areas, or forgets them, as the options say.
   void updateAreas();
   void customAreaCombo();
+  void addCustomAreas(Selection &s); // to the map that shows
+  void customAreaNote();             // about the one picked, on the map
+  std::optional<int> customAreaMap() const; // the map it is on
   bool mapDue() const;               // there is something to pick on it
   int lessonIndex(int number) const; // -1: not there
   void press(int button);            // of the layout that shows

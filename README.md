@@ -414,8 +414,11 @@ the game's hints.
 Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
 (`$XDG_DATA_HOME/fu1995/areas`), or in the folder given with `--areas`. The menu shows them
 only with **custom content** switched on in the options, which it isn't at first; the map
-then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
+then has a list of them, and the game's own map shows each where its airfield is, with its
+picture or a pin. `--area NAME`, the file's name without `.zip`, flies over one
 either way. One that can't be read is named on the console and left out.
+Whose photos and heights they are stands on the map and on the **Credits** page of the main
+menu. `fu_viewer` lists the areas in that folder too, under Terrain areas.
 
 `src/tools/fu_area` makes them from open aerial photos and heights. There are
 recipes for Samedan in Switzerland, Boulder in Colorado and Truckee with Lake Tahoe in

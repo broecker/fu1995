@@ -84,6 +84,10 @@ class Build(unittest.TestCase):
     def test_build(self):
         self.write()
         f = self.folder
+        sign = Image.new("RGBA", (40, 30), (0, 90, 0, 255))
+        sign.save(f / "sign.png")
+        placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]'
+        self.recipe_file.write_text(RECIPE.replace('credit = "nobody"', placed))
         done = self.run_tool(
             "build", self.recipe_file, "--out", f, "--photo", f / "a.tif", f / "b.tif", "--heights", f / "h.tif"
         )
@@ -94,6 +98,8 @@ class Build(unittest.TestCase):
             samples = np.asarray(Image.open(io.BytesIO(z.read("heights.png"))))
             photo = np.asarray(Image.open(io.BytesIO(z.read("photo.jpg"))))
             self.assertNotIn("water.png", z.namelist())
+            self.assertEqual(Image.open(io.BytesIO(z.read("map.png"))).size, (40, 30))
+        self.assertEqual(conf["map.offset"], "3 -4")
         self.assertEqual(samples.dtype, np.uint16)
         self.assertEqual(samples.shape, (129, 193))
         self.assertEqual(photo.shape, (128, 192, 3))

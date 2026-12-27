@@ -8,7 +8,7 @@
 //                north row first: height.base + sample * height.step metres
 //   photo.jpg    or photo.png: photo.pixels squared for every tile
 //   water.png    white on lakes; not used yet
-//   map.png      a picture for the map; not used yet
+//   map.png      a picture for the game's map, up to 64 x 64; may be missing
 //
 // A tile is the game's size, 768 m. North is up, and heights are metres above
 // sea level. The file's name without .zip is the area's id, "samedan".
@@ -28,7 +28,8 @@ struct AreaInfo {
   std::filesystem::path path;
   std::string id;
   std::string name, region, airport; // "Samedan", "Graubünden", ...
-  std::string credit;    // whose photos and heights; empty: it doesn't say
+  std::string credit;    // whose photos and heights, with " | " between
+                         // the sources; empty: it doesn't say
   std::string season;    // of the photo, "summer"; may be empty
   std::string photoDate; // "2023-07"; may be empty
   int columns = 0, rows = 0;
@@ -37,6 +38,9 @@ struct AreaInfo {
   // The airfield's latitude and longitude in degrees, if given.
   std::optional<glm::dvec2> position;
   std::optional<AirfieldInfo> airfield;
+  // From the airfield's place on the game's map to the picture's middle, in
+  // the map's pixels, where others are in the way.
+  glm::ivec2 mapOffset{0};
 
   // "Samedan, Graubünden", or the name alone.
   std::string displayName() const;
@@ -56,6 +60,9 @@ std::vector<AreaInfo> findAreas(const std::filesystem::path &folder,
 // FormatError if it can't be read.
 std::optional<AreaInfo> findArea(const std::filesystem::path &folder,
                                  const std::string &id);
+
+// Its map.png; nothing if there is none. Throws FormatError.
+std::optional<Image> readMapPicture(const AreaInfo &area);
 
 // Its terrain, ready to fly over. Throws FormatError.
 LoadedArea loadArea(const AreaInfo &area);

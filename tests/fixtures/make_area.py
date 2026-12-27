@@ -27,6 +27,7 @@ airfield = 40 -105
 elevation.feet = 5000
 start.taxiway = 200 -384 1 0
 start.runway = 1200 -384 -1 0
+map.offset = 5 -10
 credit = nobody; made up
 """
 
@@ -36,6 +37,8 @@ heights[28:37] = 1200  # 1,620 m
 photo = np.zeros((64, 128, 3), np.uint8)
 photo[:, :64] = (200, 40, 40)
 photo[:, 64:] = (40, 40, 200)
+sign = np.zeros((24, 32, 4), np.uint8)
+sign[4:20, 4:28] = (30, 160, 60, 255)  # clear around it
 
 
 def picture(array, form, **options):
@@ -50,6 +53,7 @@ with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         ("area.conf", CONF),
         ("heights.png", picture(heights.astype(np.uint16), "PNG")),
         ("photo.jpg", picture(photo, "JPEG", quality=95, subsampling=0)),
+        ("map.png", picture(sign, "PNG")),
     ]:
         z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED)
 print(path, path.stat().st_size, "bytes")
