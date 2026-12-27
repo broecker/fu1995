@@ -32,6 +32,9 @@ fu::Bytes &gameParameters() {
 
 S fixed(double v) { return S::from(v); }
 
+// How far from its origin the aircraft may get, in metres.
+constexpr double kOriginReach = 16384;
+
 } // namespace
 
 void Fu1995Engine::setParametersFile(std::string path) {
@@ -145,10 +148,14 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   const glm::quat rate = q * glm::quat(0.f, -av.y, av.x, av.z) * 0.5f;
   const float dw[4] = {rate.w, rate.x, rate.y, rate.z};
   auto &b = m.body;
-  for (int i = 0; i < 3; ++i) {
-    b.s[i].x = fixed(start.position[i]);
-    b.s[i].v = fixed(start.velocity[i]);
-  }
+  origin_ = {0.0, 0.0};
+  for (int i = 0; i < 2; ++i)
+    if (std::abs(start.position[i]) > kOriginReach)
+      origin_[i] = std::round(start.position[i]);
+  b.s[0].x = fixed(start.position.x - origin_.x);
+  b.s[1].x = fixed(start.position.y - origin_.y);
+  b.s[2].x = fixed(start.position.z);
+  for (int i = 0; i < 3; ++i) b.s[i].v = fixed(start.velocity[i]);
   for (int i = 0; i < 4; ++i) {
     b.q(i).x = fixed(w[i]);
     b.q(i).v = fixed(dw[i]);
@@ -159,14 +166,34 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   for (int i = 0; i < 3; ++i) m.wind[i] = fixed(world_->wind[i]);
   m.atmosphere(b.s[2].x);
   m.controls(0, 0, 0, 0);
-  m.ground = [world = world_](S x, S y) {
-    return fixed(world->ground(x.value(), y.value()));
-  };
+  m.limitAlongNose = world_->anyRunwayDirection;
+  setOrigin(origin_);
   closedLever_ = -1;
   parked_ = start.onGround && !start.crashed &&
             glm::length(start.velocity) < kStanding;
   if (parked_) settle();
   publish();
+}
+
+void Fu1995Engine::setOrigin(glm::dvec2 origin) {
+  origin_ = origin;
+  model_->ground = [world = world_, origin](S x, S y) {
+    return fixed(world->ground(origin.x + x.value(), origin.y + y.value()));
+  };
+}
+
+void Fu1995Engine::followAircraft() {
+  auto &m = *model_;
+  glm::dvec2 origin = origin_;
+  for (int i = 0; i < 2; ++i) {
+    const double at = m.body.s[i].x.value();
+    if (std::abs(at) <= kOriginReach) continue;
+    const double moved = std::round(at);
+    origin[i] += moved;
+    m.body.s[i].x -= fixed(moved);
+    m.lastGood.s[i].x -= fixed(moved);
+  }
+  if (origin != origin_) setOrigin(origin);
 }
 
 // The game puts the aircraft just above the ground, its propeller standing,
@@ -194,6 +221,7 @@ void Fu1995Engine::step(const Controls &c, float) {
   m.controls(position(elevatorInput(c)), position(c.roll), position(c.rudder),
              lever);
   m.step(S::fromRaw(kStepRaw));
+  followAircraft();
   state_.time += kStepRaw / 65536.0;
   publish();
   if (m.noseStruck) closedLever_ = set;
@@ -234,6 +262,8 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
 
 void Fu1995Engine::publish() {
   stateOf(*model_, state_);
+  state_.position.x += origin_.x;
+  state_.position.y += origin_.y;
   state_.onGround = model_->touching != 0;
 }
 

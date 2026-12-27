@@ -71,6 +71,10 @@ template <fufixed::Scalar S> struct Model {
   // Its height at (x, y), as 0x602A4 gives it. Empty: there is none.
   std::function<S(S x, S y)> ground;
   bool brakeRight = false, brakeLeft = false; // 0x1396B8, 0x1396B4
+  // Not the game's: the limit on a wheel's speed counts along and across the
+  // nose instead of east-west and north-south, so that runways in any
+  // direction roll like the game's, which run east-west.
+  bool limitAlongNose = false;
   // What touched when the forces were last worked out, a bit per point of
   // params.contacts, and which of those slid at over 1 m/s (the game marks
   // them: 0x1AA288 + 16 * point).
@@ -563,6 +567,16 @@ template <fufixed::Scalar S> struct Model {
     S steerSin{}, steerCos{};
     Ang::sinCos(p.tailSteering * rudder, steerSin, steerCos);
 
+    S noseX = one, noseY{}; // level, one long
+    if (limitAlongNose) {
+      const S x = toWorld[0][0], y = toWorld[1][0];
+      if (const S size = fufixed::scalarSqrt(x * x + y * y);
+          raw(0x1000) < size) { // not pointing straight up or down
+        noseX = x / size;
+        noseY = y / size;
+      }
+    }
+
     const S height = eval.x[2] - ground(eval.x[0], eval.x[1]);
     if (!(height < two * p.contactReach)) return;
     if (height < raw(-0x8000)) { // under the ground: put back on it
@@ -591,11 +605,21 @@ template <fufixed::Scalar S> struct Model {
                 (-arm[2]) * omega[1] + arm[0] * omega[2],
                 (-arm[0]) * omega[0] + arm[1] * omega[1]};
       turn(v);
+      for (int i = 0; i < 3; ++i) v[i] = v[i] + eval.v[i];
+      if (limitAlongNose) {
+        const S x = v[0], y = v[1];
+        v[0] = x * noseX + y * noseY;
+        v[1] = y * noseX - x * noseY;
+      }
       for (int i = 0; i < 3; ++i) {
         const S fastest = raw(0x140000);
-        v[i] = v[i] + eval.v[i];
         if (fastest < v[i]) v[i] = fastest;
         if (v[i] < -fastest) v[i] = -fastest;
+      }
+      if (limitAlongNose) {
+        const S along = v[0], across = v[1];
+        v[0] = along * noseX - across * noseY;
+        v[1] = along * noseY + across * noseX;
       }
 
       S up[3] = {S{}, S{}, one};

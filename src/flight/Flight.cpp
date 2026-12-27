@@ -517,7 +517,9 @@ void Flight::load() {
                   : scaling.idleRpm +
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
-  world = fuengine::worldFromArea(area);
+  const auto ground = fuengine::worldFromArea(area);
+  ground->anyRunwayDirection = loaded.custom;
+  world = ground;
   if (onField) {
     const glm::vec2 p = startPoint;
     start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);

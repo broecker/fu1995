@@ -104,6 +104,10 @@ struct World {
   float gravity = 9.8f;      // m/s²; the game's value (0x9CCCC in 16.16)
   float airDensity = 1.225f; // kg/m³, sea level
 
+  // Runways may run in any direction. The game's all run east-west, and its
+  // wheels swerve on others; the fu1995 engine changes them if this is set.
+  bool anyRunwayDirection = false;
+
   float ground(double x, double y) const {
     return groundHeight ? groundHeight(x, y) : 0.f;
   }

@@ -271,6 +271,7 @@ struct LoadedArea {
   std::shared_ptr<const TerrainArea> terrain;
   std::optional<AirfieldInfo> airfield; // where to start, if it is known
   float highestGround = 0; // game metres, whole (Scenery::highestGround)
+  bool custom = false;     // not one of the game's
 };
 LoadedArea loadArea(const Scenery &scenery);
 

@@ -293,7 +293,7 @@ LoadedArea loadArea(const AreaInfo &info) {
           std::min(int(-p.y / area->tileSize), info.rows - 1) * info.columns +
           std::min(int(p.x / area->tileSize), info.columns - 1);
     }
-    return {area, info.airfield, std::floor(highest)};
+    return {area, info.airfield, std::floor(highest), true};
   } catch (const std::exception &e) {
     throw FormatError(info.path.string() + ": " + e.what());
   }

@@ -1338,6 +1338,28 @@ void testFu1995() {
         roll(false, false)->body.s[0].v.value() + 1);
   CHECK(roll(true, false)->omega[2].value() > 0.01 &&
         roll(false, true)->omega[2].value() < -0.01);
+  // The game limits a wheel's speed east-west and north-south apart, so at
+  // 30 m/s a wheel's drag pulls it aside on a runway that runs otherwise;
+  // limited along the nose instead, it rolls as it does east-west.
+  const auto rolled = [&](double degrees, bool alongNose) {
+    const double angle = glm::radians(degrees), c = std::cos(angle),
+                 s = std::sin(angle);
+    auto g = standing(1.1, 0);
+    g->limitAlongNose = alongNose;
+    g->body.q(0).x = Fixed16::from(std::cos(angle / 2));
+    g->body.q(3).x = Fixed16::from(std::sin(angle / 2));
+    g->body.s[0].v = Fixed16::from(-30.0 * c);
+    g->body.s[1].v = Fixed16::from(-30.0 * s);
+    for (int i = 0; i < 30; ++i) g->step(dt);
+    const double x = g->body.s[0].x.value(), y = g->body.s[1].x.value();
+    return glm::dvec2(-x * c - y * s, x * s - y * c); // ahead, to the side
+  };
+  const glm::dvec2 east = rolled(0, false);
+  CHECK(std::abs(east.y) < 0.05);
+  CHECK(std::abs(rolled(29, false).y) > 0.2);
+  for (const double degrees : {0., 29., 61., 118., 205., 330.})
+    CHECK(glm::length(rolled(degrees, true) - east) < 0.05);
+
   // Coming down on its nose at 50 m/s wrecks it and stops the engine; out of
   // reach of the ground nothing touches.
   auto dive = standing(3, 50);
@@ -1369,6 +1391,43 @@ void testFu1995Ground() {
     Fu1995Engine::setGame(fu::GameFiles(data));
   constexpr float kStep = Fu1995Engine::kStepRaw / 65536.f;
   const glm::vec3 north(0.f, 1.f, 0.f);
+
+  // Over 32,768 m from the corner, where the model's numbers end, it flies
+  // to the bit as it does near it: over the same hills, 32,768 m further on.
+  for (const double side : {1., -1.}) {
+    const auto flight = [&](double from) {
+      const auto world = std::make_shared<World>();
+      world->groundHeight = [from](double x, double y) {
+        return float(100 + 20 * std::sin((std::abs(x) - from) / 64) +
+                     10 * std::sin((std::abs(y) - from) / 128));
+      };
+      AircraftState s = levelFlight(60.f);
+      s.position = {side * (from + 0.25), -side * (from + 0.5), 400};
+      s.velocity = glm::vec3(side, -side, 0) * 42.f;
+      s.axes[1] = glm::normalize(glm::vec3(side, -side, 0));
+      s.axes[2] = {0, 0, 1};
+      s.axes[0] = glm::cross(s.axes[1], s.axes[2]);
+      auto e = std::make_unique<Fu1995Engine>();
+      e->reset({Aircraft::Extra, world}, s);
+      return e;
+    };
+    const auto near = flight(100), far = flight(32668);
+    const glm::dvec3 apart(side * 32568, -side * 32568, 0);
+    Controls c;
+    c.throttle = 0.8f;
+    bool same = true;
+    for (int i = 0; i < int(14 / kStep); ++i) {
+      c.pitch = 0.02f, c.roll = i % 200 < 20 ? 0.1f : 0.f;
+      near->step(c, kStep), far->step(c, kStep);
+      const AircraftState &a = near->state(), &b = far->state();
+      same = same && b.position - a.position == apart && a.axes == b.axes &&
+             a.velocity == b.velocity && a.load == b.load;
+    }
+    CHECK(same && !far->state().crashed);
+    CHECK(std::abs(far->state().position.x) > 33000);
+    CHECK(far->origin() != near->origin());
+  }
+
   for (const Aircraft a : kPowered) {
     Fu1995Engine e;
     e.reset({a, nullptr}, standing(a, {10, 20, 0}, north));
