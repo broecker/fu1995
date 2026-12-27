@@ -113,6 +113,32 @@ is used if CMake finds one.
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
+## Building (Windows)
+
+With [MSYS2](https://www.msys2.org), in its **UCRT64** shell:
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-{gcc,cmake,ninja}
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-static
+cmake --build build
+ctest --test-dir build
+```
+
+`-static` links GCC's libraries in, so that the programs start outside that shell too; they
+need the `SDL2.dll` next to them in `build/bin`. Clone with `git -c core.autocrlf=false clone`:
+the tests' files must keep their line ends. Visual Studio's compiler isn't supported: the
+CMake files pass GCC's options. The CPU graphs of the Performance section are missing on
+Windows.
+
+On Linux, the same programs come from GCC for Windows (`g++-mingw-w64-x86-64-posix` on
+Debian/Ubuntu) with `-DCMAKE_TOOLCHAIN_FILE=packaging/windows/mingw-w64.cmake`.
+
+### A Windows release (zip)
+
+`packaging/windows/build-zip.sh` builds `flight_unlimited` and `fu_res`, in either of those two
+ways, and packs them with `SDL2.dll` into `dist/flight_unlimited-<version>-windows-x86_64.zip`.
+The `release` workflow does so on Windows, and attaches it to a release next to the AppImage.
+
 ### A portable release (AppImage)
 
 `packaging/linux/build-appimage.sh` builds `flight_unlimited` and `fu_res` and packs them into
@@ -285,8 +311,7 @@ What you change in the options, on the pause screen or with F1 to F4 is kept in
 `~/.config/fu1995/settings.conf` (or in `$XDG_CONFIG_HOME/fu1995`), a text file with a
 `key = value` on each line. Only what you changed is in it: the command line's options count
 for one run, and deleting a line, or the file, brings the default back. `--headless` neither
-reads nor writes it. Windows isn't done; there it belongs in `%APPDATA%\fu1995`, and
-`configFolder()` in `src/core/ConfigFile.cpp` is the one place that has to know.
+reads nor writes it. On Windows it is in `%APPDATA%\fu1995`.
 
 The window opens at the resolution set there (`picture_width`, `picture_height`) or with
 `--resolution`. One too small for the menu, under 800x500, is enlarged by a whole number:
@@ -415,7 +440,7 @@ the game's hints.
 
 `flight_unlimited` can fly over areas that aren't the game's, with or without its data.
 Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
-(`$XDG_DATA_HOME/fu1995/areas`), or in the folder given with `--areas`. The menu shows them
+(`$XDG_DATA_HOME/fu1995/areas`; on Windows `%LOCALAPPDATA%\fu1995\areas`), or in the folder given with `--areas`. The menu shows them
 only with **custom content** switched on in the options, which it isn't at first; the map
 then has a list of them, and the game's own map shows each where its airfield is, with its
 picture or a pin. `--area NAME`, the file's name without `.zip`, flies over one
@@ -872,7 +897,8 @@ tests        unit tests: container fixtures generated with Looking Glass's origi
              the fixed-point arithmetic;
              FU_DATA=<game> also decodes the real files
 cmake        dependency setup (gfx1993, glm, SDL2, Dear ImGui)
-packaging    the Linux AppImage: build script, desktop entry, icon
+packaging    the Linux AppImage: build script, desktop entry, icon; the Windows zip: build script,
+             toolchain file
 docs         FORMATS.md: what is known about the game's data formats;
              FLIGHT_MODEL.md: what the game's flight model does, and the port;
              INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers;
@@ -922,8 +948,6 @@ fly and gives suggestions. No idea yet how to even approach this.
   (see FORMATS.md). The sounds and a mixer are there; controller support is not.
 
 - Add the FBOs.
-
-- Compile and build releases on Windows
 
 - Create a custom terrains. I rally want Reid-Hillview and Samedan (CH) in it.
 
