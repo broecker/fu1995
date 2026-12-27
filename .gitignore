@@ -93,6 +93,7 @@ __pycache__/
 
 # ...except the synthetic test fixtures
 !tests/fixtures/*
+!tests/fixtures/areas/*
 
 # Release packages
 dist/

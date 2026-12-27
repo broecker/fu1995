@@ -1,0 +1,63 @@
+#pragma once
+// Custom areas: terrains that aren't the game's, made from open aerial photos
+// and height data by src/tools/fu_area. Each is one zip file, or a folder with
+// the same files:
+//
+//   area.conf    text, "key = value" (ConfigFile.h); see AreaInfo
+//   heights.png  16-bit grey, 64 samples per tile and one more at the end, the
+//                north row first: height.base + sample * height.step metres
+//   photo.jpg    or photo.png: photo.pixels squared for every tile
+//   water.png    white on lakes; not used yet
+//   map.png      a picture for the map; not used yet
+//
+// A tile is the game's size, 768 m. North is up, and heights are metres above
+// sea level. The file's name without .zip is the area's id, "samedan".
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "fu/ConfigFile.h"
+#include "fu/FuTerrain.h"
+
+namespace fu::areas {
+
+// What area.conf says.
+struct AreaInfo {
+  std::filesystem::path path;
+  std::string id;
+  std::string name, region, airport; // "Samedan", "Graubünden", ...
+  std::string credit;    // whose photos and heights; empty: it doesn't say
+  std::string season;    // of the photo, "summer"; may be empty
+  std::string photoDate; // "2023-07"; may be empty
+  int columns = 0, rows = 0;
+  int photoPixels = 256;                // per tile
+  float heightBase = 0, heightStep = 0; // metres
+  // The airfield's latitude and longitude in degrees, if given.
+  std::optional<glm::dvec2> position;
+  std::optional<AirfieldInfo> airfield;
+
+  // "Samedan, Graubünden", or the name alone.
+  std::string displayName() const;
+};
+
+// Throws FormatError, saying which value is missing or makes no sense.
+AreaInfo parseAreaInfo(const ConfigValues &values);
+
+// Where they are kept unless another folder is named: "areas" in dataFolder().
+std::optional<std::filesystem::path> defaultFolder();
+
+// The areas in a folder, by name. One that can't be read is left out and
+// `problems` says why. A folder that isn't there has none.
+std::vector<AreaInfo> findAreas(const std::filesystem::path &folder,
+                                std::vector<std::string> *problems = nullptr);
+// The one with this id, in any case; nothing if there is none. Throws
+// FormatError if it can't be read.
+std::optional<AreaInfo> findArea(const std::filesystem::path &folder,
+                                 const std::string &id);
+
+// Its terrain, ready to fly over. Throws FormatError.
+LoadedArea loadArea(const AreaInfo &area);
+
+} // namespace fu::areas

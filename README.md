@@ -108,6 +108,7 @@ is used if CMake finds one.
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
 | `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
+| `FUVIEW_WITH_AREAS` | `ON` | areas that aren't the game's (`src/areas`), see [Custom areas](#custom-areas) |
 | `FUVIEW_VERSION` | (empty: from `git describe`) | the version `flight_unlimited` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
@@ -407,6 +408,19 @@ placeholders, straight and level (0), the level game (2) and a loop (6).
 The judgement is closest to the game's with `--engine fu1995`, but any flight
 engine will do; without the game's data `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
 the game's hints.
+
+### Custom areas
+
+`flight_unlimited` can fly over areas that aren't the game's, with or without its data.
+Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
+(`$XDG_DATA_HOME/fu1995/areas`), or in the folder given with `--areas`. The menu shows them
+only with **custom content** switched on in the options, which it isn't at first; the map
+then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
+either way. One that can't be read is named on the console and left out.
+
+What the files hold is in `src/areas/include/fu/CustomAreas.h`. Tiles have the game's size
+and shape, 768 m with 65 x 65 heights, but the photo can be finer, and heights come in steps
+of about 0.1 m instead of the game's 3 to 6 m.
 
 ## Tools
 
@@ -829,6 +843,7 @@ src/fixed    fuview_fixed: the game's 16.16 fixed point to the bit (Fixed16, Loo
 src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and fixes
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
+src/areas    fuview_areas (optional): finds and loads areas that aren't the game's
 src/tools    fu_res and fu_engine_cli command-line tools
 src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with
              flight_unlimited) + optional SDL2 window

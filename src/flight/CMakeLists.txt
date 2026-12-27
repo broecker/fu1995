@@ -10,6 +10,11 @@ if(FUVIEW_WITH_FIXES)
     target_link_libraries(flight_unlimited PRIVATE fuview_fixes)
 endif()
 
+if(FUVIEW_WITH_AREAS)
+    target_compile_definitions(flight_unlimited PRIVATE FUVIEW_HAS_AREAS)
+    target_link_libraries(flight_unlimited PRIVATE fuview_areas)
+endif()
+
 if(FUVIEW_WITH_SDL)
     target_compile_definitions(flight_unlimited PRIVATE FUVIEW_HAS_SDL)
     if(TARGET SDL2::SDL2main)

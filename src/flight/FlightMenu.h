@@ -28,6 +28,9 @@
 #include "LayoutView.h"
 #include "Settings.h"
 #include "fu/ResFile.h"
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
+#endif
 
 namespace fu {
 
@@ -89,7 +92,13 @@ private:
   void showAircraft(int focus = -1); // -1: on "fly now"
   void showLessons();
   void showMap();
-  int area() const;                  // 0 ... 5
+  int area() const;             // 0 ... 10; -1: none of the game's
+  std::string areaName() const; // of the one picked
+  bool hasAirfield() const;     // that one, to start on
+  // Looks for custom areas, or forgets them, as the options say.
+  void updateAreas();
+  void customAreaCombo();
+  bool mapDue() const;               // there is something to pick on it
   int lessonIndex(int number) const; // -1: not there
   void press(int button);            // of the layout that shows
   void quiet();                      // the start's sound
@@ -117,8 +126,12 @@ private:
   std::optional<Aircraft> lessonPlane_; // null: each lesson's own
   int group_ = 0;                       // of the lessons
   int map_ = 0;                         // of the areas
-  Screen mapFrom_ = Screen::Top;        // where the map goes back to
-  FlightLesson lessons_; // the list and the whiteboards; none is flown
+#ifdef FUVIEW_HAS_AREAS
+  std::vector<areas::AreaInfo> areas_;       // the custom ones
+  const areas::AreaInfo *customArea() const; // the one picked; null: another
+#endif
+  Screen mapFrom_ = Screen::Top; // where the map goes back to
+  FlightLesson lessons_;         // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;

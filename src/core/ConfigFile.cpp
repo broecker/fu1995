@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -34,6 +35,17 @@ std::vector<std::string> readLines(const fs::path &file) {
   return lines;
 }
 
+#ifndef _WIN32
+// The XDG base directory specification: an absolute path, or it is ignored.
+std::optional<fs::path> xdgFolder(const char *variable, const char *inHome) {
+  if (const char *xdg = std::getenv(variable); xdg && xdg[0] == '/')
+    return fs::path(xdg) / "fu1995";
+  if (const char *home = std::getenv("HOME"); home && home[0] == '/')
+    return fs::path(home) / inHome / "fu1995";
+  return std::nullopt;
+}
+#endif
+
 } // namespace
 
 std::optional<fs::path> configFolder() {
@@ -43,13 +55,25 @@ std::optional<fs::path> configFolder() {
   // standard C++. Until then nothing is stored there.
   return std::nullopt;
 #else
-  // The XDG base directory specification: an absolute path, or it is ignored.
-  if (const char *xdg = std::getenv("XDG_CONFIG_HOME"); xdg && xdg[0] == '/')
-    return fs::path(xdg) / "fu1995";
-  if (const char *home = std::getenv("HOME"); home && home[0] == '/')
-    return fs::path(home) / ".config" / "fu1995";
-  return std::nullopt;
+  return xdgFolder("XDG_CONFIG_HOME", ".config");
 #endif
+}
+
+std::optional<fs::path> dataFolder() {
+#ifdef _WIN32
+  return std::nullopt; // TODO(windows): as above
+#else
+  return xdgFolder("XDG_DATA_HOME", ".local/share");
+#endif
+}
+
+ConfigValues parseConfig(const std::string &text) {
+  ConfigValues values;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);)
+    if (auto [key, value] = parsed(line); !key.empty())
+      values[key] = std::move(value);
+  return values;
 }
 
 ConfigValues readConfig(const fs::path &file) {
