@@ -1,6 +1,6 @@
 #pragma once
-// A lesson flown in fu_flight: the lessons there are, the analyzer that judges
-// (fuinstructor) and what it says of the flight, in words. The panel's
+// A lesson flown in flight_unlimited: the lessons there are, the analyzer that
+// judges (fuinstructor) and what it says of the flight, in words. The panel's
 // Lesson window and the headless run show it; Flight feeds it the flight.
 
 #include <memory>

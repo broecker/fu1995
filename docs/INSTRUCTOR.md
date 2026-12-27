@@ -68,14 +68,14 @@ instructor while the demo replays, and for the student when the student flies.
 
 - **Guidance** (`LessonProgress::guidance`): the same errors as an attitude, for the
   game's arrow and stick symbols (`fuview/FuLessonArrow.h`; [FORMATS.md](FORMATS.md),
-  "The arrow and the stick symbols"). `fu_flight` draws the arrow before the pilot's eye
+  "The arrow and the stick symbols"). `flight_unlimited` draws the arrow before the pilot's eye
   in every view, and the symbols nearer the middle than the game, clear of its windows.
 - **The trail's colour** (`LessonProgress::worstError`): the largest error in any slot. The
   view of the flight path (`fuview/FuFlightTrail.h`; [FORMATS.md](FORMATS.md), "The
   flight path's view") is green up to 8, as in the game. The game drops a crumb every
   fourth frame, so its trail's length depends on the computer; ours is always 15 s.
 
-`fu_flight`'s Lesson window (`src/flight/FlightLesson`) flies a lesson as the student with
+`flight_unlimited`'s Lesson window (`src/flight/FlightLesson`) flies a lesson as the student with
 the analyzer picked there. `InstructorVoice` speaks the lines, one after another; at most
 two wait, then the oldest is dropped (ours: how the game handles a line said over another
 isn't decoded). While it speaks the analyzer makes no remarks, as in the game

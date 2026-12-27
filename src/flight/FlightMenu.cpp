@@ -473,7 +473,7 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
     try {
       what();
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "fu_flight: %s\n", e.what());
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     }
   };
   // To name the one that will fly; the flight reads them for itself.
@@ -483,7 +483,7 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
     layouts_ = std::make_unique<ResFile>(openLayouts(files));
   } catch (const std::exception &e) {
     layoutProblem_ = e.what();
-    std::fprintf(stderr, "fu_flight: %s\n", e.what());
+    std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
   }
   attempt([&] {
     const ResFile screens = files.openRes(kScreensFile);
@@ -590,7 +590,7 @@ Selection FlightMenu::select(Theirs theirs, Ours ours) {
       return s;
     } catch (const std::exception &e) {
       layoutProblem_ = e.what();
-      std::fprintf(stderr, "fu_flight: %s\n", e.what());
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     }
   return ours();
 }
@@ -732,7 +732,7 @@ void FlightMenu::openLesson(int index) {
       go(Screen::Board);
       return;
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what()); // without, then
     }
   }
   launch(c.number);

@@ -1,6 +1,6 @@
 #pragma once
-// fu_flight's screens outside the flight: the menu it starts with, until the
-// game's hangar (its FBO) takes over that job, and the pause screen.
+// flight_unlimited's screens outside the flight: the menu it starts with, until
+// the game's hangar (its FBO) takes over that job, and the pause screen.
 //
 //   logo    for a moment, at the program's start
 //   menu    free flight   the magazine's page about an aircraft, a flight

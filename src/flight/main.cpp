@@ -1,8 +1,9 @@
-// fu_flight: flies an aircraft over one of Flight Unlimited's areas with one
-// of the flight engines (src/engine), drawn with gfx1993 as fu_viewer draws.
+// flight_unlimited: flies an aircraft over one of Flight Unlimited's areas
+// with one of the flight engines (src/engine), drawn with gfx1993 as
+// fu_viewer draws.
 //
-//   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
-//             [--height M] [--speed M/S] [--view VIEW]
+//   flight_unlimited [--data DATA] [--area AREA] [--aircraft AIRCRAFT]
+//             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
@@ -43,7 +44,8 @@ namespace {
 
 void usage() {
   std::printf(
-      "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
+      "usage: flight_unlimited [--data DATA] [--area AREA]\n"
+      "                 [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
@@ -94,7 +96,8 @@ void usage() {
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
       "  --seconds S    for this long (default 3)\n"
-      "  --out FILE     that image (.png or .ppm; default fu_flight.png)\n"
+      "  --out FILE     that image (.png or .ppm; default "
+      "flight_unlimited.png)\n"
       "\n"
       "  --silent       do not play sounds by default\n"
       "  --resolution   renders at the given resolution\n"
@@ -603,7 +606,7 @@ int Window::run() {
   }
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
   window_ = SDL_CreateWindow(
-      "fu_flight", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+      "flight_unlimited", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
       args_.resolution_w * args_.scale, args_.resolution_h * args_.scale,
       SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
   sdl_ = window_ ? SDL_CreateRenderer(window_, -1,
@@ -621,8 +624,8 @@ int Window::run() {
   panel_ = std::make_unique<FlightPanel>(window_, sdl_, context_.settings);
 
   long frames = 0;
-  // FU_FLIGHT_FRAMES=n closes the window after n frames (for testing).
-  const char *limit = std::getenv("FU_FLIGHT_FRAMES");
+  // FLIGHT_UNLIMITED_FRAMES=n closes the window after n frames (for testing).
+  const char *limit = std::getenv("FLIGHT_UNLIMITED_FRAMES");
   const long maxFrames = limit ? std::atol(limit) : 0;
   int result = 0;
   try {
@@ -643,14 +646,15 @@ int Window::run() {
           try {
             begin(*a);
           } catch (const std::exception &x) {
-            std::fprintf(stderr, "fu_flight: %s\n", x.what());
+            std::fprintf(stderr, "flight_unlimited: %s\n", x.what());
             menu_->open(x.what());
           }
           last = std::chrono::steady_clock::now(); // loading took a while
         }
       // A demo may be flown in another aircraft.
       if (const std::string title =
-              flight_ ? "fu_flight - " + flight_->title() : "fu_flight";
+              flight_ ? "flight_unlimited - " + flight_->title()
+                      : "flight_unlimited";
           title != SDL_GetWindowTitle(window_))
         SDL_SetWindowTitle(window_, title.c_str());
 
@@ -701,7 +705,7 @@ int main(int argc, char **argv) {
   using namespace fuview;
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--version") {
-      std::printf("fu_flight %s\n", version());
+      std::printf("flight_unlimited %s\n", version());
       return 0;
     }
   FlightArgs args;

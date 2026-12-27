@@ -192,7 +192,7 @@ setting 7 (`0x28F37`).
   (rate 12/s). With air from the right the string blows to the left. The recordings
   agree: the hoop ghost HOOP000G flies with no slip, HOOP100G slips up to 7°, and
   RECB.11 23°. The ribbon is 3 mm wide, or about a pixel where that is wider, so that
-  it stays whole in a small picture. fu_flight's cockpit view draws the same string from
+  it stays whole in a small picture. flight_unlimited's cockpit view draws the same string from
   the engine's state.
 - **No head point.** No vertex, hard point or special point marks the eye. The model's
   origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
@@ -748,7 +748,7 @@ address + 0x728A4.
     (`0x4f9bc`, called at `0x4db1d`) and drops the answer: 2 if the airplane is under 50 m
     above the ground below it and sinks faster than 5 m/s; else 1 if it is under 20 m above
     the area's highest ground and sinks faster than 1 m/s; else 0. No load is checked.
-    `fu_flight` says it when the answer would be 2.
+    `flight_unlimited` says it when the answer would be 2.
 - **Their own tables, not decoded yet:** the short calls (`0x226`), the debriefs
   (`0x258`) and the coaching (`0x25c`).
 
@@ -1126,7 +1126,7 @@ the game frame by frame, through every lesson that uses these steps).
     (`0x698b0`, object `[0x19e018]`), once: it has the airspeed and the altitude, not the
     heading, and stays until something else is written there. As it is written before a
     second pick, the game's note is wrong when the first airspeed was under 100;
-    `fu_flight` waits for the final one.
+    `flight_unlimited` waits for the final one.
   - Its end (6, `0x60180`) sets the score to 100, whatever it took, and shows #15.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.

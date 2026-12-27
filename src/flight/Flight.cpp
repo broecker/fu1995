@@ -488,7 +488,7 @@ void Flight::load() {
   physics->start(args.engine, start); // throws for an unknown engine
   engineError = engineProblem(args.engine);
   if (!engineError.empty())
-    std::fprintf(stderr, "fu_flight: %s\n", engineError.c_str());
+    std::fprintf(stderr, "flight_unlimited: %s\n", engineError.c_str());
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
@@ -577,7 +577,7 @@ void Flight::startLesson() {
       briefingStarts_ = true;
       return;
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what()); // without, then
     }
   }
   // The introduction for a new lesson, or a "welcome back" after a try; in the
@@ -800,7 +800,7 @@ void Flight::goOn(const std::function<void()> &start) {
   try {
     start();
   } catch (const std::exception &e) {
-    std::fprintf(stderr, "fu_flight: %s\n", e.what());
+    std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     stopLesson();
   }
   lesson.selected = picked;
@@ -1114,7 +1114,7 @@ std::string Flight::title() const {
 
 std::string Flight::screenshot() {
   char name[64];
-  std::snprintf(name, sizeof name, "fu_flight_shot_%03d.png", shots++);
+  std::snprintf(name, sizeof name, "flight_unlimited_shot_%03d.png", shots++);
   writePng(picture(), name);
   std::printf("wrote %s\n", name);
   return name;

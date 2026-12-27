@@ -214,7 +214,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
-    if (ImGui::Begin("fu_flight  (F1 hides this)", nullptr,
+    if (ImGui::Begin("flight_unlimited  (F1 hides this)", nullptr,
                      ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoFocusOnAppearing)) {
       flight(f);

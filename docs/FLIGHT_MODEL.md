@@ -212,5 +212,5 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 (normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
 starts from any `AircraftState`; touching the ground ends the flight until the
 undercarriage is ported. `AircraftState::head` carries the head (slots 7 and 8, halved
-as the game's eye takes them); fu_flight's cockpit view adds it to the eye. At 4.4 g
+as the game's eye takes them); flight_unlimited's cockpit view adds it to the eye. At 4.4 g
 the eye sits about 5 cm low.
