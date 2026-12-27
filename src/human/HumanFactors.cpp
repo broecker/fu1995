@@ -7,6 +7,11 @@
 namespace fuhuman {
 
 void applyVision(fu::Image &picture, const Vision &v) {
+  applyVision(picture, v, {0, 0}, {picture.width - 1, picture.height - 1});
+}
+
+void applyVision(fu::Image &picture, const Vision &v, const glm::ivec2 &first,
+                 const glm::ivec2 &last) {
   if (v.clear()) return;
   const float glare = std::clamp(v.glare, 0.f, 1.f),
               gray = std::clamp(v.gray, 0.f, 1.f),
@@ -20,8 +25,7 @@ void applyVision(fu::Image &picture, const Vision &v) {
           static_cast<float>(i) * (1.f - glare) + v.glareColor[c] * 255 * glare;
   const glm::vec3 offset = v.fadeColor * (255.f * fade) + 0.5f;
   const float keep = 1.f - fade;
-  for (size_t p = 0; p + 3 < picture.rgba.size(); p += 4) {
-    uint8_t *at = &picture.rgba[p];
+  const auto pixel = [&](uint8_t *at) {
     const float r = glared[0][at[0]], g = glared[1][at[1]],
                 b = glared[2][at[2]];
     const float mean = (r + g + b) / 3.f * gray;
@@ -32,7 +36,9 @@ void applyVision(fu::Image &picture, const Vision &v) {
     at[0] = out(r, offset.x);
     at[1] = out(g, offset.y);
     at[2] = out(b, offset.z);
-  }
+  };
+  for (int y = first.y; y <= last.y; ++y)
+    for (int x = first.x; x <= last.x; ++x) pixel(picture.pixel(x, y));
 }
 
 } // namespace fuhuman

@@ -142,6 +142,13 @@ void testApply() {
   v.fade = 1.f; // a red-out, for a model that has one
   v.fadeColor = {1.f, 0.f, 0.f};
   CHECK(pixel(v) == glm::ivec3(255, 0, 0));
+
+  // Only over a part of the picture.
+  fu::Image part(4, 3);
+  applyVision(part, v, {1, 1}, {2, 1});
+  for (int y = 0; y < 3; ++y)
+    for (int x = 0; x < 4; ++x)
+      CHECK(part.pixel(x, y)[0] == (y == 1 && (x == 1 || x == 2) ? 255 : 0));
 }
 
 } // namespace

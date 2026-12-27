@@ -14,6 +14,7 @@
 
 #include <string>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "fu/Mesh.h"
@@ -67,5 +68,8 @@ public:
 
 // Lays a vision over a picture. Alpha is left alone.
 void applyVision(fu::Image &picture, const Vision &vision);
+// Only over the pixels from `first` to `last`, both included.
+void applyVision(fu::Image &picture, const Vision &vision,
+                 const glm::ivec2 &first, const glm::ivec2 &last);
 
 } // namespace fuhuman
