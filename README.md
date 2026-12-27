@@ -254,8 +254,9 @@ something, then a menu over the title picture, a stand-in until there is a 3D FB
 - **Lessons** shows the game's boards to select a lesson from. "Previous" and "Next", page
   up and down or the wheel go to another group. Picking a lesson shows its briefing, and
   that board's FLY sign (or T) flies it.
-- **Map** has the game's two maps, with the bullseye on the area to fly over. The button
-  below the aircraft and the lessons opens them too.
+- **Map** has the game's two maps, with the bullseye on the area to fly over. Picking
+  another goes back to the main menu. The button below the aircraft and the lessons opens
+  them too.
 - **Options** has the settings, and the controls on a picture of the keyboard and the
   gamepad.
 

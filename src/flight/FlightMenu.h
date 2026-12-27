@@ -86,7 +86,7 @@ private:
   void turn(int by);                 // to another aircraft, or lesson board
   void showAircraft(int focus = -1); // -1: on "fly now"
   void showLessons();
-  void showMap(int focus = -1);      // -1: on the area
+  void showMap();
   int area() const;                  // 0 ... 5
   int lessonIndex(int number) const; // -1: not there
   void press(int button);            // of the layout that shows

@@ -516,14 +516,15 @@ int FlightMenu::area() const {
   return 0;
 }
 
-void FlightMenu::showMap(int focus) {
+void FlightMenu::showMap() {
+  int focus = -1; // on the area
   Selection s = select([&] { return mapLayout(*layouts_, map_); },
                        [&] { return placeholderMap(map_); });
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
     if (a.kind != LayoutAction::Kind::Area || a.value != area()) continue;
     s.notes[i].chosen = true;
-    if (focus < 0) focus = static_cast<int>(i);
+    focus = static_cast<int>(i);
   }
   if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Area);
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
@@ -573,7 +574,7 @@ void FlightMenu::press(int button) {
     return;
   case LayoutAction::Kind::Area:
     args_.area = std::to_string(a.value);
-    showMap(button);
+    open(); // picked: back to the main menu
     return;
   case LayoutAction::Kind::Lesson:
     openLesson(lessonIndex(a.value));
