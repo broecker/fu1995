@@ -15,6 +15,7 @@
 #include "fuengine/AircraftState.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/ReplayEngine.h"
+#include "fuhuman/NoHumanFactors.h"
 #include "fuview/FuRecording.h"
 #include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
@@ -232,7 +233,34 @@ Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
   render.mirror = true; // the ground goes on, as in the game
   render.mirrorRadius = 8;
+  render.sun = true;
+  render.lensFlare = args.lensFlare;
   fuengine::registerBuiltinEngines(engines);
+  fuhuman::registerBuiltinHumanFactors(humans);
+  setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
+}
+
+void Flight::setHuman(const std::string &id) {
+  human = humans.create(id);
+  human->reset();
+}
+
+void Flight::rest() {
+  human->reset();
+  feltTime_ = now.time;
+}
+
+void Flight::draw() {
+  renderer.render(camera, render);
+  // Real time, also while paused: it helps to look around.
+  const SunView &sun = renderer.sun();
+  human->see({sun.cosine, sun.visible}, std::exchange(unseen_, 0.f));
+}
+
+Image Flight::picture() const {
+  Image image = renderer.image();
+  fuhuman::applyVision(image, human->vision());
+  return image;
 }
 
 void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
@@ -289,6 +317,7 @@ void Flight::showAircraft(Aircraft which) {
 void Flight::load() {
   aircraft = parseAircraft(args.aircraft);
   const View startView = parseView(args.view);
+  setHuman(args.human); // throws, naming those there are
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
   bool overRunway = false;
   const auto t0 = std::chrono::steady_clock::now();
@@ -513,6 +542,7 @@ void Flight::startDemo() {
   now = physics->state();
   steps = 0;
   loadMin = loadMax = 1;
+  rest();
   snap_ = true;
   smoke.clear();
   trail.clear();
@@ -529,6 +559,7 @@ void Flight::endDemo() {
   now = physics->state();
   steps = 0;
   loadMin = loadMax = 1;
+  rest();
   snap_ = true;
   smoke.clear();
   trail.clear();
@@ -566,6 +597,7 @@ void Flight::startOver(float above, bool hush) {
   now = physics->state();
   steps = 0;
   loadMin = loadMax = 1;
+  rest();
   snap_ = true;
   trail.clear();
   place(0.f);
@@ -589,8 +621,12 @@ void Flight::update(float dt) {
   }
   lesson.feed(flown, instructorVoice.busy());
   if (lesson.takeFresh()) trail.clear();
-  for (const fuengine::FlownStep &s : flown)
+  for (const fuengine::FlownStep &s : flown) {
     trail.add(s.state.position, s.state.time, lesson.onCourse());
+    human->feel(s.state.load, static_cast<float>(s.state.time - feltTime_));
+    feltTime_ = s.state.time;
+  }
+  unseen_ += dt;
   // Real time, also while paused: it helps to look around.
   trailTurn = std::fmod(trailTurn + dt, glm::two_pi<float>());
   if (!now.crashed)
@@ -907,7 +943,7 @@ std::string Flight::title() const {
 std::string Flight::screenshot() {
   char name[64];
   std::snprintf(name, sizeof name, "fu_flight_shot_%03d.png", shots++);
-  writePng(renderer.image(), name);
+  writePng(picture(), name);
   std::printf("wrote %s\n", name);
   return name;
 }

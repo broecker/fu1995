@@ -240,7 +240,9 @@ Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`,
 or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
 `--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
 game's own: see below), `--height` the start height above the
-highest ground, `--speed` the start speed and `--view` the view.
+highest ground, `--speed` the start speed and `--view` the view. `--human` picks what the
+g and the sun do to your sight (`fu1995`, the default, or `none`), and `--no-flare` turns
+off the lens flare.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
 
@@ -268,6 +270,10 @@ The panel (Dear ImGui, smaller than the viewer's):
 - **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
   angles or field of view. The cockpit eye sways with the g: with `fu1995` on the game's own
   head springs, with `simple` on springs like them; a checkbox turns it off.
+- **Pilot:** the human factors, what flying does to your sight. `fu1995` is the game's own:
+  over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
+  and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
+  The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
 - **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
   lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.
@@ -728,6 +734,8 @@ src/engine   fuview_engine: the pilot's controls and their input mapping, the fl
 src/instructor
              fuview_instructor: lesson analyzers, the flight instructor's judgement
              of a maneuver behind one interface: the game's own, homegrown ones later
+src/human    fuview_human: what the g and the sun do to the pilot's sight, behind one
+             interface: nothing, or the game's own effects
 src/fixed    fuview_fixed: the game's 16.16 fixed point to the bit (Fixed16, Looking
              Glass's fix library: square root, sine and cosine, arcsine, atan2) and
              templates that build ported code with it or with floats (header only)
@@ -748,7 +756,8 @@ packaging    the Linux AppImage: build script, desktop entry, icon
 docs         FORMATS.md: what is known about the game's data formats;
              REVERSE_ENGINEERING.md: the plan for decoding the flight model;
              FLIGHT_MODEL.md: what the game's flight model does, and the port;
-             INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers
+             INSTRUCTOR.md: the instructor's lessons and grades, and the analyzers;
+             HUMAN_FACTORS.md: gray-out, black-out, glare and the lens flare
 research     Python prototypes used to work the formats out; oracle/: the game's
              own code run natively on a memory dump, to check the port against
 ```

@@ -59,6 +59,7 @@ private:
   void sound(Flight &f);
   void physics(Flight &f);
   void camera(Flight &f);
+  void human(Flight &f);
   void performance(Flight &f, double renderMs, double frameMs);
   void graphics(Flight &f);
 

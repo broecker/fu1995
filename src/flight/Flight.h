@@ -17,6 +17,7 @@
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
 #include "fuview/FuAudio.h"
 #include "fuview/FuCockpit.h"
@@ -37,7 +38,9 @@ struct FlightArgs {
   std::string engine = "simple";  // a flight engine's id
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
-  std::string view = "chase"; // chase, orbit or cockpit
+  std::string view = "chase";   // chase, orbit or cockpit
+  std::string human = "fu1995"; // the human factors' id
+  bool lensFlare = true;
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
@@ -139,6 +142,13 @@ struct Flight {
   int steps = 0;                  // engine steps taken for this frame
   float loadMin = 1, loadMax = 1; // g since the start
 
+  // What the g and the sun do to the pilot's sight, in every view, as in the
+  // game. Never null.
+  fuhuman::HumanFactorsRegistry humans;
+  std::unique_ptr<fuhuman::HumanFactors> human;
+  // Another pilot, rested. Throws std::out_of_range for an unknown id.
+  void setHuman(const std::string &id);
+
   // The lesson, if one is flown.
   FlightLesson lesson;
   // The game's symbols of the stick and the pedals, for the window to draw.
@@ -208,7 +218,9 @@ struct Flight {
   // One frame, dt real seconds after the last: the controls, the physics,
   // and the aircraft and camera placed for it.
   void update(float dt);
-  void draw() { renderer.render(camera, render); }
+  void draw();
+  // What draw() drew, as the pilot sees it.
+  Image picture() const;
 
   // Drives the engine and wind voices from the current state (update() does
   // it); silent while paused, switched off or without a mixer.
@@ -238,6 +250,7 @@ struct Flight {
 
 private:
   void place(float dt);
+  void rest(); // the pilot, for a flight that starts at `now`
   // The aircraft's models and panel, from the game's data. Throws, with the
   // models as they were, if the exterior isn't there.
   void loadAircraft(const GameFiles &files, Aircraft which);
@@ -263,6 +276,8 @@ private:
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;
+  double feltTime_ = 0;       // the flight's time the pilot has felt so far
+  float unseen_ = 0;          // real seconds since the last picture
   bool snap_ = true;          // the chase camera jumps behind next frame
   bool cockpitShown_ = false; // which model the renderer has
 };

@@ -196,6 +196,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
       flight(f);
       physics(f);
       camera(f);
+      human(f);
       performance(f, renderMs, frameMs);
       graphics(f);
       if (ImGui::CollapsingHeader("Keys")) {
@@ -925,6 +926,27 @@ void FlightPanel::camera(Flight &f) {
   if (ImGui::Button("look ahead")) f.lookAhead();
   ImGui::SameLine();
   if (ImGui::Button("screenshot")) status_ = "wrote " + f.screenshot();
+}
+
+void FlightPanel::human(Flight &f) {
+  if (!ImGui::CollapsingHeader("Pilot", ImGuiTreeNodeFlags_DefaultOpen)) return;
+  const std::string id = f.human->info().id;
+  ImGui::SetNextItemWidth(200);
+  if (ImGui::BeginCombo("human factors", f.human->info().name.c_str())) {
+    for (const auto &info : f.humans.models()) {
+      if (ImGui::Selectable(info.name.c_str(), info.id == id) && info.id != id)
+        f.setHuman(info.id);
+      ImGui::SetItemTooltip("%s", info.description.c_str());
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::Checkbox("lens flare", &f.render.lensFlare);
+  ImGui::SetItemTooltip("The sun's reflections in a lens. The glare that "
+                        "whitens the picture is\none of the human factors.");
+  const fuhuman::Vision &v = f.human->vision();
+  ImGui::SameLine();
+  ImGui::TextDisabled("gray %.0f %%  out %.0f %%  glare %.0f %%",
+                      v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
 }
 
 void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
