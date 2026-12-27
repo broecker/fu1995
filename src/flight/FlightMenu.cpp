@@ -181,6 +181,8 @@ void fill(Image &img, int x0, int y0, int x1, int y1, Rgba c) {
     }
 }
 
+} // namespace
+
 struct Selection {
   Layout layout;
   std::vector<LayoutView::Note> notes;
@@ -203,6 +205,8 @@ struct Selection {
     notes.push_back({std::move(label), "", true});
   }
 };
+
+namespace {
 
 // Paper with the aircraft from above.
 Image placeholderPage(Aircraft which) {
@@ -258,7 +262,7 @@ Selection placeholderAircraft(Aircraft a) {
   s.add(345, 30, 36, 36, "<", {Kind::Turn, -1}, kInk);
   s.add(579, 30, 36, 36, ">", {Kind::Turn, 1}, kInk);
   s.add(381, 30, 198, 36, aircraftName(a), {});
-  s.add(165, 390, 150, 60, "A placeholder: --data shows the game's page", {});
+  s.add(165, 390, 150, 60, "A placeholder for the game's page", {});
   return s;
 }
 
@@ -352,9 +356,12 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
       std::fprintf(stderr, "fu_flight: %s\n", e.what());
     }
   };
-  attempt([&] {
-    layouts_ = std::make_unique<ResFile>(files.openRes(kLayoutFile));
-  });
+  try {
+    layouts_ = std::make_unique<ResFile>(openLayouts(files));
+  } catch (const std::exception &e) {
+    layoutProblem_ = e.what();
+    std::fprintf(stderr, "fu_flight: %s\n", e.what());
+  }
   attempt([&] {
     const ResFile screens = files.openRes(kScreensFile);
     attempt(
@@ -440,16 +447,25 @@ std::optional<FlightArgs> FlightMenu::takeLaunch() {
   return std::exchange(launch_, std::nullopt);
 }
 
-void FlightMenu::showAircraft(int focus) {
-  Selection s;
+// The game's screen, or ours if it can't be read; the screen then says why.
+template <class Theirs, class Ours>
+Selection FlightMenu::select(Theirs theirs, Ours ours) {
   if (layouts_) try {
-      s.layout = aircraftLayout(*layouts_, aircraft_);
+      Selection s;
+      s.layout = theirs();
       s.notes.resize(s.layout.buttons.size());
+      layoutProblem_.clear();
+      return s;
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "%s: drawing our own\n", e.what());
-      layouts_.reset();
+      layoutProblem_ = e.what();
+      std::fprintf(stderr, "fu_flight: %s\n", e.what());
     }
-  if (!layouts_) s = placeholderAircraft(aircraft_);
+  return ours();
+}
+
+void FlightMenu::showAircraft(int focus) {
+  Selection s = select([&] { return aircraftLayout(*layouts_, aircraft_); },
+                       [&] { return placeholderAircraft(aircraft_); });
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
     if (a.kind != LayoutAction::Kind::Aircraft) continue;
@@ -471,15 +487,9 @@ void FlightMenu::showAircraft(int focus) {
 }
 
 void FlightMenu::showLessons() {
-  Selection s;
-  if (layouts_) try {
-      s.layout = readLayout(*layouts_, lessonLayoutId(group_));
-      s.notes.resize(s.layout.buttons.size());
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "%s: drawing our own\n", e.what());
-      layouts_.reset();
-    }
-  if (!layouts_) s = placeholderLessons(lessons_.lessons, group_);
+  Selection s =
+      select([&] { return readLayout(*layouts_, lessonLayoutId(group_)); },
+             [&] { return placeholderLessons(lessons_.lessons, group_); });
   int focus = -1;
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
@@ -507,15 +517,8 @@ int FlightMenu::area() const {
 }
 
 void FlightMenu::showMap(int focus) {
-  Selection s;
-  if (layouts_) try {
-      s.layout = mapLayout(*layouts_, map_);
-      s.notes.resize(s.layout.buttons.size());
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "%s: drawing our own\n", e.what());
-      layouts_.reset();
-    }
-  if (!layouts_) s = placeholderMap(map_);
+  Selection s = select([&] { return mapLayout(*layouts_, map_); },
+                       [&] { return placeholderMap(map_); });
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
     if (a.kind != LayoutAction::Kind::Area || a.value != area()) continue;
@@ -802,10 +805,18 @@ void FlightMenu::flightChoices(bool withAircraft) {
   ImGui::SameLine();
 }
 
+void FlightMenu::layoutScreen(float bar) {
+  layout_.build(bar);
+  if (layoutProblem_.empty()) return;
+  ImGui::GetBackgroundDrawList()->AddText(
+      {12, 8}, IM_COL32(200, 40, 30, 255),
+      ("The game's screen can't be read: " + layoutProblem_).c_str());
+}
+
 void FlightMenu::aircraftPage() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
-  layout_.build(row);
+  layoutScreen(row);
   if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
                 ImGuiWindowFlags_NoNav)) {
     flightChoices(false);
@@ -820,7 +831,7 @@ void FlightMenu::aircraftPage() {
 void FlightMenu::lessonBoard() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
-  layout_.build(row);
+  layoutScreen(row);
   if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
                 ImGuiWindowFlags_NoNav)) {
     flightChoices(true);
@@ -834,7 +845,7 @@ void FlightMenu::lessonBoard() {
 void FlightMenu::map() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
-  layout_.build(row);
+  layoutScreen(row);
   bool leave = false;
   if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
                 ImGuiWindowFlags_NoNav)) {

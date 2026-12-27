@@ -23,6 +23,14 @@ const ResEntry &entry(const ResFile &file, int id) {
   return *e;
 }
 
+// One of a compound resource, to the resource's end: like the game, this only
+// goes by where it starts.
+ByteView item(ByteView all, int index) {
+  const size_t at = readU32(all, 2 + 4 * size_t(index));
+  if (at > all.size()) throw FormatError("an item outside its resource");
+  return all.subspan(at);
+}
+
 // The buttons' own pictures, in the screen's colours. One that this can't
 // read stays empty: the screen's picture has the button too.
 std::vector<Image> pictures(const ResFile &file, int id,
@@ -30,9 +38,11 @@ std::vector<Image> pictures(const ResFile &file, int id,
   std::vector<Image> out;
   const ResEntry *e = file.find(static_cast<uint16_t>(id));
   if (!e) return out;
-  for (const Bytes &item : file.items(*e)) {
+  const Bytes all = file.load(*e);
+  const int count = readU16(all, 0);
+  for (int i = 0; i < count; ++i) {
     try {
-      out.push_back(screenBitmap(item, palette));
+      out.push_back(screenBitmap(item(all, i), palette));
     } catch (const FormatError &) {
       out.emplace_back();
     }
@@ -45,16 +55,18 @@ Layout read(const ResFile &file, uint16_t picture, uint16_t buttons) {
   Layout out;
   out.picture = screenPicture(screen);
   const Palette palette = screenPalette(screen);
-  const std::vector<Bytes> places = file.items(entry(file, buttons + kPlaces));
+  const Bytes places = file.load(entry(file, buttons + kPlaces));
+  const size_t count = readU16(places, 0);
   const Bytes actions = file.load(entry(file, buttons + kActions));
   const std::vector<Image> up = pictures(file, buttons + kUp, palette),
                            down = pictures(file, buttons + kDown, palette);
-  for (size_t i = 0; i < places.size(); ++i) {
+  for (size_t i = 0; i < count; ++i) {
     LayoutButton b;
-    b.left = readI16(places[i], 0);
-    b.top = readI16(places[i], 2);
-    b.right = readI16(places[i], 4);
-    b.bottom = readI16(places[i], 6);
+    const ByteView place = item(places, static_cast<int>(i));
+    b.left = readI16(place, 0);
+    b.top = readI16(place, 2);
+    b.right = readI16(place, 4);
+    b.bottom = readI16(place, 6);
     if (i < up.size()) b.up = up[i];
     if (i < down.size()) b.down = down[i];
     const ByteView a = subspan(actions, 4 * i, 4);
@@ -108,6 +120,18 @@ LayoutAction layoutAction(const std::array<uint8_t, 4> &b) {
   }
   a.kind = Kind::Leave;
   return a;
+}
+
+ResFile openLayouts(const GameFiles &files) {
+  std::string tried;
+  for (const std::string &path : files.findAll(kLayoutFile)) {
+    ResFile file = ResFile::fromBytes(files.read(path), path);
+    if (file.find(kAircraftPictures)) return file;
+    tried += (tried.empty() ? "" : ", ") + path;
+  }
+  throw std::runtime_error(tried.empty()
+                               ? std::string(kLayoutFile) + " not found"
+                               : "no selection screens in " + tried);
 }
 
 Layout readLayout(const ResFile &file, uint16_t id) {

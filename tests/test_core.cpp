@@ -524,14 +524,17 @@ void testLayout() {
   const int alpha[8] = {255, 255, 255, 0, 255, 0, 0, 0};
   for (int i = 0; i < 8; ++i) CHECK(ran.rgba[4 * i + 3] == alpha[i]);
   CHECK(ran.rgba[4] == 50 && ran.rgba[8] == 7 && ran.rgba[16] == 50);
-  runs.resize(31);
-  bool cut = false;
+  runs.resize(31); // cut off: the rest is see-through
+  const Image cut = screenBitmap(runs, palette);
+  CHECK(cut.rgba[4 + 3] == 255 && cut.rgba[8 + 3] == 0);
+  runs[4] = 9;
+  bool unknown = false;
   try {
     screenBitmap(runs, palette);
   } catch (const FormatError &) {
-    cut = true;
+    unknown = true;
   }
-  CHECK(cut);
+  CHECK(unknown);
 
   using Kind = LayoutAction::Kind;
   using Start = LayoutAction::Start;

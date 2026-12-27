@@ -20,7 +20,7 @@ const ResEntry &entry(const ResFile &screens, uint16_t id) {
 
 // Where the picture starts.
 size_t pictureAt(ByteView all) {
-  if (readU16(all, 0) != 1) throw FormatError("not a screen's picture");
+  if (readU16(all, 0) == 0) throw FormatError("a screen without a picture");
   const size_t at = readU32(all, 2);
   if (at > all.size() || all.size() - at < kPictureHeader)
     throw FormatError("not a screen's picture");
@@ -29,21 +29,21 @@ size_t pictureAt(ByteView all) {
 
 uint8_t readU8(ByteView in, size_t at) { return subspan(in, at, 1)[0]; }
 
-// Looking Glass's run-length pictures ("RSD8", as in System Shock).
+// Looking Glass's run-length pictures ("RSD8", as in System Shock; 0xFD587).
+// What goes past the end is dropped, what is missing stays see-through.
 std::vector<int> runs(ByteView in, size_t count) {
   std::vector<int> out;
   size_t at = 0;
   const auto add = [&](size_t n, int value) {
-    if (n > count - out.size()) throw FormatError("a picture's runs overflow");
-    out.insert(out.end(), n, value);
+    out.insert(out.end(), std::min(n, count - out.size()), value);
   };
   const auto copy = [&](size_t n) {
-    if (n > count - out.size()) throw FormatError("a picture's runs overflow");
-    const ByteView from = subspan(in, at, n);
+    n = std::min({n, count - out.size(), in.size() - at});
+    const ByteView from = in.subspan(at, n);
     out.insert(out.end(), from.begin(), from.end());
     at += n;
   };
-  while (out.size() < count) {
+  while (out.size() < count && at < in.size()) {
     const uint8_t code = readU8(in, at++);
     if (code == 0) { // n times a colour
       const uint8_t n = readU8(in, at), value = readU8(in, at + 1);
@@ -85,10 +85,14 @@ Palette screenPalette(ByteView all) {
 
 Image screenBitmap(ByteView all, const Palette &palette) {
   const int w = readI16(all, 8), h = readI16(all, 10);
-  const int row = readU16(all, 12), type = all[4];
+  const int type = all[4];
+  // Drawing runs whole doesn't need the row's length.
+  const int row = type == kRuns ? w : readU16(all, 12);
   if ((type != kFlat && type != kRuns) || w <= 0 || h <= 0 || w > 1024 ||
-      h > 1024 || row < w || row > 1024)
-    throw FormatError("not a screen's picture");
+      h > 1024 || row < w)
+    throw FormatError("not a screen's picture: type " + std::to_string(type) +
+                      ", " + std::to_string(w) + " x " + std::to_string(h) +
+                      ", row " + std::to_string(row));
   const size_t count = size_t(row) * (h - 1) + w;
   // Colour 0 is see-through in some.
   const bool holes = readU16(all, 6) & 1;

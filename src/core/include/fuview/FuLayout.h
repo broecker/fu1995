@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "fuview/Aircraft.h"
+#include "fuview/GameData.h"
 #include "fuview/Mesh.h"
 #include "fuview/ResFile.h"
 
@@ -47,6 +48,10 @@ struct Layout {
   Image picture;
   std::vector<LayoutButton> buttons;
 };
+
+// The disc may have several files of that name; this is the first that holds the
+// screens. Throws std::runtime_error without one.
+ResFile openLayouts(const GameFiles &files);
 
 // The layout that starts at resource `id`. Throws FormatError, or
 // std::runtime_error if the file doesn't have it.

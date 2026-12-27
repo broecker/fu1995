@@ -1978,7 +1978,7 @@ void testGameData() {
   // The selection screens (LAYRES.RES).
   {
     using Kind = LayoutAction::Kind;
-    const ResFile layouts = files.openRes(kLayoutFile);
+    const ResFile layouts = openLayouts(files);
     const auto count = [](const Layout &l, Kind kind) {
       return std::count_if(
           l.buttons.begin(), l.buttons.end(),

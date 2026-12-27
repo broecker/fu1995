@@ -43,6 +43,8 @@ struct MenuContext {
   FlightPanel *panel = nullptr; // its windows are switched on and off
 };
 
+struct Selection; // a layout and notes about its buttons
+
 class FlightMenu {
 public:
   // `args`: the game's data, and what is picked at first. With args.menu the
@@ -71,6 +73,9 @@ private:
   void go(Screen s);
   void back(); // one screen up
   void top();
+  void layoutScreen(float bar);
+  template <class Theirs, class Ours>
+  Selection select(Theirs theirs, Ours ours);
   void backdrop(SDL_Texture *picture);
   void logo(float dt);
   void aircraftPage();
@@ -95,7 +100,8 @@ private:
   MenuContext &c_;
   FlightArgs args_; // of the next flight
   fuengine::EngineRegistry engines_;
-  std::unique_ptr<ResFile> layouts_;               // null: placeholders
+  std::unique_ptr<ResFile> layouts_; // null: placeholders
+  std::string layoutProblem_;        // why the game's screen isn't shown
   SDL_Texture *logo_ = nullptr, *title_ = nullptr; // may be missing
   float logoLeft_ = 0;                             // s
   Mixer::VoiceId sound_ = Mixer::kNoVoice;         // the start's
