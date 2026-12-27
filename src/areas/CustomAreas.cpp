@@ -6,6 +6,7 @@
 #include <limits>
 #include <locale>
 #include <memory>
+#include <numbers>
 #include <sstream>
 
 #include <glm/geometric.hpp>
@@ -191,6 +192,18 @@ AreaInfo parseAreaInfo(const ConfigValues &values) {
       throw FormatError("airfield must be a latitude and a longitude");
     a.position = glm::dvec2(p[0], p[1]);
   }
+  if (values.count("sun")) {
+    const auto p = numbers(values, "sun", 2);
+    if (!(p[0] >= 0 && p[0] <= 360 && p[1] > 0 && p[1] <= 90))
+      throw FormatError("sun must be degrees from north and degrees up");
+    a.sun = glm::vec2(p[0], p[1]);
+  }
+  if (values.count("map.offset")) {
+    const auto p = numbers(values, "map.offset", 2);
+    if (std::abs(p[0]) > 640 || std::abs(p[1]) > 480)
+      throw FormatError("map.offset is larger than the map");
+    a.mapOffset = {std::lround(p[0]), std::lround(p[1])};
+  }
   if (values.count("start.taxiway") || values.count("start.runway")) {
     AirfieldInfo field;
     field.elevationFeet = wholeNumber(values, "elevation.feet", -2000, 30000);
@@ -249,6 +262,30 @@ std::optional<AreaInfo> findArea(const fs::path &folder,
   return std::nullopt;
 }
 
+std::optional<Image> readMapPicture(const AreaInfo &info) {
+  constexpr const char *kName = "map.png";
+  constexpr int kMost = 64;
+  try {
+    const AreaFiles files(info.path);
+    if (!files.has(kName)) return std::nullopt;
+    const Bytes file = files.read(kName);
+    int width = 0, height = 0, channels = 0;
+    const std::unique_ptr<uint8_t, void (*)(void *)> data(
+        stbi_load_from_memory(file.data(), static_cast<int>(file.size()),
+                              &width, &height, &channels, 4),
+        stbi_image_free);
+    if (!data)
+      throw FormatError(std::string(kName) + ": " + stbi_failure_reason());
+    if (width > kMost || height > kMost)
+      throw FormatError(std::string(kName) + " is larger than 64 x 64");
+    Image out(width, height);
+    std::copy_n(data.get(), out.rgba.size(), out.rgba.begin());
+    return out;
+  } catch (const std::exception &e) {
+    throw FormatError(info.path.string() + ": " + e.what());
+  }
+}
+
 LoadedArea loadArea(const AreaInfo &info) {
   try {
     const AreaFiles files(info.path);
@@ -293,7 +330,14 @@ LoadedArea loadArea(const AreaInfo &info) {
           std::min(int(-p.y / area->tileSize), info.rows - 1) * info.columns +
           std::min(int(p.x / area->tileSize), info.columns - 1);
     }
-    return {area, info.airfield, std::floor(highest), true};
+    LoadedArea loaded{area, info.airfield, std::floor(highest), true, {}};
+    if (info.sun) {
+      const glm::vec2 a = *info.sun * (std::numbers::pi_v<float> / 180.f);
+      loaded.sunDirection =
+          glm::vec3(std::sin(a.x) * std::cos(a.y), std::sin(a.y),
+                    -std::cos(a.x) * std::cos(a.y));
+    }
+    return loaded;
   } catch (const std::exception &e) {
     throw FormatError(info.path.string() + ": " + e.what());
   }

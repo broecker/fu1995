@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "fu/Aircraft.h"
@@ -74,5 +75,14 @@ constexpr uint16_t mapLayoutId(int map) {
 }
 constexpr int mapOfArea(int area) { return area == 5 || area == 9 ? 1 : 0; }
 Layout mapLayout(const ResFile &file, int map);
+
+// Where a place is on those maps, in the picture's pixels; nothing if it is on
+// neither. Both are Mercator maps, measured by 25 cities on them: on average
+// within 3 pixels.
+struct MapPlace {
+  int map = 0;
+  float x = 0, y = 0;
+};
+std::optional<MapPlace> placeOnMap(double latitude, double longitude);
 
 } // namespace fu

@@ -364,7 +364,10 @@ TerrainArea Scenery::area(const TerrainOptions &o) const {
 
 LoadedArea loadArea(const Scenery &scenery) {
   return {std::make_shared<const TerrainArea>(scenery.area()),
-          scenery.airfield(), scenery.highestGround()};
+          scenery.airfield(),
+          scenery.highestGround(),
+          false,
+          {}};
 }
 
 void TerrainArea::setAltimeter(const AirfieldInfo &field) {

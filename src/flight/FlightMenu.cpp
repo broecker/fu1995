@@ -337,6 +337,45 @@ void fill(Image &img, int x0, int y0, int x1, int y1, Rgba c) {
     }
 }
 
+// Where an area without a picture is: a pin, its point at the bottom.
+Image mapPin() {
+  Image img(20, 28);
+  for (int y = 0; y < img.height; ++y)
+    for (int x = 0; x < img.width; ++x) {
+      const float dx = x + 0.5f - 10, dy = y + 0.5f - 10,
+                  r = std::hypot(dx, dy),
+                  half = dy > 0 ? 9.f * (28 - y) / 18.f : 0.f; // of the point
+      if (r > 9.5f && std::abs(dx) > half) continue;
+      const Rgba c = r < 3.5f ? Rgba{250, 245, 225, 255}
+                     : r > 8 && std::abs(dx) > half - 1.5f
+                         ? Rgba{110, 10, 20, 255}
+                         : Rgba{190, 25, 40, 255};
+      fill(img, x, y, x + 1, y + 1, c);
+    }
+  return img;
+}
+
+// The picture with a bullseye on it, as the game marks the area it is in.
+Image bullseye(const Image &picture) {
+  constexpr int kSize = 36;
+  Image img(std::max(picture.width, kSize), std::max(picture.height, kSize));
+  const int left = (img.width - picture.width) / 2,
+            top = (img.height - picture.height) / 2;
+  for (int y = 0; y < picture.height; ++y)
+    std::copy_n(picture.pixel(0, y), size_t(picture.width) * 4,
+                img.pixel(left, top + y));
+  for (int y = 0; y < img.height; ++y)
+    for (int x = 0; x < img.width; ++x) {
+      const float r = std::hypot(x + 0.5f - img.width * 0.5f,
+                                 y + 0.5f - img.height * 0.5f);
+      if (r > kSize / 2) continue;
+      const bool white = int(r / (kSize / 2) * 5) % 2 == 1;
+      fill(img, x, y, x + 1, y + 1,
+           white ? Rgba{250, 245, 240, 255} : Rgba{195, 20, 45, 255});
+    }
+  return img;
+}
+
 } // namespace
 
 struct Selection {
@@ -568,7 +607,7 @@ void FlightMenu::go(Screen s) {
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
   if (s == Screen::Map) {
-    map_ = area() < 0 ? 0 : mapOfArea(area());
+    map_ = area() < 0 ? customAreaMap().value_or(0) : mapOfArea(area());
     showMap();
   }
 }
@@ -745,7 +784,8 @@ void FlightMenu::customAreaCombo() {
       ImGui::PushID(a.id.c_str());
       if (ImGui::Selectable(a.displayName().c_str(), &a == picked)) {
         args_.area = a.id;
-        showMap(); // without the mark on the game's
+        map_ = customAreaMap().value_or(map_);
+        showMap(); // with the mark on it
       }
       if (!a.airport.empty()) ImGui::SetItemTooltip("%s", a.airport.c_str());
       ImGui::PopID();
@@ -755,9 +795,80 @@ void FlightMenu::customAreaCombo() {
   ImGui::SetItemTooltip("Areas that aren't the game's");
   ImGui::SameLine();
 }
+
+std::optional<int> FlightMenu::customAreaMap() const {
+  const areas::AreaInfo *a = customArea();
+  if (!a || !a->position) return std::nullopt;
+  const auto place = placeOnMap(a->position->x, a->position->y);
+  return place ? std::optional<int>(place->map) : std::nullopt;
+}
+
+// On the game's map only: where ours has them, it has no places for others.
+void FlightMenu::addCustomAreas(Selection &s) {
+  if (!layouts_ || !layoutProblem_.empty()) return;
+  for (size_t i = 0; i < areas_.size(); ++i) {
+    const areas::AreaInfo &a = areas_[i];
+    if (!a.position) continue;
+    const auto place = placeOnMap(a.position->x, a.position->y);
+    if (!place || place->map != map_) continue;
+    std::optional<Image> picture;
+    try {
+      picture = areas::readMapPicture(a);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+    }
+    LayoutButton b;
+    b.up = picture ? *picture : mapPin();
+    // The middle of a picture is on the place, but the point of a pin.
+    float x = place->x + a.mapOffset.x, y = place->y + a.mapOffset.y;
+    if (!picture) y -= b.up.height * 0.5f;
+    b.down = b.up;
+    b.chosen = bullseye(b.up);
+    const Image &shown = &a == customArea() ? b.chosen : b.up;
+    b.left = std::clamp(int(std::lround(x - shown.width * 0.5f)), 0,
+                        s.layout.picture.width - shown.width);
+    b.top = std::clamp(int(std::lround(y - shown.height * 0.5f)), 0,
+                       s.layout.picture.height - shown.height);
+    b.right = b.left + shown.width, b.bottom = b.top + shown.height;
+    // Numbered on from the game's.
+    b.action = {LayoutAction::Kind::Area, kSceneryCount + int(i)};
+    s.layout.buttons.push_back(std::move(b));
+    LayoutView::Note note;
+    note.beside = a.name;
+    note.tip = a.airport;
+    note.chosen = &a == customArea();
+    s.notes.push_back(std::move(note));
+  }
+}
+
+// When its photo was taken, and whose it is.
+void FlightMenu::customAreaNote() {
+  const areas::AreaInfo *a = customArea();
+  if (!a) return;
+  const std::string year = a->photoDate.substr(0, 4);
+  std::string when = a->season;
+  if (!year.empty()) when += (when.empty() ? "" : " ") + year;
+  if (!when.empty()) {
+    ImGui::SameLine(0, 0);
+    ImGui::Text(", %s", when.c_str());
+  }
+  ImGui::SameLine();
+  const std::string credit =
+      a->credit.empty() ? "source not named" : a->credit;
+  ImGui::TextDisabled("%s", credit.c_str()); // the window cuts it off
+  if (ImGui::BeginItemTooltip()) {
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+    ImGui::TextUnformatted(credit.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+  }
+}
 #else
 void FlightMenu::updateAreas() {}
 void FlightMenu::customAreaCombo() {}
+void FlightMenu::addCustomAreas(Selection &) {}
+void FlightMenu::customAreaNote() {}
+std::optional<int> FlightMenu::customAreaMap() const { return std::nullopt; }
 #endif
 
 bool FlightMenu::mapDue() const {
@@ -781,8 +892,10 @@ void FlightMenu::showMap() {
     }
     if (a.value != area()) continue;
     s.notes[i].chosen = true;
-    focus = static_cast<int>(i);
   }
+  addCustomAreas(s);
+  for (size_t i = 0; i < s.notes.size(); ++i)
+    if (s.notes[i].chosen) focus = static_cast<int>(i);
   if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Area);
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
@@ -830,7 +943,12 @@ void FlightMenu::press(int button) {
       }
     return;
   case LayoutAction::Kind::Area:
-    args_.area = std::to_string(a.value);
+#ifdef FUVIEW_HAS_AREAS
+    if (a.value >= kSceneryCount)
+      args_.area = areas_.at(size_t(a.value - kSceneryCount)).id;
+    else
+#endif
+      args_.area = std::to_string(a.value);
     back(); // picked: to where the map was opened
     return;
   case LayoutAction::Kind::Lesson:
@@ -930,7 +1048,8 @@ void FlightMenu::build(float dt) {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   // The other screens have keys of their own.
   navigation(!launch_ &&
-             (screen_ == Screen::Top || screen_ == Screen::Options));
+             (screen_ == Screen::Top || screen_ == Screen::Options ||
+              screen_ == Screen::Credits));
   if (!c_.settings.sound) quiet();
   ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(
       {0, 0}, display, IM_COL32(70, 110, 160, 255), IM_COL32(70, 110, 160, 255),
@@ -961,6 +1080,9 @@ void FlightMenu::build(float dt) {
     break;
   case Screen::Options:
     options(dt);
+    break;
+  case Screen::Credits:
+    credits();
     break;
   }
   ImGui::EndDisabled();
@@ -1024,6 +1146,7 @@ void FlightMenu::top() {
       go(Screen::Map);
     }
     if (ImGui::Button("Options", wide)) go(Screen::Options);
+    if (ImGui::Button("Credits", wide)) go(Screen::Credits);
     if (ImGui::Button("Quit to DOS", wide)) quit_ = true;
     if (!problem_.empty()) {
       ImGui::PushTextWrapPos(wide.x + 10);
@@ -1128,6 +1251,7 @@ void FlightMenu::map() {
     customAreaCombo();
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Flying over %s", areaName().c_str());
+    customAreaNote();
   }
   ImGui::End();
   if (leave) back();
@@ -1174,6 +1298,62 @@ void FlightMenu::preview(float dt) {
   previewPicture_.update(renderer_, preview_->picture());
   previewRate_.add(ImGui::GetIO().DeltaTime, ms);
   showPreview(previewPicture_.get(), previewRate_);
+}
+
+// Whose work this is, by what is loaded.
+void FlightMenu::credits() {
+  backdrop(title_);
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float row = ImGui::GetFrameHeight() + 18;
+  const auto heading = [](const char *text) {
+    ImGui::Spacing();
+    ImGui::PushFont(nullptr, kText * 1.4f);
+    ImGui::TextUnformatted(text);
+    ImGui::PopFont();
+  };
+  const bool now = std::exchange(fresh_, false);
+  bool leave = false;
+  beginParts("##creditscreen");
+  if (beginPart("##credits", {0, 0}, {display.x, display.y - row}, 0.75f)) {
+    ImGui::PushTextWrapPos(0);
+    heading("flight_unlimited");
+    ImGui::Text("Version %s, by Markus Broecker. MIT license.", version());
+    ImGui::TextUnformatted("Drawn with gfx1993. With SDL, Dear ImGui and glm"
+#ifdef FUVIEW_HAS_AREAS
+                           ", and stb_image by Sean Barrett"
+#endif
+                           ".");
+    if (!args_.data.empty()) {
+      heading("Flight Unlimited");
+      ImGui::TextUnformatted(
+          "The aircraft, the flight model, the lessons, the instructor, the "
+          "sounds and the game's areas come from your copy of the game by "
+          "Looking Glass Technologies, 1995.");
+    }
+#ifdef FUVIEW_HAS_AREAS
+    if (!areas_.empty()) heading("Your areas: photos and heights");
+    for (const areas::AreaInfo &a : areas_) {
+      ImGui::Text("%s", a.displayName().c_str());
+      ImGui::Indent();
+      if (a.credit.empty()) ImGui::TextDisabled("source not named");
+      for (size_t from = 0; from < a.credit.size();) { // a line per source
+        const size_t end = std::min(a.credit.find(" | ", from), a.credit.size());
+        ImGui::TextWrapped("%s", a.credit.substr(from, end - from).c_str());
+        from = end + 3;
+      }
+      ImGui::Unindent();
+    }
+#endif
+    ImGui::PopTextWrapPos();
+  }
+  ImGui::EndChild();
+  if (beginPart("##choices", {0, display.y - row}, {display.x, row}, 0.5f)) {
+    if (now) ImGui::SetKeyboardFocusHere();
+    leave = fboSign();
+  }
+  ImGui::EndChild();
+  ImGui::End();
+  if (leave) open();
 }
 
 void FlightMenu::options(float dt) {

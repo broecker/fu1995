@@ -30,14 +30,15 @@ public:
   explicit GameCatalog(const std::string &data);
 
   struct Area {
-    int index = 0;    // 0..10
-    std::string file; // CATnnLG.RES
+    int index = 0;    // 0..10; -1: a custom one
+    std::string file; // CATnnLG.RES, or the custom one's id
     std::string name; // "Sedona, Arizona"
   };
 
   bool hasModels() const { return models_ != nullptr; }
   const std::vector<ModelInfo> &models() const;
   std::optional<uint16_t> lookupModel(const std::string &idOrName) const;
+  // The game's, then the custom ones, if there are any (src/areas).
   const std::vector<Area> &areas() const { return areas_; }
 
   // Scene items with a key ("model:6802", "area:CAT02LG.RES",
