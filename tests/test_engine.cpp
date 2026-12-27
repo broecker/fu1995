@@ -106,6 +106,8 @@ void testControls() {
   CHECK(k.axis(ControlAxis::Rudder) == 0.5f);
   CHECK(std::string(controlAxisName(ControlAxis::ViewPitch)) == "view pitch");
   CHECK(std::string(controlAxisName(ControlAxis::Trim)) == "trim");
+  CHECK(std::string(controlAxisName(ControlAxis::BrakeLeft)) == "left brake");
+  CHECK(controlAxisMin(ControlAxis::BrakeRight) == 0.f);
   CHECK(controlAxisIsLever(ControlAxis::Trim) &&
         controlAxisIsLever(ControlAxis::Throttle) &&
         !controlAxisIsLever(ControlAxis::Pitch));
@@ -116,6 +118,13 @@ void testKeyboard() {
   CHECK(m.update(0.1f).roll == 0);
 
   // A held key travels at feel.deflect and stops at full deflection.
+  m.setKey(keys::kB, true); // both brakes, let go again
+  CHECK(m.update(1.f).brakeLeft == 1.f && m.controls().brakeRight == 1.f);
+  m.setKey(keys::kB, false);
+  m.setKey(keys::kPeriod, true);
+  CHECK(m.update(1.f).brakeLeft == 0.f && m.controls().brakeRight == 1.f);
+  m.setKey(keys::kPeriod, false);
+  m.update(1.f);
   m.setKey(keys::kRight, true);
   CHECK_NEAR(m.update(0.1f).roll, 0.3, 1e-5);
   m.setKey(keys::kRight, true); // auto-repeat changes nothing
@@ -881,6 +890,18 @@ void testGround() {
     CHECK(sound(e.state()));
   }
 
+  // The brakes stop it sooner, straight ahead; one alone turns it that way.
+  AircraftState rolling = parked(Aircraft::Extra);
+  rolling.velocity = {0.f, 10.f, 0.f};
+  Controls both = idle, left = idle;
+  both.brakeLeft = both.brakeRight = left.brakeLeft = 1;
+  const AircraftState freely = fly(Aircraft::Extra, idle, 3.f, rolling),
+                      braked = fly(Aircraft::Extra, both, 3.f, rolling),
+                      turned = fly(Aircraft::Extra, left, 1.f, rolling);
+  CHECK(!braked.crashed && noseUp(braked) > 0);
+  CHECK(glm::length(braked.velocity) < 0.6f * glm::length(freely.velocity));
+  CHECK(std::abs(heading(braked)) < 2 && turned.angularVelocity.z > 0.02f);
+
   // On sloping ground the legs still find it.
   auto slope = std::make_shared<World>();
   slope->groundHeight = [](double, double y) {
@@ -1264,6 +1285,73 @@ void testFu1995() {
   CHECK_NEAR(m->body.s[0].x.value(), 50.0 * t, 0.01);
   CHECK(m->body.q(0).x.raw() == 0x10000 && !m->crashed);
 
+  // On the ground: a made-up aircraft of 100 kg on three wheels, with no air.
+  const auto standing = [&](double height, double falling) {
+    auto g = std::make_unique<M>();
+    auto &p = g->params;
+    p.gravity = Fixed16::from(10.0);
+    p.inverseMass = Fixed16::from(0.01);
+    p.engineInverseInertia = Fixed16::from(1.0);
+    p.contactHeight = Fixed16::from(0.2);
+    p.contactReach = Fixed16::from(4.0);
+    const double points[8][4] = {
+        {4, 0, -0.5, 2}, {-0.5, 1, -1, 1}, {-0.5, -1, -1, 1}, {-2, 0, 0, 0},
+        {4, 0, 1, 0},    {0, 0, 1, 0},     {0, 4, 0, 0},      {0, -4, 0, 0}};
+    for (int k = 0; k < 8; ++k)
+      for (int i = 0; i < 4; ++i)
+        p.contacts[4 * k + i] = Fixed16::from(points[k][i]);
+    g->ground = [](Fixed16, Fixed16) { return Fixed16::from(100.0); };
+    g->aeroHook = [](M &a) {
+      Fixed16 f[3]{}, t[3]{};
+      for (int i = 0; i < 4; ++i) a.aero.q[i] = a.eval.x[3 + i];
+      a.undercarriage(f, t);
+      a.aero.load = a.params.inverseMass * f[2];
+      a.toWorld(f);
+      const Fixed16 inverse = Fixed16::from(0.01);
+      for (int i = 0; i < 3; ++i) a.force[i] = f[i];
+      a.omegaDot[0] = inverse * t[1];
+      a.omegaDot[1] = inverse * t[0];
+      a.omegaDot[2] = inverse * t[2];
+    };
+    g->body.s[2].x = Fixed16::from(100.0 + height);
+    g->body.s[2].v = Fixed16::from(-falling);
+    g->body.q(0).x = Fixed16::from(1.0);
+    return g;
+  };
+  auto still = standing(1.2, 0);
+  for (int i = 0; i < 400; ++i) still->step(dt);
+  CHECK(still->touching == 7 && !still->sliding && !still->wrecked());
+  CHECK(std::abs(still->body.s[2].v.value()) < 0.01);
+  CHECK(still->body.s[2].x.value() > 100.3 && still->body.s[2].x.value() < 101);
+  // Upright: the wheels are all as far down under its middle.
+  CHECK(std::abs(still->body.q(1).x.value()) < 0.01 &&
+        std::abs(still->body.q(2).x.value()) < 0.03);
+  // The brakes stop it; one alone turns it.
+  const auto roll = [&](bool left, bool right) {
+    auto g = standing(1.1, 0);
+    g->body.s[0].v = Fixed16::from(-5.0); // nose first
+    g->brakeLeft = left, g->brakeRight = right;
+    for (int i = 0; i < 60; ++i) g->step(dt);
+    return g;
+  };
+  CHECK(roll(true, true)->body.s[0].v.value() >
+        roll(false, false)->body.s[0].v.value() + 1);
+  CHECK(roll(true, false)->omega[2].value() > 0.01 &&
+        roll(false, true)->omega[2].value() < -0.01);
+  // Coming down on its nose at 50 m/s wrecks it and stops the engine; out of
+  // reach of the ground nothing touches.
+  auto dive = standing(3, 50);
+  dive->body.q(0).x = dive->body.q(2).x = Fixed16::from(std::sqrt(0.5));
+  bool wrecked = false;
+  for (int i = 0; i < 10 && !wrecked; ++i) {
+    dive->step(dt);
+    wrecked = dive->wrecked();
+  }
+  CHECK(wrecked);
+  auto high = standing(9, 0);
+  high->step(dt);
+  CHECK(!high->touching && !high->wrecked());
+
   // Without a parameters file the engine says so and does not fly.
   fuengine::Fu1995Engine::setParametersFile("/nonexistent/fu1995.params");
   fuengine::Fu1995Engine engine;
@@ -1275,6 +1363,81 @@ void testFu1995() {
 // Following set-up code, on a made-up piece of it. With the player's own
 // FLIGHT.EXE ($FU_DATA) and a file made from a memory dump ($FU1995_PARAMS),
 // also that both give the same parameters.
+void testFu1995Ground() {
+  if (!std::getenv("FU_DATA") && !std::getenv("FU1995_PARAMS")) return;
+  if (const char *data = std::getenv("FU_DATA"))
+    Fu1995Engine::setGame(fu::GameFiles(data));
+  constexpr float kStep = Fu1995Engine::kStepRaw / 65536.f;
+  const glm::vec3 north(0.f, 1.f, 0.f);
+  for (const Aircraft a : kPowered) {
+    Fu1995Engine e;
+    e.reset({a, nullptr}, standing(a, {10, 20, 0}, north));
+    const AircraftState from = e.state();
+    CHECK(from.onGround && !from.crashed && from.time == 0);
+    CHECK(noseUp(from) > 3 && noseUp(from) < 15 &&
+          std::abs(bankRight(from)) < 1);
+    CHECK(glm::length(from.position - glm::dvec3(10, 20, 0)) < 5);
+    // Parked, it stays, but for the creep it has in the game: the drag of the
+    // braked wheels goes with their speed, and the propeller idles.
+    for (int i = 0; i < 300; ++i) e.step({}, kStep);
+    CHECK(e.state().onGround && !e.state().crashed);
+    CHECK(glm::length(e.state().velocity) < 0.3f);
+
+    // Off it goes, kept straight, and pulled up at speed.
+    Controls c;
+    c.throttle = 1;
+    double left = -1;
+    float trim = 0.1f;
+    for (int i = 0; i < int(30 / kStep); ++i) {
+      const AircraftState &s = e.state();
+      c.rudder = std::clamp(-0.05f * heading(s) + 1.f * s.angularVelocity.z,
+                            -1.f, 1.f);
+      c.roll = std::clamp(-0.03f * bankRight(s), -1.f, 1.f);
+      const bool climb = glm::length(s.velocity) > 38;
+      const float error = (climb ? 12.f : 2.f) - noseUp(s);
+      if (climb) trim += 0.01f * error * kStep;
+      c.pitch = std::clamp(trim + 0.03f * error - 0.3f * s.angularVelocity.x,
+                           -0.6f, 0.6f);
+      e.step(c, kStep);
+      if (left < 0 && e.state().position.z > 5) left = e.state().position.y;
+    }
+    const AircraftState &up = e.state();
+    std::printf("%s: takes off in %.0f m, after 30 s %.0f m high%s\n",
+                fu::aircraftName(a), left - 20, up.position.z,
+                up.crashed ? ", crashed" : "");
+    CHECK(left > 0 && !up.crashed && !up.onGround && up.position.z > 30);
+  }
+
+  // A gentle touchdown rolls out, sooner with the brakes; a hard one, or one
+  // on its back, wrecks it.
+  const auto land = [&](float down, bool brakes, bool inverted = false) {
+    AircraftState s = standing(Aircraft::Decathlon, {0, 0, 0}, north);
+    s.position.z += 0.3;
+    s.velocity = {0.f, 25.f, -down};
+    if (inverted) s.axes = glm::mat3(-s.axes[0], s.axes[1], -s.axes[2]);
+    Fu1995Engine e;
+    e.reset({Aircraft::Decathlon, nullptr}, s);
+    Controls c;
+    for (int i = 0; i < 300 && !e.state().crashed; ++i) {
+      const AircraftState &now = e.state();
+      c.pitch = 0.3f;
+      c.rudder =
+          std::clamp(-0.05f * heading(now) + now.angularVelocity.z, -1.f, 1.f);
+      c.brakeLeft = c.brakeRight = brakes && i > 60;
+      e.step(c, kStep);
+    }
+    std::printf("down at %.1f m/s%s%s: %s, %.1f m/s, %.0f m\n", down,
+                brakes ? ", brakes" : "", inverted ? ", inverted" : "",
+                e.state().crashed ? "wrecked" : "rolls out",
+                glm::length(e.state().velocity), e.state().position.y);
+    return e.state();
+  };
+  const AircraftState freely = land(0.5f, false), braked = land(0.5f, true);
+  CHECK(!freely.crashed && !braked.crashed);
+  CHECK(braked.position.y < freely.position.y);
+  CHECK(land(20.f, false).crashed);
+}
+
 void testFu1995SetUp() {
   namespace fu1995 = fuengine::fu1995;
   const auto run = [](const fu::Bytes &code, uint32_t shift = 0) {
@@ -1428,6 +1591,7 @@ int main() {
   testThread();
   testFu1995();
   testFu1995SetUp();
+  testFu1995Ground();
   testHead();
   testTrim();
   if (failures) {

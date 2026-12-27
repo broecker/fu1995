@@ -647,6 +647,36 @@ void follow(const GameCode &code, uint32_t from, uint32_t to,
   }
 }
 
+namespace {
+
+// 0x42E17: the points that touch the ground, from the aircraft's shape.
+void addContacts(Globals &g, Aircraft aircraft) {
+  const auto shape = [&](uint32_t address) { return global(g, address); };
+  constexpr int32_t kTailWheel = 0x20000, kWheel = 0x10000;
+  // The Grob's second wheel is 2.3 m further forward: its nose wheel.
+  const int32_t ahead = aircraft == Aircraft::Grob ? 0x24ED9 : 0;
+  const int32_t mains = shape(0x19D684), track = shape(0x19D688),
+                gear = shape(0x19D68C), span = shape(0x19D6A4),
+                tips = shape(0x19D6A8);
+  const int32_t points[8][4] = {
+      {shape(0x19D67C), 0, -shape(0x19D680), kTailWheel},
+      {mains, track, -gear, kWheel},
+      {mains - ahead, -track, -gear, kWheel},
+      {-shape(0x19D690), 0, 0, 0},              // nose
+      {shape(0x19D694), 0, shape(0x19D698), 0}, // fin
+      {shape(0x19D69C), 0, shape(0x19D6A0), 0}, // canopy
+      {0, span, tips, 0},                       // wing tips
+      {0, -span, tips, 0}};
+  uint32_t address = 0x19D6AC;
+  for (const auto &point : points)
+    for (const int32_t v : point) {
+      g[address] = v;
+      address += 4;
+    }
+}
+
+} // namespace
+
 Globals setUp(const GameCode &code, Aircraft aircraft) {
   const Build &build = buildOf(code.edition);
   Globals g;
@@ -667,6 +697,7 @@ Globals setUp(const GameCode &code, Aircraft aircraft) {
   g[kBody + 4] = fixDiv(0x10000, global(g, kFrom));
   for (uint32_t i = 2; i < 10; ++i)
     g[kBody + 4 * i] = global(g, kFrom + 4 * (i - 1));
+  addContacts(g, aircraft);
   addSurfaces(g);
   return g;
 }

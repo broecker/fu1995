@@ -136,6 +136,47 @@ It doesn't stop: its divide-error handler (exception 0, installed at `0x8C62B`:
 0xFFFFFFFF. It counts them at `0x1403BC`: over 117,000 in one session at full throttle.
 The oracle does the same (`fixDivide`), and so does `Fixed16`'s division.
 
+## The undercarriage (`0x662CC`)
+
+Called from the aerodynamics, it adds a force and moments. It does nothing while the
+aircraft's centre is higher than twice 0x19D67C (its longest arm) over the ground; more
+than 0.5 m under the ground, the centre is put back on it and the sinking speed × −0.1.
+
+Eight points (0x19D6AC, 16 bytes each: x aft, y right, z up, kind), which `0x42CC0` works
+out from what each aircraft's routine sets: 0 the tail wheel (kind 2), 1 and 2 the right and
+left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing tips (kind
+0). The Grob's two wheels are on its centreline. A point touches once it is less than *h* =
+0.15 m (body + 0x64) above the ground, *d* being how much less:
+
+- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* in another setting: 0x73A35)
+  sets the flag "too deep" (0x1AA2FC);
+- the point's velocity is ω × r + v, each part limited to ±20 m/s;
+- up: 800 d − 80 v<sub>z</sub>; drag: −15 v, turned into body axes;
+- the tail wheel's drag is × 2 sin along and × 2 cos across, of 0x19D780 × the rudder;
+- a main wheel's is × 0.2 along and × 4 across; with its brake on (0x1396B8 right,
+  0x1396B4 left) × 5 both, if the drag along is under 10;
+- the moments r × F are × 0.9; on tow (0x19D504) the mains' are × 0.1 (not ported);
+- the nose touching stops the engine: lever and engine speed 0.
+
+The drag goes with the speed, so nothing holds an aircraft quite still: with both brakes on
+and the lever closed, the game's creep at 0.1 to 0.2 m/s, the Sukhoi at 0.6 m/s once its
+propeller has turned.
+
+**Ground.** The terrain query (`0x602A4`, `0x9EF60`) takes the plane of one of the two
+triangles of each 12 m square; they meet along the diagonal from its north-east to its
+south-west corner. `fu::TerrainArea::heightAt` does the same (interpolating the
+four corners would be up to 2.7 m off in Springfield). The drawn terrain is split along the
+other diagonal, so off the flat airfields a wheel can stand a little above or in it.
+
+**Wrecks.** The frame crashes the aircraft (`0x30E14`) if a point that isn't a wheel touches
+while one is too deep (`0x3773C`), or if on the ground the load passes a limit of the
+aircraft (0x19D600) × 1.8, the Sukhoi's × 1.6 (`0x377F7`; that is the setting the game
+starts with).
+
+**Starting on the ground.** The world's set-up (`0x616F5`) puts the aircraft just above the
+ground and runs one frame of 10 s, in which it settles on its wheels. While the engine is
+off (0x1396A4) both brakes are on. The port keeps them on until the throttle opens.
+
 ## The frame's controls (`0x36BB4`)
 
 The joystick: roll, pitch and rudder positions −127..127 (0x13969C, 0x139698,
@@ -210,14 +251,17 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | propeller | 0x742FC | yes | bit-exact, 300 steps |
 | frame: joystick, sub-steps | 0x36BB4 | yes | bit-exact, 300 frames, several stick positions |
 | parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
-| undercarriage | 0x662CC | not yet (only reached near the ground) | |
+| undercarriage | 0x662CC | yes, but the tow | bit-exact, 361,000 random calls, 292,000 of them on the ground |
+| ground height | 0x602A4 | yes | within 0.3 mm at 100,000 points |
+| crash on the ground | 0x3773C, 0x377F7 | yes, in the game's first setting | read, not compared |
 | wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
-| keyboard filter, limits, crash | 0x36BB4, 0x30E14 | not yet | |
+| keyboard filter, limits in flight | 0x36BB4 | not yet | |
 
 `Fu1995Engine` (id `fu1995`) wraps the model for `FlightEngine`: a step of 0x7AE
 (0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion
 (normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
-starts from any `AircraftState`; touching the ground ends the flight until the
-undercarriage is ported. `AircraftState::head` carries the head (slots 7 and 8, halved
+starts from any `AircraftState`; one standing on the ground settles first, as the game's
+does. The contact points are among the parameters, so a parameters file made before the
+undercarriage was ported has to be made again. `AircraftState::head` carries the head (slots 7 and 8, halved
 as the game's eye takes them); flight_unlimited's cockpit view adds it to the eye. At 4.4 g
 the eye sits about 5 cm low.

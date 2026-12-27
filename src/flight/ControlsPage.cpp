@@ -16,9 +16,10 @@ namespace {
 using fuengine::ControlAxis;
 
 // What a key belongs to, by colour.
-enum class Group { Stick, Rudder, Throttle, Trim, Look, Program };
-constexpr Group kGroups[] = {Group::Stick, Group::Rudder, Group::Throttle,
-                             Group::Trim,  Group::Look,   Group::Program};
+enum class Group { Stick, Rudder, Throttle, Trim, Brakes, Look, Program };
+constexpr Group kGroups[] = {Group::Stick,  Group::Rudder, Group::Throttle,
+                             Group::Trim,   Group::Brakes, Group::Look,
+                             Group::Program};
 
 ImU32 groupColor(Group g, int alpha = 255) {
   switch (g) {
@@ -30,6 +31,8 @@ ImU32 groupColor(Group g, int alpha = 255) {
     return IM_COL32(178, 92, 40, alpha);
   case Group::Trim:
     return IM_COL32(140, 118, 30, alpha);
+  case Group::Brakes:
+    return IM_COL32(176, 58, 62, alpha);
   case Group::Look:
     return IM_COL32(44, 130, 100, alpha);
   case Group::Program:
@@ -48,6 +51,8 @@ const char *groupName(Group g) {
     return "throttle (glider: airbrakes)";
   case Group::Trim:
     return "trim (stays)";
+  case Group::Brakes:
+    return "wheel brakes";
   case Group::Look:
     return "look around";
   case Group::Program:
@@ -67,6 +72,9 @@ Group groupOf(ControlAxis a) {
     return Group::Throttle;
   case ControlAxis::Trim:
     return Group::Trim;
+  case ControlAxis::BrakeLeft:
+  case ControlAxis::BrakeRight:
+    return Group::Brakes;
   case ControlAxis::ViewYaw:
   case ControlAxis::ViewPitch:
     break;
@@ -94,6 +102,10 @@ Words wordsFor(ControlAxis a, bool positive) {
   case ControlAxis::Trim:
     return positive ? Words{"trim nose up", "up"}
                     : Words{"trim nose down", "down"};
+  case ControlAxis::BrakeLeft:
+    return Words{"left brake", "left"};
+  case ControlAxis::BrakeRight:
+    return Words{"right brake", "right"};
   case ControlAxis::ViewYaw:
     return positive ? Words{"look right", "right"} : Words{"look left", "left"};
   case ControlAxis::ViewPitch:
@@ -225,15 +237,20 @@ void drawKeyboard(const fuengine::ControlMapper &input, float high) {
     std::string brief;
     Group group = Group::Program;
     bool used = false;
+    int brakes = 0;
     for (const fuengine::KeyBinding &b : input.keyBindings()) {
       if (b.key != cap.code) continue;
+      if (groupOf(b.control) == Group::Brakes && ++brakes == 2) {
+        brief = "brakes";
+        break;
+      }
       used = true;
       group = groupOf(b.control);
       if (b.action == fuengine::KeyAction::Set)
         brief = std::to_string(std::lround(b.value * 100)) + "%";
       else
         brief = wordsFor(b.control, b.value > 0).brief;
-      break;
+      if (!brakes) break; // the other brake may be on it too
     }
     for (const ProgramKey &p : kProgramKeys)
       if (!used && SDL_GetScancodeFromKey(p.key) == cap.code) {

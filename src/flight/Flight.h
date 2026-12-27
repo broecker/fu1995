@@ -42,7 +42,7 @@ struct FlightArgs {
   std::string area = "sedona"; // a name or 0..10, see sceneryFileName()
   // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
   std::string aircraft;
-  // A flight engine's id; empty: defaultEngine(), on the ground the textbook's.
+  // A flight engine's id; empty: defaultEngine().
   std::string engine;
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
@@ -79,6 +79,8 @@ Aircraft parseAircraft(const std::string &arg);
 // The game's own engine, or the textbook one while its parameters are missing
 // (fuengine::Fu1995Engine::setGame()).
 std::string defaultEngine(Aircraft a);
+// Whether an engine (by id) can start on the ground, taxi and land.
+bool hasWheels(const std::string &engine);
 // How a flight is drawn unless it is set otherwise.
 RenderOptions flightRendering();
 

@@ -589,8 +589,8 @@ void FlightMenu::launch(int lesson, StartAt at) {
     a.aircraft =
         lessonPlane_ ? std::to_string(aircraftIndex(*lessonPlane_)) : "";
   a.startAt = at;
-  // The only one with wheels so far.
-  if (at != StartAt::Air) a.engine = fuengine::SimpleEngine::kId;
+  if (at != StartAt::Air && !hasWheels(engine()))
+    a.engine = fuengine::SimpleEngine::kId;
   a.lesson = lesson;
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
@@ -637,9 +637,9 @@ void FlightMenu::showAircraft(int focus) {
       s.notes[i].tip = "The placeholder hills have no airfield.";
     else if (isGlider(aircraft_))
       s.notes[i].tip = "There is no tow plane for the glider yet.";
-    else if (engine() != fuengine::SimpleEngine::kId)
-      s.notes[i].tip = "Flown with the textbook engine, the only one with "
-                       "wheels so far.";
+    else if (!hasWheels(engine()))
+      s.notes[i].tip = "Flown with the textbook engine: the one picked has no "
+                       "wheels.";
     s.notes[i].enabled = !args_.data.empty() && !isGlider(aircraft_);
   }
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
