@@ -29,7 +29,7 @@ include_directories(${ROOT}/src/engine/include ${ROOT}/src/core/include
                     ${ROOT}/src/fixed/include ${ROOT}/src/instructor/include
                     ${FUVIEW_BUILD}/_deps/glm-src)
 
-foreach(tool mathtest aerotest steptest trace fu1995_params lessontest)
+foreach(tool mathtest aerotest steptest groundtest trace fu1995_params lessontest)
   add_executable(${tool} ${tool}.cpp oracle.cpp)
 endforeach()
 add_executable(gradetest gradetest.cpp oracle.cpp)

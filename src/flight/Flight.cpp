@@ -159,6 +159,11 @@ View parseView(const std::string &arg) {
   throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
 }
 
+bool hasWheels(const std::string &engine) {
+  return engine == fuengine::SimpleEngine::kId ||
+         engine == fuengine::Fu1995Engine::kId;
+}
+
 std::string defaultEngine(Aircraft a) {
   fuengine::fu1995::Parameters<fufixed::Fixed16> params;
   return fuengine::Fu1995Engine::findParameters(a, params, nullptr)
@@ -361,10 +366,10 @@ void Flight::load() {
   const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
   if (onField && args.data.empty())
     throw std::runtime_error("the placeholder hills have no airfield");
-  if (onField && args.engine.empty()) args.engine = fuengine::SimpleEngine::kId;
-  if (onField && args.engine != fuengine::SimpleEngine::kId)
-    throw std::runtime_error("only the textbook engine has wheels so far; "
-                             "starts on the ground need it");
+  if (onField && !args.engine.empty() && !hasWheels(args.engine))
+    throw std::runtime_error("the " + args.engine +
+                             " engine has no wheels: it can't start on the "
+                             "ground");
   const auto t0 = std::chrono::steady_clock::now();
   if (args.data.empty()) {
     demo = true;
@@ -714,7 +719,8 @@ void Flight::startOver(float above, bool hush) {
   using fuengine::ControlAxis;
   for (ControlAxis a :
        {ControlAxis::Roll, ControlAxis::Pitch, ControlAxis::Rudder,
-        ControlAxis::ViewYaw, ControlAxis::ViewPitch})
+        ControlAxis::ViewYaw, ControlAxis::ViewPitch, ControlAxis::BrakeLeft,
+        ControlAxis::BrakeRight})
     input.set(a, 0.f);
   input.set(ControlAxis::Throttle, startThrottle);
   controls = input.update(0.f);

@@ -374,7 +374,8 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - FLIGHT.EXE sets the world scale once: `mov edx, 0x30000` (3.0) stored to the global at
     `0x1AA12E` (code at `0x6021C`, file `0xD2AC0`). The terrain height query at `0x602A4`
     (file `0xD2B48`) divides x and −y by that global, looks up the height, and multiplies
-    the result by it again. See [FLIGHT.EXE](#flightexe).
+    the result by it again. Between the samples it takes the plane of one of the square's
+    two triangles ([FLIGHT_MODEL.md](FLIGHT_MODEL.md#the-undercarriage-0x662cc)). See [FLIGHT.EXE](#flightexe).
   - The recordings confirm it. Every tow plane starts parked on its runway with its
     altitude exactly 3·`s` × the raw height under it, plus 0.9–1.3 m (the height of the
     aircraft's reference point above its wheels). The aircraft models are also in metres

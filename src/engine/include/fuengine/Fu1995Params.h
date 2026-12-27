@@ -58,6 +58,13 @@ template <fufixed::Scalar S> struct Parameters {
   S bladeDrag{};  // 0x19D744
   S pFactor{};    // 0x19D748
   S halfTurn{};   // 0x1ACD1C (pi)
+  // The undercarriage (0x662CC): eight points that can touch the ground, four
+  // values each: x aft, y right and z up in m, and what it is: 2 the tail
+  // wheel, 1 a main wheel, 0 nose, fin, canopy or wing tip.
+  S contacts[32]{};
+  S contactHeight{}; // body +0x64: it touches from this far above the ground
+  S contactReach{};  // 0x19D67C: nothing touches from twice this far up
+  S tailSteering{};  // 0x19D780: the tail wheel's angle per rudder
   // Slots 7 to 10: springs and dampers driven by the accelerations.
   S k1acab5{}, k1acacd{}, k1acae9{}, k1acad1{}, k1acaf9{};
   S k1acac5{}, k1acad5{}, k1acb0d{}, k1acac9{}, k1acad9{}, k1acb21{};
@@ -124,6 +131,10 @@ void forEachParameter(Parameters<S> &p, F &&f) {
   f("bladeDrag", &p.bladeDrag, 1, 0x19D744);
   f("pFactor", &p.pFactor, 1, 0x19D748);
   f("halfTurn", &p.halfTurn, 1, 0x1ACD1C);
+  f("contacts", p.contacts, 32, 0x19D6AC);
+  f("contactHeight", &p.contactHeight, 1, kBody + 0x64);
+  f("contactReach", &p.contactReach, 1, 0x19D67C);
+  f("tailSteering", &p.tailSteering, 1, 0x19D780);
   f("k1acab5", &p.k1acab5, 1, 0x1ACAB5);
   f("k1acacd", &p.k1acacd, 1, 0x1ACACD);
   f("k1acae9", &p.k1acae9, 1, 0x1ACAE9);

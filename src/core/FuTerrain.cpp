@@ -421,9 +421,15 @@ std::optional<float> TerrainArea::heightAt(float x, float z) const {
   auto h = [&](int a, int b) {
     return m.positions[static_cast<size_t>(b) * kSamples + a].y;
   };
-  const float top = h(i, j) + (h(i + 1, j) - h(i, j)) * tu,
-              bottom = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * tu;
-  return top + (bottom - top) * tv;
+  // The plane of one of the square's two triangles, as the game takes it
+  // (0x9EF60): they meet along the line from (i + 1, j) to (i, j + 1).
+  const float right = h(i + 1, j), below = h(i, j + 1);
+  if (tu + tv < 1) {
+    const float corner = h(i, j);
+    return corner + (right - corner) * tu + (below - corner) * tv;
+  }
+  const float corner = h(i + 1, j + 1);
+  return corner + (below - corner) * (1 - tu) + (right - corner) * (1 - tv);
 }
 
 namespace {

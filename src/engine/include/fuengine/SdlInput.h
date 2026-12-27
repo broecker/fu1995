@@ -153,8 +153,8 @@ inline constexpr GamepadAxis kGamepadAxes[] = {
     {SDL_CONTROLLER_AXIS_RIGHTX, ControlAxis::ViewYaw, 1.f, 0.f, kStickDead},
     {SDL_CONTROLLER_AXIS_RIGHTY, ControlAxis::ViewPitch, -1.f, 0.f, kStickDead},
 };
-// These are levers: they move their control while held and leave it where it
-// is let go.
+// The trim and the throttle are levers: a button moves them while held and
+// leaves them where it is let go. A brake is on while its button is held.
 struct GamepadButton {
   SDL_GameControllerButton button;
   ControlAxis control;
@@ -166,6 +166,9 @@ inline constexpr GamepadButton kGamepadButtons[] = {
     {SDL_CONTROLLER_BUTTON_DPAD_DOWN, ControlAxis::Trim, 1.f},
     {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, ControlAxis::Throttle, -1.f},
     {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, ControlAxis::Throttle, 1.f},
+    // One button for both brakes.
+    {SDL_CONTROLLER_BUTTON_X, ControlAxis::BrakeLeft, 1.f},
+    {SDL_CONTROLLER_BUTTON_X, ControlAxis::BrakeRight, 1.f},
 };
 
 // The code a gamepad's button arrives with, -1 without one. Most pads report
@@ -205,7 +208,10 @@ inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
   }
   for (const GamepadButton &b : kGamepadButtons)
     if (const int key = gamepadKey(gc, id, b.button); key >= 0)
-      out.keys.push_back({key, b.control, KeyAction::Adjust, b.value, 0.f});
+      out.keys.push_back({key, b.control,
+                          controlAxisIsLever(b.control) ? KeyAction::Adjust
+                                                        : KeyAction::Deflect,
+                          b.value, 0.f});
   SDL_GameControllerClose(gc); // the caller's own joystick handle keeps it open
   return out;
 }

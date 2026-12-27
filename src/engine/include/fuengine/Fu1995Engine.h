@@ -23,7 +23,10 @@ namespace fuengine {
 // parameters are in the repository. Without them the aircraft does not fly
 // (state().crashed is set and parametersError() says why).
 //
-// The undercarriage is not ported yet: touching the ground ends the flight.
+// A flight that starts standing on the ground first settles on its wheels for
+// 10 s of the model, as in the game, and its brakes hold until the throttle is
+// opened. The nose touching the ground stops the engine; it runs again when
+// the throttle is moved.
 class Fu1995Engine : public FlightEngine {
 public:
   static constexpr const char *kId = "fu1995";
@@ -66,6 +69,7 @@ public:
 
 private:
   void publish();
+  void settle();
 
   std::unique_ptr<fu1995::Model<fufixed::Fixed16>> model_ =
       std::make_unique<fu1995::Model<fufixed::Fixed16>>();
@@ -73,6 +77,9 @@ private:
   AircraftState state_;
   std::string error_;
   bool ready_ = false;
+  bool parked_ = false;  // from a start on the ground until the throttle opens
+  int closedLever_ = -1; // where the lever was when the nose stopped the
+                         // engine; -1: it runs
 };
 
 } // namespace fuengine

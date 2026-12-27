@@ -256,8 +256,8 @@ It starts with the logo and the game's startup sound, for three seconds or until
 something, then a menu over the title picture, a stand-in until there is a 3D FBO:
 - **Free flight** opens the game's magazine at the page about an aircraft. Its arrows, left
   and right or the wheel turn to the next one. "Fly now" (or Enter) starts in the air,
-  "Start on runway" and "Start on taxiway" on the ground; those fly with the textbook engine
-  (the only one with wheels), and the glider has no tow plane yet.
+  "Start on runway" and "Start on taxiway" on the ground, with the engine picked if it has
+  wheels (`fu1995` and the textbook one do). The glider has no tow plane yet.
 - **Lessons** shows the game's boards to select a lesson from. "Previous" and "Next", page
   up and down or the wheel go to another group. Picking a lesson shows its briefing, and
   that board's FLY sign (or T) flies it, in the airplane of the lesson's demonstration (the
@@ -293,7 +293,8 @@ bindings in use, and light up while you press them.
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
-trim stays where it is left), and I J K L look around while held. C changes
+trim stays where it is left), B holds both wheel brakes, `,` and `.` the
+left and right one, and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad. Only the last two show by themselves, in lessons. Drag to look or turn the camera, the wheel zooms.
@@ -449,8 +450,8 @@ and the terrain, and has no renderer, window or device code.
 tested on made-up data. Flight Unlimited's own flight model is ported as `fu1995`
 ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)): the frame's controls, the integrator, the
 aerodynamics and the propeller, checked against `FLIGHT.EXE`'s own code to the bit. Its
-parameters come from your own game (below); the undercarriage, the game's wind and the
-thermals are not ported yet. The other engines are a textbook model (which does fly spins
+parameters come from your own game (below). It stands, rolls and brakes on the game's
+undercarriage; the game's wind and the thermals are not ported yet. The other engines are a textbook model (which does fly spins
 and hammerheads), a null model and recording playback. Nothing here has been run against the real game files
 yet. `flight_unlimited` flies them ([Flying](#flying)); the viewer doesn't use them yet.
 
@@ -506,6 +507,7 @@ struct Controls {
   float throttle;            //  0 ... 1
   float viewYaw, viewPitch;  // -1 ... 1, for the camera; engines ignore them
   float trim;                // -1 ... 1: nose down ... up, added to the pitch
+  float brakeLeft, brakeRight; // 0 ... 1; fu1995 takes them as on or off
 };
 ```
 
@@ -536,6 +538,7 @@ The default keyboard, a layout of our own and not the game's:
 | `=` / `-` | throttle up / down |
 | `PageUp` / `PageDown` | trim nose down / up (stays where it is left) |
 | `1` … `9`, `0` | throttle 10 % … 90 %, 100 % |
+| `B`, `,` / `.` | both wheel brakes, the left / right one (while held) |
 | `I` / `K` / `J` / `L` | look up / down / left / right |
 
 Key codes are USB HID usage ids, which are SDL2's scancodes, so an SDL program passes
@@ -594,7 +597,7 @@ public:
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
 | `replay` | `ReplayEngine` | Plays a `fu::Recording`; ignores the controls. The reference |
-| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. No undercarriage yet: touching the ground ends the flight |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. A file made before the undercarriage was ported has to be made again |
 
 #### The textbook model
 
@@ -771,8 +774,8 @@ with the code that draws a recording's sample.
 - **`simple` is tuned by test, not by hand.** Its manoeuvres are flown by scripts. How
   it feels on a keyboard, and whether the spin and the hammerhead look right from the
   cockpit, needs someone flying it in `flight_unlimited`. It treats the Pitts as a monoplane;
-  inverted and flat spins, tail slides and snap rolls are untried; it has no flaps, no
-  wheel brakes and no damage short of a wreck.
+  inverted and flat spins, tail slides and snap rolls are untried; it has no flaps and
+  no damage short of a wreck.
 - **Collisions are with the terrain only.** `World` has no buildings, hoops or other
   aircraft yet.
 - **`Simulation::state()` is the last step's state.** A renderer that runs faster than
@@ -859,8 +862,8 @@ physics engine. It is legendarily complex and all we have is the compiled code.
 Maybe we can use the existing tracks as verification for this game. The interface
 it will sit behind and the validation against the tracks are in `src/engine`; the
 plan is in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md). The model in
-flight is ported and checked to the bit ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md));
-the undercarriage, the wind and thermals, the keyboard's filter and a portable
+flight and its undercarriage are ported and checked to the bit
+([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)); the wind and thermals, the keyboard's filter and a portable
 parameter set-up remain.
 
 - The second biggest item is the virtual flight instructor that monitors how you
