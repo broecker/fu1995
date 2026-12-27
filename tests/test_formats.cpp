@@ -487,6 +487,15 @@ void testScenery() {
   CHECK(sceneryDisplayName("CAT05SM.RES") == "Dinan, France");
   CHECK(sceneryDisplayName("/cd/CATS/CAT00LG.RES") == "Denali, Alaska");
   CHECK(sceneryDisplayName("CATTEST.RES").empty());
+  // The Windows 95 edition's.
+  CHECK(sceneryFileName("Front Royal") == "CAT06LG.RES");
+  CHECK(sceneryFileName("california") == "CAT10LG.RES");
+  CHECK(sceneryDisplayName("CAT09LG.RES") == "Bordeaux, France");
+  CHECK(sceneryDisplayName("CAT08SM.RES") == "New Hampshire");
+  CHECK(sceneryDisplayName("CAT11LG.RES").empty());
+  CHECK(std::string(sceneryName(7)) == "Glacier");
+  CHECK(std::string(sceneryName(11)) == "?" &&
+        std::string(sceneryName(-1)) == "?");
   CHECK(std::string(sceneryLocation(3).name) == "Springfield");
   CHECK(sceneryLocation(2).airfieldTile == 26);
   bool threw = false;
@@ -1305,15 +1314,23 @@ void testGameData() {
   for (Aircraft a : kAllAircraft)
     CHECK(lib.load(aircraftModel(a)).triangles.size() ==
           size_t(expected[aircraftIndex(a)]));
-  const float heightUnits[6] = {2.f, 1.75f, 1.25f, 1.5f, 1.f, 1.f};
+  // The Windows 95 edition's CD has everything the DOS one's has, and five more
+  // sceneries.
+  const bool windows = files.find(sceneryFileName("6")).has_value();
+  const int sceneries = windows ? kSceneryCount : kDosSceneryCount;
+  std::printf("  the CD of the %s edition\n", windows ? "Windows 95" : "DOS");
+  const float heightUnits[kSceneryCount] = {2.f,  1.75f, 1.25f, 1.5f, 1.f,  1.f,
+                                            1.6f, 1.6f,  1.6f,  1.6f, 1.75f};
   // Field elevations as stored (Springfield's 51 is the game's bug; the real
   // airport is at 577 ft), and the reference ground read from the game's
   // memory at Sugarloaf (362.25 m) and Springfield (279.0 m).
-  const int elevations[6] = {1720, 885, 4827, 51, 1263, 394};
-  const float referenceGround[6] = {-1, 362.25f, -1, 279.f, -1, -1};
-  for (int s = 0; s < 6; ++s) {
+  // The five that came later have none.
+  const int elevations[kSceneryCount] = {1720, 885, 4827, 51, 1263, 394};
+  const float referenceGround[kSceneryCount] = {-1, 362.25f, -1, 279.f};
+  for (int s = 0; s < sceneries; ++s) {
     Scenery sc(files.openRes(sceneryFileName(std::to_string(s))));
-    Scenery small(files.openRes("CAT0" + std::to_string(s) + "SM.RES"));
+    const std::string smallFile = sc.shortName().substr(0, 5) + "SM.RES";
+    Scenery small(files.openRes(smallFile));
     CHECK(sc.location() == s && small.location() == s);
     const auto info = sc.airfield(), smallInfo = small.airfield();
     CHECK(info && smallInfo);
@@ -1351,11 +1368,9 @@ void testGameData() {
     CHECK(sc.tileCount() == sc.columns() * sc.rows());
     CHECK(sc.airfieldTile() == sceneryLocation(s).airfieldTile);
     CHECK(sc.area().airfieldTile == sc.airfieldTile());
-    CHECK(Scenery(files.openRes("CAT0" + std::to_string(s) + "SM.RES"))
-              .airfieldTile() == 4);
-    CHECK(sc.displayName() == std::string(sceneryLocation(s).name) + ", " +
-                                  sceneryLocation(s).region + " (" +
-                                  sc.shortName() + ")");
+    CHECK(small.airfieldTile() == 4);
+    CHECK(sc.displayName() ==
+          sceneryDisplayName(sc.name()) + " (" + sc.shortName() + ")");
     CHECK(sc.tileMesh(0).triangles.size() == 8192);
     // Row-by-row layout: every tile's heights continue exactly into its right
     // and lower neighbours.
@@ -1476,13 +1491,15 @@ void testGameData() {
                        path.find("super.dmo") != std::string::npos;
     try {
       const Recording r = Recording::parse(files.read(path), path);
-      CHECK(!super && r.area < 6);
+      CHECK(!super && r.area < sceneries);
       ++recordings;
     } catch (const FormatError &) {
       CHECK(super);
     }
   }
-  CHECK(recordings == 55); // 37 demos, 11 saved flights, 7 tow paths
+  // 37 demos, 11 saved flights, and PLANE.TOW and one a scenery to tow.
+  const int kept = 37 + 11 + 1 + sceneries;
+  CHECK(recordings == kept);
   int hoops = 0;
   for (const std::string &path : files.list("GENPILE"))
     if (path.size() > 4 && (path.substr(path.size() - 4) == ".REC" ||
@@ -1492,7 +1509,8 @@ void testGameData() {
       ++hoops;
     }
   CHECK(hoops == 48);
-  // recordingPaths: all of them, plus the five SUPER flights in GENPILE.
+  // recordingPaths: all of them, plus the five SUPER flights in GENPILE, which
+  // the Windows 95 edition's CD does without.
   int supers = 0, listed = 0;
   for (const std::string &path : recordingPaths(files)) {
     ++listed;
@@ -1507,8 +1525,9 @@ void testGameData() {
       // SUPER.DMO
     }
   }
-  CHECK(supers == 5 && listed == 56 + 48 + 5); // with SUPER.DMO
-  for (int s = 0; s < 6; ++s) {
+  CHECK(supers == (windows ? 0 : 5));
+  CHECK(listed == kept + 1 + 48 + supers); // with SUPER.DMO
+  for (int s = 0; s < sceneries; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);
     CHECK(r.area == s);
@@ -1567,9 +1586,9 @@ void testGameData() {
                 courses, hoopCount, median, p90);
   }
 
-  std::printf("game data: %zu models, %zu triangles, 6 sceneries, %d "
+  std::printf("game data: %zu models, %zu triangles, %d sceneries, %d "
               "recordings\n",
-              lib.models().size(), triangles, recordings);
+              lib.models().size(), triangles, sceneries, recordings);
 
   // Sound effects: 55 VOC files, 8-bit, about 22 kHz; four in stereo. Every
   // one has a name, but for 0x4c4 and 0x4c5.
@@ -2053,7 +2072,9 @@ void testGameData() {
       }
     }
     std::sort(areas.begin(), areas.end());
-    CHECK(areas == std::vector<int>({0, 1, 2, 3, 4, 5}));
+    CHECK(areas.size() == size_t(sceneries));
+    for (int s = 0; s < static_cast<int>(areas.size()); ++s)
+      CHECK(areas[s] == s);
     // The boards with the lessons: every one is reached from the first.
     std::vector<int> lessons;
     std::set<int> linked{lessonLayoutId(0)};
@@ -2091,7 +2112,15 @@ void testGameData() {
     const auto path = files.find(l.folder, kInstructorFile);
     CHECK(path.has_value());
     if (!path) continue;
-    SoundLibrary voice(ResFile::fromBytes(files.read(*path), *path));
+    const Bytes speech = files.read(*path);
+    // The German speech is cut short on the Windows 95 edition's CD, without
+    // the list of its clips, which is at the end.
+    if (windows && speech.size() < readU32(speech, 0x7c)) {
+      CHECK(std::string(l.folder) == "GERPILE");
+      std::printf("  instructor (%s): cut short on the CD\n", l.name);
+      continue;
+    }
+    SoundLibrary voice(ResFile::fromBytes(speech, *path));
     CHECK(voice.ids().size() == 1571 && voice.ids().front() == 0x1db0 &&
           voice.ids().back() == 0x23d2);
     float seconds = 0;

@@ -379,7 +379,9 @@ void Flight::load() {
       throw std::runtime_error(
           "no area \"" + args.area + "\" (" + file +
           " is not in the data; areas: denali, sugarloaf, sedona, "
-          "springfield, skybryce, dinan or 0..5)");
+          "springfield, skybryce, dinan or 0..5; with the Windows 95 disc "
+          "also frontroyal, glacier, newhampshire, bordeaux, california or "
+          "6..10)");
     // Whatever engine flies first: the panel can switch to fu1995 later.
     try {
       fuengine::Fu1995Engine::setGame(files);

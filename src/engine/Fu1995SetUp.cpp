@@ -4,11 +4,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "fu/LeImage.h"
+#include "fu/PeImage.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/FixMath.h"
 
@@ -19,9 +21,6 @@ using fu::ByteView;
 using fu::FormatError;
 using fufixed::fixDiv;
 using fufixed::fixMul;
-
-// FLIGHT.EXE as on the CD (fu::InstructorScript reads the same one).
-constexpr size_t kExeSize = 2358231;
 
 [[noreturn]] void unexpected(uint32_t address, const char *what) {
   char text[96];
@@ -317,23 +316,134 @@ void addSurfaces(Globals &globals) {
 
 } // namespace
 
+// ---- The two editions -----------------------------------------------------
+//
+// The Windows 95 edition was compiled from the same source as the DOS one,
+// with other settings: the same assignments in another order, by way of the
+// stack, and at other addresses.
+
+namespace {
+
+// Straight-line code that sets globals: from an address until another one, or
+// until it returns (0).
+struct Stretch {
+  uint32_t from, to;
+};
+
+// Globals that lie together in both editions.
+struct Block {
+  uint32_t windows, dos, bytes;
+};
+
+struct Build {
+  size_t exeSize;
+  // The helpers the set-up calls: the square root, and filling an array
+  // (which holds none of the parameters).
+  uint32_t squareRoot, fill;
+  // What the game sets once, when it starts: the controls' and the engine's
+  // constants, the limits of the load, the head's springs, pi.
+  std::array<Stretch, 5> once;
+  // For any aircraft: defaults, then the Extra's.
+  std::array<Stretch, 2> defaults;
+  // Then the aircraft's own, by fu::Aircraft; none for the Extra.
+  std::array<Stretch, fu::kAircraftCount> aircraft;
+};
+
+constexpr Build kDos{
+    2358231,
+    0x93566,
+    0x9363A,
+    {{{0x39231, 0x39264},
+      {0x36B34, 0x36B77},
+      {0x42BE6, 0x42CB9},
+      {0x6EF20, 0x6F53F},
+      {0x742D3, 0x742F1}}},
+    {{{0x42CD3, 0x42D44}, {0x39ED0, 0}}}, // 0x42CC0
+    {{{0, 0}, {0x2F7B0, 0}, {0x6EC50, 0}, {0x7E190, 0}, {0x44270, 0}}}};
+
+constexpr Build kWindows{
+    2107270,
+    0x4DC282,
+    0x4D3BF8,
+    {{{0x44F430, 0x44F48A},
+      {0x448928, 0x4489D0},
+      {0x45C619, 0x45C6F7},
+      {0x4A1DD4, 0x4A26FF},
+      {0x4AD897, 0x4AD8C7}}},
+    {{{0x45C70E, 0x45C7C6}, {0x452060, 0}}}, // 0x45C704
+    {{{0, 0}, {0x43B7F0, 0}, {0x4A17E0, 0}, {0x4BFA70, 0}, {0x45DD10, 0}}}};
+
+const Build &buildOf(Edition edition) {
+  return edition == Edition::Dos ? kDos : kWindows;
+}
+
+constexpr Block kBlocks[] = {
+    {0x5BEC80, 0x18A16C, 12},    // throttle, air
+    {0x5BECD0, 0x18A1D4, 8},     // idle, gyroscopic effect
+    {0x5D2140, 0x19D5F8, 0x1D0}, // limits, shape, mass, engine, gains
+    {0x5E14FC, 0x1ACA51, 12},    // the ailerons' shares
+    {0x5E1560, 0x1ACAB5, 4},     // the head's springs
+    {0x5E1564, 0x1ACAC5, 24},    {0x5E157C, 0x1ACAE9, 4},
+    {0x5E1580, 0x1ACAF9, 4},     {0x5E1584, 0x1ACB0D, 4},
+    {0x5E1588, 0x1ACB21, 4},     {0x5E1770, 0x1ACD18, 8}, // pi
+};
+
+// The DOS edition's address of a global, by which everything here goes. One
+// that no parameter needs keeps its own: those are all above the DOS
+// edition's.
+uint32_t dosAddress(Edition edition, uint32_t address) {
+  if (edition == Edition::Windows)
+    for (const Block &b : kBlocks)
+      if (address >= b.windows && address - b.windows < b.bytes)
+        return address - b.windows + b.dos;
+  return address;
+}
+
+} // namespace
+
 // ---- The numbers: the game's code, followed ------------------------------
 
 void follow(const GameCode &code, uint32_t from, uint32_t to,
             Globals &globals) {
-  // The set-up's helpers: the square root, and filling an array (which
-  // holds none of the parameters).
-  constexpr uint32_t kSquareRoot = 0x93566, kFill = 0x9363A;
-  enum { Eax, Ecx, Edx, Ebx };
+  const Build &build = buildOf(code.edition);
+  enum { Eax, Ecx, Edx, Ebx, Esp };
   std::array<int32_t, 8> reg{};
-  std::vector<int32_t> stack;
-  uint32_t ip = from;
+  // The stack is far from the globals and starts empty: reading what the code
+  // has not put there fails.
+  constexpr uint32_t kStackEnd = 0xF0000000, kStackSize = 0x10000;
+  std::map<uint32_t, int32_t> stack;
+  reg[Esp] = int32_t(kStackEnd);
+  uint32_t ip = from, start = from;
+  // What the last comparison compared, if nothing came between.
+  bool compared = false;
+  uint32_t left = 0, right = 0;
+
+  const auto onStack = [&](uint32_t at) {
+    return at < kStackEnd + kStackSize && at >= kStackEnd - kStackSize;
+  };
+  const auto load = [&](uint32_t at) {
+    if (!onStack(at)) return global(globals, dosAddress(code.edition, at));
+    const auto it = stack.find(at);
+    if (it == stack.end()) unexpected(start, "read from the stack");
+    return it->second;
+  };
+  const auto store = [&](uint32_t at, int32_t v) {
+    if (onStack(at))
+      stack[at] = v;
+    else
+      globals[dosAddress(code.edition, at)] = v;
+  };
+  const auto push = [&](int32_t v) {
+    reg[Esp] -= 4;
+    store(uint32_t(reg[Esp]), v);
+  };
   const auto wide = [&] {
     return int64_t(uint64_t(uint32_t(reg[Edx])) << 32 | uint32_t(reg[Eax]));
   };
+
   for (int steps = 0; ip != to; ++steps) {
-    if (steps == 1000) unexpected(from, "length of the code");
-    const uint32_t start = ip;
+    if (steps == 5000) unexpected(from, "length of the code");
+    start = ip;
     const auto byte = [&] { return code.at(ip++, 1)[0]; };
     const auto word = [&] {
       const uint32_t v = fu::readU32(code.at(ip, 4), 0);
@@ -341,96 +451,192 @@ void follow(const GameCode &code, uint32_t from, uint32_t to,
       return v;
     };
     const auto address = [&] { return word() - code.dataShift; };
+
+    // An instruction's operands: a register (its number in `reg`, or what the
+    // instruction does), and another one or a place in memory.
+    struct Operands {
+      int other = 0;
+      bool memory = false;
+      int number = 0;
+      uint32_t at = 0;
+    };
+    const auto operands = [&] {
+      const uint8_t m = byte();
+      Operands o;
+      o.other = (m >> 3) & 7;
+      const int mode = m >> 6, base = m & 7;
+      if (mode == 3) {
+        o.number = base;
+        return o;
+      }
+      o.memory = true;
+      if (mode == 0 && base == 5) {
+        o.at = address();
+        return o;
+      }
+      if (base == Esp && byte() != 0x24) unexpected(start, "operand");
+      o.at = uint32_t(reg[base]);
+      if (mode == 1) o.at += uint32_t(int32_t(int8_t(byte())));
+      if (mode == 2) o.at += word();
+      return o;
+    };
+    const auto get = [&](const Operands &o) {
+      return o.memory ? load(o.at) : reg[o.number];
+    };
+    const auto set = [&](const Operands &o, int32_t v) {
+      if (o.memory)
+        store(o.at, v);
+      else
+        reg[o.number] = v;
+    };
+    const auto compare = [&](int32_t a, int32_t b) {
+      compared = true;
+      left = uint32_t(a), right = uint32_t(b);
+    };
+    const auto jump = [&](bool taken) {
+      const auto by = int8_t(byte());
+      if (taken) ip += uint32_t(int32_t(by));
+    };
+
     const uint8_t op = byte();
     if (op >= 0x50 && op <= 0x57) { // push
-      stack.push_back(reg[op & 7]);
+      push(reg[op & 7]);
       continue;
     }
     if (op >= 0x58 && op <= 0x5F) { // pop
-      if (stack.empty()) unexpected(start, "pop");
-      reg[op & 7] = stack.back();
-      stack.pop_back();
+      const int32_t v = load(uint32_t(reg[Esp]));
+      reg[Esp] += 4;
+      reg[op & 7] = v;
       continue;
     }
     if (op >= 0xB8 && op <= 0xBF) { // mov register, number
       reg[op & 7] = int32_t(word());
       continue;
     }
-    // Two registers, or a register and a global.
-    const auto operands = [&](auto &&registers, auto &&withGlobal) {
-      const uint8_t m = byte();
-      if (m >> 6 == 3)
-        registers(reg[m & 7], reg[(m >> 3) & 7]);
-      else if ((m & 0xC7) == 0x05)
-        withGlobal(address(), reg[(m >> 3) & 7]);
-      else
-        unexpected(start, "operand");
-    };
-    const auto noGlobal = [&](uint32_t, int32_t &) {
-      unexpected(start, "operand");
-    };
     switch (op) {
-    case 0x89: // mov to
-      operands([](int32_t &a, int32_t &b) { a = b; },
-               [&](uint32_t at, int32_t &r) { globals[at] = r; });
+    case 0x89: { // mov to
+      const Operands o = operands();
+      set(o, reg[o.other]);
       break;
-    case 0x8B: // mov from
-      operands([](int32_t &a, int32_t &b) { b = a; },
-               [&](uint32_t at, int32_t &r) { r = global(globals, at); });
+    }
+    case 0x8B: { // mov from
+      const Operands o = operands();
+      reg[o.other] = get(o);
       break;
+    }
+    case 0xC7: { // mov to, a number
+      const Operands o = operands();
+      set(o, int32_t(word()));
+      break;
+    }
+    case 0x8D: { // lea
+      const Operands o = operands();
+      if (!o.memory) unexpected(start, "operand");
+      reg[o.other] = int32_t(o.at);
+      break;
+    }
     case 0xA1:
-      reg[Eax] = global(globals, address());
+      reg[Eax] = load(address());
       break;
     case 0xA3:
-      globals[address()] = reg[Eax];
+      store(address(), reg[Eax]);
       break;
-    case 0x29: // sub
-      operands([](int32_t &a,
-                  int32_t &b) { a = int32_t(uint32_t(a) - uint32_t(b)); },
-               noGlobal);
+    case 0x29: { // sub
+      const Operands o = operands();
+      set(o, int32_t(uint32_t(get(o)) - uint32_t(reg[o.other])));
+      compared = false;
       break;
-    case 0x31: // xor
-      operands([](int32_t &a, int32_t &b) { a ^= b; }, noGlobal);
+    }
+    case 0x31: { // xor
+      const Operands o = operands();
+      // A register with itself: 0, whatever is in it.
+      set(o, get(o) ^ reg[o.other]);
+      compared = false;
       break;
-    case 0xC1: { // sar, shl
-      const uint8_t m = byte();
-      const int by = byte() & 31;
-      int32_t &r = reg[m & 7];
-      if ((m & 0xF8) == 0xF8)
-        r >>= by;
-      else if ((m & 0xF8) == 0xE0)
-        r = int32_t(uint32_t(r) << by);
+    }
+    case 0x39: { // cmp
+      const Operands o = operands();
+      compare(get(o), reg[o.other]);
+      break;
+    }
+    case 0x85: { // test
+      const Operands o = operands();
+      compare(get(o) & reg[o.other], 0);
+      break;
+    }
+    case 0x81:   // add, sub with a number
+    case 0x83: { // the same with a short one
+      const Operands o = operands();
+      const uint32_t by =
+          op == 0x81 ? word() : uint32_t(int32_t(int8_t(byte())));
+      if (o.other == 0)
+        set(o, int32_t(uint32_t(get(o)) + by));
+      else if (o.other == 5)
+        set(o, int32_t(uint32_t(get(o)) - by));
+      else
+        unexpected(start, "arithmetic");
+      compared = false;
+      break;
+    }
+    case 0xC1:   // sar, shl
+    case 0xD1: { // by one
+      const Operands o = operands();
+      const int by = op == 0xC1 ? byte() & 31 : 1;
+      if (o.other == 7)
+        set(o, get(o) >> by);
+      else if (o.other == 4)
+        set(o, int32_t(uint32_t(get(o)) << by));
       else
         unexpected(start, "shift");
+      compared = false;
       break;
     }
     case 0xF7: {
-      const uint8_t m = byte();
-      const int64_t by = reg[m & 7];
-      if ((m & 0xF8) == 0xE8) { // imul
+      const Operands o = operands();
+      const int64_t by = get(o);
+      if (o.other == 3) { // neg
+        set(o, int32_t(0u - uint32_t(by)));
+      } else if (o.other == 5) { // imul
         const int64_t p = reg[Eax] * by;
         reg[Eax] = int32_t(uint32_t(p));
         reg[Edx] = int32_t(p >> 32);
-      } else if ((m & 0xF8) == 0xF8 && by != 0) { // idiv
-        const int64_t n = wide(), q = n / by;
+      } else if (o.other == 7 && by != 0) { // idiv
+        const int64_t n = wide();
+        // The one quotient that would not even fit 64 bits.
+        if (by == -1 && n == INT64_MIN) unexpected(start, "division");
+        const int64_t q = n / by;
         if (q != int32_t(q)) unexpected(start, "division");
         reg[Eax] = int32_t(q);
         reg[Edx] = int32_t(n % by);
       } else
         unexpected(start, "arithmetic");
+      compared = false;
       break;
     }
     case 0x0F: // shrd eax, edx, 16: the end of a 16.16 multiplication
       if (byte() != 0xAC || byte() != 0xD0 || byte() != 16)
         unexpected(start, "instruction");
       reg[Eax] = int32_t(uint32_t(wide() >> 16));
+      compared = false;
+      break;
+    case 0x77: // ja
+      if (!compared) unexpected(start, "jump");
+      jump(left > right);
+      break;
+    case 0x79: // jns
+      if (!compared) unexpected(start, "jump");
+      jump(int32_t(left - right) >= 0);
+      break;
+    case 0xEB: // jmp
+      jump(true);
       break;
     case 0xE8: { // call
       const uint32_t offset = word(), target = ip + offset;
-      if (target == kSquareRoot)
+      if (target == build.squareRoot)
         reg[Eax] = fufixed::lg::sqrtRaw(reg[Eax]);
-      else if (target != kFill)
+      else if (target != build.fill)
         unexpected(start, "call");
+      compared = false;
       break;
     }
     case 0xC3: // ret
@@ -442,34 +648,13 @@ void follow(const GameCode &code, uint32_t from, uint32_t to,
 }
 
 Globals setUp(const GameCode &code, Aircraft aircraft) {
+  const Build &build = buildOf(code.edition);
   Globals g;
-  // What the game sets once, when it starts: the controls' and the engine's
-  // constants, the limits of the load, the head's springs, pi.
-  for (const auto &[from, to] : {std::pair{0x39231u, 0x39264u},
-                                 {0x36B34u, 0x36B77u},
-                                 {0x42BE6u, 0x42CB9u},
-                                 {0x6EF20u, 0x6F53Fu},
-                                 {0x742D3u, 0x742F1u}})
-    follow(code, from, to, g);
-  // 0x42CC0: defaults, then the Extra's, then the aircraft's own.
-  follow(code, 0x42CD3, 0x42D44, g);
-  follow(code, 0x39ED0, 0, g);
-  switch (aircraft) {
-  case Aircraft::Extra:
-    break;
-  case Aircraft::Decathlon:
-    follow(code, 0x2F7B0, 0, g);
-    break;
-  case Aircraft::Pitts:
-    follow(code, 0x6EC50, 0, g);
-    break;
-  case Aircraft::Sukhoi:
-    follow(code, 0x7E190, 0, g);
-    break;
-  case Aircraft::Grob:
-    follow(code, 0x44270, 0, g);
-    break;
-  }
+  for (const Stretch &s : build.once) follow(code, s.from, s.to, g);
+  for (const Stretch &s : build.defaults) follow(code, s.from, s.to, g);
+  if (const Stretch &own = build.aircraft[size_t(fu::aircraftIndex(aircraft))];
+      own.from)
+    follow(code, own.from, own.to, g);
   // The tail's incidence, as its sine and cosine (0x1B1C6C: radians to
   // angles of 0x10000 a turn).
   constexpr int32_t kAnglePerRadian = 0x28BE;
@@ -514,14 +699,22 @@ fu::Bytes parametersFile(const GameCode &code) {
 }
 
 fu::Bytes parametersFile(ByteView flightExe) {
-  if (flightExe.size() != kExeSize)
-    throw FormatError("FLIGHT.EXE: not the CD's (" +
-                      std::to_string(flightExe.size()) + " bytes, not " +
-                      std::to_string(kExeSize) + ")");
-  const fu::LeImage image(flightExe);
-  return parametersFile(GameCode{
-      [&](uint32_t address, size_t size) { return image.at(address, size); },
-      0});
+  if (flightExe.size() == kDos.exeSize) {
+    const fu::LeImage image(flightExe);
+    return parametersFile(GameCode{
+        [&](uint32_t address, size_t size) { return image.at(address, size); },
+        0});
+  }
+  if (flightExe.size() == kWindows.exeSize) {
+    const fu::PeImage image(flightExe);
+    return parametersFile(GameCode{
+        [&](uint32_t address, size_t size) { return image.at(address, size); },
+        0, Edition::Windows});
+  }
+  throw FormatError("FLIGHT.EXE: neither the DOS nor the Windows 95 CD's (" +
+                    std::to_string(flightExe.size()) + " bytes, not " +
+                    std::to_string(kDos.exeSize) + " or " +
+                    std::to_string(kWindows.exeSize) + ")");
 }
 
 } // namespace fuengine::fu1995

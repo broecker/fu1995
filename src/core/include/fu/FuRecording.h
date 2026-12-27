@@ -5,7 +5,7 @@
 // game's src/flite/recorder.cc and recfile.cc (see docs/FORMATS.md for the
 // layout and the code in FLIGHT.EXE).
 //
-//   18-byte header: u8 version (1), u32 area (0..5), u32 aircraft (0..4),
+//   18-byte header: u8 version (1), u32 area (0..10), u32 aircraft (0..4),
 //   u8 0, u32 width, u32 depth: the size of the terrain it was recorded on, in
 //   128 m units (6 per tile)
 //   then blocks of 4008 bytes: 50 slots of 80 bytes, then two int32:
@@ -77,7 +77,7 @@ public:
 
   std::string name;                          // the file name
   std::array<uint8_t, kHeaderSize> header{}; // as stored
-  int area = 0;                              // scenery 0..5 (CATnnLG)
+  int area = 0;                              // scenery 0..10 (CATnnLG)
   Aircraft aircraft = Aircraft::Extra;
   int width = 0, depth = 0; // recorded terrain size in kSizeUnit (m)
   static constexpr float kSizeUnit = 128.f;

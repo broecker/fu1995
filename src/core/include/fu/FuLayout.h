@@ -66,13 +66,13 @@ constexpr uint16_t lessonLayoutId(int group) {
   return static_cast<uint16_t>(0x438 + 6 * group);
 }
 
-// The maps with the areas to fly over: America, and Europe with one of the six
-// ([0x139902], 0x577A4). The areas' buttons have a `chosen` look.
+// The maps with the areas to fly over: America, and Europe with Dinan and, in
+// the Windows 95 edition, Bordeaux ([0x139902], 0x577A4). The areas' buttons have a `chosen` look.
 inline constexpr int kMapLayouts = 2;
 constexpr uint16_t mapLayoutId(int map) {
   return static_cast<uint16_t>(0x469 + 7 * map);
 }
-constexpr int mapOfArea(int area) { return area == 5 ? 1 : 0; }
+constexpr int mapOfArea(int area) { return area == 5 || area == 9 ? 1 : 0; }
 Layout mapLayout(const ResFile &file, int map);
 
 } // namespace fu

@@ -25,6 +25,7 @@
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
+#include "fu/PeImage.h"
 #include "fu/ResFile.h"
 
 namespace fs = std::filesystem;
@@ -785,6 +786,48 @@ void testLeImage() {
   CHECK(throws([&] { LeImage(ByteView(f).first(le + 0x108)); }));
 }
 
+// A made-up Windows program: a section with code and one that is only reserved.
+void testPeImage() {
+  Bytes f(0x500);
+  const auto put = [&](size_t at, uint32_t v, int bytes = 4) {
+    for (int b = 0; b < bytes; ++b) f[at + b] = uint8_t(v >> (8 * b));
+  };
+  const size_t pe = 0x80, optional = pe + 24, sections = optional + 0xe0;
+  put(0, 0x5a4d, 2);
+  put(0x3c, pe);
+  put(pe, 0x4550);
+  put(pe + 4, 0x14c, 2);
+  put(pe + 6, 2, 2);
+  put(pe + 20, 0xe0, 2);
+  put(optional, 0x10b, 2);
+  put(optional + 28, 0x400000);
+  put(sections + 12, 0x10000); // its size in memory left 0, as Watcom does
+  put(sections + 16, 0x100);
+  put(sections + 20, 0x400);
+  put(sections + 40 + 8, 0x1000);
+  put(sections + 40 + 12, 0x20000);
+  put(0x4fc, 0x11223344);
+
+  const PeImage image(f);
+  CHECK(readU32(image.at(0x4100fc, 4), 0) == 0x11223344);
+  const auto throws = [](auto &&run) {
+    try {
+      run();
+    } catch (const FormatError &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(throws([&] { image.at(0x4100fd, 4); }));
+  CHECK(throws([&] { image.at(0x40ffff, 1); }));
+  CHECK(throws([&] { image.at(0x420000, 1); }));
+  CHECK(throws([] { PeImage(Bytes(1000, 0)); }));
+  CHECK(throws([&] { PeImage(ByteView(f).first(0x4ff)); }));
+  CHECK(throws([&] { PeImage(ByteView(f).first(0x90)); }));
+  put(pe + 4, 0x8664, 2);
+  CHECK(throws([&] { PeImage image64(f); }));
+}
+
 void testConfigFile() {
   namespace fs = std::filesystem;
   const fs::path folder = fs::temp_directory_path() / "fuview_config_test";
@@ -845,6 +888,7 @@ int main() {
   testScreenPicture();
   testLayout();
   testLeImage();
+  testPeImage();
   testBriefingPlayer();
   testConfigFile();
   if (failures) {
