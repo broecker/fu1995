@@ -43,6 +43,7 @@ void usage() {
   std::printf(
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
+      "                 [--start PLACE]\n"
       "                 [--speed M/S] [--view V] [--lesson N [--analyzer "
       "ID]\n"
       "                 [--no-briefing] [--no-demo]]\n"
@@ -63,6 +64,9 @@ void usage() {
       "                 instead of the game's FLIGHT.EXE\n"
       "  --height M     start this high above the area's highest ground\n"
       "                 (default 300), over the runway and along it\n"
+      "  --start PLACE  air (default), runway or taxiway, standing there "
+      "(engine\n"
+      "                 simple, not the glider, not in a lesson)\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       chase (default), orbit or cockpit\n"
@@ -128,7 +132,17 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.height = number();
     else if (s == "--speed")
       a.speed = number();
-    else if (s == "--view")
+    else if (s == "--start") {
+      const std::string place = next();
+      if (place == "air")
+        a.startAt = StartAt::Air;
+      else if (place == "runway")
+        a.startAt = StartAt::Runway;
+      else if (place == "taxiway")
+        a.startAt = StartAt::Taxiway;
+      else
+        throw std::runtime_error("--start: air, runway or taxiway");
+    } else if (s == "--view")
       a.view = next();
     else if (s == "--lesson") {
       const float n = number();

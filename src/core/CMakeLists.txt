@@ -25,6 +25,7 @@ add_library(fuview_core STATIC
     FuLessons.cpp
     FuNotepad.cpp
     FuScreens.cpp
+    FuLayout.cpp
     FuMovie.cpp
     FuBriefing.cpp
     FuSmoke.cpp

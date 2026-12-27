@@ -240,20 +240,27 @@ Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`,
 or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
 `--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
 game's own: see below), `--height` the start height above the
-highest ground, `--speed` the start speed and `--view` the view.
+highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the
+start speed and `--view` the view.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
 
-It starts with a menu, a stand-in until there is a 3D FBO:
-- **Free flight** opens a book with the game's pages about each aircraft. Left, right,
-  Space, the wheel or a click on a page turns them; up, down or the tabs go to another
-  aircraft. Enter flies the one the book is open at.
-- **Lessons** lists the lessons on a whiteboard. Picking one shows its briefing, and the
-  board's FLY sign (or T) flies it.
+It starts with the logo and the game's startup sound, for three seconds or until you press
+something, then a menu over the title picture, a stand-in until there is a 3D FBO:
+- **Free flight** opens the game's magazine at the page about an aircraft. Its arrows, left
+  and right or the wheel turn to the next one. "Fly now" (or Enter) starts in the air,
+  "Start on runway" and "Start on taxiway" on the ground; those need the textbook engine
+  (the only one with wheels), and the glider has no tow plane yet.
+- **Lessons** shows the game's boards to select a lesson from. "Previous" and "Next", page
+  up and down or the wheel go to another group. Picking a lesson shows its briefing, and
+  that board's FLY sign (or T) flies it.
+- **Map** has the game's two maps, with the bullseye on the area to fly over. The button
+  below the aircraft and the lessons opens them too.
 - **Options** has the settings, and the controls on a picture of the keyboard and the
   gamepad.
 
-An FBO sign on any screen goes back to the top of the menu, and Esc one screen back.
+An FBO sign on any screen goes back to the top of the menu, and Esc one screen back. The
+arrows and Enter, or a gamepad's cross and A, press the buttons without a mouse.
 `--fly` skips the menu and flies the aircraft, area and engine of the command line at once,
 and so does `--lesson N`. The settings last until you quit; they aren't saved.
 

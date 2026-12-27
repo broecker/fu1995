@@ -15,7 +15,9 @@
 #include "fuengine/AircraftState.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/ReplayEngine.h"
+#include "fuengine/SimpleEngine.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuScreens.h"
 #include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fuview/GameFixes.h"
@@ -300,6 +302,15 @@ void Flight::load() {
   const View startView = parseView(args.view);
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
   bool overRunway = false;
+  const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
+  if (onField && args.data.empty())
+    throw std::runtime_error("the placeholder hills have no airfield");
+  if (onField && args.engine != fuengine::SimpleEngine::kId)
+    throw std::runtime_error("only the textbook engine has wheels so far; "
+                             "starts on the ground need it");
+  if (onField && isGlider(aircraft))
+    throw std::runtime_error("the glider needs a tow from the ground, and "
+                             "there is no tow plane yet");
   const auto t0 = std::chrono::steady_clock::now();
   if (args.data.empty()) {
     demo = true;
@@ -331,6 +342,12 @@ void Flight::load() {
       overRunway = true;
       const glm::vec2 along(b.x - a.x, b.y - a.y);
       if (glm::length(along) > 1.f) heading = glm::normalize(along);
+      if (onField) { // the game's places (0x60908)
+        const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
+        startPoint = {p.x, p.y};
+        const glm::vec2 faces(p.headingX, p.headingY);
+        if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
+      }
     }
 
     loadAircraft(files, aircraft);
@@ -341,7 +358,7 @@ void Flight::load() {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
     try {
-      const ResFile screens = files.openRes("SCRNRES.RES");
+      const ResFile screens = files.openRes(kScreensFile);
       for (Aircraft a : kAllAircraft)
         notepads[aircraftIndex(a)] = notepadPicture(screens, a);
     } catch (const std::exception &e) {
@@ -401,6 +418,11 @@ void Flight::load() {
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
   world = fuengine::worldFromArea(area);
+  if (onField) {
+    const glm::vec2 p = startPoint;
+    start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);
+    startThrottle = 0;
+  }
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   physics->start(args.engine, start); // throws for an unknown engine
@@ -431,11 +453,15 @@ void Flight::load() {
     lesson.selected = static_cast<int>(it - lesson.lessons.begin());
     startLesson();
   }
-  std::printf("%s: %d x %d tiles; %s, %.0f m above the highest ground "
-              "(%.0f m); loaded in %.0f ms\n",
-              title().c_str(), area->columns, area->rows,
-              overRunway ? "over the runway" : "over the middle", args.height,
-              highest,
+  std::string from = overRunway ? "over the runway" : "over the middle";
+  if (onField)
+    from = args.startAt == StartAt::Runway ? "on the runway" : "on the taxiway";
+  else
+    from += ", " + std::to_string(std::lround(args.height)) +
+            " m above the highest ground (" +
+            std::to_string(std::lround(highest)) + " m)";
+  std::printf("%s: %d x %d tiles; %s; loaded in %.0f ms\n", title().c_str(),
+              area->columns, area->rows, from.c_str(),
               std::chrono::duration<double, std::milli>(
                   std::chrono::steady_clock::now() - t0)
                   .count());

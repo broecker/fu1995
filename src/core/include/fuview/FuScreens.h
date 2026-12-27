@@ -3,9 +3,7 @@
 // colours. See docs/FORMATS.md.
 
 #include <cstdint>
-#include <vector>
 
-#include "fuview/Aircraft.h"
 #include "fuview/LgImage.h"
 #include "fuview/ResFile.h"
 
@@ -18,21 +16,19 @@ inline constexpr const char *kScreensFile = "SCRNRES.RES";
 // then the pixels. Colours the palette doesn't have are black. Throws
 // FormatError.
 Image screenPicture(ByteView resource);
+Palette screenPalette(ByteView resource); // its colours alone
+// One of several pictures in a resource (LAYRES.RES): the same header, then
+// pixels, plain or in runs, in the colours of the screen it is on. Alpha 0
+// where that shows through. Throws FormatError.
+Image screenBitmap(ByteView item, const Palette &palette);
 // The same by its id. Throws if the file doesn't have it.
 Image screenPicture(const ResFile &screens, uint16_t id);
 
-// An aircraft's pages, first and last ([0x139920], [0x13992A]). The game shows
-// one of them, picked at random, while it loads a flight (0x5B91C).
-struct ScreenRange {
-  uint16_t first, last;
-};
-ScreenRange aircraftPages(Aircraft aircraft);
-// Those of them that the file has, in order.
-std::vector<uint16_t> aircraftPages(const ResFile &screens, Aircraft aircraft);
-
-// The screen the game starts with (0x102EC): a plain bitmap, with its palette
-// in the resource before it. Throws if the file doesn't have it.
-inline constexpr uint16_t kStartPalette = 0x1ce8, kStartPicture = 0x1ce9;
-Image startPicture(const ResFile &screens);
+// The two screens the game starts with: plain bitmaps, each with its palette in
+// the resource before it. The company's logo comes up first (0x102EC), then the
+// title while the hangar loads (0x3C3D8).
+enum class FirstScreen : uint16_t { Logo = 0x1ce9, Title = 0x123 };
+// Throws if the file doesn't have it.
+Image firstPicture(const ResFile &screens, FirstScreen which);
 
 } // namespace fuview

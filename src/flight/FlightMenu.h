@@ -2,14 +2,17 @@
 // fu_flight's screens outside the flight: the menu it starts with, until the
 // game's hangar (its FBO) takes over that job, and the pause screen.
 //
-//   menu    free flight   the book of aircraft, a flight with the open page's
-//           lessons       the list, then the lesson's whiteboard, the lesson
+//   logo    for a moment, at the program's start
+//   menu    free flight   the magazine's page about an aircraft, a flight
+//           lessons       the boards with the lessons, the lesson's own
+//                         whiteboard, the lesson
+//           map           the area to fly over
 //           options       settings and controls
 //
-// The FBO sign on any screen goes back to the top. Both are drawn inside an
+// The magazine, the boards and the maps are the game's, or ours without its data. The
+// FBO sign on any screen goes back to the top. Both are drawn inside an
 // ImGui frame, over the whole window.
 
-#include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
@@ -21,6 +24,7 @@
 #include "BoardView.h"
 #include "ControlsPage.h"
 #include "Flight.h"
+#include "LayoutView.h"
 #include "Settings.h"
 #include "fuview/ResFile.h"
 
@@ -41,7 +45,8 @@ struct MenuContext {
 
 class FlightMenu {
 public:
-  // `args`: the game's data, and what is picked at first. Throws if the data
+  // `args`: the game's data, and what is picked at first. With args.menu the
+  // program starts here: its logo and sound come first. Throws if the data
   // isn't there.
   FlightMenu(SDL_Renderer *renderer, const FlightArgs &args, MenuContext &c);
   ~FlightMenu();
@@ -61,44 +66,49 @@ public:
   std::set<int> demosSeen;
 
 private:
-  enum class Screen { Top, Book, Lessons, Board, Options };
-  struct Page {
-    Aircraft aircraft;
-    int number, count;                 // of the aircraft's
-    std::optional<uint16_t> picture{}; // in SCRNRES.RES; none: our own
-    SDL_Texture *texture = nullptr;    // made when it is first shown
-  };
+  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options };
 
   void go(Screen s);
   void back(); // one screen up
   void top();
-  void book(float dt);
-  void lessonList();
+  void backdrop(SDL_Texture *picture);
+  void logo(float dt);
+  void aircraftPage();
+  void lessonBoard();
+  void map();
   void options();
   void flightChoices(bool aircraft); // area, engine, view, height
-  void flip(int by);                 // pages
-  void flipAircraft(int by);
+  void turn(int by);                 // to another aircraft, or lesson board
+  void showAircraft(int focus = -1); // -1: on "fly now"
+  void showLessons();
+  void showMap(int focus = -1);      // -1: on the area
+  int area() const;                  // 0 ... 5
+  int lessonIndex(int number) const; // -1: not there
+  void press(int button);            // of the layout that shows
+  void quiet();                      // the start's sound
   void openLesson(int index);
   void act(BoardView::Action action);
-  void launch(int lesson); // -1: a free flight
+  void launch(int lesson, StartAt at = StartAt::Air); // -1: a free flight
   SDL_Texture *texture(const Image &img);
-  SDL_Texture *pageTexture(Page &p);
-  Aircraft aircraft() const { return pages_[page_].aircraft; }
 
   SDL_Renderer *renderer_;
   MenuContext &c_;
   FlightArgs args_; // of the next flight
   fuengine::EngineRegistry engines_;
-  std::unique_ptr<ResFile> screens_; // null: placeholders
-  SDL_Texture *background_ = nullptr;
-  std::vector<Page> pages_;
-  int page_ = 0, from_ = 0; // open, and the one being turned over
-  float turned_ = 1;        // how far, 0 ... 1
-  FlightLesson lessons_;    // the list and the whiteboards; none is flown
+  std::unique_ptr<ResFile> layouts_;               // null: placeholders
+  SDL_Texture *logo_ = nullptr, *title_ = nullptr; // may be missing
+  float logoLeft_ = 0;                             // s
+  Mixer::VoiceId sound_ = Mixer::kNoVoice;         // the start's
+  LayoutView layout_; // of the aircraft's page and the lesson board
+  Aircraft aircraft_;
+  int group_ = 0;                // of the lessons
+  int map_ = 0;                  // of the areas
+  Screen mapFrom_ = Screen::Top; // where the map goes back to
+  FlightLesson lessons_;         // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;
-  bool fresh_ = true; // the screen was just opened
+  bool fresh_ = true; // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;
   int launchShown_ = 0; // frames

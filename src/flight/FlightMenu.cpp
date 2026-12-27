@@ -7,16 +7,18 @@
 #include <stdexcept>
 #include <utility>
 
-#include <glm/gtc/constants.hpp>
 #include <imgui.h>
 
 #include "FlightPanel.h"
+#include "fuengine/SimpleEngine.h"
 #include "fuview/FuScreens.h"
 
 namespace fuview {
 namespace {
 
 constexpr float kText = 20.f, kTitle = 44.f; // pixels
+constexpr float kLogoSeconds = 3.f;
+constexpr uint16_t kStartSound = 0x4d4; // the game plays it then (0x101BE)
 constexpr ImVec4 kProblem{1.f, 0.55f, 0.45f, 1.f};
 
 // The menu's look: larger than the flight's windows.
@@ -170,16 +172,44 @@ void settingsPage(MenuContext &c) {
   ImGui::EndTable();
 }
 
-// Without the game's pages: paper with the aircraft from above, plainly ours.
+// Without the game's screens, our own with the same buttons.
+void fill(Image &img, int x0, int y0, int x1, int y1, Rgba c) {
+  for (int y = std::max(0, y0); y < std::min(img.height, y1); ++y)
+    for (int x = std::max(0, x0); x < std::min(img.width, x1); ++x) {
+      uint8_t *p = img.pixel(x, y);
+      p[0] = c.r, p[1] = c.g, p[2] = c.b, p[3] = 255;
+    }
+}
+
+struct Selection {
+  Layout layout;
+  std::vector<LayoutView::Note> notes;
+
+  // A framed button, or a text alone if there is no action.
+  void add(int x, int y, int w, int h, std::string label, LayoutAction action,
+           Rgba frame = {}) {
+    LayoutButton b;
+    b.left = x, b.top = y, b.right = x + w, b.bottom = y + h;
+    b.action = action;
+    if (action.kind != LayoutAction::Kind::None) {
+      for (Image *look : {&b.up, &b.down}) {
+        *look = Image(w, h);
+        fill(*look, 0, 0, w, h, frame);
+        const uint8_t light = look == &b.up ? 246 : 222;
+        fill(*look, 3, 3, w - 3, h - 3, {light, light, light});
+      }
+    }
+    layout.buttons.push_back(std::move(b));
+    notes.push_back({std::move(label), "", true});
+  }
+};
+
+// Paper with the aircraft from above.
 Image placeholderPage(Aircraft which) {
   constexpr int kWide = 640, kHigh = 480;
   Image img(kWide, kHigh);
   const auto box = [&](float x0, float y0, float x1, float y1, Rgba c) {
-    for (int y = std::max(0, int(y0)); y < std::min(kHigh, int(y1)); ++y)
-      for (int x = std::max(0, int(x0)); x < std::min(kWide, int(x1)); ++x) {
-        uint8_t *p = img.pixel(x, y);
-        p[0] = c.r, p[1] = c.g, p[2] = c.b, p[3] = 255;
-      }
+    fill(img, int(x0), int(y0), int(x1), int(y1), c);
   };
   box(0, 0, kWide, kHigh, {236, 228, 206});
   for (int i = 0; i < 24; ++i) { // the fold
@@ -213,45 +243,143 @@ Image placeholderPage(Aircraft which) {
   return img;
 }
 
+Selection placeholderAircraft(Aircraft a) {
+  using Kind = LayoutAction::Kind;
+  using Start = LayoutAction::Start;
+  constexpr Rgba kInk{40, 60, 150, 255};
+  Selection s;
+  s.layout.picture = placeholderPage(a);
+  s.add(20, 60, 130, 60, "Fly now", {Kind::Aircraft, 0, Start::Air}, kInk);
+  s.add(165, 60, 130, 60, "Start on runway", {Kind::Aircraft, 0, Start::Runway},
+        kInk);
+  s.add(20, 140, 130, 60, "Start on taxiway",
+        {Kind::Aircraft, 0, Start::Taxiway}, kInk);
+  s.add(20, 390, 130, 60, "Go back to F.B.O.", {Kind::Leave}, kInk);
+  s.add(345, 30, 36, 36, "<", {Kind::Turn, -1}, kInk);
+  s.add(579, 30, 36, 36, ">", {Kind::Turn, 1}, kInk);
+  s.add(381, 30, 198, 36, aircraftName(a), {});
+  s.add(165, 390, 150, 60, "A placeholder: --data shows the game's page", {});
+  return s;
+}
+
+constexpr int kBoardLessons = 6; // on a placeholder board
+
+Selection placeholderLessons(const std::vector<FlightLesson::Choice> &lessons,
+                             int group) {
+  using Kind = LayoutAction::Kind;
+  constexpr Rgba kLesson{225, 170, 40, 255}, kGrey{140, 140, 140, 255};
+  const int groups =
+      std::max(1, (int(lessons.size()) + kBoardLessons - 1) / kBoardLessons);
+  group = std::clamp(group, 0, groups - 1);
+  Selection s;
+  s.layout.picture = Image(640, 480);
+  fill(s.layout.picture, 0, 0, 640, 480, {112, 78, 46, 255});
+  fill(s.layout.picture, 48, 12, 592, 412, {150, 152, 156, 255});
+  fill(s.layout.picture, 58, 22, 582, 402, {238, 240, 238, 255});
+  s.add(160, 28, 320, 40, "Select a lesson, group " + std::to_string(group + 1),
+        {});
+  for (int i = 0; i < kBoardLessons; ++i) {
+    const size_t n = size_t(group) * kBoardLessons + i;
+    if (n < lessons.size())
+      s.add(80 + 165 * (i % 3), 85 + 115 * (i / 3), 150, 90, lessons[n].name,
+            {Kind::Lesson, lessons[n].number}, kLesson);
+  }
+  s.add(80, 325, 90, 60, "FBO", {Kind::Leave}, kLesson);
+  if (group > 0)
+    s.add(230, 325, 90, 60, "Previous", {Kind::Open, lessonLayoutId(group - 1)},
+          kGrey);
+  if (group + 1 < groups)
+    s.add(335, 325, 90, 60, "Next", {Kind::Open, lessonLayoutId(group + 1)},
+          kGrey);
+  return s;
+}
+
+Selection placeholderMap(int map) {
+  using Kind = LayoutAction::Kind;
+  constexpr Rgba kPlace{170, 40, 50, 255}, kSign{120, 90, 60, 255};
+  Selection s;
+  s.layout.picture = Image(640, 480);
+  fill(s.layout.picture, 0, 0, 640, 480, {120, 180, 205, 255});
+  fill(s.layout.picture, 40, 40, 600, 330, {205, 215, 170, 255});
+  const auto place = [&](int area, int x, int y) {
+    s.add(x, y, 130, 56,
+          sceneryDisplayName(sceneryFileName(std::to_string(area))),
+          {Kind::Area, area}, kPlace);
+    Image &chosen = s.layout.buttons.back().chosen;
+    chosen = Image(130, 56);
+    fill(chosen, 0, 0, 130, 56, kPlace);
+    fill(chosen, 6, 6, 124, 50, {255, 220, 140, 255});
+  };
+  if (map == 0) {
+    place(0, 60, 260);
+    place(1, 440, 60);
+    place(2, 130, 170);
+    place(3, 400, 130);
+    place(4, 380, 200);
+  } else {
+    place(5, 250, 170);
+  }
+  s.add(430, 370, 150, 40, map == 0 ? "Europe" : "America",
+        {Kind::Open, mapLayoutId(1 - map)}, kSign);
+  s.add(430, 415, 150, 40, "FBO", {Kind::Leave}, kSign);
+  return s;
+}
+
+int find(const Layout &l, LayoutAction::Kind kind) {
+  for (size_t i = 0; i < l.buttons.size(); ++i)
+    if (l.buttons[i].action.kind == kind) return static_cast<int>(i);
+  return -1;
+}
+
 } // namespace
 
 FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
                        MenuContext &c)
-    : renderer_(renderer), c_(c), args_(args), boardView_(renderer) {
+    : renderer_(renderer), c_(c), args_(args), layout_(renderer),
+      aircraft_(parseAircraft(args.aircraft)), boardView_(renderer) {
   fuengine::registerBuiltinEngines(engines_);
   if (args.data.empty()) {
     lessons_.loadPlaceholders();
-  } else {
-    const GameFiles files(args.data);
-    lessons_.load(files);
+    return;
+  }
+  const GameFiles files(args.data);
+  lessons_.load(files);
+  // The rest it does without.
+  const auto attempt = [](auto &&what) {
     try {
-      screens_ = std::make_unique<ResFile>(files.openRes(kScreensFile));
+      what();
     } catch (const std::exception &e) {
-      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+      std::fprintf(stderr, "fu_flight: %s\n", e.what());
     }
-    if (screens_) try {
-        background_ = texture(startPicture(*screens_));
-      } catch (const std::exception &e) {
-        std::fprintf(stderr, "%s\n", e.what());
-      }
-  }
-  const Aircraft first = parseAircraft(args.aircraft);
-  for (const Aircraft a : kAllAircraft) {
-    if (a == first) page_ = static_cast<int>(pages_.size());
-    std::vector<uint16_t> pictures;
-    if (screens_) pictures = aircraftPages(*screens_, a);
-    const int count = static_cast<int>(pictures.size());
-    for (int i = 0; i < count; ++i)
-      pages_.push_back({a, i + 1, count, pictures[i]});
-    if (pictures.empty()) pages_.push_back({a, 1, 1});
-  }
-  from_ = page_;
+  };
+  attempt([&] {
+    layouts_ = std::make_unique<ResFile>(files.openRes(kLayoutFile));
+  });
+  attempt([&] {
+    const ResFile screens = files.openRes(kScreensFile);
+    attempt(
+        [&] { title_ = texture(firstPicture(screens, FirstScreen::Title)); });
+    if (args.menu)
+      attempt(
+          [&] { logo_ = texture(firstPicture(screens, FirstScreen::Logo)); });
+  });
+  if (logo_) logoLeft_ = kLogoSeconds;
+  if (args.menu && c_.mixer && c_.settings.sound)
+    attempt([&] {
+      const SoundLibrary sounds(files.openRes(SoundLibrary::kFile));
+      sound_ = c_.mixer->play(sounds.sound(kStartSound));
+    });
 }
 
 FlightMenu::~FlightMenu() {
-  if (background_) SDL_DestroyTexture(background_);
-  for (Page &p : pages_)
-    if (p.texture) SDL_DestroyTexture(p.texture);
+  quiet();
+  for (SDL_Texture *t : {logo_, title_})
+    if (t) SDL_DestroyTexture(t);
+}
+
+void FlightMenu::quiet() {
+  if (c_.mixer && sound_ != Mixer::kNoVoice) c_.mixer->stop(sound_);
+  sound_ = Mixer::kNoVoice;
 }
 
 SDL_Texture *FlightMenu::texture(const Image &img) {
@@ -264,29 +392,22 @@ SDL_Texture *FlightMenu::texture(const Image &img) {
   return t;
 }
 
-SDL_Texture *FlightMenu::pageTexture(Page &p) {
-  if (p.texture) return p.texture;
-  if (p.picture) try {
-      p.texture = texture(screenPicture(*screens_, *p.picture));
-      return p.texture;
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "%s\n", e.what());
-      p.picture.reset(); // ours, then
-    }
-  p.texture = texture(placeholderPage(p.aircraft));
-  return p.texture;
-}
-
 void FlightMenu::go(Screen s) {
   screen_ = s;
   fresh_ = true;
   problem_.clear();
+  if (s == Screen::Aircraft) showAircraft();
+  if (s == Screen::Lessons) showLessons();
+  if (s == Screen::Map) {
+    map_ = mapOfArea(area());
+    showMap();
+  }
 }
 
 void FlightMenu::open(const std::string &problem) {
   board_.reset();
   launch_.reset();
-  go(Screen::Top);
+  go(logoLeft_ > 0 ? Screen::Logo : Screen::Top);
   problem_ = problem;
 }
 
@@ -294,15 +415,18 @@ void FlightMenu::back() {
   if (screen_ == Screen::Board) {
     board_.reset();
     go(Screen::Lessons);
+  } else if (screen_ == Screen::Map) {
+    go(mapFrom_);
   } else {
     go(Screen::Top);
   }
 }
 
-void FlightMenu::launch(int lesson) {
+void FlightMenu::launch(int lesson, StartAt at) {
   FlightArgs a = args_;
   c_.settings.apply(a);
-  a.aircraft = std::to_string(aircraftIndex(aircraft()));
+  a.aircraft = std::to_string(aircraftIndex(aircraft_));
+  a.startAt = at;
   a.lesson = lesson;
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
@@ -312,25 +436,156 @@ void FlightMenu::launch(int lesson) {
 
 std::optional<FlightArgs> FlightMenu::takeLaunch() {
   if (!launch_ || launchShown_ < 2) return std::nullopt;
+  quiet(); // the flight has an engine of its own
   return std::exchange(launch_, std::nullopt);
 }
 
-void FlightMenu::flip(int by) {
-  const int to = std::clamp(page_ + by, 0, static_cast<int>(pages_.size()) - 1);
-  if (to == page_) return;
-  from_ = page_;
-  page_ = to;
-  turned_ = 0;
+void FlightMenu::showAircraft(int focus) {
+  Selection s;
+  if (layouts_) try {
+      s.layout = aircraftLayout(*layouts_, aircraft_);
+      s.notes.resize(s.layout.buttons.size());
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+      layouts_.reset();
+    }
+  if (!layouts_) s = placeholderAircraft(aircraft_);
+  for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
+    const LayoutAction &a = s.layout.buttons[i].action;
+    if (a.kind != LayoutAction::Kind::Aircraft) continue;
+    if (a.start == LayoutAction::Start::Air) {
+      if (focus < 0) focus = static_cast<int>(i);
+      continue;
+    }
+    if (args_.data.empty())
+      s.notes[i].tip = "The placeholder hills have no airfield.";
+    else if (isGlider(aircraft_))
+      s.notes[i].tip = "There is no tow plane for the glider yet.";
+    else if (c_.settings.engine != fuengine::SimpleEngine::kId)
+      s.notes[i].tip =
+          "Only the textbook flight engine has wheels so far: pick "
+          "it in the options.";
+    s.notes[i].enabled = s.notes[i].tip.empty();
+  }
+  layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
 
-void FlightMenu::flipAircraft(int by) {
-  const int to =
-      std::clamp(aircraftIndex(aircraft()) + by, 0, int(kAircraftCount) - 1);
-  for (size_t i = 0; i < pages_.size(); ++i)
-    if (aircraftIndex(pages_[i].aircraft) == to) {
-      if (aircraft() != pages_[i].aircraft) flip(static_cast<int>(i) - page_);
+void FlightMenu::showLessons() {
+  Selection s;
+  if (layouts_) try {
+      s.layout = readLayout(*layouts_, lessonLayoutId(group_));
+      s.notes.resize(s.layout.buttons.size());
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+      layouts_.reset();
+    }
+  if (!layouts_) s = placeholderLessons(lessons_.lessons, group_);
+  int focus = -1;
+  for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
+    const LayoutAction &a = s.layout.buttons[i].action;
+    if (a.kind != LayoutAction::Kind::Lesson) continue;
+    LayoutView::Note &note = s.notes[i];
+    const int n = lessonIndex(a.value);
+    if (n < 0 || !(lessons_.lessons[n].flyable || lessons_.lessons[n].demo)) {
+      note.enabled = false;
+      note.tip = "Unfinished in the game, or its demonstration is missing.";
+      continue;
+    }
+    if (!lessons_.lessons[n].flyable)
+      note.tip = "The instructor flies, you watch.";
+    if (focus < 0 || n == lessons_.selected) focus = static_cast<int>(i);
+  }
+  if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Open);
+  layout_.show(std::move(s.layout), std::move(s.notes), focus);
+}
+
+int FlightMenu::area() const {
+  const std::string file = sceneryFileName(args_.area);
+  for (int i = 0; i < kSceneryCount; ++i)
+    if (sceneryFileName(std::to_string(i)) == file) return i;
+  return 0;
+}
+
+void FlightMenu::showMap(int focus) {
+  Selection s;
+  if (layouts_) try {
+      s.layout = mapLayout(*layouts_, map_);
+      s.notes.resize(s.layout.buttons.size());
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "%s: drawing our own\n", e.what());
+      layouts_.reset();
+    }
+  if (!layouts_) s = placeholderMap(map_);
+  for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
+    const LayoutAction &a = s.layout.buttons[i].action;
+    if (a.kind != LayoutAction::Kind::Area || a.value != area()) continue;
+    s.notes[i].chosen = true;
+    if (focus < 0) focus = static_cast<int>(i);
+  }
+  if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Area);
+  layout_.show(std::move(s.layout), std::move(s.notes), focus);
+}
+
+int FlightMenu::lessonIndex(int number) const {
+  for (size_t i = 0; i < lessons_.lessons.size(); ++i)
+    if (lessons_.lessons[i].number == number) return static_cast<int>(i);
+  return -1;
+}
+
+void FlightMenu::turn(int by) {
+  if (screen_ == Screen::Aircraft) { // round and round
+    aircraft_ = kAllAircraft[(aircraftIndex(aircraft_) + by + kAircraftCount) %
+                             kAircraftCount];
+    showAircraft();
+    return;
+  }
+  // Only where the board has a button for it.
+  for (const LayoutButton &b : layout_.layout().buttons)
+    if (b.action.kind == LayoutAction::Kind::Open &&
+        b.action.value == lessonLayoutId(group_ + by)) {
+      group_ += by;
+      showLessons();
       return;
     }
+}
+
+void FlightMenu::press(int button) {
+  if (button < 0) return;
+  const LayoutAction a = layout_.layout().buttons[button].action; // a copy
+  switch (a.kind) {
+  case LayoutAction::Kind::Leave:
+    open();
+    return;
+  case LayoutAction::Kind::Open:
+    for (int g = 0; g < kLessonLayouts; ++g)
+      if (lessonLayoutId(g) == a.value) {
+        group_ = g;
+        showLessons();
+      }
+    for (int m = 0; m < kMapLayouts; ++m)
+      if (mapLayoutId(m) == a.value) {
+        map_ = m;
+        showMap();
+      }
+    return;
+  case LayoutAction::Kind::Area:
+    args_.area = std::to_string(a.value);
+    showMap(button);
+    return;
+  case LayoutAction::Kind::Lesson:
+    openLesson(lessonIndex(a.value));
+    return;
+  case LayoutAction::Kind::Aircraft:
+    launch(-1, a.start == LayoutAction::Start::Runway    ? StartAt::Runway
+               : a.start == LayoutAction::Start::Taxiway ? StartAt::Taxiway
+                                                         : StartAt::Air);
+    return;
+  case LayoutAction::Kind::Turn:
+    turn(a.value);
+    return;
+  case LayoutAction::Kind::None:
+    return;
+  }
 }
 
 void FlightMenu::openLesson(int index) {
@@ -366,6 +621,12 @@ void FlightMenu::act(BoardView::Action action) {
 
 void FlightMenu::event(const SDL_Event &e) {
   if (launch_) return;
+  if (screen_ == Screen::Logo) { // anything goes on
+    if ((e.type == SDL_KEYDOWN && !e.key.repeat) ||
+        e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONDOWN)
+      logoLeft_ = 0;
+    return;
+  }
   if (screen_ == Screen::Board && board_) {
     bool used = false;
     act(boardView_.event(*board_, e, used));
@@ -375,68 +636,41 @@ void FlightMenu::event(const SDL_Event &e) {
     if (screen_ != Screen::Top) back();
     return;
   }
-  if (screen_ != Screen::Book) return;
+  if (screen_ != Screen::Aircraft && screen_ != Screen::Lessons &&
+      screen_ != Screen::Map)
+    return;
   if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId |
                                  ImGuiPopupFlags_AnyPopupLevel))
     return;
+  // Left and right turn the aircraft's pages; on a lesson board they go from
+  // lesson to lesson, and page up and down turn it.
+  const bool pages = screen_ == Screen::Aircraft;
   if (e.type == SDL_KEYDOWN) {
-    switch (e.key.keysym.sym) {
-    case SDLK_RIGHT:
-    case SDLK_SPACE:
-      flip(1);
-      break;
-    case SDLK_LEFT:
-    case SDLK_BACKSPACE:
-      flip(-1);
-      break;
-    case SDLK_DOWN:
-    case SDLK_PAGEDOWN:
-      flipAircraft(1);
-      break;
-    case SDLK_UP:
-    case SDLK_PAGEUP:
-      flipAircraft(-1);
-      break;
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-      if (!e.key.repeat) launch(-1);
-      break;
-    default:
-      break;
-    }
+    const SDL_Keycode k = e.key.keysym.sym;
+    if (k == SDLK_PAGEDOWN || (pages && k == SDLK_RIGHT)) return turn(1);
+    if (k == SDLK_PAGEUP || (pages && k == SDLK_LEFT)) return turn(-1);
   } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-    switch (e.cbutton.button) {
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-      flip(1);
-      break;
-    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
-      flip(-1);
-      break;
-    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
-      flipAircraft(1);
-      break;
-    case SDL_CONTROLLER_BUTTON_DPAD_UP:
-    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-      flipAircraft(-1);
-      break;
-    case SDL_CONTROLLER_BUTTON_A:
-    case SDL_CONTROLLER_BUTTON_START:
-      launch(-1);
-      break;
-    default:
-      break;
-    }
-  } else if (e.type == SDL_MOUSEWHEEL && e.wheel.y != 0) {
-    flip(e.wheel.y > 0 ? -1 : 1);
+    const int b = e.cbutton.button;
+    if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ||
+        (pages && b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT))
+      return turn(1);
+    if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ||
+        (pages && b == SDL_CONTROLLER_BUTTON_DPAD_LEFT))
+      return turn(-1);
+  } else if (e.type == SDL_MOUSEWHEEL && e.wheel.y != 0 &&
+             !ImGui::GetIO().WantCaptureMouse) {
+    return turn(e.wheel.y > 0 ? -1 : 1);
   }
+  press(layout_.event(e));
 }
 
 void FlightMenu::build(float dt) {
   const Style style;
   const ImVec2 display = ImGui::GetIO().DisplaySize;
-  // The book and the whiteboard have keys of their own.
-  navigation(!launch_ && screen_ != Screen::Book && screen_ != Screen::Board);
+  // The other screens have keys of their own.
+  navigation(!launch_ &&
+             (screen_ == Screen::Top || screen_ == Screen::Options));
+  if (!c_.settings.sound) quiet();
   ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(
       {0, 0}, display, IM_COL32(70, 110, 160, 255), IM_COL32(70, 110, 160, 255),
       IM_COL32(24, 34, 52, 255), IM_COL32(24, 34, 52, 255));
@@ -447,11 +681,17 @@ void FlightMenu::build(float dt) {
   case Screen::Top:
     top();
     break;
-  case Screen::Book:
-    book(dt);
+  case Screen::Logo:
+    logo(dt);
+    break;
+  case Screen::Aircraft:
+    aircraftPage();
     break;
   case Screen::Lessons:
-    lessonList();
+    lessonBoard();
+    break;
+  case Screen::Map:
+    map();
     break;
   case Screen::Board:
     board_->update(launch_ ? 0.f : dt);
@@ -475,35 +715,53 @@ void FlightMenu::build(float dt) {
                 IM_COL32_WHITE, text);
 }
 
+// A picture as large as the window has room for.
+void FlightMenu::backdrop(SDL_Texture *picture) {
+  int w = 0, h = 0;
+  if (!picture || SDL_QueryTexture(picture, nullptr, nullptr, &w, &h) != 0)
+    return;
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float scale = std::min(display.x / float(w), display.y / float(h));
+  const ImVec2 size(float(w) * scale, float(h) * scale),
+      at((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  draw->AddRectFilled({0, 0}, display, IM_COL32_BLACK);
+  draw->AddImage(reinterpret_cast<ImTextureID>(picture), at,
+                 {at.x + size.x, at.y + size.y});
+}
+
+void FlightMenu::logo(float dt) {
+  backdrop(logo_);
+  logoLeft_ -= dt;
+  if (logoLeft_ > 0) return;
+  logoLeft_ = 0;
+  go(Screen::Top);
+}
+
 void FlightMenu::top() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
-  if (background_) {
-    int w = 1, h = 1;
-    SDL_QueryTexture(background_, nullptr, nullptr, &w, &h);
-    const float scale = std::min(display.x / float(w), display.y / float(h));
-    const ImVec2 size(float(w) * scale, float(h) * scale),
-        at((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
-    ImDrawList *draw = ImGui::GetBackgroundDrawList();
-    draw->AddRectFilled({0, 0}, display, IM_COL32_BLACK);
-    draw->AddImage(reinterpret_cast<ImTextureID>(background_), at,
-                   {at.x + size.x, at.y + size.y});
-  }
+  backdrop(title_);
   const bool now = std::exchange(fresh_, false);
   ImGui::SetNextWindowPos({display.x * 0.06f, display.y * 0.5f},
                           ImGuiCond_Always, {0.f, 0.5f});
   ImGui::SetNextWindowBgAlpha(0.6f);
   if (ImGui::Begin("##top", nullptr,
                    kScreen | ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::PushFont(nullptr, kTitle);
-    ImGui::TextUnformatted("Flight Unlimited");
-    const float across = ImGui::GetItemRectSize().x;
-    ImGui::PopFont();
+    if (!title_) { // else the picture says it
+      ImGui::PushFont(nullptr, kTitle);
+      ImGui::TextUnformatted("Flight Unlimited");
+      ImGui::PopFont();
+    }
     if (args_.data.empty())
       ImGui::TextDisabled("placeholders: --data has the game");
-    const ImVec2 wide(across, ImGui::GetFontSize() * 2.4f);
+    const ImVec2 wide(title_ ? 220.f : 330.f, ImGui::GetFontSize() * 2.4f);
     if (now) ImGui::SetKeyboardFocusHere();
-    if (ImGui::Button("Free flight", wide)) go(Screen::Book);
+    if (ImGui::Button("Free flight", wide)) go(Screen::Aircraft);
     if (ImGui::Button("Lessons", wide)) go(Screen::Lessons);
+    if (!args_.data.empty() && ImGui::Button("Map", wide)) {
+      mapFrom_ = Screen::Top;
+      go(Screen::Map);
+    }
     if (ImGui::Button("Options", wide)) go(Screen::Options);
     if (ImGui::Button("Quit", wide)) quit_ = true;
     if (!problem_.empty()) {
@@ -521,28 +779,19 @@ void FlightMenu::flightChoices(bool withAircraft) {
   const float unit = ImGui::GetFontSize();
   if (withAircraft) {
     ImGui::SetNextItemWidth(unit * 11);
-    if (ImGui::BeginCombo("##aircraft", aircraftName(aircraft()))) {
+    if (ImGui::BeginCombo("##aircraft", aircraftName(aircraft_))) {
       for (const Aircraft a : kAllAircraft)
-        if (ImGui::Selectable(aircraftName(a), a == aircraft())) {
-          flipAircraft(aircraftIndex(a) - aircraftIndex(aircraft()));
-          turned_ = 1; // not on the screen
-        }
+        if (ImGui::Selectable(aircraftName(a), a == aircraft_)) aircraft_ = a;
       ImGui::EndCombo();
     }
     ImGui::SameLine();
   }
   if (!args_.data.empty()) {
-    const std::string file = sceneryFileName(args_.area);
-    const std::string name = sceneryDisplayName(file);
-    ImGui::SetNextItemWidth(unit * 12);
-    if (ImGui::BeginCombo("##area",
-                          name.empty() ? args_.area.c_str() : name.c_str())) {
-      for (int i = 0; i < kSceneryCount; ++i) {
-        const std::string its = sceneryFileName(std::to_string(i));
-        if (ImGui::Selectable(sceneryDisplayName(its).c_str(), its == file))
-          args_.area = std::to_string(i);
-      }
-      ImGui::EndCombo();
+    const std::string name = sceneryDisplayName(sceneryFileName(args_.area));
+    if (ImGui::Button(("Map: " + (name.empty() ? args_.area : name) + "###map")
+                          .c_str())) {
+      mapFrom_ = screen_;
+      go(Screen::Map);
     }
     ImGui::SetItemTooltip("Where to fly");
     ImGui::SameLine();
@@ -553,209 +802,56 @@ void FlightMenu::flightChoices(bool withAircraft) {
   ImGui::SameLine();
 }
 
-void FlightMenu::book(float dt) {
+void FlightMenu::aircraftPage() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
-  turned_ = std::min(turned_ + dt / 0.45f, 1.f);
-  std::exchange(fresh_, false);
-
-  // The aircraft, as tabs above the book.
-  if (beginArea("##tabs", {0, 0}, {display.x, row}, 0.35f,
-                ImGuiWindowFlags_NoNav)) {
-    float wide = 0;
-    for (const Aircraft a : kAllAircraft)
-      wide += ImGui::CalcTextSize(aircraftName(a)).x +
-              2 * ImGui::GetStyle().FramePadding.x +
-              ImGui::GetStyle().ItemSpacing.x;
-    ImGui::SetCursorPosX(std::max((display.x - wide) * 0.5f, 4.f));
-    for (const Aircraft a : kAllAircraft) {
-      const bool open = a == aircraft();
-      if (open)
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(190, 130, 40, 255));
-      if (ImGui::Button(aircraftName(a)))
-        flipAircraft(aircraftIndex(a) - aircraftIndex(aircraft()));
-      if (open) ImGui::PopStyleColor();
-      ImGui::SameLine();
-    }
-  }
-  ImGui::End();
-
-  // The open page. A leaf is half the picture: turning on, the old right half
-  // closes to the middle and the new left half opens from there.
-  const float high = display.y - 2 * row - 12;
-  const float scale = std::max(std::min(display.x / 640.f, high / 480.f), 0.1f);
-  const ImVec2 size(640 * scale, 480 * scale),
-      at((display.x - size.x) * 0.5f, row + 6 + (high - size.y) * 0.5f);
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  const float middle = at.x + size.x * 0.5f, bottom = at.y + size.y;
-  draw->AddRectFilled({at.x + 8, at.y + 8}, {at.x + size.x + 8, bottom + 8},
-                      IM_COL32(0, 0, 0, 90));
-  // A half of a page, `open` 0 ... 1 of its width from the fold.
-  const auto half = [&](Page &p, bool right, float open) {
-    const auto id = reinterpret_cast<ImTextureID>(pageTexture(p));
-    const float edge = size.x * 0.5f * open;
-    const int light = int(255 - 90 * (1 - open));
-    const ImU32 tint = IM_COL32(light, light, light, 255);
-    if (right)
-      draw->AddImage(id, {middle, at.y}, {middle + edge, bottom}, {0.5f, 0},
-                     {1, 1}, tint);
-    else
-      draw->AddImage(id, {middle - edge, at.y}, {middle, bottom}, {0, 0},
-                     {0.5f, 1}, tint);
-  };
-  Page &now = pages_[page_];
-  if (turned_ < 1) {
-    Page &old = pages_[from_];
-    const bool on = page_ > from_;
-    half(on ? old : now, false, 1);
-    half(on ? now : old, true, 1);
-    const float turn = std::cos(turned_ * glm::pi<float>());
-    if (turn > 0)
-      half(old, on, turn);
-    else
-      half(now, !on, -turn);
-  } else {
-    half(now, false, 1);
-    half(now, true, 1);
-  }
-  if (!now.picture && turned_ >= 1) {
-    const auto write = [&](float px, float y, const char *text) {
-      draw->AddText(ImGui::GetFont(), px * scale,
-                    {at.x + 36 * scale, at.y + y * scale},
-                    IM_COL32(50, 44, 36, 255), text, nullptr, 250 * scale);
-    };
-    write(24, 60, aircraftName(now.aircraft));
-    write(12, 100,
-          isGlider(now.aircraft)
-              ? "A glider: no engine, and the throttle lever works its "
-                "airbrakes."
-              : "A placeholder. The game's own pages about this aircraft are "
-                "shown here with --data.");
-  }
-  // Its sides turn it.
-  if (!ImGui::GetIO().WantCaptureMouse) {
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    if (mouse.x >= at.x && mouse.x < at.x + size.x && mouse.y >= at.y &&
-        mouse.y < bottom) {
-      const bool on = mouse.x > middle;
-      if (on ? page_ + 1 < int(pages_.size()) : page_ > 0) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        const float x = on ? at.x + size.x - 22 : at.x + 22,
-                    y = (at.y + bottom) * 0.5f, d = on ? 12.f : -12.f;
-        draw->AddCircleFilled({x, y}, 18, IM_COL32(0, 0, 0, 130));
-        draw->AddTriangleFilled({x - d * 0.5f, y - 10}, {x - d * 0.5f, y + 10},
-                                {x + d * 0.8f, y}, IM_COL32_WHITE);
-        if (!launch_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-          flip(on ? 1 : -1);
-      }
-    }
-  }
-
-  // What to fly it with.
+  layout_.build(row);
   if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
                 ImGuiWindowFlags_NoNav)) {
-    const bool leave = fboSign();
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    if (now.count > 1)
-      ImGui::Text("page %d of %d", now.number, now.count);
-    else
-      ImGui::TextUnformatted(aircraftName(now.aircraft));
-    ImGui::SameLine();
     flightChoices(false);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
     ImGui::SliderFloat("##height", &args_.height, 100.f, 2000.f, "%.0f m up");
-    ImGui::SetItemTooltip("How high to start, over the area's highest ground");
-    ImGui::SameLine();
-    const char *fly = "Fly (Enter)";
-    ImGui::SetCursorPosX(display.x - ImGui::CalcTextSize(fly).x -
-                         2 * ImGui::GetStyle().FramePadding.x -
-                         ImGui::GetStyle().WindowPadding.x);
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(40, 130, 60, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(55, 165, 80, 255));
-    if (ImGui::Button(fly)) launch(-1);
-    ImGui::PopStyleColor(2);
-    if (leave) open();
+    ImGui::SetItemTooltip("How high to start in the air, over the area's "
+                          "highest ground");
   }
   ImGui::End();
 }
 
-// The lessons on a whiteboard.
-void FlightMenu::lessonList() {
+void FlightMenu::lessonBoard() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float row = ImGui::GetFrameHeight() + 18, frame = 26;
-  const bool now = std::exchange(fresh_, false);
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  const ImVec2 a(frame, frame), b(display.x - frame, display.y - row - 14);
-  draw->AddRectFilled({0, 0}, display, IM_COL32(112, 78, 46, 255));
-  draw->AddRectFilled({a.x - 8, a.y - 8}, {b.x + 8, b.y + 8},
-                      IM_COL32(150, 152, 156, 255), 4.f);
-  draw->AddRectFilled(a, b, IM_COL32(243, 245, 243, 255));
-
-  ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(30, 50, 130, 255));
-  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(60, 100, 200, 60));
-  ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(60, 100, 200, 40));
-  ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(60, 100, 200, 90));
-  int open = -1;
-  beginParts("##lessonscreen");
-  if (beginPart("##lessons", {a.x + 20, a.y + 8},
-                {b.x - a.x - 40, b.y - a.y - 16}, 0.f)) {
-    ImGui::PushFont(nullptr, kTitle * 0.8f);
-    ImGui::TextUnformatted("Lessons");
-    ImGui::PopFont();
-    if (lessons_.lessons.empty())
-      ImGui::Text("The game's %s is needed.", LessonLibrary::kFile);
-    const int count = static_cast<int>(lessons_.lessons.size());
-    constexpr int kColumns = 3;
-    const int rows = std::max((count + kColumns - 1) / kColumns, 1);
-    if (ImGui::BeginTable("##list", kColumns)) {
-      // Down the columns.
-      for (int i = 0; i < rows * kColumns; ++i) {
-        ImGui::TableNextColumn();
-        const int n = i % kColumns * rows + i / kColumns;
-        if (n >= count) continue;
-        const FlightLesson::Choice &c = lessons_.lessons[n];
-        const bool usable = c.flyable || c.demo;
-        const std::string label = std::to_string(c.number) + "  " + c.name +
-                                  (usable && !c.flyable ? "  (demo)" : "");
-        if (now && n == lessons_.selected) ImGui::SetKeyboardFocusHere();
-        if (ImGui::Selectable(label.c_str(), n == lessons_.selected,
-                              usable ? 0 : ImGuiSelectableFlags_Disabled))
-          open = n;
-        if (!c.flyable &&
-            ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-          ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
-          ImGui::SetTooltip("%s", usable ? "The instructor flies, you watch."
-                                         : "Unfinished in the game, or its "
-                                           "demonstration is missing.");
-          ImGui::PopStyleColor();
-        }
-      }
-      ImGui::EndTable();
-    }
-  }
-  ImGui::EndChild();
-  ImGui::PopStyleColor(4);
-
-  bool leave = false;
-  if (beginPart("##choices", {0, display.y - row}, {display.x, row}, 0.5f)) {
-    leave = fboSign();
-    ImGui::SameLine();
+  const float row = ImGui::GetFrameHeight() + 18;
+  layout_.build(row);
+  if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
+                ImGuiWindowFlags_NoNav)) {
     flightChoices(true);
     ImGui::Checkbox("whiteboard first", &c_.settings.briefingFirst);
     ImGui::SameLine();
     ImGui::Checkbox("demo first", &c_.settings.demoFirst);
   }
-  ImGui::EndChild();
   ImGui::End();
-  // Last: they leave this screen.
-  if (leave)
-    this->open();
-  else if (open >= 0)
-    openLesson(open);
+}
+
+void FlightMenu::map() {
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float row = ImGui::GetFrameHeight() + 18;
+  layout_.build(row);
+  bool leave = false;
+  if (beginArea("##choices", {0, display.y - row}, {display.x, row}, 0.5f,
+                ImGuiWindowFlags_NoNav)) {
+    leave = ImGui::Button(mapFrom_ == Screen::Aircraft ? "to the aircraft (Esc)"
+                          : mapFrom_ == Screen::Lessons ? "to the lessons (Esc)"
+                                                        : "back (Esc)");
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Flying over %s",
+                sceneryDisplayName(sceneryFileName(args_.area)).c_str());
+  }
+  ImGui::End();
+  if (leave) back();
 }
 
 void FlightMenu::options() {
+  backdrop(title_);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
   beginParts("##optionscreen");

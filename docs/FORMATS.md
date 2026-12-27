@@ -1294,6 +1294,55 @@ before.
   by row. When a tile's first colour is 0, index 0 is see-through: those pixels stay
   as they were, which is how a step's sketch is laid over the board.
 
+## Selection screens: `LAYRES.RES` — mostly known
+
+The screens to pick a lesson, an aircraft or an area from. FLIGHT.EXE calls one a layout
+(loaded at `0x574a0`). It is six or seven resources in a row, counted from its id:
+
+| Resource | Holds |
+|---|---|
+| +0 | the picture, 640 × 480 with its palette, as in `SCRNRES.RES`; on the maps in runs |
+| +1 | compound: a picture a button, as it looks normally |
+| +2 | compound: the same, pressed (`0x816d4`) |
+| +3 | compound: a rectangle a button, i16 left, top, right, bottom first; the picture goes to its top left |
+| +4 | the screen's rectangle |
+| +5 | four bytes a button: what it does |
+| +6 | maps only, compound: the button of the area that is picked already, a bullseye (`0x57124`) |
+
+What a button does (`0x56d08`):
+
+| Bytes | Meaning |
+|---|---|
+| 0, … | leave: back to the FBO |
+| 1, id (u16) | go to that layout |
+| 2, 0, area, flags | pick an area |
+| 2, 1, lesson, flags | pick a lesson; its briefing comes first unless flag 2 is set |
+| 2, 2, –, flags | fly the aircraft that shows: flag 2 at once, 4 from the runway, 8 from the taxiway |
+| 3, … | nothing: what is picked already |
+| `0xff`, 1, n | another aircraft (`0x73230`): the next, or the previous if n is 0 |
+
+| Id | Layout |
+|---|---|
+| `0x438` + 6 × group | the boards with the lessons, 7 groups (`0x57744`) |
+| `0x469`, `0x470` | the maps: America, and Europe with area 5 (by area at `0x139902`, `0x577a0`) |
+| `0x47e` + aircraft | the magazine's pages; only pictures. Their buttons are `0x484`–`0x488`, that is +1 to +5 of `0x483` |
+| `0x462`, `0x477`, `0x489`, `0x490`, `0x499`, `0x4a2` | others, not looked at |
+
+Pictures of type 4 are in runs, as in System Shock. A code n with its operands:
+
+| Code | Meaning |
+|---|---|
+| 0, n, c | n pixels of colour c |
+| 1–`0x7f` | that many pixels follow |
+| `0x81`–`0xff` | n − `0x80` pixels are see-through |
+| `0x80`, u16 m | m = 0: the end; m < `0x8000`: m see-through; m < `0xc000`: m − `0x8000` pixels follow; else m − `0xc000` pixels of the colour that follows |
+
+This is read from the code, and the layouts' ids and sizes from memory dumps. The runs are
+taken over from System Shock, and none of it has been compared with the real file yet.
+
+An aircraft on the ground starts at the airfield's record 0 (taxiway) or 1 (runway) of
+scenery resource `0x0807`, facing as the record says (`0x60908`).
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
@@ -1301,8 +1350,8 @@ before.
 - `FBO*.RES` — hangar scenes.
 - `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language: the game's still screens, mostly
   640 × 480 with a palette each, in the format of the notepad's picture. The ids below are
-  read from FLIGHT.EXE's code; `0x612`–`0x62a` and `0x1ce9` have not been compared with
-  the running game yet.
+  read from FLIGHT.EXE's code; `0x123`, `0x612`–`0x62a` and `0x1ce9` have not been
+  compared with the running game yet.
 
   | Id | Screen |
   |---|---|
@@ -1310,7 +1359,8 @@ before.
   | `0x5dd` + area | the area's postcard |
   | `0x609`–`0x610` | general pages shown while something loads |
   | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
-  | `0x1ce9` | the first screen (`0x102ec`): a plain bitmap, its palette is `0x1ce8` |
+  | `0x1ce9` | the first screen (`0x102ec`), taken to be the company's logo: a plain bitmap, its palette is `0x1ce8`. Sound effect `0x4d4` starts with it (`0x101be`) |
+  | `0x123` | the second, taken to be the title: likewise, its palette is `0x122`. It shows while the FBO loads, with sound effect `0x4d2` (`0x3c3d8`) |
   | `0x1d7f`–`0x1d92` | the notepads, see above |
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.

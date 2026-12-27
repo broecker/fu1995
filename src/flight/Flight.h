@@ -30,6 +30,9 @@
 
 namespace fuview {
 
+// Where a free flight starts: at the height below, or standing on the field.
+enum class StartAt { Air, Runway, Taxiway };
+
 // The command line (main.cpp's usage() describes it).
 struct FlightArgs {
   std::string data;               // CD image or folder; empty: placeholders
@@ -38,6 +41,7 @@ struct FlightArgs {
   std::string engine = "simple";  // a flight engine's id
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
+  StartAt startAt = StartAt::Air;
   std::string view = "chase"; // chase, orbit or cockpit
   bool menu = true;           // the window opens with it, not with a flight
   bool headless = false;

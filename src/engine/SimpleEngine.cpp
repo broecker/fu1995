@@ -217,6 +217,24 @@ const SimpleAircraft &simpleAircraft(Aircraft aircraft) {
   return kAircraft[aircraftIndex(aircraft)];
 }
 
+AircraftState standing(Aircraft aircraft, const glm::dvec3 &at,
+                       const glm::vec3 &along) {
+  const SimpleAircraft &a = simpleAircraft(aircraft);
+  const glm::vec3 up(0, 0, 1), right = glm::cross(along, up);
+  // The line from the mains to the tail wheel is on the ground.
+  const float pitch =
+      std::atan2(a.gearHeight - a.tailHeight, a.mainsAhead + a.tailArm);
+  const glm::vec3 nose = along * std::cos(pitch) + up * std::sin(pitch);
+  AircraftState s;
+  s.axes = glm::mat3(right, nose, glm::cross(right, nose));
+  s.position = at;
+  s.position.z +=
+      a.gearHeight * std::cos(pitch) - a.mainsAhead * std::sin(pitch);
+  s.rpm = controlScaling(aircraft).idleRpm;
+  s.onGround = true;
+  return s;
+}
+
 std::vector<SimpleSurface> simpleSurfaces(const SimpleAircraft &a) {
   std::vector<SimpleSurface> out;
   const bool powered = a.power > 0;

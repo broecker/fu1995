@@ -13,6 +13,7 @@
 
 #include "fuview/FuBriefing.h"
 #include "fuview/FuFlightTrail.h"
+#include "fuview/FuLayout.h"
 #include "fuview/FuLessonArrow.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuScreens.h"
@@ -447,13 +448,127 @@ void testScreenPicture() {
     }
     CHECK(threw);
   }
-  // The aircraft's pages: apart from each other, in the order of the aircraft.
-  uint16_t after = 0;
-  for (Aircraft a : kAllAircraft) {
-    const ScreenRange pages = aircraftPages(a);
-    CHECK(pages.first > after && pages.last >= pages.first + 2);
-    after = pages.last;
+}
+
+// A layout of its own making: a screen of 4 x 2 and its buttons.
+void testLayout() {
+  const auto u16 = [](Bytes &r, int v) {
+    r.push_back(uint8_t(v));
+    r.push_back(uint8_t(v >> 8));
+  };
+  const auto u32 = [&](Bytes &r, int v) {
+    u16(r, v & 0xffff), u16(r, v >> 16);
+  };
+  const auto bitmap = [&](int w, int h, int palette, int colour) {
+    Bytes r;
+    u32(r, 0), u16(r, 2), u16(r, 0), u16(r, w), u16(r, h), u16(r, w);
+    u16(r, 0), u32(r, 0), u32(r, 0), u32(r, palette);
+    r.insert(r.end(), size_t(w * h), uint8_t(colour));
+    return r;
+  };
+  const auto compound = [&](const std::vector<Bytes> &items) {
+    Bytes r;
+    u16(r, int(items.size()));
+    size_t at = 2 + 4 * (items.size() + 1);
+    for (const Bytes &i : items) u32(r, int(at)), at += i.size();
+    u32(r, int(at));
+    for (const Bytes &i : items) r.insert(r.end(), i.begin(), i.end());
+    return r;
+  };
+  const auto place = [&](int x0, int y0, int x1, int y1) {
+    Bytes r;
+    for (int v : {x0, y0, x1, y1, 0, 0, 0, 0}) u16(r, v);
+    return r;
+  };
+  Bytes screen = compound({bitmap(4, 2, 10 + 28 + 8, 1)});
+  u16(screen, 1), u16(screen, 2);
+  for (int c : {10, 20, 30, 40, 50, 60}) screen.push_back(uint8_t(c));
+  const Bytes actions{2, 2, 0, 2, 2, 2, 0, 6, 0xff, 1, 0, 0};
+  // The file: the aircraft's magazine, for the Pitts.
+  const std::vector<std::pair<int, std::pair<Bytes, bool>>> all = {
+      {0x480, {screen, true}},
+      {0x484,
+       {compound({bitmap(1, 1, 0, 2), Bytes(5), bitmap(1, 2, 0, 2)}), true}},
+      {0x486,
+       {compound({place(0, 0, 2, 1), place(2, 0, 4, 1), place(0, 1, 4, 2)}),
+        true}},
+      {0x488, {actions, false}},
+  };
+  Bytes file(128, 0);
+  const char magic[] = "LG Res File v2\r\n\x1a";
+  std::copy(magic, magic + 17, file.begin());
+  Bytes directory;
+  u16(directory, int(all.size())), u32(directory, 128);
+  for (const auto &[id, r] : all) {
+    const int size = int(r.first.size());
+    u16(directory, id), u16(directory, size), directory.push_back(0);
+    directory.push_back(r.second ? 2 : 0);
+    u16(directory, size), directory.push_back(0), directory.push_back(2);
+    file.insert(file.end(), r.first.begin(), r.first.end());
+    while (file.size() % 4) file.push_back(0);
   }
+  for (int i = 0; i < 4; ++i) file[124 + i] = uint8_t(file.size() >> 8 * i);
+  file.insert(file.end(), directory.begin(), directory.end());
+
+  // Runs: 2 of a colour, 1 as it is, 1 skipped, then the long forms.
+  Palette palette;
+  palette.fill({7, 7, 7, 255});
+  palette[5] = {50, 51, 52, 255};
+  Bytes runs = bitmap(4, 2, 0, 0);
+  runs.resize(28);
+  runs[4] = 4;
+  for (int b : {0, 2, 5, 1, 9, 0x81, 0x80, 1, 0xc0, 5, 0x80, 1, 0, 0x80, 0, 0})
+    runs.push_back(uint8_t(b));
+  const Image ran = screenBitmap(runs, palette);
+  CHECK(ran.width == 4 && ran.height == 2);
+  const int alpha[8] = {255, 255, 255, 0, 255, 0, 0, 0};
+  for (int i = 0; i < 8; ++i) CHECK(ran.rgba[4 * i + 3] == alpha[i]);
+  CHECK(ran.rgba[4] == 50 && ran.rgba[8] == 7 && ran.rgba[16] == 50);
+  runs.resize(31);
+  bool cut = false;
+  try {
+    screenBitmap(runs, palette);
+  } catch (const FormatError &) {
+    cut = true;
+  }
+  CHECK(cut);
+
+  using Kind = LayoutAction::Kind;
+  using Start = LayoutAction::Start;
+  const ResFile res = ResFile::fromBytes(file, "layres");
+  const Layout l = aircraftLayout(res, Aircraft::Pitts);
+  CHECK(l.picture.width == 4 && l.picture.height == 2);
+  CHECK(l.picture.rgba[0] == 10 && l.picture.rgba[2] == 30);
+  CHECK(l.buttons.size() == 3);
+  if (l.buttons.size() == 3) {
+    CHECK(l.buttons[1].left == 2 && l.buttons[1].bottom == 1);
+    CHECK(l.buttons[0].up.width == 1 && l.buttons[0].up.rgba[0] == 40);
+    CHECK(l.buttons[1].up.width == 0); // unreadable
+    CHECK(l.buttons[2].up.height == 2 && l.buttons[2].down.width == 0);
+    CHECK(l.buttons[0].action.kind == Kind::Aircraft &&
+          l.buttons[0].action.start == Start::Air);
+    CHECK(l.buttons[1].action.start == Start::Runway);
+    CHECK(l.buttons[2].action.kind == Kind::Turn &&
+          l.buttons[2].action.value == -1);
+  }
+  bool threw = false;
+  try {
+    aircraftLayout(res, Aircraft::Extra);
+  } catch (const std::runtime_error &) {
+    threw = true;
+  }
+  CHECK(threw);
+
+  CHECK(layoutAction({2, 2, 4, 10}).start == Start::Taxiway);
+  CHECK(layoutAction({0xff, 1, 1, 0}).value == 1);
+  CHECK(layoutAction({2, 1, 14, 0}).kind == Kind::Lesson &&
+        layoutAction({2, 1, 14, 0}).value == 14);
+  CHECK(layoutAction({1, 0x44, 4, 0}).kind == Kind::Open &&
+        layoutAction({1, 0x44, 4, 0}).value == lessonLayoutId(2));
+  CHECK(layoutAction({2, 0, 5, 0}).kind == Kind::Area &&
+        layoutAction({2, 0, 5, 0}).value == 5);
+  CHECK(layoutAction({0, 0, 0, 0}).kind == Kind::Leave);
+  CHECK(layoutAction({3, 0, 0, 0}).kind == Kind::None);
 }
 
 void testBriefingPlayer() {
@@ -679,6 +794,7 @@ int main() {
   testLessonArrow();
   testStickPictures();
   testScreenPicture();
+  testLayout();
   testLeImage();
   testBriefingPlayer();
   if (failures) {
