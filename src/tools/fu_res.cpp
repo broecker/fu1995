@@ -12,7 +12,7 @@
 //   fu_res export-models DATA OUT [MODEL...]
 //                                   OBJ (+MTL, PNG textures) and PLY per
 //                                   model; default: the five aircraft
-//   fu_res areas DATA               list the six scenery areas
+//   fu_res areas DATA               list the scenery areas
 //   fu_res export-tiles DATA AREA OUT [TILE...]
 //                                   terrain tiles as OBJ (+MTL, PNG) and PLY
 //   fu_res export-area DATA AREA OUT [LOD]
@@ -286,8 +286,9 @@ int cmdAreas(const std::string &data) {
   for (int i = 0; i < kSceneryCount; ++i) {
     const SceneryLocation &l = sceneryLocation(i);
     const std::string file = sceneryFileName(std::to_string(i));
-    const std::string where = std::string(l.name) + ", " + l.region;
+    const std::string where = sceneryDisplayName(file);
     if (!files.find(file)) {
+      if (i >= kDosSceneryCount) continue; // not on the DOS edition's CD
       std::printf("%-5d %-8.7s %-22s (missing)\n", i, file.c_str(),
                   where.c_str());
       continue;
@@ -343,7 +344,7 @@ int cmdRecordings(const std::string &data) {
     Scenery sc(files.openRes(sceneryFileName(std::to_string(i))));
     grids[i] = {sc.columns(), sc.rows()};
   }
-  std::printf("file        area         aircraft            time  samples  "
+  std::printf("file        area          aircraft            time  samples  "
               "range (m)                top (m)\n");
   for (const std::string &path : recordingPaths(files)) {
     const std::string name = baseName(path);
@@ -362,12 +363,12 @@ int cmdRecordings(const std::string &data) {
                     h = g->second.second * TerrainOptions::kGameTileSize;
         outside = b.min.x < 0 || b.max.x > w || b.max.y > 0 || b.min.y < -h;
       }
-      std::printf("%-11s %-12.12s %-18.18s %5.0fs  %7zu  %5.0f x %-5.0f %s %s"
+      std::printf("%-11s %-13s %-18.18s %5.0fs  %7zu  %5.0f x %-5.0f %s %s"
                   "  %6.0f  %s\n",
-                  name.c_str(), sceneryLocation(std::min(r.area, 5)).name,
-                  aircraftName(r.aircraft), r.endTime() - r.startTime(),
-                  r.samples.size(), b.max.x - b.min.x, b.max.y - b.min.y,
-                  outside ? "out" : "   ", wraps ? "wraps" : "     ", b.max.z,
+                  name.c_str(), sceneryName(r.area), aircraftName(r.aircraft),
+                  r.endTime() - r.startTime(), r.samples.size(),
+                  b.max.x - b.min.x, b.max.y - b.min.y, outside ? "out" : "   ",
+                  wraps ? "wraps" : "     ", b.max.z,
                   matches ? "" : layout(r).c_str());
     } catch (const FormatError &e) {
       std::printf("%-11s (%s)\n", name.c_str(), e.what());
@@ -394,8 +395,8 @@ int cmdExportTrack(const std::string &data, const std::string &file,
   // Game coordinates: metres, x east, y north (0 at the area's north-west
   // corner), z up; axes are the rows of the plane's rotation.
   std::fprintf(f, "# %s: area %d (%s), aircraft %d (%s)\n", file.c_str(),
-               r.area, sceneryLocation(std::min(r.area, 5)).name,
-               aircraftIndex(r.aircraft), aircraftName(r.aircraft));
+               r.area, sceneryName(r.area), aircraftIndex(r.aircraft),
+               aircraftName(r.aircraft));
   std::fprintf(f, "time,x,y,z,vx,vy,vz,right_x,right_y,right_z,forward_x,"
                   "forward_y,forward_z,up_x,up_y,up_z,elevator,aileron,"
                   "rudder,rpm\n");
@@ -503,7 +504,7 @@ void usage() {
       "  fu_res export-models DATA OUT [MODEL...]\n"
       "                                  OBJ+MTL+PNG and PLY; MODEL = id,\n"
       "                                  name or all (default: the aircraft)\n"
-      "  fu_res areas DATA               list the six scenery areas\n"
+      "  fu_res areas DATA               list the scenery areas\n"
       "  fu_res export-tiles DATA AREA OUT [TILE...]\n"
       "                                  terrain tiles\n"
       "  fu_res export-area DATA AREA OUT [LOD]\n"
@@ -517,7 +518,7 @@ void usage() {
       "they say\n"
       "  fu_res briefing DATA LESSON OUT [eng|frn|ger]\n"
       "                                  a lesson's briefing, one PNG a step\n"
-      "AREA = 0..5, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
+      "AREA = 0..10, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
 } // namespace

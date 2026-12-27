@@ -1114,7 +1114,7 @@ void ViewerPanel::recordings(Viewer &v) {
       const auto &r = list[i];
       char label[128];
       std::snprintf(label, sizeof label, "%-10s %-11s %-18s %4.0f s",
-                    r.name.c_str(), sceneryLocation(std::min(r.area, 5)).name,
+                    r.name.c_str(), sceneryName(r.area),
                     aircraftName(r.aircraft), r.duration);
       ImGui::PushID(static_cast<int>(i));
       if (ImGui::Selectable(label, r.name == current)) {

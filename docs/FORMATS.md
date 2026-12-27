@@ -316,7 +316,7 @@ Every LG and SM file has one, almost identical between the two. Read by
   game's bugs, and the viewer uses 577 ft unless its fixes are switched off.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
-- `ENGPILE/SCRNRES.RES` holds six "Greetings from…" screens, ids `0x5dd`…`0x5e2`. In order
+- `ENGPILE/SCRNRES.RES` holds "Greetings from…" screens, six on the DOS edition's CD, ids `0x5dd`…`0x5e2`. In order
   they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan.
 - Postcards (`0x1d6a`…`0x1d6e`) name the same places and describe their airfields. For
   example, Sedona's airport "sits astride a mesa", and Denali's is the "McKinley camp
@@ -1379,7 +1379,31 @@ scenery resource `0x0807`, facing as the record says (`0x60908`).
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
 - `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
+## The Windows 95 edition
+
+Its CD (volume `FLIGHT95`, 1996) has the files of the DOS edition's, in the same formats
+and under the same names, with these differences:
+
+- Five more sceneries, `CAT06` to `CAT10`, each with its tow plane's path (`TOWPLANE.6` to
+  `.10`). Their "Greetings from…" screens (`0x5e3`–`0x5e7`) name Front Royal, Glacier, New
+  Hampshire, Bordeaux and California, and the short names (`STRINGS.RES` `0x22c`, lines
+  11–15) are ROY (VA), GLC (AK), SCR (NH), Bordeaux and DKW (CA). Which airfields they are
+  isn't known. Their elevation (+0x124) is 0, so the altimeter shows the height over the
+  runway.
+- The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
+- The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
+- No `GENPILE/SUPER.0` to `.4`.
+- `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
+  resources: no German speech. (Seen in one image of the CD, whose checksum was right.)
+- `FLIGHT.ICO`, the program's icon, and an installer.
+- `FLIGHT.EXE` (2,107,270 bytes) is a Windows program (PE), built with Watcom C too, from
+  much the same source at other addresses. The lesson tables are the same byte for byte, all at one
+  distance from the DOS edition's (`FuInstructor.cpp`), and so is what the flight
+  model is set up with ([FLIGHT_MODEL.md](FLIGHT_MODEL.md)).
+
 ## FLIGHT.EXE
+
+Addresses here and in the code are the DOS edition's, unless they say otherwise.
 
 - Built with Watcom C and bound to the DOS/4GW extender.
 - The LE header is at file offset `0x37b5c`. The LE data-pages offset is relative to the

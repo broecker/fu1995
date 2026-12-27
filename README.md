@@ -9,7 +9,8 @@ The code is organised as the `fuview` project (libraries, tools and viewer).
 Rendering uses the [gfx1993](https://github.com/broecker/gfx1993) software
 rasterizer as a library; everything else lives here.
 
-> Required: You need the DOS Flight Unlimited CD/iso to look at these assets.
+> Required: You need the Flight Unlimited CD/iso, for DOS or for Windows 95, to look at
+> these assets.
 > Nothing is included.
 
 Status:
@@ -26,7 +27,7 @@ Status:
     Looking Glass's 3D interpreter. Their moving parts (control surfaces, the glider's
     airbrakes, and its wings, which flex with the g load) are decoded as joints and posed
     the way the game drives them.
-  - **Terrain:** all six scenery areas load whole, with their tiles in place (stored row
+  - **Terrain:** all scenery areas load whole, with their tiles in place (stored row
     by row). Each tile is a heightmap draped with its aerial photo.
   - **Terrain rendering:**
     - Each tile has 5 detail levels by default, each halving the resolution (65x65
@@ -128,7 +129,10 @@ data is included.
 
 ## Viewing the game
 
-`DATA` below is the game: the CD image (`FlightU.iso`) or a folder with the CD's files. An
+`DATA` below is the game: the CD image (`FlightU.iso`) or a folder with the CD's files. The
+DOS edition's CD and the Windows 95 edition's both do, without telling the programs which it
+is; the latter has five more sceneries (Front Royal, Glacier, New Hampshire, Bordeaux and
+California). An
 installed copy alone isn't enough, because the models and most scenery stay on the CD.
 
 ```sh
@@ -141,7 +145,7 @@ build/bin/fu_viewer --data FlightU.iso --headless --out extra.png
 
 # What the panel offers, from the command line.
 build/bin/fu_res models FlightU.iso       # every model
-build/bin/fu_res areas FlightU.iso        # the six areas
+build/bin/fu_res areas FlightU.iso        # the scenery areas
 build/bin/fu_res recordings FlightU.iso   # demos, tow planes, saved flights, ghosts, ...
 ```
 
@@ -152,7 +156,7 @@ The window has a control panel (Dear ImGui; F1 hides it):
   - *Objects:* every model on the CD. For an aircraft, its control surfaces:
     elevator, aileron and rudder sliders, the glider's airbrakes and g load (wing
     flex), *neutral*, and *sweep* to move them all.
-  - *Terrain areas:* the six areas.
+  - *Terrain areas:* the areas on the CD.
   - *Flight recordings:* pick one to replay it over its area (the area opens if
     needed). Play/pause, time, speed, the track (amber: flown, white: to come, with
     a line down to the ground), the aircraft, *animate* (its control surfaces move
@@ -238,7 +242,8 @@ build/bin/flight_unlimited --data FlightU.iso --headless --seconds 10 --out flig
 ```
 
 Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
-or 0–5. Aircraft: `extra` (the default outside lessons), `decathlon`, `pitts`, `sukhoi`, `grob`
+or 0–5, and with the Windows 95 edition's CD `frontroyal`, `glacier`, `newhampshire`,
+`bordeaux`, `california` or 6–10. Aircraft: `extra` (the default outside lessons), `decathlon`, `pitts`, `sukhoi`, `grob`
 or 0–4. `--engine` picks the flight engine (`fu1995`, the game's own and the default with its
 data, `simple`, the default without, or `ballistic`: see below), `--height` the start height above the
 highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the

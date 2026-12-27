@@ -14,8 +14,7 @@ GameCatalog::GameCatalog(const std::string &data) : files_(data) {
   for (int i = 0; i < kSceneryCount; ++i) {
     const std::string file = sceneryFileName(std::to_string(i));
     if (!files_.find(file)) continue;
-    const SceneryLocation &l = sceneryLocation(i);
-    areas_.push_back({i, file, std::string(l.name) + ", " + l.region});
+    areas_.push_back({i, file, sceneryDisplayName(file)});
   }
 }
 
@@ -46,8 +45,14 @@ const SoundLibrary *GameCatalog::instructor(size_t language) const {
     std::unique_ptr<SoundLibrary> lib;
     if (const auto path =
             files_.find(kInstructorLanguages[language].folder, kInstructorFile))
-      lib = std::make_unique<SoundLibrary>(
-          ResFile::fromBytes(files_.read(*path), *path));
+      try {
+        lib = std::make_unique<SoundLibrary>(
+            ResFile::fromBytes(files_.read(*path), *path));
+      } catch (const FormatError &e) {
+        // The German speech on the Windows 95 edition's CD is cut short.
+        std::fprintf(stderr, "no speech from %s: %s\n", path->c_str(),
+                     e.what());
+      }
     it = instructor_.emplace(language, std::move(lib)).first;
   }
   return it->second.get();

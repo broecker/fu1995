@@ -96,8 +96,8 @@ struct Altimeter {
 // on the middle of the grid.
 struct TerrainArea {
   std::string name;
-  int index = -1;    // 0..5 for CATnnLG, else -1
-  int location = -1; // 0..5 for CATnnLG and CATnnSM, else -1
+  int index = -1;    // 0..10 for CATnnLG, else -1
+  int location = -1; // 0..10 for CATnnLG and CATnnSM, else -1
   int columns = 0, rows = 0;
   float tileSize = 0;
   float heightUnit = 1;  // the header's s: texels per height step
@@ -144,16 +144,19 @@ struct TerrainArea {
 int selectLod(const Bounds &tile, const glm::vec3 &eye, float distance,
               int lodCount);
 
-// The six scenery areas, in file order (CAT00 ... CAT05), as named on the
-// game's "Greetings from..." screens and postcards.
+// The scenery areas, in file order (CAT00 ... CAT10), as named on the game's
+// "Greetings from..." screens and postcards. The first six are on every CD, the
+// others only on the Windows 95 edition's.
 struct SceneryLocation {
   const char *name;    // "Sedona"
-  const char *region;  // "Arizona"
+  const char *region;  // "Arizona"; empty where the name is the region
   const char *airport; // the real airfield the area is built around
   int airfieldTile;    // its tile in the LG file (tile 4 of the SM file)
 };
-inline constexpr int kSceneryCount = 6;
+inline constexpr int kSceneryCount = 11, kDosSceneryCount = 6;
 const SceneryLocation &sceneryLocation(int index); // throws out_of_range
+// The name alone; "?" for an area nobody knows (a damaged recording's).
+const char *sceneryName(int index);
 // "Sedona, Arizona" for CAT02LG.RES / CAT02SM.RES; empty if unknown.
 std::string sceneryDisplayName(const std::string &fileName);
 
@@ -180,9 +183,9 @@ public:
   std::string displayName() const;
   // The tile with the runway, or -1 if not known for this file.
   int airfieldTile() const;
-  // 0..5 for CATnnLG, else -1 (SM files cover only the airfield).
+  // 0..10 for CATnnLG, else -1 (SM files cover only the airfield).
   int index() const;
-  // 0..5 for CATnnLG and CATnnSM, else -1.
+  // 0..10 for CATnnLG and CATnnSM, else -1.
   int location() const;
   // The highest ground in game metres, whole, as the game keeps it for the
   // area it flies ([[0x1AA17C] + 0x13C]): the lessons climb above it, and the

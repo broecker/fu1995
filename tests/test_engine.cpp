@@ -1316,6 +1316,58 @@ void testFu1995SetUp() {
   CHECK_THROWS(run({0xE8, 0, 0, 0, 0}), FormatError);    // an unknown call
   CHECK_THROWS(fu1995::parametersFile(fu::Bytes(100)), FormatError);
 
+  // The Windows edition's way: by the stack, dividing with a check for what
+  // doesn't fit, and at its own addresses, which become the DOS edition's.
+  const auto runWindows = [](const fu::Bytes &code) {
+    fu1995::Globals w;
+    fu1995::follow({[&](uint32_t address, size_t size) {
+                      return fu::subspan(code, address - 0x10000, size);
+                    },
+                    0, fu1995::Edition::Windows},
+                   0x10000, 0, w);
+    return w;
+  };
+  const auto divide = [&](uint8_t by) {
+    return runWindows({
+        0x83, 0xEC, 0x08,                               // sub esp, 8
+        0xC7, 0x44, 0x24, 0x04, 0x00, 0x80, 0x02, 0x00, // mov [esp + 4], 2.5
+        0x8D, 0x44, 0x24, 0x04,                         // lea eax, [esp + 4]
+        0x89, 0x04, 0x24,                               // mov [esp], eax
+        0x8B, 0x04, 0x24,                               // mov eax, [esp]
+        0x8B, 0x00,                                     // mov eax, [eax]
+        0xBB, by,   0x00, by,   0x00,                   // mov ebx, by
+        0x53,                                           // push ebx
+        0x89, 0xC2,                                     // mov edx, eax
+        0xC1, 0xFA, 0x0F,                               // sar edx, 15
+        0xC1, 0xE0, 0x10,                               // shl eax, 16
+        0x85, 0xDB,                                     // test ebx, ebx
+        0x52,                                           // push edx
+        0x79, 0x02,                                     // jns
+        0xF7, 0xDB,                                     // neg ebx
+        0x85, 0xD2,                                     // test edx, edx
+        0x79, 0x02,                                     // jns
+        0xF7, 0xDA,                                     // neg edx
+        0x39, 0xD3,                                     // cmp ebx, edx
+        0x5A,                                           // pop edx
+        0x5B,                                           // pop ebx
+        0x77, 0x07,                                     // ja
+        0xB8, 0xFF, 0xFF, 0xFF, 0x7F,                   // mov eax, 0x7fffffff
+        0xEB, 0x04,                                     // jmp
+        0xD1, 0xFA,                                     // sar edx, 1
+        0xF7, 0xFB,                                     // idiv ebx
+        0xA3, 0x84, 0x21, 0x5D, 0x00,                   // mov [0x5D2184], eax
+        0xA3, 0x00, 0x00, 0x50, 0x00,                   // mov [0x500000], eax
+        0x83, 0xC4, 0x08,                               // add esp, 8
+        0xC3,                                           // ret
+    });
+  };
+  const auto w = divide(2); // by 2.00003
+  CHECK(w.size() == 2 && w.at(0x19D63C) == 0x13FFE &&
+        w.at(0x500000) == 0x13FFE);
+  CHECK(divide(0).at(0x19D63C) == 0x7FFFFFFF);
+  CHECK_THROWS(runWindows({0x8B, 0x04, 0x24}), FormatError); // never put there
+  CHECK_THROWS(runWindows({0x77, 0x00}), FormatError);       // nothing compared
+
   // Damaged files are refused.
   fu::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,
                  0,   0,   0,   0,   2,   0,   0,   0,   9, 9, 9, 9};

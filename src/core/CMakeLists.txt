@@ -6,6 +6,7 @@ add_library(fuview_core STATIC
     ConfigFile.cpp
     IsoImage.cpp
     LeImage.cpp
+    PeImage.cpp
     Lzw.cpp
     ResFile.cpp
     Mesh.cpp

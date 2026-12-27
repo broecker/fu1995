@@ -177,6 +177,13 @@ Besides `0x42CC0` it follows what the game runs once at its start: `0x39231` (id
 glider angle, airbrakes), `0x6EF20` (the view's springs) and `0x742D3` (pi). For all five
 aircraft the parameters are the oracle's to the bit (`research/oracle/setuptest`).
 
+The Windows 95 edition's `FLIGHT.EXE` (`fu::PeImage`) has the same set-up, compiled with
+other settings: values also go by way of the stack, and divisions check for what doesn't fit.
+`0x45C704` is its `0x42CC0`; the other places are in `Fu1995SetUp.cpp`, with a list of where
+its globals lie in the DOS edition. The parameters it gives are the same to the bit for all
+five aircraft, so that edition flies alike as far as they go; its flight model's code has
+not been compared.
+
 The tables, for each surface (six strips, each a horseshoe vortex):
 
 - `0x40B90` (group 1), `0x4099C` (groups 2, 4 and 5) and `0x40D38` (group 3) lay out

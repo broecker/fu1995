@@ -21,6 +21,13 @@ constexpr SceneryLocation kLocations[kSceneryCount] = {
     {"Springfield", "Vermont", "Hartness State Airport", 19},
     {"Sky Bryce", "Virginia", "Sky Bryce Airport", 22},
     {"Dinan", "France", "Dinan-Trelivan Airfield", 28},
+    // The Windows 95 edition's. The airfields aren't identified: these are
+    // the names the game has for them.
+    {"Front Royal", "Virginia", "(the game's ROY)", 22},
+    {"Glacier", "Alaska", "(the game's GLC)", 28},
+    {"New Hampshire", "", "(the game's SCR)", 21},
+    {"Bordeaux", "France", "(not named)", 20},
+    {"California", "", "(the game's DKW)", 17},
 };
 
 // Lower case without spaces or dashes: "Sky Bryce" -> "skybryce".
@@ -39,6 +46,10 @@ const SceneryLocation &sceneryLocation(int index) {
   return kLocations[index];
 }
 
+const char *sceneryName(int index) {
+  return index >= 0 && index < kSceneryCount ? kLocations[index].name : "?";
+}
+
 std::string sceneryDisplayName(const std::string &fileName) {
   std::string base = fileName;
   if (const auto slash = base.find_last_of("/\\"); slash != std::string::npos)
@@ -50,7 +61,7 @@ std::string sceneryDisplayName(const std::string &fileName) {
   const int index = (base[3] - '0') * 10 + (base[4] - '0');
   if (index >= kSceneryCount) return {};
   const SceneryLocation &l = kLocations[index];
-  return std::string(l.name) + ", " + l.region;
+  return *l.region ? std::string(l.name) + ", " + l.region : l.name;
 }
 
 std::string sceneryFileName(const std::string &arg) {

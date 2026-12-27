@@ -30,7 +30,7 @@ public:
   explicit GameCatalog(const std::string &data);
 
   struct Area {
-    int index = 0;    // 0..5
+    int index = 0;    // 0..10
     std::string file; // CATnnLG.RES
     std::string name; // "Sedona, Arizona"
   };

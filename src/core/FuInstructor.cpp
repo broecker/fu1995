@@ -1,6 +1,7 @@
 #include "fu/FuInstructor.h"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <set>
 
@@ -8,10 +9,40 @@ namespace fu {
 
 namespace {
 
-// The build on the CD. Its data object is stored at the address + 0x578A4,
-// its code at the address + 0x728A4 (research/le_load.py maps both).
-constexpr size_t kExeSize = 2358231;
-constexpr uint32_t kDataToFile = 0x578a4, kCodeToFile = 0x728a4;
+// The program came for DOS and for Windows 95. The tables are the same in
+// both, in the same order; the addresses below are the DOS edition's.
+struct Build {
+  size_t exeSize;
+  // Where the file has them: the address + this, for the tables but the last
+  // (kDebriefs), that one, and the code (research/le_load.py maps the DOS
+  // edition's).
+  uint32_t tables, debriefs, code;
+  // Places in the code, below, by this edition's own addresses.
+  uint32_t endBase;
+  std::array<uint32_t, 2> codeRuns;
+  std::array<uint32_t, 3> prompts;
+  // The prompts' code names the clip before the reference.
+  bool clipFirst;
+};
+constexpr Build kBuilds[] = {
+    {2358231,
+     0x578a4,
+     0x578a4,
+     0x728a4,
+     0x1878a,
+     {0x175be, 0x175cd},
+     {0x550f1, 0x56a58, 0x57e07},
+     true},
+    // Windows 95: loaded at 0x400000, its code 0x40FC00 and its data 0x419A00
+    // above their places in the file.
+    {2107270,
+     0x1653c,
+     0x16584,
+     0u - 0x40fc00,
+     0x41f2f1,
+     {0x41df8e, 0x41df9d},
+     {0x47354f, 0x47557b, 0x476e45},
+     false}};
 constexpr int kLessons = 35;
 constexpr uint16_t kFirstClip = 0x1db0, kLastClip = 0x23d2;
 
@@ -35,21 +66,21 @@ constexpr TablePair kLessonRuns[] = {
 };
 // The end of a lesson (0x18700..0x187e0): by grade, one of three lines from
 // the reference at 0x13853c. The best two are clips base + 2 * lesson + 0
-// and + 1, the base an operand at 0x1878A; the third is in a table of its own.
-constexpr uint32_t kEndRefs = 0x13853c, kEndBase = 0x1878a,
-                   kEndThird = 0x1389e2;
+// and + 1, the base an operand (Build::endBase); the third is in a table of its own.
+constexpr uint32_t kEndRefs = 0x13853c, kEndThird = 0x1389e2;
 // Comments on any maneuver (0x18500..0x18580): nine groups of five, the
 // references at 0x138A80, their clips at 0x138A6E.
 constexpr uint32_t kGroupRefs = 0x138a80, kGroupClips = 0x138a6e;
 constexpr int kGroups = 9;
-// Runs started by constants in the code (0x175BE, 0x175CD): mov ecx, clip;
+// Runs started by constants in the code (Build::codeRuns): mov ecx, clip;
 // mov edx, reference. The flight fundamentals demo and the landing demo.
-constexpr uint32_t kCodeRuns[] = {0x175be, 0x175cd};
+//
 // The prompts the lesson code repeats while the student isn't there yet
 // ("You need more altitude", "Okay, dive for your airspeed", "Now level
-// out"): mov edx, clip; mov ebx, reference; mov ecx, 3, then one of the three
-// at random (0x18AA8). Each is the first of four lines and clips.
-constexpr uint32_t kPrompts[] = {0x550f1, 0x56a58, 0x57e07};
+// out", Build::prompts): mov edx, clip; mov ebx, reference; mov ecx, 3, then
+// one of the three at random (0x18AA8). Each is the first of four lines and
+// clips.
+//
 // The runs a lesson's "say" segments speak from (0x17530), the first two by
 // the student's scores, the third in the demonstrations.
 constexpr TablePair kSayTables[] = {
@@ -69,13 +100,6 @@ constexpr uint32_t kDebriefs = 0x139734;
 constexpr uint16_t kDebriefTable = 0x258;
 // The lessons whose demonstration is a run started in the code instead.
 constexpr int kLandingDemo = 3, kFundamentalsDemo = 34;
-
-uint32_t dataU32(ByteView exe, uint32_t address) {
-  return readU32(exe, address + kDataToFile);
-}
-uint16_t dataU16(ByteView exe, uint32_t address) {
-  return readU16(exe, address + kDataToFile);
-}
 
 struct Start {
   TextLine line;
@@ -103,9 +127,20 @@ void InstructorScript::add(uint16_t clip, TextLine line, bool byEar) {
 }
 
 InstructorScript InstructorScript::fromExe(ByteView exe) {
-  if (exe.size() != kExeSize || exe.size() < 2 || exe[0] != 'M' ||
-      exe[1] != 'Z')
-    throw FormatError("FLIGHT.EXE: not the build the lesson tables are for");
+  const Build *const build =
+      std::find_if(std::begin(kBuilds), std::end(kBuilds),
+                   [&](const Build &b) { return b.exeSize == exe.size(); });
+  if (build == std::end(kBuilds) || exe[0] != 'M' || exe[1] != 'Z')
+    throw FormatError("FLIGHT.EXE: not a build the lesson tables are for");
+  const auto dataU32 = [&](uint32_t address) {
+    return readU32(exe, address + build->tables);
+  };
+  const auto dataU16 = [&](uint32_t address) {
+    return readU16(exe, address + build->tables);
+  };
+  const auto dataU8 = [&](uint32_t address) {
+    return subspan(exe, address + build->tables, 1)[0];
+  };
   std::vector<Start> starts;
   auto clipOk = [](uint32_t c) { return c >= kFirstClip && c <= kLastClip; };
   auto start = [&](uint32_t ref, uint32_t clip, int maxRun = 0x10000,
@@ -119,35 +154,37 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
 
   for (const TablePair &p : kLessonRuns)
     for (int l = 0; l < kLessons; ++l) {
-      const uint32_t ref = dataU32(exe, p.refs + 4 * l);
-      const uint16_t clip = dataU16(exe, p.clips + 2 * l);
+      const uint32_t ref = dataU32(p.refs + 4 * l);
+      const uint16_t clip = dataU16(p.clips + 2 * l);
       if (ref && clip) start(ref, clip);
     }
-  const uint32_t endBase = readU32(exe, kEndBase + kCodeToFile);
+  const uint32_t endBase = readU32(exe, build->endBase + build->code);
   if (!clipOk(endBase) || !clipOk(endBase + 2 * kLessons - 1))
     throw FormatError("FLIGHT.EXE: unexpected lesson ending clips");
   for (int l = 0; l < kLessons; ++l) {
-    const uint32_t ref = dataU32(exe, kEndRefs + 4 * l);
+    const uint32_t ref = dataU32(kEndRefs + 4 * l);
     if (!ref) continue;
     start(ref, endBase + 2 * l, 1);
     start(ref + 1, endBase + 2 * l + 1, 1);
-    if (const uint16_t third = dataU16(exe, kEndThird + 2 * l))
+    if (const uint16_t third = dataU16(kEndThird + 2 * l))
       start(ref + 2, third, 1);
   }
   for (int g = 0; g < kGroups; ++g)
-    start(dataU32(exe, kGroupRefs + 4 * g), dataU16(exe, kGroupClips + 2 * g));
-  for (uint32_t at : kCodeRuns) {
-    const size_t o = at + kCodeToFile;
+    start(dataU32(kGroupRefs + 4 * g), dataU16(kGroupClips + 2 * g));
+  for (uint32_t at : build->codeRuns) {
+    const size_t o = at + build->code;
     if (o + 10 > exe.size() || exe[o] != 0xb9 || exe[o + 5] != 0xba)
       throw FormatError("FLIGHT.EXE: unexpected demo code");
     start(readU32(exe, o + 6), readU32(exe, o + 1));
   }
-  for (uint32_t at : kPrompts) {
-    const size_t o = at + kCodeToFile;
-    if (o + 15 > exe.size() || exe[o] != 0xba || exe[o + 5] != 0xbb ||
-        exe[o + 10] != 0xb9)
+  for (uint32_t at : build->prompts) {
+    const size_t o = at + build->code;
+    const size_t clip = build->clipFirst ? o : o + 5,
+                 ref = build->clipFirst ? o + 5 : o;
+    if (o + 15 > exe.size() || exe[clip] != 0xba || exe[ref] != 0xbb ||
+        (build->clipFirst && exe[o + 10] != 0xb9))
       throw FormatError("FLIGHT.EXE: unexpected prompt code");
-    start(readU32(exe, o + 6), readU32(exe, o + 1), 4);
+    start(readU32(exe, ref + 1), readU32(exe, clip + 1), 4);
   }
   // Identified by ear: the "begin" calls and the run of the score comments'
   // table (0x25d) that starts with "Happy Birthday!".
@@ -173,12 +210,12 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
   InstructorScript script;
   for (int r = 0; r < kSayRuns; ++r)
     for (int l = 0; l < kLessons; ++l) {
-      const uint32_t ref = dataU32(exe, kSayTables[r].refs + 4 * l);
-      const uint16_t clip = dataU16(exe, kSayTables[r].clips + 2 * l);
+      const uint32_t ref = dataU32(kSayTables[r].refs + 4 * l);
+      const uint16_t clip = dataU16(kSayTables[r].clips + 2 * l);
       if (ref && clip) script.sayRuns_[r][l] = {fromRef(ref), clip};
-      const uint32_t tipRef = dataU32(exe, kTipTables[r].refs + 4 * l);
-      const uint16_t tipClip = dataU16(exe, kTipTables[r].clips + 2 * l);
-      const uint8_t tips = exe[kTipCounts + kDataToFile + 3 * l + r];
+      const uint32_t tipRef = dataU32(kTipTables[r].refs + 4 * l);
+      const uint16_t tipClip = dataU16(kTipTables[r].clips + 2 * l);
+      const uint8_t tips = dataU8(kTipCounts + 3 * l + r);
       if (!tipRef || !tipClip) continue;
       if (tips > kMostTips)
         throw FormatError("FLIGHT.EXE: unexpected number of tips");
@@ -190,23 +227,23 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
          {std::pair{kWelcomeLines, &script.welcomes_},
           std::pair{kDemoLines, &script.demoLines_},
           std::pair{kTurnLines, &script.turnLines_}}) {
-      const uint32_t ref = dataU32(exe, table.refs + 4 * l);
-      const uint16_t clip = dataU16(exe, table.clips + 2 * l);
+      const uint32_t ref = dataU32(table.refs + 4 * l);
+      const uint16_t clip = dataU16(table.clips + 2 * l);
       if (ref && clip) (*runs)[l] = {fromRef(ref), clip};
     }
-    const uint8_t turns = exe[kTurnCounts + kDataToFile + l];
+    const uint8_t turns = dataU8(kTurnCounts + l);
     if (turns > kMostTurns)
       throw FormatError("FLIGHT.EXE: unexpected number of lines");
     script.turnCounts_[l] = turns;
   }
   for (int l = 0; l < kLessons; ++l) {
-    const uint32_t ref = dataU32(exe, kDebriefs + 4 * l);
+    const uint32_t ref = readU32(exe, kDebriefs + build->debriefs + 4 * l);
     if (ref >> 16 == kDebriefTable)
       script.debriefs_[l] = static_cast<uint16_t>(ref);
   }
-  for (auto [lesson, at] : {std::pair{kFundamentalsDemo, kCodeRuns[0]},
-                            std::pair{kLandingDemo, kCodeRuns[1]}}) {
-    const size_t o = at + kCodeToFile;
+  for (auto [lesson, at] : {std::pair{kFundamentalsDemo, build->codeRuns[0]},
+                            std::pair{kLandingDemo, build->codeRuns[1]}}) {
+    const size_t o = at + build->code;
     script.sayRuns_[kSayRuns - 1][lesson] = {
         fromRef(readU32(exe, o + 6)),
         static_cast<uint16_t>(readU32(exe, o + 1))};

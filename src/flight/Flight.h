@@ -39,7 +39,7 @@ enum class StartAt { Air, Runway, Taxiway };
 struct FlightArgs {
   std::set<std::string> given; // the options there were ("--engine")
   std::string data;            // CD image or folder; empty: placeholders
-  std::string area = "sedona"; // a name or 0..5, see sceneryFileName()
+  std::string area = "sedona"; // a name or 0..10, see sceneryFileName()
   // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
   std::string aircraft;
   // A flight engine's id; empty: defaultEngine(), on the ground the textbook's.
