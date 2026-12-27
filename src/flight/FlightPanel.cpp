@@ -114,7 +114,7 @@ void drawStickSymbol(ImDrawList *draw, ImVec2 at, float scale, StickSymbol s) {
 } // namespace
 
 FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
-    : renderer_(renderer) {
+    : renderer_(renderer), board_(renderer) {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the binary
@@ -124,6 +124,7 @@ FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 FlightPanel::~FlightPanel() {
+  board_.reset();
   for (SDL_Texture *t : stickTextures_)
     if (t) SDL_DestroyTexture(t);
   if (trailTexture_) SDL_DestroyTexture(trailTexture_);
@@ -147,14 +148,28 @@ bool FlightPanel::wantsKeyboard() const {
   return (visible || lessonVisible) && ImGui::GetIO().WantCaptureKeyboard;
 }
 
+void FlightPanel::newFrame() {
+  ImGui_ImplSDLRenderer2_NewFrame();
+  ImGui_ImplSDL2_NewFrame();
+  ImGui::NewFrame();
+}
+
 void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   const size_t slot = frames_++ % kHistory;
   renderHistory_[slot] = static_cast<float>(renderMs);
   loadHistory_[slot] = f.now.load / kGameGravity;
 
-  ImGui_ImplSDLRenderer2_NewFrame();
-  ImGui_ImplSDL2_NewFrame();
-  ImGui::NewFrame();
+  newFrame();
+
+  // The windows keep their order meanwhile: none takes the focus when it is
+  // back (NoFocusOnAppearing).
+  if (f.briefing) {
+    act(f, board_.build(*f.briefing, "back to the flight (Esc)",
+                        f.lesson.briefingFirst));
+    ImGui::Render();
+    return;
+  }
+  board_.reset(); // it was read; the next may have another size
 
   // Over the picture, panel or not.
   const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
@@ -192,7 +207,8 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
     if (ImGui::Begin("fu_flight  (F1 hides this)", nullptr,
-                     ImGuiWindowFlags_AlwaysAutoResize)) {
+                     ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoFocusOnAppearing)) {
       flight(f);
       physics(f);
       camera(f);
@@ -207,11 +223,11 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "PgUp / PgDn: trim nose up / down (stays)\n"
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
-            "R: restart   P: pause   M: sound   S: screenshot\n"
+            "R: restart   P: pause   M: sound   PrtSc: screenshot\n"
             "T: start the lesson, start it over, or take over from the "
             "demo\n"
             "F1: panel   F2: lesson   F3: flight path   F4: notepad\n"
-            "Esc: quit");
+            "Esc: pause, settings, the controls, back to the menu");
       }
     }
     ImGui::End();
@@ -268,6 +284,51 @@ void FlightPanel::startDemo(Flight &f) {
   }
 }
 
+void FlightPanel::showBriefing(Flight &f) {
+  lessonError_.clear();
+  try {
+    f.showBriefing();
+  } catch (const std::exception &e) {
+    lessonError_ = e.what();
+  }
+}
+
+void FlightPanel::act(Flight &f, BoardView::Action action) {
+  switch (action) {
+  case BoardView::Action::None:
+    return;
+  case BoardView::Action::Fly:
+    lessonError_.clear();
+    try {
+      f.flyFromBriefing();
+    } catch (const std::exception &e) {
+      lessonError_ = e.what();
+    }
+    return;
+  case BoardView::Action::Back:
+    f.briefing.reset();
+    return;
+  case BoardView::Action::Menu:
+    menuWanted_ = true;
+    return;
+  }
+}
+
+bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
+  if (!f.briefing) return false;
+  bool used = false;
+  act(f, board_.event(*f.briefing, e, used));
+  return used;
+}
+
+void FlightPanel::endFlight() {
+  board_.reset();
+  menuWanted_ = false;
+  status_.clear();
+  lessonError_.clear();
+  logShown_ = 0;
+}
+
 namespace {
 
 ImVec4 lineColor(FlightLesson::Line::Kind kind) {
@@ -305,7 +366,8 @@ void FlightPanel::lesson(Flight &f) {
       ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowBgAlpha(0.7f);
   if (!ImGui::Begin("Lesson  (F2 hides this)", nullptr,
-                    ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGuiWindowFlags_AlwaysAutoResize |
+                        ImGuiWindowFlags_NoFocusOnAppearing)) {
     ImGui::End();
     return;
   }
@@ -373,6 +435,17 @@ void FlightPanel::lesson(Flight &f) {
                                 ? "The instructor flies it, as recorded for "
                                   "the game; then it is\nyour turn."
                                 : "This lesson has no demonstration.");
+  ImGui::BeginDisabled(!l.lessons[l.selected].hasBriefing);
+  if (ImGui::Button("whiteboard")) showBriefing(f);
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", l.lessons[l.selected].hasBriefing
+                                ? "The lesson's briefing. The flight waits."
+                                : "The game's GRSCHOOL.RES is needed.");
+  ImGui::SameLine();
+  ImGui::Checkbox("whiteboard first", &l.briefingFirst);
+  ImGui::SetItemTooltip("The first time you start a lesson its whiteboard "
+                        "comes first,\nas in the game. T goes on.");
   ImGui::Checkbox("demo first", &l.demoFirst);
   ImGui::SetItemTooltip("The first time you start a lesson the instructor "
                         "shows it,\nas in the game. T takes over.");
@@ -780,11 +853,7 @@ void FlightPanel::physics(Flight &f) {
       if (ImGui::Selectable(e.name.c_str(), e.id == engine.id) &&
           e.id != engine.id) {
         try {
-          status_ = f.engineProblem(e.id);
-          if (status_.empty()) {
-            f.physics->switchEngine(e.id); // in mid-air, from where it is
-            if (!f.engineError.empty()) f.restart(); // it never flew
-          }
+          status_ = f.switchEngine(e.id);
         } catch (const std::exception &x) {
           status_ = x.what();
         }

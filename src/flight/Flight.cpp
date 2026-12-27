@@ -15,8 +15,10 @@
 #include "fuengine/AircraftState.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/ReplayEngine.h"
+#include "fuengine/SimpleEngine.h"
 #include "fuhuman/NoHumanFactors.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuScreens.h"
 #include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fuview/GameFixes.h"
@@ -54,30 +56,6 @@ std::string lower(std::string s) {
   for (char &c : s)
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return s;
-}
-
-// 0..4, or a word of the aircraft's name ("pitts", "sukhoi").
-Aircraft parseAircraft(const std::string &arg) {
-  const bool number =
-      !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
-        return std::isdigit(static_cast<unsigned char>(c));
-      });
-  if (number && arg.size() < 3) {
-    if (const auto a = aircraftFromIndex(std::stoi(arg))) return *a;
-  } else if (!arg.empty()) {
-    for (Aircraft a : kAllAircraft)
-      if (lower(aircraftName(a)).find(lower(arg)) != std::string::npos)
-        return a;
-  }
-  throw std::runtime_error("no aircraft \"" + arg +
-                           "\" (0..4, or extra, decathlon, pitts, sukhoi, "
-                           "grob)");
-}
-
-View parseView(const std::string &arg) {
-  for (View v : {View::Chase, View::Orbit, View::Cockpit})
-    if (lower(arg) == viewName(v)) return v;
-  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
 }
 
 // Placeholder terrain, plainly not the game's: 6 x 6 tiles of rolling hills
@@ -157,6 +135,37 @@ Mesh demoAircraft() {
 
 } // namespace
 
+Aircraft parseAircraft(const std::string &arg) {
+  const bool number =
+      !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c));
+      });
+  if (number && arg.size() < 3) {
+    if (const auto a = aircraftFromIndex(std::stoi(arg))) return *a;
+  } else if (!arg.empty()) {
+    for (Aircraft a : kAllAircraft)
+      if (lower(aircraftName(a)).find(lower(arg)) != std::string::npos)
+        return a;
+  }
+  throw std::runtime_error("no aircraft \"" + arg +
+                           "\" (0..4, or extra, decathlon, pitts, sukhoi, "
+                           "grob)");
+}
+
+View parseView(const std::string &arg) {
+  for (View v : {View::Chase, View::Orbit, View::Cockpit})
+    if (lower(arg) == viewName(v)) return v;
+  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
+}
+
+RenderOptions flightRendering() {
+  RenderOptions r;
+  r.mirror = true; // the ground goes on, as in the game
+  r.mirrorRadius = 8;
+  r.sun = true;
+  return r;
+}
+
 const char *viewName(View v) {
   switch (v) {
   case View::Chase:
@@ -217,6 +226,10 @@ int Physics::update(const fuengine::Controls &controls, double seconds) {
   return paused ? 0 : sim_.advance(controls, seconds * timeScale);
 }
 
+void Physics::hold() {
+  if (thread_) thread_->setPaused(true);
+}
+
 fuengine::AircraftState Physics::state() const {
   return thread_ ? thread_->state() : sim_.state();
 }
@@ -231,9 +244,7 @@ fuengine::EngineInfo Physics::engine() const {
 
 Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
-  render.mirror = true; // the ground goes on, as in the game
-  render.mirrorRadius = 8;
-  render.sun = true;
+  render = flightRendering();
   render.lensFlare = args.lensFlare;
   fuengine::registerBuiltinEngines(engines);
   fuhuman::registerBuiltinHumanFactors(humans);
@@ -320,6 +331,15 @@ void Flight::load() {
   setHuman(args.human); // throws, naming those there are
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
   bool overRunway = false;
+  const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
+  if (onField && args.data.empty())
+    throw std::runtime_error("the placeholder hills have no airfield");
+  if (onField && args.engine != fuengine::SimpleEngine::kId)
+    throw std::runtime_error("only the textbook engine has wheels so far; "
+                             "starts on the ground need it");
+  if (onField && isGlider(aircraft))
+    throw std::runtime_error("the glider needs a tow from the ground, and "
+                             "there is no tow plane yet");
   const auto t0 = std::chrono::steady_clock::now();
   if (args.data.empty()) {
     demo = true;
@@ -351,6 +371,12 @@ void Flight::load() {
       overRunway = true;
       const glm::vec2 along(b.x - a.x, b.y - a.y);
       if (glm::length(along) > 1.f) heading = glm::normalize(along);
+      if (onField) { // the game's places (0x60908)
+        const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
+        startPoint = {p.x, p.y};
+        const glm::vec2 faces(p.headingX, p.headingY);
+        if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
+      }
     }
 
     loadAircraft(files, aircraft);
@@ -361,7 +387,7 @@ void Flight::load() {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
     try {
-      const ResFile screens = files.openRes("SCRNRES.RES");
+      const ResFile screens = files.openRes(kScreensFile);
       for (Aircraft a : kAllAircraft)
         notepads[aircraftIndex(a)] = notepadPicture(screens, a);
     } catch (const std::exception &e) {
@@ -421,6 +447,11 @@ void Flight::load() {
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
   world = fuengine::worldFromArea(area);
+  if (onField) {
+    const glm::vec2 p = startPoint;
+    start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);
+    startThrottle = 0;
+  }
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   physics->start(args.engine, start); // throws for an unknown engine
@@ -439,6 +470,9 @@ void Flight::load() {
     lesson.analyzers.create(args.analyzer); // throws, naming those there are
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
+  lesson.briefingFirst = args.briefing;
+  for (FlightLesson::Choice &c : lesson.lessons)
+    c.demoSeen = args.demosSeen.count(c.number) > 0;
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -448,11 +482,15 @@ void Flight::load() {
     lesson.selected = static_cast<int>(it - lesson.lessons.begin());
     startLesson();
   }
-  std::printf("%s: %d x %d tiles; %s, %.0f m above the highest ground "
-              "(%.0f m); loaded in %.0f ms\n",
-              title().c_str(), area->columns, area->rows,
-              overRunway ? "over the runway" : "over the middle", args.height,
-              highest,
+  std::string from = overRunway ? "over the runway" : "over the middle";
+  if (onField)
+    from = args.startAt == StartAt::Runway ? "on the runway" : "on the taxiway";
+  else
+    from += ", " + std::to_string(std::lround(args.height)) +
+            " m above the highest ground (" +
+            std::to_string(std::lround(highest)) + " m)";
+  std::printf("%s: %d x %d tiles; %s; loaded in %.0f ms\n", title().c_str(),
+              area->columns, area->rows, from.c_str(),
               std::chrono::duration<double, std::milli>(
                   std::chrono::steady_clock::now() - t0)
                   .count());
@@ -476,15 +514,58 @@ std::string Flight::engineProblem(const std::string &id) const {
   return "the fu1995 engine can't fly without its parameters: " + error;
 }
 
+std::string Flight::switchEngine(const std::string &id) {
+  if (const std::string problem = engineProblem(id); !problem.empty())
+    return problem;
+  physics->switchEngine(id);
+  if (!engineError.empty()) restart(); // it never flew
+  return "";
+}
+
 void Flight::startLesson() {
   // Cutting the demo of the same lesson short is asking for the controls.
   const bool skip = demonstrating() && lesson.demonstrating() &&
                     &lesson.lesson() == &lesson.lessons[lesson.selected] &&
                     lesson.lesson().flyable;
+  if (briefing) {
+    briefing.reset(); // read
+  } else if (!skip && lesson.briefingDue()) {
+    // Say so now, not once it has been read.
+    if (lesson.lessons[lesson.selected].flyable) {
+      const Physics &students = demonstrating() ? *student_.physics : *physics;
+      const std::string problem = engineProblem(students.engine().id);
+      if (!problem.empty()) {
+        if (!demonstrating()) engineError = problem;
+        throw std::runtime_error(problem);
+      }
+    }
+    try {
+      showBriefing();
+      briefingStarts_ = true;
+      return;
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
+    }
+  }
   if (!skip && lesson.demoDue())
     startDemo();
   else
     startTry(true);
+}
+
+void Flight::showBriefing() {
+  briefing = lesson.briefing();
+  briefingStarts_ = false;
+  physics->hold();
+}
+
+void Flight::flyFromBriefing() {
+  const bool flying =
+      lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
+  if (flying && !briefingStarts_)
+    briefing.reset();
+  else
+    startLesson();
 }
 
 void Flight::startTry(bool hush) {
@@ -574,6 +655,7 @@ void Flight::stopLesson() {
 void Flight::setThreaded(bool on) {
   threaded_ = on;
   if (!demonstrating()) physics->setThreaded(on);
+  if (briefing) physics->hold();
 }
 
 void Flight::startOver(float above, bool hush) {
@@ -604,6 +686,15 @@ void Flight::startOver(float above, bool hush) {
 }
 
 void Flight::update(float dt) {
+  if (briefing) {
+    briefing->update(dt);
+    physics->hold();
+    stopSound();
+    if (mixer && instructor)
+      instructorVoice.update(
+          *mixer, [this](uint16_t id) { return instructor->sound(id); }, true);
+    return;
+  }
   controls = input.update(dt);
   steps = physics->update(controls, dt);
   now = physics->state();

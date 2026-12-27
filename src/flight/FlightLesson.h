@@ -13,6 +13,7 @@
 #include "fuinstructor/AnalyzerRegistry.h"
 #include "fuinstructor/LessonBreak.h"
 #include "fuinstructor/LessonFollower.h"
+#include "fuview/FuBriefing.h"
 #include "fuview/FuInstructor.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuRecording.h"
@@ -32,7 +33,9 @@ public:
     bool flyable = true;
     // The instructor flying it (DEMO.nn), as recorded; null without one.
     std::shared_ptr<const Recording> demo;
-    bool demoSeen = false; // since the program started
+    bool demoSeen = false;     // since the program started
+    bool hasBriefing = false;  // a whiteboard to read before it
+    bool briefingSeen = false; // since the program started
   };
   // A line of the log.
   struct Line {
@@ -71,6 +74,9 @@ public:
   int selected = 0; // an index into lessons
   // Start in the air at the lesson's altitude instead of climbing there.
   bool atAltitude = true;
+  // The first time in a lesson its whiteboard comes before everything else,
+  // as in the game.
+  bool briefingFirst = true;
   // The first time in a lesson the instructor shows it, as in the game.
   bool demoFirst = true;
   // After a failed maneuver, or too low, the lesson starts again by itself,
@@ -84,6 +90,11 @@ public:
   // For the level game's targets; the next start takes the next one.
   uint32_t seed = 1;
 
+  // Whether starting the selected lesson starts with its whiteboard.
+  bool briefingDue() const;
+  // The selected lesson's whiteboard, from its first step; it counts as seen.
+  // Throws if there is none or it is damaged.
+  BriefingPlayer briefing();
   // Whether starting the selected lesson starts with its demo.
   bool demoDue() const;
   // Starts the selected lesson with the next state fed, the student's try or
@@ -180,6 +191,7 @@ private:
   fuinstructor::LessonFollower follower_;
   std::unique_ptr<StringLibrary> strings_;
   std::unique_ptr<InstructorScript> script_;
+  std::unique_ptr<BriefingLibrary> briefings_; // null: placeholders
   fuinstructor::LessonBreak break_;
   unsigned tipsTaken_ = 0; // so far, to vary them
   bool hush_ = false, fresh_ = false;

@@ -33,6 +33,8 @@ public:
   // ("GERPILE", "AUDINSTR.RES").
   std::optional<std::string> find(const std::string &folder,
                                   const std::string &name) const;
+  // Every file of that name.
+  std::vector<std::string> findAll(const std::string &name) const;
   Bytes read(const std::string &path) const;
   // Paths of the files directly inside folders called `folder` (case-
   // insensitive, e.g. "RECORD"), sorted by file name.

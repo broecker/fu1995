@@ -846,6 +846,18 @@ void testGround() {
   CHECK(noseUp(s) > 3 && noseUp(s) < 15 && std::abs(bankRight(s)) < 0.5f);
   CHECK_NEAR(s.load, 9.8 * std::cos(glm::radians(noseUp(s))), 0.3);
 
+  // So does one put there standing, whichever way it faces.
+  for (Aircraft a : kPowered) {
+    const glm::vec3 along(0.6f, -0.8f, 0.f);
+    const AircraftState from = standing(a, {10, 20, 0}, along);
+    CHECK(std::abs(bankRight(from)) < 0.1f && noseUp(from) > 3);
+    s = fly(a, idle, 10.f, from);
+    CHECK(s.onGround && !s.crashed && sound(s));
+    CHECK(glm::length(s.velocity) < 0.5f); // idling, it creeps
+    CHECK(glm::length(s.position - from.position) < 6);
+    CHECK(glm::dot(s.axes[1], along) > 0.95f);
+  }
+
   // A take-off, the pilot keeping it straight with the rudder: tail up,
   // then ease it off.
   for (Aircraft a : kPowered) {

@@ -86,6 +86,10 @@ struct SimpleAircraft {
   float tailHeight; // m down to the tail wheel
 };
 const SimpleAircraft &simpleAircraft(Aircraft aircraft);
+// Standing on its wheels on level ground, tail down, the engine idling. `at` is
+// the point of the ground under it, `along` where it faces: level, length 1.
+AircraftState standing(Aircraft aircraft, const glm::dvec3 &at,
+                       const glm::vec3 &along);
 
 // One flat surface of the model: a strip of the wing, half the tailplane or
 // the fin.

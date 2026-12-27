@@ -12,9 +12,7 @@ namespace fuview {
 // The size for a 640 x 480 screen; the game has four, 0..3.
 constexpr int kNotepadSize = 2;
 
-// The picture in one of its resources. Throws FormatError.
-Image notepadPicture(ByteView resource);
-// The aircraft's, from the game's files. Throws if they don't have it.
+// The aircraft's (a screenPicture()), from the game's files. Throws if they don't have it.
 Image notepadPicture(const ResFile &screens, Aircraft aircraft,
                      int size = kNotepadSize);
 

@@ -68,6 +68,13 @@ std::optional<std::string> GameFiles::find(const std::string &folder,
   return std::nullopt;
 }
 
+std::vector<std::string> GameFiles::findAll(const std::string &name) const {
+  std::vector<std::string> out;
+  for (const std::string &p : paths_)
+    if (upper(baseName(p)) == upper(name)) out.push_back(p);
+  return out;
+}
+
 Bytes GameFiles::read(const std::string &path) const {
   if (iso_) {
     const IsoEntry *e = iso_->find(path);

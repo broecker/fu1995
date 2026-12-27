@@ -7,6 +7,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,9 @@
 
 namespace fuview {
 
+// Where a free flight starts: at the height below, or standing on the field.
+enum class StartAt { Air, Runway, Taxiway };
+
 // The command line (main.cpp's usage() describes it).
 struct FlightArgs {
   std::string data;               // CD image or folder; empty: placeholders
@@ -38,16 +42,20 @@ struct FlightArgs {
   std::string engine = "simple";  // a flight engine's id
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
+  StartAt startAt = StartAt::Air;
   std::string view = "chase";   // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
+  bool menu = true; // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "fu_flight.png";
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
-  bool demo = true; // the lesson starts with the instructor's demo
+  bool demo = true;        // the lesson starts with the instructor's demo
+  bool briefing = true;    // and before that with its whiteboard
+  std::set<int> demosSeen; // lessons whose demo was flown since the start
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.
@@ -60,6 +68,11 @@ enum class View {
   Cockpit, // from the pilot's eye, in the cockpit model
 };
 const char *viewName(View v);
+View parseView(const std::string &arg); // throws, naming those there are
+// 0..4, or a word of the aircraft's name ("pitts", "sukhoi"). Throws.
+Aircraft parseAircraft(const std::string &arg);
+// How a flight is drawn unless it is set otherwise.
+RenderOptions flightRendering();
 
 // The flight's physics: a fuengine::Simulation stepped by the frame loop, or
 // the same on a thread of its own (fuengine::SimulationThread). Either way
@@ -79,6 +92,8 @@ public:
   // or is paused, advances it by seconds * timeScale. Returns the engine
   // steps taken here (0 on a thread).
   int update(const fuengine::Controls &controls, double seconds);
+  // Nothing is flown until the next update(), on a thread either.
+  void hold();
   fuengine::AircraftState state() const;
   fuengine::EngineInfo engine() const;
   // Simulation::takeSteps(): every step flown since the last call.
@@ -151,6 +166,12 @@ struct Flight {
 
   // The lesson, if one is flown.
   FlightLesson lesson;
+  // The selected lesson's whiteboard, while it is read: a stage of its own,
+  // before the lesson starts. The flight stands still behind it.
+  std::optional<BriefingPlayer> briefing;
+  // Its FLY sign: into the lesson, or, if it was only looked up again while
+  // that lesson is flown, back to flying it. Throws as startLesson().
+  void flyFromBriefing();
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
   // The game's notepads, by aircraft; empty without its data.
@@ -195,10 +216,14 @@ struct Flight {
   // Back to the start, with the engine flying now; a lesson in progress
   // starts over.
   void restart();
-  // Starts the selected lesson (again): with the instructor's demo if one is
-  // due (FlightLesson::demoDue()), else with the student's try, which also
+  // Starts the selected lesson (again): with its whiteboard if that is due
+  // (FlightLesson::briefingDue()); called again from there it goes on, with
+  // the instructor's demo if one is due (demoDue()), else with the student's try, which also
   // cuts a demo of it short. Throws.
   void startLesson();
+  // The selected lesson's whiteboard over the flight, which goes on as it was
+  // once `briefing` is reset, or into the lesson with startLesson(). Throws.
+  void showBriefing();
   // The instructor flies the selected lesson: its recording is replayed, with
   // the instructor's airplane, and the student's flight waits. The student's
   // try follows by itself. Throws.
@@ -213,6 +238,9 @@ struct Flight {
   // Why this flight engine can't fly the aircraft (fu1995 without its
   // parameters file: it would hand back a wreck at once); empty if it can.
   std::string engineProblem(const std::string &id) const;
+  // Another engine takes over in mid-air, from where the aircraft is. Returns
+  // why it can't, or nothing if it does. Throws for an unknown engine.
+  std::string switchEngine(const std::string &id);
   // Of the engine flying now, as of the flight's start.
   std::string engineError;
   // One frame, dt real seconds after the last: the controls, the physics,
@@ -273,6 +301,7 @@ private:
   fuengine::EngineRegistry replays_; // the demo's recording as an engine
   double demoEnd_ = 0;               // the recording's last time
   bool threaded_ = false;
+  bool briefingStarts_ = false; // `briefing` is on the way into a lesson
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;

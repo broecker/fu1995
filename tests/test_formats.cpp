@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -21,9 +22,11 @@
 #include "fuview/FuCockpit.h"
 #include "fuview/FuHoops.h"
 #include "fuview/FuInstructor.h"
+#include "fuview/FuLayout.h"
 #include "fuview/FuLessons.h"
 #include "fuview/FuModel.h"
 #include "fuview/FuRecording.h"
+#include "fuview/FuScreens.h"
 #include "fuview/FuSound.h"
 #include "fuview/FuStrings.h"
 #include "fuview/FuTerrain.h"
@@ -1959,6 +1962,84 @@ void testGameData() {
       threw = true;
     }
     CHECK(threw);
+  }
+
+  // The first pictures (SCRNRES.RES), in each language.
+  for (const InstructorLanguage &l : kInstructorLanguages) {
+    const auto path = files.find(l.folder, kScreensFile);
+    CHECK(path.has_value());
+    if (!path) continue;
+    const ResFile screens = ResFile::fromBytes(files.read(*path));
+    for (FirstScreen which : {FirstScreen::Logo, FirstScreen::Title}) {
+      const Image img = firstPicture(screens, which);
+      CHECK(img.width == 640 && img.height == 480);
+    }
+  }
+
+  // The selection screens (PANEL4.RES).
+  {
+    using Kind = LayoutAction::Kind;
+    const ResFile layouts = openLayouts(files);
+    const auto count = [](const Layout &l, Kind kind) {
+      return std::count_if(
+          l.buttons.begin(), l.buttons.end(),
+          [&](const auto &b) { return b.action.kind == kind; });
+    };
+    const auto fits = [](const Layout &l) {
+      CHECK(l.picture.width == 640 && l.picture.height == 480);
+      for (const LayoutButton &b : l.buttons)
+        CHECK(b.left >= 0 && b.left < b.right && b.right <= 640 && b.top >= 0 &&
+              b.top < b.bottom && b.bottom <= 480);
+    };
+    for (Aircraft a : kAllAircraft) {
+      const Layout l = aircraftLayout(layouts, a);
+      fits(l);
+      CHECK(l.buttons.size() == 6 && count(l, Kind::Turn) == 2 &&
+            count(l, Kind::Aircraft) == 3 && count(l, Kind::Leave) == 1);
+    }
+    std::vector<int> areas;
+    for (int i = 0; i < kMapLayouts; ++i) {
+      const Layout l = mapLayout(layouts, i);
+      fits(l);
+      CHECK(count(l, Kind::Leave) == 1 && count(l, Kind::Open) == 1);
+      for (const LayoutButton &b : l.buttons) {
+        CHECK(b.up.width > 0 && b.down.width > 0);
+        if (b.action.kind != Kind::Area) continue;
+        CHECK(b.chosen.width > 0 && mapOfArea(b.action.value) == i);
+        areas.push_back(b.action.value);
+      }
+    }
+    std::sort(areas.begin(), areas.end());
+    CHECK(areas == std::vector<int>({0, 1, 2, 3, 4, 5}));
+    // The boards with the lessons: every one is reached from the first.
+    std::vector<int> lessons;
+    std::set<int> linked{lessonLayoutId(0)};
+    for (int i = 0; i < kLessonLayouts; ++i) {
+      const Layout l = readLayout(layouts, lessonLayoutId(i));
+      fits(l);
+      CHECK(count(l, Kind::Leave) == 1);
+      std::printf("  lesson board %d:", i + 1);
+      for (const LayoutButton &b : l.buttons) {
+        const int value = b.action.value;
+        if (b.action.kind == Kind::Lesson) {
+          lessons.push_back(value);
+          std::printf(" lesson %d", value);
+        } else if (b.action.kind == Kind::Open) {
+          linked.insert(value);
+          std::printf(" to 0x%x", value);
+        } else {
+          std::printf(" kind %d (%d)", static_cast<int>(b.action.kind), value);
+        }
+      }
+      std::printf("\n");
+    }
+    for (int i = 0; i < kLessonLayouts; ++i)
+      CHECK(linked.count(lessonLayoutId(i)) == 1);
+    CHECK(linked.size() == size_t(kLessonLayouts)); // and nothing else
+    std::printf("  selection screens: %zu lessons\n", lessons.size());
+    std::sort(lessons.begin(), lessons.end());
+    CHECK(!lessons.empty() && lessons.front() >= 0 && lessons.back() <= 34);
+    CHECK(std::adjacent_find(lessons.begin(), lessons.end()) == lessons.end());
   }
 
   // The instructor: 1,571 clips in each language, the same ids, mostly at

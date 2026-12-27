@@ -240,18 +240,42 @@ Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`,
 or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
 `--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
 game's own: see below), `--height` the start height above the
-highest ground, `--speed` the start speed and `--view` the view. `--human` picks what the
-g and the sun do to your sight (`fu1995`, the default, or `none`), and `--no-flare` turns
-off the lens flare.
+highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the
+start speed and `--view` the view. `--human` picks what the g and the sun do to your sight
+(`fu1995`, the default, or `none`), and `--no-flare` turns off the lens flare.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
+
+It starts with the logo and the game's startup sound, for three seconds or until you press
+something, then a menu over the title picture, a stand-in until there is a 3D FBO:
+- **Free flight** opens the game's magazine at the page about an aircraft. Its arrows, left
+  and right or the wheel turn to the next one. "Fly now" (or Enter) starts in the air,
+  "Start on runway" and "Start on taxiway" on the ground; those need the textbook engine
+  (the only one with wheels), and the glider has no tow plane yet.
+- **Lessons** shows the game's boards to select a lesson from. "Previous" and "Next", page
+  up and down or the wheel go to another group. Picking a lesson shows its briefing, and
+  that board's FLY sign (or T) flies it.
+- **Map** has the game's two maps, with the bullseye on the area to fly over. Picking
+  another goes back to the main menu. The button below the aircraft and the lessons opens
+  them too.
+- **Options** has the settings, and the controls on a picture of the keyboard and the
+  gamepad.
+
+An FBO sign on any screen goes back to the top of the menu, and Esc one screen back. The
+arrows and Enter, or a gamepad's cross and A, press the buttons without a mouse.
+`--fly` skips the menu and flies the aircraft, area and engine of the command line at once,
+and so does `--lesson N`. The settings last until you quit; they aren't saved.
+
+Esc (or Start on the gamepad) stops the flight and shows the pause screen: resume, start
+over, quit, the FBO sign, the same settings, and the controls. Those are drawn from the
+bindings in use, and light up while you press them.
 
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
-S takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
+PrtSc takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
@@ -297,12 +321,22 @@ captions, with the instructor's words while the notepad is hidden, so the window
 50 m and sinking fast, you are warned first; the game has that line and looks for the
 danger, but never says it.
 
-The first time you start a lesson the instructor flies it, as in the game: the lesson's
-recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with the words
-for it, and then it is your turn. T takes over at once, "watch the demo" shows it again, and
-"demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the demo flies
-where it was flown; over any other it starts over the runway, high enough to stay clear. The
-landing (3) can only be shown over Sedona. Lessons 3 and 34 are only demonstrations.
+The first time you start a lesson its whiteboard comes first, as in the game: a stage of its
+own over the whole window, with the flight stopped behind it. The sketches and the text come
+at the game's pace and stay; Space, the right arrow or a click brings the next at once (and
+the second board, where there is one), the left arrow goes back. T, Enter or a click on the
+board's FLY sign starts the lesson (if you only looked the board up again while flying that
+lesson, the sign takes you back to it), Esc goes back to the flight and the FBO sign to the menu. "whiteboard" shows it
+again, and "whiteboard first" (or `--no-briefing`) turns it off. `--headless` never shows
+it.
+
+After the whiteboard the instructor flies the lesson, the first time, as in the game: the
+lesson's recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with
+the words for it, and then it is your turn. T takes over at once, "watch the demo" shows it
+again, and "demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the
+demo flies where it was flown; over any other it starts over the runway, high enough to stay
+clear. The landing (3) can only be shown over Sedona. Lessons 3 and 34 are only
+demonstrations.
 
 While you fly, a solid arrow floats before the airplane, as in the game: it points where
 the nose should go and rolls the way to roll. Seen straight from behind (a blue triangle
@@ -745,8 +779,8 @@ src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and
 src/tools    fu_res and fu_engine_cli command-line tools
 src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with fu_flight) +
              optional SDL2 window
-src/flight   fu_flight: flies an aircraft over an area with a flight engine, with a
-             small overlay panel
+src/flight   fu_flight: flies an aircraft over an area with a flight engine: the
+             menu, the pause screen and a small overlay panel
 tests        unit tests: container fixtures generated with Looking Glass's original code;
              synthetic models and scenery; the flight engines on made-up flights;
              the fixed-point arithmetic;

@@ -3,10 +3,12 @@
 //
 //   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
 //             [--height M] [--speed M/S] [--view VIEW]
-//             [--human ID] [--no-flare]
-//             [--lesson N [--analyzer ID] [--no-demo]]
-//             [--headless [--seconds S] [--out FILE]]
+//             [--start PLACE] [--human ID] [--no-flare]
+//             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
+//             [--fly] [--headless [--seconds S] [--out FILE]]
 //
+// It starts with a menu (FlightMenu.h); --lesson and --fly go straight into
+// the air.
 // The aircraft starts well above the terrain (over the area's highest
 // ground), over the runway and along it, in level flight at its cruise speed
 // and power; the keyboard flies it (fuengine's default layout). Without
@@ -17,7 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <map>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -28,7 +30,9 @@
 
 #ifdef FUVIEW_HAS_SDL
 #include <SDL.h>
+#include <imgui.h>
 
+#include "FlightMenu.h"
 #include "FlightPanel.h"
 #include "fuengine/SdlInput.h"
 #endif
@@ -40,10 +44,11 @@ void usage() {
   std::printf(
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
-      "                 [--speed M/S] [--view V] [--human ID] [--no-flare]\n"
-      "                 [--lesson N [--analyzer ID]\n"
-      "                 [--no-demo]]\n"
-      "                 [--headless [--seconds S] [--out FILE]]\n"
+      "                 [--start PLACE] [--speed M/S] [--view V]\n"
+      "                 [--human ID] [--no-flare]\n"
+      "                 [--lesson N [--analyzer ID] [--no-briefing] "
+      "[--no-demo]]\n"
+      "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
@@ -60,6 +65,9 @@ void usage() {
       "                 instead of the game's FLIGHT.EXE\n"
       "  --height M     start this high above the area's highest ground\n"
       "                 (default 300), over the runway and along it\n"
+      "  --start PLACE  air (default), runway or taxiway, standing there "
+      "(engine\n"
+      "                 simple, not the glider, not in a lesson)\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       chase (default), orbit or cockpit\n"
@@ -73,7 +81,10 @@ void usage() {
       "loop),\n"
       "                 placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
+      "  --no-briefing  without the lesson's whiteboard first\n"
       "  --no-demo      without the instructor's demonstration first\n"
+      "  --fly          straight into the air, without the menu first (so does "
+      "--lesson)\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
       "  --seconds S    for this long (default 3)\n"
@@ -86,9 +97,10 @@ void usage() {
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
       "%%,\n"
       "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
-      "held, C = view, R = restart, P = pause, M = sound, S = screenshot,\n"
+      "held, C = view, R = restart, P = pause, M = sound, PrtSc = screenshot,\n"
       "T = start the lesson over, or take over from its demo, F1 = panel, F2 = "
-      "lesson, F3 = flight path, F4 = notepad, Esc = quit. Mouse: "
+      "lesson, F3 = flight path, F4 = notepad, Esc = pause: settings, the "
+      "controls, back to the menu. Mouse: "
       "drag to look or turn the camera, wheel\n"
       "to zoom, double-click to look ahead. With the game's data and a sound\n"
       "device: the engine and the wind, as the game plays them.\n");
@@ -125,7 +137,17 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.height = number();
     else if (s == "--speed")
       a.speed = number();
-    else if (s == "--view")
+    else if (s == "--start") {
+      const std::string place = next();
+      if (place == "air")
+        a.startAt = StartAt::Air;
+      else if (place == "runway")
+        a.startAt = StartAt::Runway;
+      else if (place == "taxiway")
+        a.startAt = StartAt::Taxiway;
+      else
+        throw std::runtime_error("--start: air, runway or taxiway");
+    } else if (s == "--view")
       a.view = next();
     else if (s == "--human")
       a.human = next();
@@ -136,10 +158,15 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       if (n < 0 || n > 34 || n != std::floor(n))
         throw std::runtime_error("--lesson: 0 to 34");
       a.lesson = static_cast<int>(n);
+      a.menu = false;
     } else if (s == "--analyzer")
       a.analyzer = next();
+    else if (s == "--no-briefing")
+      a.briefing = false;
     else if (s == "--no-demo")
       a.demo = false;
+    else if (s == "--fly")
+      a.menu = false;
     else if (s == "--headless")
       a.headless = true;
     else if (s == "--seconds")
@@ -209,7 +236,328 @@ int runHeadless(Flight &f) {
 }
 
 #ifdef FUVIEW_HAS_SDL
-int runWindow(Flight &f) {
+// The window, with the menu and one flight after the other.
+class Window {
+public:
+  explicit Window(const FlightArgs &args) : args_(args), context_(args) {}
+  int run();
+
+private:
+  // Loads a flight and starts it. Throws.
+  void begin(const FlightArgs &a);
+  // The flight is over: back to the menu.
+  void end();
+  void openSound();
+  void addPad(int deviceIndex);
+  void removePad(SDL_JoystickID id);
+  void event(const SDL_Event &e);
+  void flightEvent(const SDL_Event &e);
+  void key(const SDL_KeyboardEvent &e);
+  void act(PauseScreen::Action action);
+  void drawFlight(float dt);
+  void drawMenu(float dt);
+
+  FlightArgs args_;
+  MenuContext context_;
+  SDL_Window *window_ = nullptr;
+  SDL_Renderer *sdl_ = nullptr;
+  SDL_Texture *texture_ = nullptr; // the flight's picture
+  SDL_AudioDeviceID audio_ = 0;
+  std::unique_ptr<FlightPanel> panel_;
+  std::unique_ptr<FlightMenu> menu_; // made when it is first needed
+  std::unique_ptr<Flight> flight_;   // null: the menu shows
+  PauseScreen pause_;
+  bool running_ = true, dragging_ = false;
+  double renderMs_ = 0, frameMs_ = 0;
+};
+
+// Sound, if there is a device; it flies without. The game's sounds are the
+// flight's, the mixer is there for all of them.
+void Window::openSound() {
+  if (args_.data.empty() || SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+  SDL_AudioSpec want{}, have{};
+  want.freq = 44100;
+  want.format = AUDIO_F32SYS;
+  want.channels = 2;
+  want.samples = 1024; // about 23 ms
+  want.callback = [](void *mixer, Uint8 *stream, int bytes) {
+    static_cast<Mixer *>(mixer)->mix(reinterpret_cast<float *>(stream),
+                                     bytes / (2 * sizeof(float)));
+  };
+  auto mixer = std::make_shared<Mixer>(want.freq);
+  want.userdata = mixer.get();
+  // SDL converts if the device wants another rate; the format stays ours.
+  audio_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+  if (!audio_) {
+    std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
+    return;
+  }
+  context_.mixer = std::move(mixer);
+  SDL_PauseAudioDevice(audio_, 0);
+}
+
+void Window::begin(const FlightArgs &a) {
+  auto f = std::make_unique<Flight>(a);
+  // Other targets every time.
+  f->lesson.seed = std::random_device{}();
+  f->mixer = context_.mixer;
+  f->load();
+  context_.settings.apply(*f);
+  if (a.lesson >= 0 && !a.briefing) // read in the menu, or not wanted
+    f->lesson.lessons[f->lesson.selected].briefingSeen = true;
+  // The physics keeps its fixed step on a thread of its own, so a slow frame
+  // cannot stretch it. Only here: runHeadless advances the flight by a fixed
+  // 1/60 s per call as fast as it can, and a thread following the clock
+  // instead would make that neither fixed nor repeatable.
+  f->setThreaded(true);
+  // The gamepads, as they are held now; the keys' levers as load() set them.
+  for (const fuengine::AxisBinding &b : context_.input.axisBindings())
+    f->input.bind(b);
+  for (const fuengine::KeyBinding &b : context_.input.keyBindings())
+    if (fuengine::keys::keySource(b.key).device >= 0) f->input.bind(b);
+  for (const auto &[id, pad] : context_.pads)
+    for (int i = 0; i < SDL_JoystickNumAxes(pad.joystick); ++i)
+      f->input.setAxis(id, i, SDL_JoystickGetAxis(pad.joystick, i) / 32767.f);
+  flight_ = std::move(f);
+  // The arrows fly now.
+  ImGui::GetIO().ConfigFlags &=
+      ~(ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad);
+  ImGui::GetIO().ConfigNavCursorVisibleAlways = false;
+}
+
+void Window::end() {
+  if (flight_) {
+    pause_.close(*flight_);
+    context_.settings.take(*flight_);
+    flight_->stopSound();
+    if (flight_->mixer) flight_->instructorVoice.clear(*flight_->mixer);
+  }
+  if (!menu_) menu_ = std::make_unique<FlightMenu>(sdl_, args_, context_);
+  if (flight_)
+    for (const FlightLesson::Choice &c : flight_->lesson.lessons)
+      if (c.demoSeen) menu_->demosSeen.insert(c.number);
+  panel_->endFlight();
+  flight_.reset();
+  dragging_ = false;
+  menu_->open();
+}
+
+// A gamepad gets the layout fu_joytest shows (SdlInput.h).
+void Window::addPad(int deviceIndex) {
+  Pad pad;
+  pad.joystick = SDL_JoystickOpen(deviceIndex);
+  if (!pad.joystick) return;
+  const SDL_JoystickID id = SDL_JoystickInstanceID(pad.joystick);
+  if (SDL_IsGameController(deviceIndex)) {
+    pad.controller = SDL_GameControllerOpen(deviceIndex);
+    const auto defaults = fuengine::gamepadDefaults(deviceIndex, id);
+    for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
+      if (!input) continue;
+      for (const auto &b : defaults.axes) input->bind(b);
+      for (const auto &b : defaults.keys) input->bind(b);
+    }
+  }
+  context_.pads[id] = pad;
+}
+
+void Window::removePad(SDL_JoystickID id) {
+  auto it = context_.pads.find(id);
+  if (it == context_.pads.end()) return;
+  // Before closing, so its last reading stops holding a control over.
+  context_.input.unbindDevice(id);
+  if (flight_) flight_->input.unbindDevice(id);
+  if (it->second.controller) SDL_GameControllerClose(it->second.controller);
+  SDL_JoystickClose(it->second.joystick);
+  context_.pads.erase(it);
+}
+
+void Window::event(const SDL_Event &e) {
+  panel_->processEvent(e);
+  switch (e.type) {
+  case SDL_QUIT:
+    running_ = false;
+    return;
+  // Sticks plugged in or pulled out are picked up; those present at the start
+  // arrive as SDL_JOYDEVICEADDED too, so opening happens here only.
+  case SDL_JOYDEVICEADDED:
+    addPad(e.jdevice.which); // a device index here
+    return;
+  case SDL_JOYDEVICEREMOVED:
+    removePad(e.jdevice.which); // an instance id here
+    return;
+  default:
+    break;
+  }
+  if (flight_)
+    flightEvent(e);
+  else
+    menu_->event(e);
+}
+
+void Window::flightEvent(const SDL_Event &e) {
+  Flight &f = *flight_;
+  if (pause_.isOpen()) {
+    // Only what lets go of a control, and where the sticks are.
+    if (e.type == SDL_KEYUP || e.type == SDL_JOYBUTTONUP ||
+        e.type == SDL_JOYAXISMOTION || e.type == SDL_WINDOWEVENT)
+      fuengine::handleSdlEvent(f.input, e);
+    if (e.type == SDL_MOUSEBUTTONUP) dragging_ = false;
+    act(pause_.event(e));
+    return;
+  }
+  if (panel_->briefingEvent(f, e)) return;
+  switch (e.type) {
+  case SDL_WINDOWEVENT: // focus lost: every key let go
+  case SDL_KEYUP:       // always, so that no key sticks
+  case SDL_JOYAXISMOTION:
+  case SDL_JOYBUTTONDOWN:
+  case SDL_JOYBUTTONUP:
+  case SDL_JOYHATMOTION:
+    fuengine::handleSdlEvent(f.input, e); // the flight controls
+    break;
+  case SDL_KEYDOWN:
+    if (panel_->wantsKeyboard()) break;
+    fuengine::handleSdlEvent(f.input, e); // the flight controls again
+    if (!e.key.repeat) key(e.key);
+    break;
+  case SDL_CONTROLLERBUTTONDOWN:
+    if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) pause_.open(f);
+    break;
+  case SDL_MOUSEBUTTONDOWN:
+    if (panel_->wantsMouse() || e.button.button != SDL_BUTTON_LEFT) break;
+    dragging_ = true;
+    if (e.button.clicks == 2) f.lookAhead();
+    break;
+  case SDL_MOUSEBUTTONUP:
+    if (e.button.button == SDL_BUTTON_LEFT) dragging_ = false;
+    break;
+  case SDL_MOUSEMOTION:
+    if (dragging_)
+      f.turn(static_cast<float>(e.motion.xrel),
+             static_cast<float>(e.motion.yrel));
+    break;
+  case SDL_MOUSEWHEEL:
+    if (!panel_->wantsMouse()) f.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
+    break;
+  default:
+    break;
+  }
+}
+
+// The program's own keys; ControlsPage.cpp shows them.
+void Window::key(const SDL_KeyboardEvent &e) {
+  Flight &f = *flight_;
+  switch (e.keysym.sym) {
+  case SDLK_ESCAPE:
+    pause_.open(f);
+    break;
+  case SDLK_F1:
+    panel_->visible = !panel_->visible;
+    break;
+  case SDLK_F2:
+    panel_->lessonVisible = !panel_->lessonVisible;
+    break;
+  case SDLK_F3:
+    panel_->trailVisible = !panel_->trailVisible;
+    break;
+  case SDLK_F4:
+    panel_->notepadVisible = !panel_->notepadVisible;
+    break;
+  case SDLK_t:
+    panel_->startLesson(f);
+    break;
+  case SDLK_c:
+    f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));
+    break;
+  case SDLK_r:
+    f.restart();
+    break;
+  case SDLK_o:
+    f.emitSmoke = !f.emitSmoke;
+    break;
+  case SDLK_p:
+    f.physics->paused = !f.physics->paused;
+    break;
+  case SDLK_PRINTSCREEN:
+    f.screenshot();
+    break;
+  case SDLK_m:
+    f.sound = !f.sound;
+    break;
+  case SDLK_HOME:
+    f.lookAhead();
+    break;
+  default:
+    break;
+  }
+}
+
+void Window::act(PauseScreen::Action action) {
+  switch (action) {
+  case PauseScreen::Action::None:
+    break;
+  case PauseScreen::Action::Resume:
+    pause_.close(*flight_);
+    break;
+  case PauseScreen::Action::Restart:
+    pause_.close(*flight_);
+    flight_->restart();
+    break;
+  case PauseScreen::Action::Menu:
+    end();
+    break;
+  case PauseScreen::Action::Quit:
+    running_ = false;
+    break;
+  }
+}
+
+void Window::drawFlight(float dt) {
+  Flight &f = *flight_;
+  const auto t0 = std::chrono::steady_clock::now();
+  f.update(dt);
+  if (!f.briefing) f.draw(); // else it is all behind the whiteboard
+  renderMs_ = 0.9 * renderMs_ + 0.1 * std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - t0)
+                                          .count();
+  const Image img = f.picture();
+  SDL_UpdateTexture(texture_, nullptr, img.rgba.data(), img.width * 4);
+
+  // The frame keeps its aspect ratio in the window (black bars if needed);
+  // the panel is drawn on top at window resolution.
+  int windowW = 0, windowH = 0;
+  SDL_GetRendererOutputSize(sdl_, &windowW, &windowH);
+  const float fit = std::min(static_cast<float>(windowW) / img.width,
+                             static_cast<float>(windowH) / img.height);
+  const int w = static_cast<int>(img.width * fit),
+            h = static_cast<int>(img.height * fit);
+  const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
+  PauseScreen::Action action = PauseScreen::Action::None;
+  if (pause_.isOpen()) {
+    panel_->newFrame();
+    action = pause_.build(f, context_);
+    ImGui::Render();
+  } else {
+    panel_->build(f, renderMs_, frameMs_);
+  }
+  SDL_RenderCopy(sdl_, texture_, nullptr, &dst);
+  panel_->present();
+  // They may end the flight.
+  if (panel_->menuWanted())
+    end();
+  else
+    act(action);
+}
+
+void Window::drawMenu(float dt) {
+  panel_->newFrame();
+  menu_->build(dt);
+  ImGui::Render();
+  panel_->present();
+  if (menu_->quit()) running_ = false;
+}
+
+int Window::run() {
   // The gamepad subsystem reads a pad's mapping; the sticks themselves are
   // read through the joystick API.
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER) !=
@@ -220,233 +568,94 @@ int runWindow(Flight &f) {
         SDL_GetError());
     return 1;
   }
-  // The physics keeps its fixed step on a thread of its own, so a slow frame
-  // cannot stretch it. Only here: runHeadless advances the flight by a fixed
-  // 1/60 s per call as fast as it can, and a thread following the clock
-  // instead would make that neither fixed nor repeatable.
-  f.setThreaded(true);
-
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // keep the pixels
-  SDL_Window *window = SDL_CreateWindow(
-      ("fu_flight - " + f.title()).c_str(), SDL_WINDOWPOS_CENTERED,
-      SDL_WINDOWPOS_CENTERED, f.getWindowWidth(), f.getWindowHeight(),
+  window_ = SDL_CreateWindow(
+      "fu_flight", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+      args_.resolution_w * args_.scale, args_.resolution_h * args_.scale,
       SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
-  SDL_Renderer *sdl = window ? SDL_CreateRenderer(window, -1,
-                                                  SDL_RENDERER_ACCELERATED |
-                                                      SDL_RENDERER_PRESENTVSYNC)
-                             : nullptr;
-  if (window && !sdl)
-    sdl = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
-  if (!window || !sdl) {
+  sdl_ = window_ ? SDL_CreateRenderer(window_, -1,
+                                      SDL_RENDERER_ACCELERATED |
+                                          SDL_RENDERER_PRESENTVSYNC)
+                 : nullptr;
+  if (window_ && !sdl_)
+    sdl_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
+  if (!window_ || !sdl_) {
     std::fprintf(stderr, "could not open a window: %s\n", SDL_GetError());
     SDL_Quit();
     return 1;
   }
-  SDL_Texture *texture = SDL_CreateTexture(
-      sdl, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-      f.getResolutionWidth(), f.getResolutionHeight());
+  texture_ = SDL_CreateTexture(sdl_, SDL_PIXELFORMAT_RGBA32,
+                               SDL_TEXTUREACCESS_STREAMING, args_.resolution_w,
+                               args_.resolution_h);
+  openSound();
+  panel_ = std::make_unique<FlightPanel>(window_, sdl_);
+  context_.panel = panel_.get();
 
-  // Sound, if there is a device and the game's sounds; it flies without.
-  SDL_AudioDeviceID audio = 0;
-  if ((f.sounds || f.instructor) && SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
-    SDL_AudioSpec want{}, have{};
-    want.freq = 44100;
-    want.format = AUDIO_F32SYS;
-    want.channels = 2;
-    want.samples = 1024; // about 23 ms
-    want.callback = [](void *mixer, Uint8 *stream, int bytes) {
-      static_cast<Mixer *>(mixer)->mix(reinterpret_cast<float *>(stream),
-                                       bytes / (2 * sizeof(float)));
-    };
-    auto mixer = std::make_shared<Mixer>(want.freq);
-    want.userdata = mixer.get();
-    // SDL converts if the device wants another rate; the format stays ours.
-    audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
-    if (audio) {
-      f.mixer = std::move(mixer);
-      SDL_PauseAudioDevice(audio, 0);
-    }
-  }
-  if ((f.sounds || f.instructor) && !audio)
-    std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
-
-  FlightPanel panel(window, sdl);
-
-  bool running = true, dragging = false;
   long frames = 0;
-  double renderMs = 0, frameMs = 0;
   // FU_FLIGHT_FRAMES=n closes the window after n frames (for testing).
   const char *limit = std::getenv("FU_FLIGHT_FRAMES");
   const long maxFrames = limit ? std::atol(limit) : 0;
-  // Sticks plugged in or pulled out while flying are picked up; those present
-  // at the start arrive as SDL_JOYDEVICEADDED too, so opening happens here
-  // only. A gamepad gets the layout fu_joytest shows (SdlInput.h).
-  std::map<SDL_JoystickID, SDL_Joystick *> pads;
-  const auto addPad = [&](int deviceIndex) {
-    SDL_Joystick *j = SDL_JoystickOpen(deviceIndex);
-    if (!j) return;
-    const SDL_JoystickID id = SDL_JoystickInstanceID(j);
-    pads[id] = j;
-    if (!SDL_IsGameController(deviceIndex)) return;
-    const auto defaults = fuengine::gamepadDefaults(deviceIndex, id);
-    for (const auto &b : defaults.axes) f.input.bind(b);
-    for (const auto &b : defaults.keys) f.input.bind(b);
-  };
-  const auto removePad = [&](SDL_JoystickID id) {
-    auto it = pads.find(id);
-    if (it == pads.end()) return;
-    // Before closing, so its last reading stops holding a control over.
-    f.input.unbindDevice(id);
-    SDL_JoystickClose(it->second);
-    pads.erase(it);
-  };
+  int result = 0;
+  try {
+    if (args_.menu)
+      end();
+    else
+      begin(args_);
+    auto last = std::chrono::steady_clock::now();
+    while (running_) {
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) event(e);
 
-  auto lastFrame = std::chrono::steady_clock::now();
-  auto lastUpdate = lastFrame;
-  while (running) {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) {
-      panel.processEvent(e);
-      switch (e.type) {
-      case SDL_QUIT:
-        running = false;
-        break;
-      case SDL_WINDOWEVENT: // focus lost: every key let go
-      case SDL_KEYUP:       // always, so that no key sticks
-        fuengine::handleSdlEvent(f.input, e);
-        break;
-      case SDL_KEYDOWN:
-        if (panel.wantsKeyboard()) break;
-        fuengine::handleSdlEvent(f.input, e); // the flight controls
-        if (e.key.repeat) break;
-        switch (e.key.keysym.sym) {
-        case SDLK_ESCAPE:
-          running = false;
-          break;
-        case SDLK_F1:
-          panel.visible = !panel.visible;
-          break;
-        case SDLK_F2:
-          panel.lessonVisible = !panel.lessonVisible;
-          break;
-        case SDLK_F3:
-          panel.trailVisible = !panel.trailVisible;
-          break;
-        case SDLK_F4:
-          panel.notepadVisible = !panel.notepadVisible;
-          break;
-        case SDLK_t:
-          panel.startLesson(f);
-          break;
-        case SDLK_c:
-          f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));
-          break;
-        case SDLK_r:
-          f.restart();
-          break;
-        case SDLK_o:
-          f.emitSmoke = !f.emitSmoke;
-          break;
-        case SDLK_p:
-          f.physics->paused = !f.physics->paused;
-          break;
-        case SDLK_PRINTSCREEN:
-          f.screenshot();
-          break;
-        case SDLK_m:
-          f.sound = !f.sound;
-          break;
-        case SDLK_HOME:
-          f.lookAhead();
-          break;
-        default:
-          break;
+      if (!flight_)
+        if (const auto a = menu_->takeLaunch()) {
+          try {
+            begin(*a);
+          } catch (const std::exception &x) {
+            std::fprintf(stderr, "fu_flight: %s\n", x.what());
+            menu_->open(x.what());
+          }
+          last = std::chrono::steady_clock::now(); // loading took a while
         }
-        break;
-      case SDL_MOUSEBUTTONDOWN:
-        if (panel.wantsMouse() || e.button.button != SDL_BUTTON_LEFT) break;
-        dragging = true;
-        if (e.button.clicks == 2) f.lookAhead();
-        break;
-      case SDL_MOUSEBUTTONUP:
-        if (e.button.button == SDL_BUTTON_LEFT) dragging = false;
-        break;
-      case SDL_MOUSEMOTION:
-        if (dragging)
-          f.turn(static_cast<float>(e.motion.xrel),
-                 static_cast<float>(e.motion.yrel));
-        break;
-      case SDL_MOUSEWHEEL:
-        if (!panel.wantsMouse()) f.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
-        break;
-      case SDL_JOYDEVICEADDED:
-        addPad(e.jdevice.which); // a device index here
-        break;
-      case SDL_JOYDEVICEREMOVED:
-        removePad(e.jdevice.which); // an instance id here
-        break;
-      case SDL_JOYAXISMOTION:
-      case SDL_JOYBUTTONDOWN:
-      case SDL_JOYBUTTONUP:
-      case SDL_JOYHATMOTION:
-        fuengine::handleSdlEvent(f.input, e); // the flight controls again
-        break;
-      default:
-        break;
-      }
+      // A demo may be flown in another aircraft.
+      if (const std::string title =
+              flight_ ? "fu_flight - " + flight_->title() : "fu_flight";
+          title != SDL_GetWindowTitle(window_))
+        SDL_SetWindowTitle(window_, title.c_str());
+
+      const auto now = std::chrono::steady_clock::now();
+      const float passed = std::chrono::duration<float>(now - last).count();
+      last = now;
+      frameMs_ = 0.9 * frameMs_ + 0.1 * 1000 * passed;
+      const float dt = std::min(0.25f, passed);
+      SDL_SetRenderDrawColor(sdl_, 0, 0, 0, 255);
+      SDL_RenderClear(sdl_);
+      if (flight_)
+        drawFlight(dt);
+      else
+        drawMenu(dt);
+      SDL_RenderPresent(sdl_);
+      if (++frames == maxFrames) running_ = false;
     }
-
-    // A demo may be flown in another aircraft.
-    if (const std::string title = "fu_flight - " + f.title();
-        title != SDL_GetWindowTitle(window))
-      SDL_SetWindowTitle(window, title.c_str());
-
-    const auto t0 = std::chrono::steady_clock::now();
-    f.update(
-        std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count()));
-    lastUpdate = t0;
-    f.draw();
-    renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
-                                          std::chrono::steady_clock::now() - t0)
-                                          .count();
-    const Image img = f.picture();
-    SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
-
-    // The frame keeps its aspect ratio in the window (black bars if needed);
-    // the panel is drawn on top at window resolution.
-    int windowW = 0, windowH = 0;
-    SDL_GetRendererOutputSize(sdl, &windowW, &windowH);
-    const float fit = std::min(static_cast<float>(windowW) / img.width,
-                               static_cast<float>(windowH) / img.height);
-    const int w = static_cast<int>(img.width * fit),
-              h = static_cast<int>(img.height * fit);
-    const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
-    panel.build(f, renderMs, frameMs);
-    SDL_SetRenderDrawColor(sdl, 0, 0, 0, 255);
-    SDL_RenderClear(sdl);
-    SDL_RenderCopy(sdl, texture, nullptr, &dst);
-    panel.present();
-    SDL_RenderPresent(sdl);
-
-    const auto now = std::chrono::steady_clock::now();
-    frameMs =
-        0.9 * frameMs +
-        0.1 *
-            std::chrono::duration<double, std::milli>(now - lastFrame).count();
-    lastFrame = now;
-    if (++frames == maxFrames) running = false;
+    std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
+                renderMs_);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+    result = 1;
   }
-  std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
-              renderMs);
-  f.stopSound();
-  if (audio) SDL_CloseAudioDevice(audio); // before the mixer goes
-  f.mixer.reset();
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(sdl);
-  for (auto &[id, pad] : pads) SDL_JoystickClose(pad);
-  SDL_DestroyWindow(window);
+  if (flight_) flight_->stopSound();
+  if (audio_) SDL_CloseAudioDevice(audio_); // before the mixer goes
+  flight_.reset();
+  menu_.reset();
+  panel_.reset();
+  SDL_DestroyTexture(texture_);
+  SDL_DestroyRenderer(sdl_);
+  for (auto &[id, pad] : context_.pads) {
+    if (pad.controller) SDL_GameControllerClose(pad.controller);
+    SDL_JoystickClose(pad.joystick);
+  }
+  SDL_DestroyWindow(window_);
   SDL_Quit();
-  return 0;
+  return result;
 }
 #endif
 
@@ -467,17 +676,21 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  Flight flight(args);
-  // Other targets every time; without a window the same, to be repeatable.
-  if (!args.headless) flight.lesson.seed = std::random_device{}();
-  try {
-    flight.load();
 #ifdef FUVIEW_HAS_SDL
-    if (!flight.args.headless) return runWindow(flight);
+  if (!args.headless) try {
+      return Window(args).run();
+    } catch (const std::exception &e) { // an argument that names nothing
+      std::fprintf(stderr, "error: %s\n", e.what());
+      return 1;
+    }
 #else
-    if (!flight.args.headless)
-      std::fprintf(stderr, "built without SDL2: flying headless\n");
+  if (!args.headless)
+    std::fprintf(stderr, "built without SDL2: flying headless\n");
 #endif
+  args.briefing = false; // nobody reads it
+  try {
+    Flight flight(args);
+    flight.load();
     return runHeadless(flight);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
