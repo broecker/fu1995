@@ -4,7 +4,7 @@
 //
 //   flight_unlimited [--data DATA] [--area AREA] [--aircraft AIRCRAFT]
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
-//             [--start PLACE] [--human ID] [--no-flare]
+//             [--start PLACE] [--human ID] [--no-flare] [--head-tracking]
 //             [--breaks LIMITS] [--no-ground-crash] [--no-fixes]
 //             [--weather ID] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
@@ -54,7 +54,7 @@ void usage() {
       "                 [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
-      "                 [--human ID] [--no-flare]\n"
+      "                 [--human ID] [--no-flare] [--head-tracking]\n"
       "                 [--breaks LIMITS] [--no-ground-crash] [--no-fixes]\n"
       "                 [--weather ID] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
@@ -116,6 +116,10 @@ void usage() {
       "(default,\n"
       "                 the game's own) or none\n"
       "  --no-flare     no lens flare\n"
+      "  --head-tracking  the cockpit view follows your head, tracked by\n"
+      "                 opentrack (its output \"UDP over network\" to "
+      "127.0.0.1,\n"
+      "                 port 4242)\n"
       "  --breaks L     what breaks the airplane in the air (engine fu1995):\n"
       "                 strict (default, 1.5 times its limits), normal (1.8\n"
       "                 times, as the game starts) or never\n"
@@ -254,6 +258,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
             fuweather::parseWindDirection(wind.substr(comma + 1));
     } else if (s == "--no-flare")
       a.lensFlare = false;
+    else if (s == "--head-tracking")
+      a.headTracking = true;
     else if (s == "--lesson") {
       const float n = number();
       if (n < 0 || n > 34 || n != std::floor(n))
@@ -812,6 +818,7 @@ void Window::act(PauseScreen::Action action) {
 
 void Window::drawFlight(float dt) {
   Flight &f = *flight_;
+  f.tracked = context_.headTracker.pose();
   f.update(dt);
   times_.add(FrameStage::Fly);
   if (!f.reading()) f.draw(); // else it is all behind what is read
@@ -895,7 +902,8 @@ int Window::run() {
     return 1;
   }
   openSound();
-  panel_ = std::make_unique<FlightPanel>(window_, sdl_, context_.settings);
+  panel_ = std::make_unique<FlightPanel>(window_, sdl_, context_.settings,
+                                         context_.headTracker);
 
   long frames = 0;
   // FLIGHT_UNLIMITED_FRAMES=n closes the window after n frames (for testing).
@@ -940,6 +948,8 @@ int Window::run() {
       const float dt = std::min(0.25f, passed);
       SDL_SetRenderDrawColor(sdl_, 0, 0, 0, 255);
       SDL_RenderClear(sdl_);
+      const Settings &s = context_.settings;
+      context_.headTracker.update(s.headTracking ? s.headTrackingPort : 0, dt);
       times_.add(FrameStage::Events);
       if (flight_)
         drawFlight(dt);

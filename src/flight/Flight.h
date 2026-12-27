@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "FlightLesson.h"
+#include "HeadTracker.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
 #include "fu/FuAudio.h"
@@ -64,6 +65,7 @@ struct FlightArgs {
   std::string view = "cockpit"; // viewName()
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
+  bool headTracking = false; // listen for opentrack (HeadTracker)
   // A weather's id; empty: the game's in its own areas, "custom" in others.
   std::string weather;
   // The wind. The thermals stay off here: only the glider has them, always.
@@ -309,7 +311,8 @@ struct Flight {
   float orbitYaw = 150.f, orbitPitch = 15.f, orbitDistance = 40.f;
   float lookYaw = 0, lookPitch = 0; // cockpit: > 0 right and up
   bool headMotion = true;           // the engine's head (fu1995) moves the eye
-  float fov = 70.f;                 // cockpit and forward, vertical degrees
+  HeadPose tracked; // the pilot's real head, set by the window; cockpit only
+  float fov = 70.f; // cockpit and forward, vertical degrees
 
   // Sound, as the game plays it and fu_viewer replays it: the engine's two
   // loops pitched by its RPM and cross-faded, and the wind, louder with the

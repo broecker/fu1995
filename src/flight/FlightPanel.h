@@ -38,8 +38,9 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
 
 class FlightPanel {
 public:
-  // `settings` must outlive this.
-  FlightPanel(SDL_Window *window, SDL_Renderer *renderer, Settings &settings);
+  // `settings` and `tracker` must outlive this.
+  FlightPanel(SDL_Window *window, SDL_Renderer *renderer, Settings &settings,
+              const HeadTracker &tracker);
   ~FlightPanel();
   FlightPanel(const FlightPanel &) = delete;
   FlightPanel &operator=(const FlightPanel &) = delete;
@@ -107,6 +108,7 @@ private:
   }
 
   Settings &settings_;
+  const HeadTracker &tracker_;
   SDL_Renderer *renderer_;
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;

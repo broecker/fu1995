@@ -63,7 +63,11 @@ struct MenuContext {
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound
+  HeadTracker headTracker;      // the window keeps it going
 };
+
+// The switch for head tracking, and how it is doing.
+void headTrackingSetting(Settings &s, const HeadTracker &t);
 
 struct Selection; // a layout and notes about its buttons
 

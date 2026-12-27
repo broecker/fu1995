@@ -1,9 +1,13 @@
 # flight_unlimited: flies an aircraft over one of the game's areas with a flight
 # engine (src/engine), drawn as fu_viewer draws (fuview_render).
-add_executable(flight_unlimited main.cpp Flight.cpp FlightLesson.cpp)
+add_executable(flight_unlimited main.cpp Flight.cpp FlightLesson.cpp
+               HeadTracker.cpp)
 target_link_libraries(flight_unlimited PRIVATE fuview_render fuview_engine
                       fuview_instructor fuview_human fuview_weather)
 target_compile_options(flight_unlimited PRIVATE -Wall -Wextra)
+if(WIN32)
+    target_link_libraries(flight_unlimited PRIVATE ws2_32) # HeadTracker's socket
+endif()
 
 if(FUVIEW_WITH_FIXES)
     target_compile_definitions(flight_unlimited PRIVATE FUVIEW_HAS_FIXES)

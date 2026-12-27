@@ -11,6 +11,7 @@
 #include <imgui_impl_sdlrenderer2.h>
 
 #include "Flight.h"
+#include "FlightMenu.h"
 #include "MiniHud.h"
 
 namespace fu {
@@ -116,8 +117,8 @@ void drawStickSymbol(ImDrawList *draw, ImVec2 at, float scale, StickSymbol s) {
 } // namespace
 
 FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer,
-                         Settings &settings)
-    : settings_(settings), renderer_(renderer), board_(renderer) {
+                         Settings &settings, const HeadTracker &tracker)
+    : settings_(settings), tracker_(tracker), renderer_(renderer), board_(renderer) {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the binary
@@ -1323,6 +1324,7 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
                       f.now.head.z * 100.f);
+  headTrackingSetting(settings_, tracker_);
   breakupControls(f.breakups);
 }
 

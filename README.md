@@ -227,6 +227,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   The lens flare has a switch of its own, and so has the head, which sways with the g in
   the cockpit: with the `fu1995` flight engine on the game's own springs, with `simple` on
   springs like them. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
+  The switch for [head tracking](#head-tracking) is here too.
   *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
 - **Weather:** how the air moves. `fu1995` is the game's own: thermals, which only the glider
   has, and a wind with a direction and a strength, which blows up and down the
@@ -258,6 +259,23 @@ the glider. *Normal* is what the game starts with, 1.8 times: 18 g or 160 m/s, a
 94 m/s. From 70 % of the load it creaks and from 85 % of the speed it rattles; the panel
 shows both shares. Break-ups in the air and those on the ground can each be turned off
 (`--breaks never`, `--no-ground-crash`).
+
+### Head tracking
+
+The cockpit view can follow your head with [opentrack](https://github.com/opentrack/opentrack),
+a free program for Windows and Linux that works with a webcam or a tracker. It is off until you
+switch it on in the options, on the pause screen or under "Pilot" in the panel (F1), or for one
+run with `--head-tracking`.
+
+In opentrack, pick the output "UDP over network", set its address to 127.0.0.1 and its port to
+4242 in the output's own settings, and press Start. The switch in the simulator shows what
+arrives. Turning, tilting and leaning move the view, on top of the mouse and the look keys; how
+far the view turns, how smooth it is, the key that centers it and an axis that goes the wrong
+way are set in opentrack. When opentrack stops, the view goes back to straight ahead. The
+forward view stays straight ahead whatever your head does.
+
+The simulator only hears programs on the same computer. If another program has the port
+(opentrack's own *input* "UDP over network" uses 4242 too), pick another one in both.
 
 ### Recordings
 

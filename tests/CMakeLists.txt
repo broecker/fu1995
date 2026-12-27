@@ -59,6 +59,16 @@ target_link_libraries(fuview_weather_tests PRIVATE fuview_weather)
 target_compile_options(fuview_weather_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_weather COMMAND fuview_weather_tests)
 
+# Head tracking: opentrack's packets, sent to a socket of this machine.
+add_executable(fuview_head_tracker_tests test_head_tracker.cpp ${PROJECT_SOURCE_DIR}/src/flight/HeadTracker.cpp)
+target_include_directories(fuview_head_tracker_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/flight)
+target_link_libraries(fuview_head_tracker_tests PRIVATE fuview_glm)
+if(WIN32)
+    target_link_libraries(fuview_head_tracker_tests PRIVATE ws2_32)
+endif()
+target_compile_options(fuview_head_tracker_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_head_tracker COMMAND fuview_head_tracker_tests)
+
 # The renderer on a made-up area: backface culling, mirrored tiles and the sun.
 add_executable(fuview_render_tests test_render.cpp)
 target_link_libraries(fuview_render_tests PRIVATE fuview_render)
