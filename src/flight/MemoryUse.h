@@ -25,21 +25,18 @@ ProcessMemory processMemory();
 
 enum class MemoryPart {
   TerrainMeshes, // the area's meshes, at every detail level
-  TerrainPhotos, // its photos as loaded, 4 bytes a pixel
+  TerrainPhotos, // its photos, 4 bytes a pixel, which are drawn as they are
   DrawnTerrain,  // the renderer's copy of the meshes
-  DrawnPhotos,   // and of the photos, 16 bytes a pixel, made when first drawn
-  Airplane,      // models, cockpit and textures, the renderer's copies too
+  Airplane,      // models, cockpit and textures, the renderer's copy too
   Sound,         // the game's sound files and what was decoded of them
   Picture,       // the picture, its depth buffer, the shadow maps
 };
-constexpr size_t kMemoryParts = 7;
+constexpr size_t kMemoryParts = 6;
 const char *memoryPartName(MemoryPart p);
 
 struct MemorySample {
   ProcessMemory process;
   std::array<size_t, kMemoryParts> parts{}; // bytes, by MemoryPart
-  // Photos the renderer has made its copy of, of all there are.
-  size_t photosDrawn = 0, photos = 0;
 
   size_t known() const; // the parts' sum
   // What the parts don't explain; 0 where the process's total isn't known.

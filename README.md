@@ -330,9 +330,8 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Performance:** render time, triangles and tiles, as in the viewer; on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the
   last four minutes and a table of what takes it (the terrain's meshes and photos, the
-  renderer's copies of both, the airplane, the sounds, the picture), with how much each has
-  grown since the flight began. The renderer's copy of a photo is made when it is first
-  drawn, so memory grows as you fly over new ground.
+  renderer's copy of the meshes, the airplane, the sounds, the picture), with how much each has
+  grown since the flight began.
 - **Graphics**, as in the viewer: lighting, textures, wireframe, sky, culling,
   the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.

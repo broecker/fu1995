@@ -119,15 +119,12 @@ struct FrameStats {
 };
 
 // The bytes a SceneRenderer holds, by what they are for. Its own copies only:
-// the TerrainArea and the meshes it was given are their owner's.
+// the TerrainArea and the meshes it was given are their owner's, and so are the
+// textures, which it reads in place.
 struct RenderMemory {
   size_t terrain = 0; // the tiles' vertices and indices
-  size_t photos = 0;  // the tiles' photos, unpacked to floating point
-  size_t models = 0;  // all other meshes, with their textures
+  size_t models = 0;  // all other meshes
   size_t picture = 0; // the picture, its depth buffer and the shadow maps
-  // A photo is unpacked when it is first drawn: so many of all there are, with
-  // one for each detail level of a tile.
-  size_t photosUnpacked = 0, photosTotal = 0;
 };
 
 class SceneRenderer {

@@ -308,8 +308,8 @@ void testShadows() {
         look(out + above, out, false, false) * 3 / 4);
 }
 
-// What the renderer says it holds: the photos as they are drawn, a shared one
-// once, and nothing of the terrain once it is gone.
+// What the renderer says it holds: its copies of the meshes, not the photos,
+// which it reads in place, and nothing of the terrain once it is gone.
 void testMemory() {
   auto area = hills();
   const auto photo = std::make_shared<Image>(32, 16);
@@ -320,8 +320,7 @@ void testMemory() {
 
   SceneRenderer renderer(100, 50);
   const RenderMemory empty = renderer.memory();
-  CHECK(empty.terrain == 0 && empty.photos == 0 && empty.models == 0);
-  CHECK(empty.photosTotal == 0);
+  CHECK(empty.terrain == 0 && empty.models == 0);
   CHECK(empty.picture >= 100 * 50 * 20);
 
   renderer.setTerrain(area);
@@ -329,8 +328,6 @@ void testMemory() {
   // 65 x 65 vertices and 64 x 64 x 2 triangles, wound both ways, per tile.
   CHECK(loaded.terrain >= 4 * (65 * 65 * sizeof(gfx1993::Vertex) +
                                2 * 64 * 64 * 6 * sizeof(unsigned int)));
-  CHECK(loaded.photos == 0 && loaded.photosUnpacked == 0);
-  CHECK(loaded.photosTotal == 2);
 
   OrbitCamera camera;
   camera.pitch = 60.f;
@@ -340,9 +337,7 @@ void testMemory() {
   options.culling = false; // every tile
   renderer.render(camera, options);
   const RenderMemory drawn = renderer.memory();
-  CHECK(drawn.photosUnpacked == 2);
-  CHECK(drawn.photos == (32 * 16 + 8 * 8) * sizeof(glm::vec4));
-  CHECK(drawn.models == 0); // the photos aren't counted there again
+  CHECK(drawn.terrain == loaded.terrain && drawn.models == 0);
 
   // A model with a texture of its own.
   Mesh model;
@@ -355,14 +350,11 @@ void testMemory() {
   tri.material = 0;
   model.triangles.push_back(tri);
   renderer.setActor(model);
-  CHECK(renderer.memory().models >=
-        10 * 10 * sizeof(glm::vec4) + 3 * sizeof(gfx1993::Vertex));
-  CHECK(renderer.memory().photos == drawn.photos);
+  CHECK(renderer.memory().models >= 3 * sizeof(gfx1993::Vertex));
 
   renderer.setTerrain(nullptr);
   // (Emptied lists keep a little room.)
   CHECK(renderer.memory().terrain < loaded.terrain / 100);
-  CHECK(renderer.memory().photos == 0);
   CHECK(model.memoryBytes() >= 3 * sizeof(glm::vec3) + sizeof(Triangle));
 }
 
