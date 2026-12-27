@@ -8,6 +8,7 @@
 #include <Depthbuffer.h>
 #include <Framebuffer.h>
 #include <Frustum.h>
+#include <TiledRasterizer.h>
 #include <Viewport.h>
 
 namespace fu {
@@ -492,10 +493,18 @@ void SceneRenderer::render(const OrbitCamera &camera,
   const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
   const glm::mat4 view = camera.view(), projection = camera.projection(aspect);
 
+  if (!rasterizer_ || options.tiled != tiled_) {
+    rasterizer_.reset(); // before the next one starts its threads
+    if (options.tiled)
+      rasterizer_ = std::make_unique<gfx1993::TiledRasterizer>();
+    else
+      rasterizer_ = std::make_unique<gfx1993::Rasterizer>();
+    tiled_ = options.tiled;
+  }
   // The sky fills the picture; it needs no other background.
   gfx1993::RenderConfig toClear = config_;
   if (options.sky) toClear.framebuffer = nullptr;
-  rasterizer_.clearBuffers(toClear, kBackground);
+  rasterizer_->clearBuffers(toClear, kBackground);
   // Decoded game meshes may not have consistent winding, so draw both sides
   // (the terrain, whose winding is ours, sets this for itself).
   config_.cullBackFaces = false;
@@ -520,7 +529,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
     drawTerrain(camera, view, projection, options);
     drawOverlay(camera, options);
     // Before the buffers are read here, or cleared.
-    rasterizer_.flush();
+    rasterizer_->flush();
     hideSun();
     if (actorInCockpit_ && hasActor_ && actorVisible_) {
       // Around the eye: its own depth range, in front of everything.
@@ -529,7 +538,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
       drawActor(camera, options);
       drawMarker(options);
       transform_->projectionMatrix = projection;
-      rasterizer_.flush();
+      rasterizer_->flush();
       hideSun();
     }
     if (sunPointCount_ > 0)
@@ -539,7 +548,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
   } else {
     stats_.triangles = mesh_.triangles;
     if (hasMesh_) drawMesh(mesh_, options);
-    rasterizer_.flush();
+    rasterizer_->flush();
   }
 }
 
@@ -598,8 +607,9 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
               ? groundShadow_
               : nullptr;
       config_.fragmentShader = surface_;
-      rasterizer_.drawTriangles(config_, level.vertices,
-                                in.reversed ? level.reversed : level.triangles);
+      rasterizer_->drawTriangles(config_, level.vertices,
+                                 in.reversed ? level.reversed
+                                             : level.triangles);
       surface_->texture = nullptr;
       surface_->tint = glm::vec3(1.f);
     }
@@ -608,7 +618,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
           options.lighting
               ? std::static_pointer_cast<gfx1993::FragmentShader>(edgeColor_)
               : std::static_pointer_cast<gfx1993::FragmentShader>(unlit_);
-      rasterizer_.drawLines(config_, level.vertices, level.edges);
+      rasterizer_->drawLines(config_, level.vertices, level.edges);
     }
   }
   config_.cullBackFaces = false;
@@ -625,20 +635,20 @@ void SceneRenderer::drawMesh(const MeshBuffers &m,
     for (const auto &g : m.groups) {
       if (g.indices.empty()) continue;
       surface_->texture = options.textures ? g.texture : nullptr;
-      rasterizer_.drawTriangles(config_, m.vertices, g.indices);
+      rasterizer_->drawTriangles(config_, m.vertices, g.indices);
     }
     surface_->texture = nullptr;
   }
   if (!m.lines.empty()) {
     config_.fragmentShader = unlit_;
-    rasterizer_.drawLines(config_, m.lineVertices, m.lines);
+    rasterizer_->drawLines(config_, m.lineVertices, m.lines);
   }
   if (options.wireframe && !m.edges.empty()) {
     config_.fragmentShader =
         options.lighting
             ? std::static_pointer_cast<gfx1993::FragmentShader>(edgeColor_)
             : std::static_pointer_cast<gfx1993::FragmentShader>(unlit_);
-    rasterizer_.drawLines(config_, m.vertices, m.edges);
+    rasterizer_->drawLines(config_, m.vertices, m.edges);
   }
 }
 
@@ -658,11 +668,11 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
     transform_->modelMatrix = glm::mat4(1.f);
     if (!trackDoneIdx_.empty()) {
       config_.fragmentShader = trackDone_s_;
-      rasterizer_.drawLines(config_, trackVertices_, trackDoneIdx_);
+      rasterizer_->drawLines(config_, trackVertices_, trackDoneIdx_);
     }
     if (!trackTodoIdx_.empty()) {
       config_.fragmentShader = trackTodo_s_;
-      rasterizer_.drawLines(config_, trackVertices_, trackTodoIdx_);
+      rasterizer_->drawLines(config_, trackVertices_, trackTodoIdx_);
     }
   }
   if (dropLine_) {
@@ -672,7 +682,7 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
     const gfx1993::IndexList idx{0, 1};
     transform_->modelMatrix = glm::mat4(1.f);
     config_.fragmentShader = trackTodo_s_;
-    rasterizer_.drawLines(config_, v, idx);
+    rasterizer_->drawLines(config_, v, idx);
   }
   if (hasProps_) {
     transform_->modelMatrix = glm::mat4(1.f);
@@ -739,7 +749,7 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
   }
   // By rectangles, which may be drawn after this returns and from several
   // threads: it has to have copies.
-  rasterizer_.drawPixels(
+  rasterizer_->drawPixels(
       config_, [rows = std::move(rows), zenith, horizon, ground, hazyGround,
                 width = width_, framebuffer = config_.framebuffer](
                    const glm::ivec2 &first, const glm::ivec2 &last) {
@@ -794,7 +804,7 @@ void SceneRenderer::drawSun(const glm::mat4 &view, const glm::mat4 &projection,
   };
   // From the game's picture of it: the halo's three steps, then the disc.
   const float r = kRadius * sunScale_;
-  rasterizer_.drawPixels(
+  rasterizer_->drawPixels(
       config_, [r, center = sunCenter_, framebuffer = config_.framebuffer](
                    const glm::ivec2 &first, const glm::ivec2 &last) {
         const auto ring = [&](float inner, float outer, float alpha) {

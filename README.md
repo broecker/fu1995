@@ -333,8 +333,10 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   grown since the flight began. The renderer's copy of a photo is made when it is first
   drawn, so memory grows as you fly over new ground.
 - **Graphics**, as in the viewer: lighting, textures, wireframe, sky, culling,
-  the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which
-  is on (the ground goes on, as in the game) and the setting that costs the most.
+  the airplane's shadows, smooth terrain, detail distance, *draw by tiles* (each
+  processor core draws whole tiles of the picture; off: one triangle after the other, for
+  comparison) and mirrored terrain, which is on (the ground goes on, as in the game) and
+  the setting that costs the most.
 
 A crash is announced over the picture; R starts again.
 

@@ -49,6 +49,9 @@ struct RenderOptions {
   // lightDirection.
   bool shadowOnAirplane = true, shadowOnGround = true;
   int shadowMapSize = 512;
+  // Draw by tiles of the screen, one thread each (gfx1993's TiledRasterizer
+  // instead of its Rasterizer): the same picture, sooner with several cores.
+  bool tiled = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -87,6 +90,9 @@ struct SunView {
 class SurfaceShader : public gfx1993::FragmentShader {
 public:
   gfx1993::Fragment shadeSingle(const gfx1993::ShadingGeometry &in) override;
+  std::shared_ptr<gfx1993::FragmentShader> snapshot() const override {
+    return std::make_shared<SurfaceShader>(*this);
+  }
   std::shared_ptr<gfx1993::Texture> texture;
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
@@ -268,7 +274,9 @@ private:
   toTexture(const std::shared_ptr<Image> &image);
 
   int width_, height_;
-  gfx1993::Rasterizer rasterizer_;
+  // A TiledRasterizer if tiled_; made by render().
+  std::unique_ptr<gfx1993::Rasterizer> rasterizer_;
+  bool tiled_ = false;
   gfx1993::RenderConfig config_;
   std::shared_ptr<gfx1993::DefaultVertexTransform> transform_;
   std::shared_ptr<SurfaceShader> surface_;
