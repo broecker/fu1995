@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <BoundingVolumes.h>
+#include <Framebuffer.h>
 #include <Geometry.h>
 #include <Rasterizer.h>
 #include <RenderConfig.h>
@@ -48,6 +49,9 @@ struct RenderOptions {
   // lightDirection.
   bool shadowOnAirplane = true, shadowOnGround = true;
   int shadowMapSize = 512;
+  // Draw by tiles of the screen, one thread each (gfx1993's TiledRasterizer
+  // instead of its Rasterizer): the same picture, sooner with several cores.
+  bool tiled = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -86,6 +90,9 @@ struct SunView {
 class SurfaceShader : public gfx1993::FragmentShader {
 public:
   gfx1993::Fragment shadeSingle(const gfx1993::ShadingGeometry &in) override;
+  std::shared_ptr<gfx1993::FragmentShader> snapshot() const override {
+    return std::make_shared<SurfaceShader>(*this);
+  }
   std::shared_ptr<gfx1993::Texture> texture;
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
@@ -245,9 +252,11 @@ private:
   // Drops the points of the sun that something was drawn over.
   void hideSun();
   void drawLensFlare();
-  // Blends white into a ring of pixels, `inner` 0 for a disc.
-  void blendRing(const glm::vec2 &center, float inner, float outer,
-                 float alpha);
+  // Blends white into a ring of pixels, `inner` 0 for a disc, as far as they
+  // are between `first` and `last` (both included).
+  static void blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
+                        const glm::ivec2 &last, const glm::vec2 &center,
+                        float inner, float outer, float alpha);
   void buildMesh(const Mesh &mesh, MeshBuffers &out);
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
@@ -262,7 +271,9 @@ private:
   toTexture(const std::shared_ptr<Image> &image);
 
   int width_, height_;
-  gfx1993::Rasterizer rasterizer_;
+  // A TiledRasterizer if tiled_; made by render().
+  std::unique_ptr<gfx1993::Rasterizer> rasterizer_;
+  bool tiled_ = false;
   gfx1993::RenderConfig config_;
   std::shared_ptr<gfx1993::DefaultVertexTransform> transform_;
   std::shared_ptr<SurfaceShader> surface_;

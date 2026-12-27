@@ -87,6 +87,7 @@ set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # - fea831d draws triangles about 12 to 15 times faster, with the same images;
 # - 4dc7514 keeps lines inside the screen; they could write past the depth buffer and crash
 #   (wireframe);
+# - 0f67533 adds TiledRasterizer, which draws by tiles of the screen;
 # - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy.
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.

@@ -1243,6 +1243,10 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("backface culling", &r.backfaceCulling);
   ImGui::SameLine();
   ImGui::Checkbox("tint levels", &r.showLods);
+  ImGui::Checkbox("draw by tiles", &r.tiled);
+  ImGui::SetItemTooltip("Each processor core draws whole tiles of the picture. "
+                        "Off: one triangle\nafter the other. Both give the "
+                        "same picture.");
   ImGui::BeginDisabled(!r.lighting);
   ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
   ImGui::EndDisabled();
