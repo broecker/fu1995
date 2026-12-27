@@ -907,6 +907,20 @@ void testArea() {
   CHECK(a.heightAt(-625.f, -640.f) &&
         near(*a.heightAt(-625.f, -640.f), 0.5f)); // halfway between 0 and 1
   CHECK(!a.heightAt(700.f, 0.f) && !a.heightAt(0.f, -641.f));
+  // Within a square it is the plane of one of two triangles, as in the game:
+  // of its corners toward -x and -z, or of the opposite one, and both the rest.
+  {
+    fu::TerrainArea b = a;
+    auto &p = b.tiles[0].lods[0].positions;
+    p[0].y = 1, p[1].y = 5, p[65].y = 3, p[66].y = 27;
+    const float s = p[1].x - p[0].x;
+    const auto at = [&](float u, float v) {
+      return *b.heightAt(p[0].x + u * s, p[0].z + v * s);
+    };
+    CHECK(near(at(0.25f, 0.25f), 1 + 0.25f * 4 + 0.25f * 2));
+    CHECK(near(at(0.5f, 0.5f), 4.f));
+    CHECK(near(at(0.75f, 0.75f), 27 - 0.25f * 24 - 0.25f * 22));
+  }
 
   // Mirrored grid: the area itself, then reflected copies on every side.
   auto cell = [&](int c, int r) { return a.mirrorCell(c, r); };
