@@ -86,7 +86,7 @@ struct SunView {
 class SurfaceShader : public gfx1993::FragmentShader {
 public:
   gfx1993::Fragment shadeSingle(const gfx1993::ShadingGeometry &in) override;
-  std::shared_ptr<gfx1993::Texture8> texture;
+  std::shared_ptr<gfx1993::Texture> texture;
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
@@ -190,7 +190,7 @@ public:
 private:
   // Triangles that share a texture (or have none) are drawn in one call.
   struct DrawGroup {
-    std::shared_ptr<gfx1993::Texture8> texture;
+    std::shared_ptr<gfx1993::Texture> texture;
     gfx1993::IndexList indices;
     const Image *image = nullptr; // the texture's source
   };
@@ -215,7 +215,7 @@ private:
     // one axis: the reflection turns them back to counter-clockwise.
     gfx1993::IndexList reversed;
     std::shared_ptr<Image> image;
-    std::shared_ptr<gfx1993::Texture8> texture; // made on first use
+    std::shared_ptr<gfx1993::Texture> texture; // made on first use
   };
   struct TerrainTileBuffers {
     Bounds bounds;
@@ -258,7 +258,7 @@ private:
   void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
-  std::shared_ptr<gfx1993::Texture8>
+  std::shared_ptr<gfx1993::Texture>
   toTexture(const std::shared_ptr<Image> &image);
 
   int width_, height_;
@@ -271,7 +271,7 @@ private:
 
   MeshBuffers mesh_;
   bool hasMesh_ = false;
-  std::map<const Image *, std::shared_ptr<gfx1993::Texture8>> textures_;
+  std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
   MeshBuffers actor_, props_, smoke_, marker_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
