@@ -97,7 +97,7 @@ struct Replay {
   int stringSegments = 5;             // 1: a straight line, as in the game
   std::vector<glm::vec3> cockpitRest; // the cockpit model's own vertices
   size_t stringVertex = 0;
-  glm::vec3 stringFlow{0, 0, 1}, stringFlowVelocity{0.f};
+  StringFlow stringFlow;
   float slip = 0; // degrees: the airflow at the string from the right
   // Looking around, in degrees: > 0 right and up; 0, 0 along the nose.
   // Right round to straight back (+-180), and straight up or down (+-90).

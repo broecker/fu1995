@@ -796,6 +796,35 @@ void testYawString() {
   CHECK(s.lay({0, 0, 1}, 1).size() == 2 && s.lay({0, 0, 1}, 99).size() == 9);
   // Still air: aft.
   CHECK(s.lay({0, 0, 0}, 3).back().z > s.anchor.z);
+
+  // Flying ahead (z < 0) and slipping to the right, the air comes from the
+  // right; turning the nose left (about up) at the string, ahead of the
+  // origin, moves it left and the air comes from the left.
+  CHECK(s.airflow({10, 0, -30}, {0, 0, 0}, {0, 0, 0}).x < 0);
+  CHECK(s.airflow({0, 0, -30}, {0, 1, 0}, {0, 0, 0}).x > 0);
+  StringFlow flow;
+  flow.follow({-30, 0, 30}, 0.f); // there at once
+  CHECK(near(flow.direction.x, -std::sqrt(0.5f), 1e-4f));
+  flow.follow({0, 0, 30}, 0.02f); // eased
+  CHECK(flow.direction.x < -0.3f);
+  for (int i = 0; i < 60; ++i) flow.follow({0, 0, 30}, 0.02f);
+  CHECK(near(flow.direction, {0, 0, 1}, 1e-3f));
+  flow.follow({1, 0, 0}, 0.f); // hardly moving: aft
+  CHECK(near(flow.direction, {0, 0, 1}));
+
+  // The ribbon: one position for each vertex added to the mesh; 3 mm wide, or
+  // about a pixel where that is wider.
+  Mesh mesh;
+  s.addRibbon(mesh);
+  const glm::vec3 eye{0, 0.45f, 0};
+  std::vector<glm::vec3> wide, thin;
+  s.appendRibbon({0, 0, 1}, 5, eye, pixelSize(70.f, 200), wide);
+  s.appendRibbon({0, 0, 1}, 5, eye, pixelSize(70.f, 2000), thin);
+  CHECK(mesh.positions.size() == wide.size() && thin.size() == wide.size());
+  CHECK(near(glm::distance(thin[0], thin[1]), 0.003f, 1e-5f));
+  const float pixels = glm::distance(wide[0], wide[1]) /
+                       (pixelSize(70.f, 200) * glm::distance(eye, s.anchor));
+  CHECK(pixels > 1.f && pixels < 1.5f);
 }
 
 void testArea() {

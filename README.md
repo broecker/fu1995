@@ -295,7 +295,8 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.
-- **Camera:** chase, orbit or cockpit (with the instruments' needles), and their distance,
+- **Camera:** chase, orbit or cockpit (with the instruments' needles and the
+  glider's yaw string, which trails to the side in a slip), and their distance,
   angles or field of view. The cockpit eye sways with the g: with `fu1995` on the game's own
   head springs, with `simple` on springs like them; a checkbox turns it off.
 - **Pilot:** the human factors, what flying does to your sight. `fu1995` is the game's own:

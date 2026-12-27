@@ -191,7 +191,9 @@ setting 7 (`0x28F37`).
   body axes, r the tape's position from the exterior's origin, eased by a spring
   (rate 12/s). With air from the right the string blows to the left. The recordings
   agree: the hoop ghost HOOP000G flies with no slip, HOOP100G slips up to 7°, and
-  RECB.11 23°.
+  RECB.11 23°. The ribbon is 3 mm wide, or about a pixel where that is wider, so that
+  it stays whole in a small picture. fu_flight's cockpit view draws the same string from
+  the engine's state.
 - **No head point.** No vertex, hard point or special point marks the eye. The model's
   origin sits on the centre line about halfway down the panel, 0.53–0.57 m behind it.
   fuview puts the eye 15 cm above the panel's top: 0.34 (Extra), 0.48 (Decathlon), 0.43

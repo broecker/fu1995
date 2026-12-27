@@ -33,6 +33,7 @@ constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr float kEyeHeight = 0.35f; // without a cockpit model
+constexpr int kStringSegments = 5;  // of the glider's yaw string
 
 #ifdef FUVIEW_HAS_FIXES
 constexpr bool kFixes = true;
@@ -309,6 +310,11 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
     cockpitRig.reset();
   }
   cockpitRest = cockpit.positions;
+  yawString.reset();
+  if (cockpitRig)
+    yawString = fuview::yawString(which, exterior, *rig, cockpit, *cockpitRig,
+                                  eyeOffset);
+  if (yawString) yawString->addRibbon(cockpit);
   // The panel's texture gets a copy of its own to paint the needles into.
   panelImage.reset();
   panel = nullptr;
@@ -899,10 +905,32 @@ void Flight::place(float dt) {
     const bool model = !cockpit.positions.empty();
     renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
                                model);
-    if (model)
-      renderer.setActorPositions(cockpitRig && !cockpitRig->empty()
-                                     ? cockpitRig->posed(cockpitRest, parts)
-                                     : cockpitRest);
+    // The head as the engine swings it, in the model's axes (right, up, back).
+    const glm::vec3 sway = headMotion
+                               ? glm::vec3(now.head.x, now.head.z, -now.head.y)
+                               : glm::vec3(0.f);
+    const glm::vec3 eye = glm::vec3(0, eyeHeight, 0) + sway;
+    if (model) {
+      std::vector<glm::vec3> positions =
+          cockpitRig && !cockpitRig->empty()
+              ? cockpitRig->posed(cockpitRest, parts)
+              : cockpitRest;
+      if (yawString) {
+        // From the aircraft's axes (right, forward, up) to the model's.
+        const auto local = [](const glm::vec3 &b) {
+          return glm::vec3(b.x, b.z, -b.y);
+        };
+        const glm::vec3 speed =
+            glm::transpose(now.axes) * (now.velocity - world->wind);
+        stringFlow.follow(yawString->airflow(local(speed),
+                                             local(now.angularVelocity),
+                                             eyeOffset),
+                          dt);
+        yawString->appendRibbon(stringFlow.direction, kStringSegments, eye,
+                                pixelSize(fov, renderer.height()), positions);
+      }
+      renderer.setActorPositions(positions);
+    }
     if (model && panel && panelImage) {
       InstrumentReadings in;
       in.airspeed = now.airspeed;
@@ -931,13 +959,8 @@ void Flight::place(float dt) {
     const glm::mat4 head =
         glm::rotate(glm::mat4(1.f), glm::radians(-yaw), {0, 1, 0}) *
         glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0});
-    // The head as the engine swings it, in the model's axes (right, up, back).
-    const glm::vec3 sway = headMotion
-                               ? glm::vec3(now.head.x, now.head.z, -now.head.y)
-                               : glm::vec3(0.f);
     OrbitCamera::Pose pose;
-    pose.eye = glm::vec3(
-        m * glm::vec4(eyeOffset + glm::vec3(0, eyeHeight, 0) + sway, 1.f));
+    pose.eye = glm::vec3(m * glm::vec4(eyeOffset + eye, 1.f));
     pose.axes = glm::mat3(wing, top, back) * glm::mat3(head);
     pose.fovY = fov;
     pose.nearPlane = 1.f * k;

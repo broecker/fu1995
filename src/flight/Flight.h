@@ -149,6 +149,10 @@ struct Flight {
   std::shared_ptr<Image> panelImage; // the needles are painted into this
   Image panelClean;
   bool needles = true;
+  // The glider's yaw string, a ribbon after the cockpit model's own vertices
+  // that trails in the air passing it.
+  std::optional<YawString> yawString;
+  StringFlow stringFlow;
 
   // The flight.
   fuengine::EngineRegistry engines;

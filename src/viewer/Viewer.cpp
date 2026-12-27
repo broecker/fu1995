@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "GameCatalog.h"
+#include "fuview/Spring.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fuview/GameFixes.h"
 #endif
@@ -140,19 +141,8 @@ void Viewer::startReplay(const std::string &name, float startTime) {
           yawString(replay->track.aircraft, plane.mesh, *plane.rig, inside.mesh,
                     *inside.rig, replay->eyeOffset);
     if (replay->yawString) {
-      // A ribbon of the most segments; laid out every frame.
-      Mesh &m = replay->cockpitMesh;
-      replay->stringVertex = m.positions.size();
-      const int n = YawString::kMaxSegments;
-      for (int i = 0; i <= n; ++i) {
-        m.addVertex(replay->yawString->anchor);
-        m.addVertex(replay->yawString->anchor);
-      }
-      const auto first = static_cast<uint32_t>(replay->stringVertex);
-      for (uint32_t i = 0; i < static_cast<uint32_t>(n); ++i) {
-        const uint32_t a = first + 2 * i;
-        m.addQuad(a, a + 1, a + 3, a + 2, Rgba{200, 30, 30, 255});
-      }
+      replay->stringVertex = replay->cockpitMesh.positions.size();
+      replay->yawString->addRibbon(replay->cockpitMesh);
     }
   }
   // Close to the aircraft.
@@ -242,22 +232,6 @@ void Viewer::look(float dyaw, float dpitch) {
   replay->lookPitch = std::clamp(replay->lookPitch + dpitch, -90.f, 90.f);
 }
 
-namespace {
-
-// A critically damped spring pulling x toward target (rate omega, 1/s).
-template <typename T>
-void spring(T &x, T &velocity, const T &target, float omega, float dt) {
-  if (dt <= 0) return;
-  for (float left = dt; left > 0;) {
-    const float h = std::min(left, 1.f / 240.f);
-    velocity += (omega * omega * (target - x) - 2.f * omega * velocity) * h;
-    x += velocity * h;
-    left -= h;
-  }
-}
-
-} // namespace
-
 void Viewer::updateTelltales(Replay &r) {
   auto g = [](float load) {
     return std::clamp(load / kGameGravity, -10.f, 10.f);
@@ -324,33 +298,17 @@ void Viewer::appendString(Replay &r, float dt, const glm::vec3 &eye,
   glm::vec3 omega(0.f); // world: half the sum of axis x d(axis)/dt
   for (int i = 0; i < 3; ++i)
     omega += 0.5f * glm::cross(ax[i], (after[i] - before[i]) / (2 * h));
-  const glm::vec3 spin = local(omega);
-  const glm::vec3 at = r.yawString->anchor + r.eyeOffset;
-  const glm::vec3 air = -(local(r.now.velocity) + glm::cross(spin, at));
+  const glm::vec3 air =
+      r.yawString->airflow(local(r.now.velocity), local(omega), r.eyeOffset);
   r.slip = glm::degrees(std::atan2(-air.x, air.z));
-  // Below a walking pace the string just lies aft.
-  const glm::vec3 target =
-      glm::length(air) > 2.f ? glm::normalize(air) : glm::vec3(0, 0, 1);
-  if (dt > 0)
-    spring(r.stringFlow, r.stringFlowVelocity, target, 12.f, dt);
+  r.stringFlow.follow(air, dt);
+  // A hidden string collapses onto the anchor.
+  if (r.showString)
+    r.yawString->appendRibbon(r.stringFlow.direction, r.stringSegments, eye,
+                              pixelSize(r.fov, renderer.height()), positions);
   else
-    r.stringFlow = target;
-
-  const auto points = r.yawString->lay(r.stringFlow, r.stringSegments);
-  // A ribbon 3 mm wide, turned to face the eye; unused segments collapse
-  // onto the end, and a hidden string onto the anchor.
-  const float half = 0.0015f;
-  for (int i = 0; i <= YawString::kMaxSegments; ++i) {
-    const size_t k = std::min(static_cast<size_t>(i), points.size() - 1);
-    const glm::vec3 p = r.showString ? points[k] : points[0];
-    const glm::vec3 along =
-        points[std::min(k + 1, points.size() - 1)] - points[k > 0 ? k - 1 : 0];
-    glm::vec3 side = glm::cross(along, eye - p);
-    side = glm::length(side) > 1e-9f ? glm::normalize(side) * half
-                                     : glm::vec3(half, 0, 0);
-    positions.push_back(p - side);
-    positions.push_back(p + side);
-  }
+    positions.insert(positions.end(), YawString::kRibbonVertices,
+                     r.yawString->anchor);
 }
 
 void Viewer::updateCockpit(Replay &r, const glm::mat4 &aircraft, float k,

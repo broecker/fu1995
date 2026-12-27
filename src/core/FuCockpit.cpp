@@ -12,6 +12,8 @@
 #include <glm/matrix.hpp>
 #include <glm/trigonometric.hpp>
 
+#include "fuview/Spring.h"
+
 namespace fuview {
 namespace {
 
@@ -332,6 +334,54 @@ std::vector<glm::vec3> YawString::lay(const glm::vec3 &flow,
     points.push_back(p);
   }
   return points;
+}
+
+glm::vec3 YawString::airflow(const glm::vec3 &velocity, const glm::vec3 &spin,
+                             const glm::vec3 &eyeOffset) const {
+  return -(velocity + glm::cross(spin, anchor + eyeOffset));
+}
+
+void YawString::addRibbon(Mesh &cockpit) const {
+  const auto first = static_cast<uint32_t>(cockpit.positions.size());
+  for (int i = 0; i < kRibbonVertices; ++i) cockpit.addVertex(anchor);
+  for (uint32_t i = 0; i < static_cast<uint32_t>(kMaxSegments); ++i) {
+    const uint32_t a = first + 2 * i;
+    cockpit.addQuad(a, a + 1, a + 3, a + 2, Rgba{200, 30, 30, 255});
+  }
+}
+
+void YawString::appendRibbon(const glm::vec3 &flow, int segments,
+                             const glm::vec3 &eye, float pixel,
+                             std::vector<glm::vec3> &positions) const {
+  const auto points = lay(flow, segments);
+  for (int i = 0; i <= kMaxSegments; ++i) {
+    const size_t k = std::min(static_cast<size_t>(i), points.size() - 1);
+    const glm::vec3 p = points[k];
+    const float half = std::max(0.0015f, 0.6f * pixel * glm::distance(eye, p));
+    const glm::vec3 along =
+        points[std::min(k + 1, points.size() - 1)] - points[k > 0 ? k - 1 : 0];
+    glm::vec3 side = glm::cross(along, eye - p);
+    side = glm::length(side) > 1e-9f ? glm::normalize(side) * half
+                                     : glm::vec3(half, 0, 0);
+    positions.push_back(p - side);
+    positions.push_back(p + side);
+  }
+}
+
+float pixelSize(float fovY, int height) {
+  return 2.f * std::tan(glm::radians(fovY) / 2.f) /
+         static_cast<float>(std::max(height, 1));
+}
+
+void StringFlow::follow(const glm::vec3 &air, float dt) {
+  const glm::vec3 target =
+      glm::length(air) > 2.f ? glm::normalize(air) : glm::vec3(0, 0, 1);
+  if (dt > 0) {
+    spring(direction, velocity, target, 12.f, dt);
+  } else {
+    direction = target;
+    velocity = glm::vec3(0.f);
+  }
 }
 
 std::optional<YawString> yawString(Aircraft aircraft, const Mesh &exterior,

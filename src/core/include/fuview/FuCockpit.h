@@ -117,6 +117,35 @@ struct YawString {
   // few centimetres, so it follows the canopy's shape from the anchor (its
   // height above or below the surface there is kept).
   std::vector<glm::vec3> lay(const glm::vec3 &flow, int segments) const;
+
+  // The air passing the string, from the aircraft's velocity through the air
+  // and its turning (rad/s), both in the cockpit's axes (x right, y up, z
+  // aft). `eyeOffset` is the cockpit model's origin in the exterior's, which
+  // the aircraft turns about.
+  glm::vec3 airflow(const glm::vec3 &velocity, const glm::vec3 &spin,
+                    const glm::vec3 &eyeOffset) const;
+
+  // The string is drawn as a red ribbon at the end of the cockpit's mesh:
+  // addRibbon() adds its vertices and faces once, and appendRibbon() gives the
+  // vertices' positions, every frame, after the cockpit's own. It is 3 mm
+  // wide and turned to face the eye, but at least about a pixel wide, so that
+  // it doesn't break up in a small picture; see pixelSize(). Segments that
+  // aren't used collapse onto its end.
+  static constexpr int kRibbonVertices = 2 * (kMaxSegments + 1);
+  void addRibbon(Mesh &cockpit) const;
+  void appendRibbon(const glm::vec3 &flow, int segments, const glm::vec3 &eye,
+                    float pixel, std::vector<glm::vec3> &positions) const;
+};
+
+// How wide a pixel is, in metres, one metre in front of a camera with this
+// vertical field (degrees) and picture height.
+float pixelSize(float fovY, int height);
+
+// The direction the string trails in: it follows the airflow, eased.
+struct StringFlow {
+  glm::vec3 direction{0, 0, 1}, velocity{0.f};
+  // `dt` 0: there at once. Below a walking pace the string just lies aft.
+  void follow(const glm::vec3 &air, float dt);
 };
 
 // The slip string of an aircraft from its two models: taped where the
