@@ -308,7 +308,8 @@ private:
   std::chrono::steady_clock::time_point saved_{}; // the settings, last
   SDL_Window *window_ = nullptr;
   SDL_Renderer *sdl_ = nullptr;
-  PictureTexture picture_; // the flight's
+  Image image_;            // the flight's picture
+  PictureTexture picture_; // and on the graphics card
   SDL_AudioDeviceID audio_ = 0;
   std::unique_ptr<FlightPanel> panel_;
   std::unique_ptr<FlightMenu> menu_; // made when it is first needed
@@ -578,7 +579,8 @@ void Window::drawFlight(float dt) {
   times_.add(FrameStage::Draw);
   const double drawMs =
       times_.nowMs(FrameStage::Fly) + times_.nowMs(FrameStage::Draw);
-  const Image img = f.picture();
+  f.picture(image_);
+  const Image &img = image_;
   times_.add(FrameStage::Convert);
   picture_.update(sdl_, img);
   times_.add(FrameStage::Upload);

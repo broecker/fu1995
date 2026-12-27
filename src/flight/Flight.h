@@ -267,6 +267,7 @@ struct Flight {
   void draw();
   // What draw() drew, as the pilot sees it.
   Image picture() const;
+  void picture(Image &into) const; // which is used again every frame
 
   // Drives the engine and wind voices from the current state (update() does
   // it); silent while paused, switched off or without a mixer.

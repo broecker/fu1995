@@ -143,6 +143,7 @@ private:
   std::unique_ptr<Flight> preview_;
   std::string previewOf_, previewProblem_;
   bool previewDue_ = false; // it was said that it loads
+  Image previewImage_;
   PictureTexture previewPicture_;
   FrameRate previewRate_;
   bool quit_ = false;
