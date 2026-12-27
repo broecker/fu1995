@@ -124,7 +124,11 @@ LayoutAction layoutAction(const std::array<uint8_t, 4> &b) {
 
 ResFile openLayouts(const GameFiles &files) {
   std::string tried;
-  for (const std::string &path : files.findAll(kLayoutFile)) {
+  std::vector<std::string> paths = files.findAll(kLayoutFile);
+  // The pictures have text in them: English first.
+  if (const auto path = files.find("ENGPILE", kLayoutFile))
+    paths.insert(paths.begin(), *path);
+  for (const std::string &path : paths) {
     ResFile file = ResFile::fromBytes(files.read(path), path);
     if (file.find(kAircraftPictures)) return file;
     tried += (tried.empty() ? "" : ", ") + path;

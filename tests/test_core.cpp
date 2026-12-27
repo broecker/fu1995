@@ -538,7 +538,7 @@ void testLayout() {
 
   using Kind = LayoutAction::Kind;
   using Start = LayoutAction::Start;
-  const ResFile res = ResFile::fromBytes(file, "layres");
+  const ResFile res = ResFile::fromBytes(file, "panel4");
   const Layout l = aircraftLayout(res, Aircraft::Pitts);
   CHECK(l.picture.width == 4 && l.picture.height == 2);
   CHECK(l.picture.rgba[0] == 10 && l.picture.rgba[2] == 30);

@@ -1975,7 +1975,7 @@ void testGameData() {
     }
   }
 
-  // The selection screens (LAYRES.RES).
+  // The selection screens (PANEL4.RES).
   {
     using Kind = LayoutAction::Kind;
     const ResFile layouts = openLayouts(files);

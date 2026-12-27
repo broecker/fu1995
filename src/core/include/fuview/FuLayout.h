@@ -1,5 +1,5 @@
 #pragma once
-// The game's selection screens, from LAYRES.RES: a 640 x 480 picture with
+// The game's selection screens, from PANEL4.RES: a 640 x 480 picture with
 // buttons on it, each of which says what it does. The magazine that an
 // aircraft is picked from, the whiteboards that a lesson is picked from and
 // the maps with the areas are such layouts. See docs/FORMATS.md, "Layouts".
@@ -15,7 +15,7 @@
 
 namespace fuview {
 
-inline constexpr const char *kLayoutFile = "LAYRES.RES";
+inline constexpr const char *kLayoutFile = "PANEL4.RES";
 
 // What a button does, as FLIGHT.EXE takes it (0x56D08): four bytes, the first
 // of which says what the others are.

@@ -17,7 +17,7 @@ inline constexpr const char *kScreensFile = "SCRNRES.RES";
 // FormatError.
 Image screenPicture(ByteView resource);
 Palette screenPalette(ByteView resource); // its colours alone
-// One of several pictures in a resource (LAYRES.RES): the same header, then
+// One of several pictures in a resource (PANEL4.RES): the same header, then
 // pixels, plain or in runs, in the colours of the screen it is on. Alpha 0
 // where that shows through. Throws FormatError.
 Image screenBitmap(ByteView item, const Palette &palette);

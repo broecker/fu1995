@@ -1294,9 +1294,11 @@ before.
   by row. When a tile's first colour is 0, index 0 is see-through: those pixels stay
   as they were, which is how a step's sketch is laid over the board.
 
-## Selection screens: `LAYRES.RES` — mostly known
+## Selection screens: `PANEL4.RES` — mostly known
 
-The screens to pick a lesson, an aircraft or an area from. FLIGHT.EXE calls one a layout
+The screens to pick a lesson, an aircraft or an area from (not in `LAYRES.RES`, despite its
+name). The file is the third that the game opens (`0x1015c`), which is the number these
+resources have in the memory dumps. FLIGHT.EXE calls one a layout
 (loaded at `0x574a0`). It is six or seven resources in a row, counted from its id:
 
 | Resource | Holds |
