@@ -13,8 +13,11 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "fu/ConfigFile.h"
+#include "fu/FindGame.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuFlightTrail.h"
 #include "fu/FuLayout.h"
@@ -893,6 +896,89 @@ void testConfigFile() {
   fs::remove_all(folder);
 }
 
+// A CD image with these files, each of one sector, in its root folder.
+void writeIso(const fs::path &file,
+              const std::vector<std::pair<std::string, Bytes>> &files) {
+  constexpr size_t kSector = 2048, kRoot = 17;
+  Bytes iso((kRoot + 1 + files.size()) * kSector);
+  auto put32 = [&](size_t at, size_t v) {
+    for (int i = 0; i < 4; ++i) iso[at + i] = static_cast<uint8_t>(v >> 8 * i);
+  };
+  const size_t volume = 16 * kSector;
+  iso[volume] = 1;
+  std::memcpy(&iso[volume + 1], "CD001", 5);
+  iso[volume + 129] = kSector >> 8;
+  put32(volume + 156 + 2, kRoot);
+  put32(volume + 156 + 10, kSector);
+  size_t record = kRoot * kSector, sector = kRoot + 1;
+  for (const auto &[name, contents] : files) {
+    const size_t length = (33 + name.size() + 1) & ~size_t{1};
+    iso[record] = static_cast<uint8_t>(length);
+    put32(record + 2, sector);
+    put32(record + 10, contents.size());
+    iso[record + 32] = static_cast<uint8_t>(name.size());
+    std::memcpy(&iso[record + 33], name.data(), name.size());
+    std::copy(contents.begin(), contents.end(),
+              iso.begin() + sector++ * kSector);
+    record += length;
+  }
+  std::ofstream(file, std::ios::binary)
+      .write(reinterpret_cast<const char *>(iso.data()), iso.size());
+}
+
+void testFindGame() {
+  const fs::path folder = fs::temp_directory_path() / "fuview_find_test";
+  fs::remove_all(folder);
+  CHECK(!findGameImage(folder));            // no such folder
+  fs::create_directories(folder / "d.iso"); // a folder, whatever its name
+  auto exe = [](const char *kind) {
+    Bytes b(256);
+    b[0x3c] = 0x80;
+    std::memcpy(&b[0x80], kind, 2);
+    return b;
+  };
+  const Bytes scenery(16);
+  auto found = [&] {
+    const auto image = findGameImage(folder);
+    return image ? fs::path(image->path).filename().string() +
+                       (image->windows95 ? " 95" : " DOS")
+                 : "";
+  };
+
+  // Not the game: another disc, no disc, one cut short, another name.
+  writeIso(folder / "a.iso", {{"README.TXT;1", scenery}});
+  std::ofstream(folder / "b.iso") << "nothing";
+  writeIso(folder / "c.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  fs::resize_file(folder / "c.iso", 19 * 2048);
+  writeIso(folder / "e.img",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  CHECK(found() == "");
+
+  writeIso(folder / "g.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("LE")}});
+  writeIso(folder / "f.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("LE")}});
+  CHECK(found() == "f.iso DOS");
+  writeIso(folder / "z.ISO",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  CHECK(found() == "z.ISO 95"); // before the others
+  fs::remove_all(folder);
+
+  const auto own = programFolder();
+  CHECK(own && fs::is_directory(*own));
+#ifndef _WIN32
+  // In an AppImage: where that file is. Inherited from another one: not.
+  setenv("APPIMAGE", "/games/flight.AppImage", 1);
+  setenv("APPDIR", own->parent_path().c_str(), 1);
+  CHECK(programFolder() == fs::path("/games"));
+  setenv("APPDIR", (*own / "elsewhere").c_str(), 1);
+  CHECK(programFolder() == own);
+  unsetenv("APPIMAGE");
+  unsetenv("APPDIR");
+#endif
+}
+
 } // namespace
 } // namespace fu
 
@@ -915,6 +1001,7 @@ int main() {
   testMapPlaces();
   testBriefingPlayer();
   testConfigFile();
+  testFindGame();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

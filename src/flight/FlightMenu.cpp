@@ -1136,7 +1136,8 @@ void FlightMenu::top() {
       ImGui::PopFont();
     }
     if (args_.data.empty())
-      ImGui::TextDisabled("placeholders: --data has the game");
+      ImGui::TextDisabled(
+          "placeholders: put the game's CD image (.iso) next to the program");
     const ImVec2 wide(title_ ? 220.f : 330.f, ImGui::GetFontSize() * 2.4f);
     if (now) ImGui::SetKeyboardFocusHere();
     if (ImGui::Button("Free flight", wide)) go(Screen::Aircraft);

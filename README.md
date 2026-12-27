@@ -282,8 +282,11 @@ data, `simple`, the default without, or `ballistic`: see below), `--height` the 
 highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the
 start speed and `--view` the view (`cockpit`, the default, `chase` or `orbit`). `--human` picks what the g and the sun do to your sight
 (`fu1995`, the default, or `none`), and `--no-flare` turns off the lens flare.
-Without `--data` a placeholder flies over placeholder hills. `flight_unlimited --help` lists it
-all.
+
+Without `--data` it looks for the game's CD image in its own folder (for the AppImage, the
+folder with the `.AppImage` file): any `*.iso` that holds Flight Unlimited, whatever its name,
+and the Windows 95 edition's before the DOS one's. Without one, or with `--data none`, a
+placeholder flies over placeholder hills. `flight_unlimited --help` lists it all.
 
 It starts with the logo and the game's startup sound, for three seconds or until you press
 something, then a menu over the title picture, a stand-in until there is a 3D FBO:
@@ -429,7 +432,7 @@ tip from the instructor, wherever you are; so it does once you have climbed back
 got lower than 100 m above the area's highest ground. "try again" turns that off.
 
 `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
-went. The lessons and their text come from the game's data; without `--data` there are three
+went. The lessons and their text come from the game's data; without it there are three
 placeholders, straight and level (0), the level game (2) and a loop (6).
 
 The judgement is closest to the game's with `--engine fu1995`, but any flight
@@ -665,7 +668,7 @@ public:
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
 | `replay` | `ReplayEngine` | Plays a `fu::Recording`; ignores the controls. The reference |
-| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. A file made before the undercarriage was ported has to be made again |
+| `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs the game; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. A file made before the undercarriage was ported has to be made again |
 
 #### The textbook model
 

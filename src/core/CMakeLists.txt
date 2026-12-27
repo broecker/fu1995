@@ -4,6 +4,7 @@
 add_library(fuview_core STATIC
     Aircraft.cpp
     ConfigFile.cpp
+    FindGame.cpp
     IsoImage.cpp
     LeImage.cpp
     PeImage.cpp
