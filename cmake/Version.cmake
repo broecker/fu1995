@@ -5,6 +5,8 @@
 #   OVERRIDE   the version, if it is given (a release's)
 #   SOURCE     the project's folder: else it comes from git's last tag there
 #   FALLBACK   without git or a tag: the project's version
+cmake_minimum_required(VERSION 3.24) # a script has no policies of its project
+
 set(version "${OVERRIDE}")
 if(version STREQUAL "" AND EXISTS "${SOURCE}/.git")
     find_package(Git QUIET)
