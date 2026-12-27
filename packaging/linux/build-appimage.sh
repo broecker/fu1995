@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds flight_unlimited and fu_res for a portable release and packs them into an
-# AppImage: dist/flight_unlimited-<version>-x86_64.AppImage.
+# AppImage: dist/flight_unlimited-<version>-linux-x86_64.AppImage.
 #
 #   packaging/linux/build-appimage.sh
 #
@@ -118,6 +118,6 @@ export LD_LIBRARY_PATH="$build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   --icon-file "$here/flight_unlimited.svg" \
   --custom-apprun "$here/AppRun" \
   --output appimage
-out="$dist/flight_unlimited-$version-$arch.AppImage"
+out="$dist/flight_unlimited-$version-linux-$arch.AppImage"
 mv -f "$build"/flight_unlimited-*.AppImage "$out"
 echo "== $out ($(du -h "$out" | cut -f1))"
