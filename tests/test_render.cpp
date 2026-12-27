@@ -67,6 +67,40 @@ size_t differing(const Image &a, const Image &b) {
   return n;
 }
 
+// The picture in 8 bits: the same by tiles and at once, into a picture that is
+// used again, and filtered everywhere exactly once.
+void testPicture() {
+  constexpr int w = 200, h = 150; // no multiple of a tile
+  SceneRenderer renderer(w, h);
+  Image image(3, 2);
+  renderer.image(image); // before anything is drawn: black
+  CHECK(image.width == w && image.height == h);
+  CHECK(image.rgba.size() == size_t{w} * h * 4);
+  CHECK(image.rgba[0] == 0 && image.rgba[3] == 255);
+
+  renderer.setTerrain(hills());
+  RenderOptions options;
+  Image first;
+  for (const bool tiled : {true, false}) {
+    options.tiled = tiled;
+    renderer.render(OrbitCamera{}, options);
+    const Image plain = renderer.image();
+    if (tiled) first = plain;
+    CHECK(plain.rgba == first.rgba);
+    renderer.image(image);
+    CHECK(image.rgba == plain.rgba);
+    renderer.image(image,
+                   [](Image &p, const glm::ivec2 &from, const glm::ivec2 &to) {
+                     for (int y = from.y; y <= to.y; ++y)
+                       for (int x = from.x; x <= to.x; ++x) ++p.pixel(x, y)[0];
+                   });
+    size_t wrong = 0;
+    for (size_t i = 0; i < image.rgba.size(); ++i)
+      wrong += image.rgba[i] != uint8_t(plain.rgba[i] + (i % 4 == 0));
+    CHECK(wrong == 0);
+  }
+}
+
 void testBackfaceCulling() {
   constexpr int w = 160, h = 120;
   SceneRenderer renderer(w, h);
@@ -363,6 +397,7 @@ void testMemory() {
 
 int main() {
   using namespace fu;
+  testPicture();
   testBackfaceCulling();
   testSun();
   testSmoothTerrain();

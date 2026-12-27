@@ -5,6 +5,7 @@
 // and a polyline (its track).
 
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -178,6 +179,12 @@ public:
   // The window of mirrored terrain is centred on the camera's target.
   void render(const OrbitCamera &camera, const RenderOptions &options);
   Image image() const;
+  // The same into a picture that is used again every frame. `filter`, if any,
+  // then changes the pixels from `first` to `last` (both included): it is
+  // called for rectangles, from several threads at once when drawing by tiles.
+  using PictureFilter = std::function<void(
+      Image &picture, const glm::ivec2 &first, const glm::ivec2 &last)>;
+  void image(Image &into, const PictureFilter &filter = {}) const;
 
   int width() const { return width_; }
   int height() const { return height_; }
