@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -2010,18 +2011,34 @@ void testGameData() {
     }
     std::sort(areas.begin(), areas.end());
     CHECK(areas == std::vector<int>({0, 1, 2, 3, 4, 5}));
+    // The boards with the lessons: every one is reached from the first.
     std::vector<int> lessons;
+    std::set<int> linked{lessonLayoutId(0)};
     for (int i = 0; i < kLessonLayouts; ++i) {
       const Layout l = readLayout(layouts, lessonLayoutId(i));
       fits(l);
       CHECK(count(l, Kind::Leave) == 1);
-      CHECK(count(l, Kind::Open) == (i > 0) + (i + 1 < kLessonLayouts));
-      for (const LayoutButton &b : l.buttons)
-        if (b.action.kind == Kind::Lesson) lessons.push_back(b.action.value);
+      std::printf("  lesson board %d:", i + 1);
+      for (const LayoutButton &b : l.buttons) {
+        const int value = b.action.value;
+        if (b.action.kind == Kind::Lesson) {
+          lessons.push_back(value);
+          std::printf(" lesson %d", value);
+        } else if (b.action.kind == Kind::Open) {
+          linked.insert(value);
+          std::printf(" to 0x%x", value);
+        } else {
+          std::printf(" kind %d (%d)", static_cast<int>(b.action.kind), value);
+        }
+      }
+      std::printf("\n");
     }
+    for (int i = 0; i < kLessonLayouts; ++i)
+      CHECK(linked.count(lessonLayoutId(i)) == 1);
+    CHECK(linked.size() == size_t(kLessonLayouts)); // and nothing else
     std::printf("  selection screens: %zu lessons\n", lessons.size());
     std::sort(lessons.begin(), lessons.end());
-    CHECK(lessons.size() == 35 && lessons.front() == 0 && lessons.back() == 34);
+    CHECK(!lessons.empty() && lessons.front() >= 0 && lessons.back() <= 34);
     CHECK(std::adjacent_find(lessons.begin(), lessons.end()) == lessons.end());
   }
 

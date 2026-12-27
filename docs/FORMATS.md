@@ -1325,7 +1325,7 @@ What a button does (`0x56d08`):
 
 | Id | Layout |
 |---|---|
-| `0x438` + 6 × group | the boards with the lessons, 8 groups with all 35 (`0x57744`). `0x468` is the mark for a passed lesson |
+| `0x438` + 6 × group | the boards with the lessons, 8 of them (`0x57744`); how the last, `0x462`, is reached is not known yet. `0x468` is the mark for a passed lesson |
 | `0x469`, `0x470` | the maps: America, and Europe with area 5 (by area at `0x139902`, `0x577a0`) |
 | `0x47e` + aircraft | the magazine's pages; only pictures. Their buttons are `0x484`–`0x488`, that is +1 to +5 of `0x483` |
 | `0x477`, `0x489`, `0x490`, `0x499`, `0x4a2` | others, not looked at |
