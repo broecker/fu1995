@@ -279,12 +279,13 @@ void Flight::draw() {
   renderer.render(camera, render);
   // Real time, also while paused: it helps to look around.
   const SunView &sun = renderer.sun();
-  human->see({sun.cosine, sun.visible}, std::exchange(unseen_, 0.f));
+  const float passed = std::exchange(unseen_, 0.f);
+  if (!previewing()) human->see({sun.cosine, sun.visible}, passed);
 }
 
 Image Flight::picture() const {
   Image image = renderer.image();
-  fuhuman::applyVision(image, human->vision());
+  if (!previewing()) fuhuman::applyVision(image, human->vision());
   return image;
 }
 
@@ -753,6 +754,7 @@ void Flight::update(float dt) {
     loadMin = std::min(loadMin, g);
     loadMax = std::max(loadMax, g);
   }
+  if (previewing()) orbitYaw = std::fmod(orbitYaw + 15.f * dt, 360.f);
   updateSmoke(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
@@ -985,6 +987,22 @@ void Flight::setView(View v) {
   renderer.setActorInCockpit(inside);
   if (!inside) camera.pose.reset();
   snap_ = true;
+}
+
+void Flight::setPreview(bool on) {
+  if (on == previewing()) return;
+  if (on) {
+    previewed_ = {view, orbitYaw, orbitPitch, orbitDistance};
+    setView(View::Orbit);
+    orbitPitch = 12.f;
+    orbitDistance = 40.f;
+    return;
+  }
+  orbitYaw = previewed_->yaw;
+  orbitPitch = previewed_->pitch;
+  orbitDistance = previewed_->distance;
+  setView(previewed_->view);
+  previewed_.reset();
 }
 
 void Flight::turn(float dx, float dy) {

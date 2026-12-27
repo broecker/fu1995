@@ -24,6 +24,7 @@
 #include "BoardView.h"
 #include "ControlsPage.h"
 #include "Flight.h"
+#include "GraphicsPreview.h"
 #include "LayoutView.h"
 #include "Settings.h"
 #include "fuview/ResFile.h"
@@ -84,7 +85,8 @@ private:
   void aircraftPage();
   void lessonBoard();
   void map();
-  void options();
+  void options(float dt);
+  void preview(float dt);            // beside the graphics settings
   void flightChoices(bool lesson);   // the aircraft (a lesson's), area, view
   void turn(int by);                 // to another aircraft, or lesson board
   void showAircraft(int focus = -1); // -1: on "fly now"
@@ -122,6 +124,12 @@ private:
   std::string problem_;
   std::optional<FlightArgs> launch_;
   int launchShown_ = 0; // frames
+  // The area and the aircraft picked, for the graphics page only.
+  std::unique_ptr<Flight> preview_;
+  std::string previewOf_, previewProblem_;
+  bool previewDue_ = false; // it was said that it loads
+  PictureTexture previewPicture_;
+  FrameRate previewRate_;
   bool quit_ = false;
 };
 
@@ -135,11 +143,13 @@ public:
   void open(Flight &f);
   void close(Flight &f);
   Action event(const SDL_Event &e);
-  Action build(Flight &f, MenuContext &c);
+  // `picture`: the flight's, as last drawn, which took `drawMs`.
+  Action build(Flight &f, MenuContext &c, SDL_Texture *picture, double drawMs);
 
 private:
   bool open_ = false, fresh_ = false;
   bool wasPaused_ = false;
+  FrameRate rate_; // of the graphics page's preview
   std::string status_;
 };
 

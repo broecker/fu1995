@@ -270,6 +270,10 @@ struct Flight {
   // (factor < 1: closer, or a narrower field in the cockpit).
   void turn(float dx, float dy);
   void zoom(float factor);
+  // A look at the scene from a camera that circles the airplane, for the
+  // graphics settings; off: the view as it was. The pilot sees none of it.
+  void setPreview(bool on);
+  bool previewing() const { return previewed_.has_value(); }
   void lookAhead(); // the view back to straight ahead / behind
 
   Readout readout() const;
@@ -312,6 +316,12 @@ private:
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice;
+  // The view to go back to after the preview.
+  struct Orbit {
+    View view;
+    float yaw, pitch, distance;
+  };
+  std::optional<Orbit> previewed_;
   double feltTime_ = 0;       // the flight's time the pilot has felt so far
   float unseen_ = 0;          // real seconds since the last picture
   bool snap_ = true;          // the chase camera jumps behind next frame

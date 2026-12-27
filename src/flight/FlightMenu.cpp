@@ -137,11 +137,12 @@ bool viewCombo(View &view, const char *label) {
   return changed;
 }
 
-// How the flight is drawn, in the menu and in a flight.
-void graphicsPage(MenuContext &c) {
+// How the flight is drawn, in the menu and in a flight. True if that changed.
+bool graphicsSettings(MenuContext &c) {
   Settings &s = c.settings;
   RenderOptions &r = s.render;
-  const float wide = 340;
+  const Settings before = s;
+  const float wide = 260;
   ImGui::SeparatorText("Picture");
   const auto sizeName = [](int w, int h) {
     return std::to_string(w) + " x " + std::to_string(h);
@@ -175,7 +176,7 @@ void graphicsPage(MenuContext &c) {
                    {"textured", true, false},
                    {"textured, lit", true, true}};
   for (const auto &l : kSurfaces) {
-    if (&l != kSurfaces) ImGui::SameLine();
+    if (l.lighting) ImGui::SameLine(210);
     if (ImGui::RadioButton(l.name, r.textures == l.textures &&
                                        r.lighting == l.lighting)) {
       r.textures = l.textures;
@@ -204,8 +205,7 @@ void graphicsPage(MenuContext &c) {
   }
   ImGui::SetNextItemWidth(wide);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
-                     "full detail within %.2f tiles",
-                     ImGuiSliderFlags_Logarithmic);
+                     "full up to %.2f tiles", ImGuiSliderFlags_Logarithmic);
   ImGui::SetItemTooltip("Each time the distance doubles, the ground gets one "
                         "step coarser.");
   ImGui::Checkbox("the ground goes on beyond the area", &r.mirror);
@@ -215,6 +215,32 @@ void graphicsPage(MenuContext &c) {
   ImGui::SliderInt("how far you see it", &r.mirrorRadius, 1, 16, "%d tiles");
   ImGui::Checkbox("haze", &r.haze);
   ImGui::EndDisabled();
+  const RenderOptions &b = before.render;
+  return s.width != before.width || s.height != before.height ||
+         r.textures != b.textures || r.lighting != b.lighting ||
+         r.smokePuffs != b.smokePuffs || r.lodDistance != b.lodDistance ||
+         r.mirror != b.mirror || r.mirrorRadius != b.mirrorRadius ||
+         r.haze != b.haze;
+}
+
+// The settings with `preview` beside them, or below in a narrow window.
+template <class Preview> bool graphicsPage(MenuContext &c, Preview preview) {
+  constexpr float kSettings = 460;
+  const ImVec2 room = ImGui::GetContentRegionAvail();
+  const bool beside = room.x > kSettings + 300;
+  const ImGuiChildFlags flags = ImGuiChildFlags_NavFlattened;
+  bool changed = false;
+  if (ImGui::BeginChild("##graphics",
+                        {beside ? kSettings : 0, beside ? 0 : room.y * 0.6f},
+                        flags))
+    changed = graphicsSettings(c);
+  ImGui::EndChild();
+  if (beside) ImGui::SameLine();
+  if (ImGui::BeginChild("##preview", {0, 0}, flags,
+                        ImGuiWindowFlags_NoScrollbar))
+    preview();
+  ImGui::EndChild();
+  return changed;
 }
 
 // The other settings that are the same in the menu and in a flight.
@@ -547,6 +573,8 @@ void FlightMenu::launch(int lesson, StartAt at) {
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
   launch_ = a;
+  preview_.reset(); // the flight needs its memory
+  previewOf_.clear();
   launchShown_ = 0;
 }
 
@@ -811,7 +839,7 @@ void FlightMenu::build(float dt) {
                          c_.settings.briefingFirst));
     break;
   case Screen::Options:
-    options();
+    options(dt);
     break;
   }
   ImGui::EndDisabled();
@@ -986,7 +1014,50 @@ void FlightMenu::map() {
   if (leave) back();
 }
 
-void FlightMenu::options() {
+void FlightMenu::preview(float dt) {
+  FlightArgs a = args_;
+  c_.settings.apply(a);
+  a.aircraft = std::to_string(aircraftIndex(aircraft_));
+  a.startAt = StartAt::Air;
+  a.lesson = -1;
+  const std::string of = a.area + " " + a.aircraft;
+  if (of != previewOf_) {
+    if (!std::exchange(previewDue_, true)) { // it takes a while
+      ImGui::TextDisabled("Loading the terrain...");
+      return;
+    }
+    previewDue_ = false;
+    previewOf_ = of;
+    previewProblem_.clear();
+    previewRate_.restart();
+    try {
+      preview_ = std::make_unique<Flight>(a);
+      preview_->load();
+      preview_->physics->paused = true;
+      preview_->setPreview(true);
+    } catch (const std::exception &e) {
+      preview_.reset();
+      previewProblem_ = e.what();
+    }
+  }
+  if (!preview_) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(kProblem, "No preview: %s", previewProblem_.c_str());
+    ImGui::PopTextWrapPos();
+    return;
+  }
+  c_.settings.apply(*preview_);
+  const Uint64 begun = SDL_GetPerformanceCounter();
+  preview_->update(dt);
+  preview_->draw();
+  const double ms = 1000. * double(SDL_GetPerformanceCounter() - begun) /
+                    double(SDL_GetPerformanceFrequency());
+  previewPicture_.update(renderer_, preview_->picture());
+  previewRate_.add(ImGui::GetIO().DeltaTime, ms);
+  showPreview(previewPicture_.get(), previewRate_);
+}
+
+void FlightMenu::options(float dt) {
   backdrop(title_);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
@@ -1002,7 +1073,7 @@ void FlightMenu::options() {
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("Graphics")) {
-        graphicsPage(c_);
+        if (graphicsPage(c_, [&] { preview(dt); })) previewRate_.restart();
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("Controls")) {
@@ -1035,6 +1106,7 @@ void PauseScreen::open(Flight &f) {
 void PauseScreen::close(Flight &f) {
   if (!open_) return;
   open_ = false;
+  f.setPreview(false);
   f.physics->paused = wasPaused_;
   f.input.releaseAll();
   navigation(false);
@@ -1047,7 +1119,8 @@ PauseScreen::Action PauseScreen::event(const SDL_Event &e) {
   return Action::None;
 }
 
-PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
+PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c,
+                                       SDL_Texture *picture, double drawMs) {
   const Style style;
   navigation(true);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -1055,6 +1128,7 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
   ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, display,
                                                 IM_COL32(0, 0, 0, 110));
   Action action = Action::None;
+  bool preview = false;
   const float side = 250;
   beginParts("##pausescreen");
   if (beginPart("##pause", {0, 0}, {side, display.y}, 0.7f)) {
@@ -1107,8 +1181,17 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("Graphics")) {
+        preview = true;
         c.settings.take(f);
-        graphicsPage(c);
+        const bool changed = graphicsPage(c, [&] {
+          if (!f.previewing()) { // from the next frame on
+            rate_.restart();
+            return;
+          }
+          rate_.add(ImGui::GetIO().DeltaTime, drawMs);
+          showPreview(picture, rate_);
+        });
+        if (changed) rate_.restart();
         c.settings.apply(f);
         ImGui::EndTabItem();
       }
@@ -1117,6 +1200,7 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
   }
   ImGui::EndChild();
   ImGui::End();
+  f.setPreview(preview);
   return action;
 }
 

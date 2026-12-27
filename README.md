@@ -261,7 +261,8 @@ something, then a menu over the title picture, a stand-in until there is a 3D FB
   another goes back to where you came from: the button below the aircraft and the lessons
   opens them too.
 - **Options** has the settings, the graphics (the resolution, textured or not, lit or not,
-  the detail of the terrain and how far you see it), and the controls on a picture of the
+  the detail of the terrain and how far you see it, with a preview beside them: a camera
+  circles the airplane over the area picked, and the frame rate is below), and the controls on a picture of the
   keyboard and the gamepad.
 
 An FBO sign on any screen goes back to the top of the menu, and Esc one screen back. The

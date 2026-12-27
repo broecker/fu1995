@@ -267,7 +267,7 @@ private:
   MenuContext context_;
   SDL_Window *window_ = nullptr;
   SDL_Renderer *sdl_ = nullptr;
-  SDL_Texture *texture_ = nullptr; // the flight's picture
+  PictureTexture picture_; // the flight's
   SDL_AudioDeviceID audio_ = 0;
   std::unique_ptr<FlightPanel> panel_;
   std::unique_ptr<FlightMenu> menu_; // made when it is first needed
@@ -524,20 +524,12 @@ void Window::drawFlight(float dt) {
   const auto t0 = std::chrono::steady_clock::now();
   f.update(dt);
   if (!f.briefing) f.draw(); // else it is all behind the whiteboard
-  renderMs_ = 0.9 * renderMs_ + 0.1 * std::chrono::duration<double, std::milli>(
-                                          std::chrono::steady_clock::now() - t0)
-                                          .count();
+  const double drawMs = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - t0)
+                            .count();
+  renderMs_ = 0.9 * renderMs_ + 0.1 * drawMs;
   const Image img = f.picture();
-  int textureW = 0, textureH = 0;
-  if (texture_)
-    SDL_QueryTexture(texture_, nullptr, nullptr, &textureW, &textureH);
-  if (textureW != img.width || textureH != img.height) {
-    if (texture_) SDL_DestroyTexture(texture_);
-    texture_ =
-        SDL_CreateTexture(sdl_, SDL_PIXELFORMAT_RGBA32,
-                          SDL_TEXTUREACCESS_STREAMING, img.width, img.height);
-  }
-  SDL_UpdateTexture(texture_, nullptr, img.rgba.data(), img.width * 4);
+  picture_.update(sdl_, img);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);
   // the panel is drawn on top at window resolution.
@@ -548,15 +540,17 @@ void Window::drawFlight(float dt) {
   const int w = static_cast<int>(img.width * fit),
             h = static_cast<int>(img.height * fit);
   const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
+  // The graphics page has a place of its own for it.
+  const bool preview = f.previewing();
   PauseScreen::Action action = PauseScreen::Action::None;
   if (pause_.isOpen()) {
     panel_->newFrame();
-    action = pause_.build(f, context_);
+    action = pause_.build(f, context_, picture_.get(), drawMs);
     ImGui::Render();
   } else {
     panel_->build(f, renderMs_, frameMs_);
   }
-  SDL_RenderCopy(sdl_, texture_, nullptr, &dst);
+  if (!preview) SDL_RenderCopy(sdl_, picture_.get(), nullptr, &dst);
   panel_->present();
   // They may end the flight.
   if (panel_->menuWanted())
@@ -660,7 +654,7 @@ int Window::run() {
   flight_.reset();
   menu_.reset();
   panel_.reset();
-  if (texture_) SDL_DestroyTexture(texture_);
+  picture_.reset();
   SDL_DestroyRenderer(sdl_);
   for (auto &[id, pad] : context_.pads) {
     if (pad.controller) SDL_GameControllerClose(pad.controller);
