@@ -170,6 +170,13 @@ std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
   return s;
 }
 
+size_t SoundLibrary::memoryBytes() const {
+  size_t bytes = res_.memoryBytes();
+  for (const auto &[id, sound] : cache_)
+    bytes += sound->samples.capacity() * sizeof(int16_t);
+  return bytes;
+}
+
 float SoundLibrary::seconds(uint16_t id) const {
   if (auto it = seconds_.find(id); it != seconds_.end()) return it->second;
   if (auto it = cache_.find(id); it != cache_.end())

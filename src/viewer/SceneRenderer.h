@@ -118,6 +118,18 @@ struct FrameStats {
   int windowCells = 0, windowColumn = 0, windowRow = 0, windowFills = 0;
 };
 
+// The bytes a SceneRenderer holds, by what they are for. Its own copies only:
+// the TerrainArea and the meshes it was given are their owner's.
+struct RenderMemory {
+  size_t terrain = 0; // the tiles' vertices and indices
+  size_t photos = 0;  // the tiles' photos, unpacked to floating point
+  size_t models = 0;  // all other meshes, with their textures
+  size_t picture = 0; // the picture, its depth buffer and the shadow maps
+  // A photo is unpacked when it is first drawn: so many of all there are, with
+  // one for each detail level of a tile.
+  size_t photosUnpacked = 0, photosTotal = 0;
+};
+
 class SceneRenderer {
 public:
   SceneRenderer(int width, int height);
@@ -167,6 +179,8 @@ public:
   int height() const { return height_; }
   size_t triangleCount() const { return stats_.triangles; }
   const FrameStats &stats() const { return stats_; }
+  // Adds it up: for once in a while rather than every frame.
+  RenderMemory memory() const;
   const SunView &sun() const { return sun_; }
 
   // What casts the shadow on the ground while the actor is a cockpit: the

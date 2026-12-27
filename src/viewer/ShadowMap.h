@@ -2,6 +2,7 @@
 // What the light sees of an airplane: a small depth buffer drawn from its
 // direction, and what lies in the airplane's shadow by it.
 
+#include <cstddef>
 #include <vector>
 
 #include <Pipeline.h>
@@ -31,6 +32,10 @@ public:
   bool covers(const glm::vec3 &p) const;
   // Whether the shadow can fall on anything in this box.
   bool reaches(const glm::vec3 &min, const glm::vec3 &max) const;
+  size_t memoryBytes() const {
+    return depth_.capacity() * sizeof(float) +
+           corners_.capacity() * sizeof(glm::vec3);
+  }
 
 private:
   // Texels across, and metres away from the light.

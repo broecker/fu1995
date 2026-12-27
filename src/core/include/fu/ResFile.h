@@ -13,6 +13,7 @@
 //             resource start. When compressed, only the data after this
 //             table is LZW-compressed.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -52,6 +53,8 @@ public:
   const std::vector<ResEntry> &entries() const { return entries_; }
   const ResEntry *find(uint16_t id) const;
 
+  // The file's bytes, all of which are kept in memory.
+  size_t memoryBytes() const { return data_.capacity(); }
   // Bytes exactly as stored on disk.
   ByteView raw(const ResEntry &e) const;
   // The resource as the game holds it in memory: ref table (if compound) +

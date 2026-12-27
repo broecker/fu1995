@@ -60,6 +60,8 @@ public:
   std::shared_ptr<const Sound> sound(uint16_t id) const;
   // Its length, without decoding a movie; throws like sound().
   float seconds(uint16_t id) const;
+  // The file, and the sounds decoded so far.
+  size_t memoryBytes() const;
 
 private:
   ResFile res_;
