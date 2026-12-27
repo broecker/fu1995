@@ -855,8 +855,11 @@ void testConfigFile() {
   // What it doesn't know stays, notes too.
   std::ofstream(file) << "# mine\n  sound=no \r\nnonsense\nother = a = b\n";
   updateConfig(file, {{"sound", "yes"}, {"volume", "0.5"}});
-  std::ifstream in(file);
-  const std::string text{std::istreambuf_iterator<char>(in), {}};
+  std::string text;
+  { // closed again: Windows doesn't delete an open file
+    std::ifstream in(file);
+    text.assign(std::istreambuf_iterator<char>(in), {});
+  }
   CHECK(text == "# mine\nsound = yes\nnonsense\nother = a = b\n"
                 "volume = 0.5\n");
   CHECK(readConfig(file).at("other") == "a = b");
@@ -881,6 +884,11 @@ void testConfigFile() {
   CHECK(configFolder() == fs::path("/home/someone/.config/fu1995"));
   unsetenv("HOME");
   CHECK(!configFolder());
+#else
+  for (const auto &own : {configFolder(), dataFolder()})
+    CHECK(own && own->filename() == "fu1995" &&
+          fs::is_directory(own->parent_path()));
+  CHECK(configFolder() != dataFolder());
 #endif
   fs::remove_all(folder);
 }

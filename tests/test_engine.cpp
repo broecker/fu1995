@@ -421,7 +421,10 @@ void testSimulation() {
   sim.switchEngine("ballistic");
   CHECK(sim.engine().id == "ballistic");
   CHECK(sim.state().time == at.time && sim.state().position == at.position);
-  CHECK(sim.state().velocity == at.velocity && sim.state().axes == at.axes);
+  CHECK(sim.state().velocity == at.velocity);
+  // The engine squares the axes up again, which may round the last digit.
+  for (int i = 0; i < 3; ++i)
+    CHECK(glm::distance(sim.state().axes[i], at.axes[i]) < 1e-6f);
   sim.advance(c, 0.5);
   CHECK(sim.state().time > at.time);
   // And back; an unknown engine leaves the flight as it is.
