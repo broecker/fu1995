@@ -929,7 +929,7 @@ void writeIso(const fs::path &file,
 void testFindGame() {
   const fs::path folder = fs::temp_directory_path() / "fuview_find_test";
   fs::remove_all(folder);
-  CHECK(!findGameImage(folder));            // no such folder
+  CHECK(!findGameImage({folder}));          // no such folder
   fs::create_directories(folder / "d.iso"); // a folder, whatever its name
   auto exe = [](const char *kind) {
     Bytes b(256);
@@ -939,7 +939,7 @@ void testFindGame() {
   };
   const Bytes scenery(16);
   auto found = [&] {
-    const auto image = findGameImage(folder);
+    const auto image = findGameImage({folder});
     return image ? fs::path(image->path).filename().string() +
                        (image->windows95 ? " 95" : " DOS")
                  : "";
@@ -963,20 +963,41 @@ void testFindGame() {
   writeIso(folder / "z.ISO",
            {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
   CHECK(found() == "z.ISO 95"); // before the others
-  fs::remove_all(folder);
 
-  const auto own = programFolder();
-  CHECK(own && fs::is_directory(*own));
+  // The Windows 95 disc's goes first from a later folder too.
+  fs::create_directories(folder / "95");
+  fs::rename(folder / "z.ISO", folder / "95" / "z.ISO");
+  CHECK(found() == "f.iso DOS");
+  CHECK(findGameImage({folder, folder / "95"})->windows95);
 #ifndef _WIN32
-  // In an AppImage: where that file is. Inherited from another one: not.
-  setenv("APPIMAGE", "/games/flight.AppImage", 1);
-  setenv("APPDIR", own->parent_path().c_str(), 1);
-  CHECK(programFolder() == fs::path("/games"));
-  setenv("APPDIR", (*own / "elsewhere").c_str(), 1);
-  CHECK(programFolder() == own);
-  unsetenv("APPIMAGE");
-  unsetenv("APPDIR");
+  // Links to it, one without the ending, and one to nothing.
+  fs::create_symlink("nowhere.iso", folder / "a-link.iso");
+  fs::create_symlink("95/z.ISO", folder / "link");
+  CHECK(found() == "link 95");
 #endif
+
+  const auto own = programFolders();
+  CHECK(!own.empty() && fs::is_directory(own.at(0)));
+#ifndef _WIN32
+  // In an AppImage: where that file is, and the link it was started through.
+  // Inherited from another one: not.
+  const fs::path image = folder / "95" / "flight.AppImage";
+  const fs::path link = folder / "flight";
+  std::ofstream(image) << "an AppImage";
+  fs::create_symlink(image, link);
+  setenv("APPIMAGE", image.c_str(), 1);
+  setenv("APPDIR", own.back().parent_path().c_str(), 1);
+  setenv("ARGV0", image.c_str(), 1);
+  CHECK((programFolders() == std::vector{folder / "95"}));
+  setenv("ARGV0", link.c_str(), 1);
+  CHECK((programFolders() == std::vector{folder, folder / "95"}));
+  setenv("ARGV0", "/some/other", 1);
+  CHECK((programFolders() == std::vector{folder / "95"}));
+  setenv("APPDIR", (own.back() / "elsewhere").c_str(), 1);
+  CHECK(programFolders() == own);
+  for (const char *name : {"APPIMAGE", "APPDIR", "ARGV0"}) unsetenv(name);
+#endif
+  fs::remove_all(folder);
 }
 
 } // namespace
