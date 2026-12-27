@@ -1,8 +1,8 @@
 #!/bin/sh
-# The AppImage's entry point: fu_viewer, or fu_res when the first argument is
+# The AppImage's entry point: fu_flight, or fu_res when the first argument is
 # "fu_res" or the AppImage is run through a link named fu_res.
 appdir="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
-tool=fu_viewer
+tool=fu_flight
 case "$(basename "${ARGV0:-}")" in
   fu_res*) tool=fu_res ;;
 esac

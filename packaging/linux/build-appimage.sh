@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds fu_viewer and fu_res for a portable release and packs them into an
-# AppImage: dist/fu_viewer-<version>-x86_64.AppImage.
+# Builds fu_flight and fu_res for a portable release and packs them into an
+# AppImage: dist/fu_flight-<version>-x86_64.AppImage.
 #
 #   packaging/linux/build-appimage.sh
 #
@@ -42,7 +42,7 @@ fi
 tests=OFF
 if [ "${RUN_TESTS:-0}" = 1 ]; then tests=ON; fi
 
-echo "== building fu_viewer $version"
+echo "== building fu_flight $version"
 cmake -S "$root" -B "$build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_DISABLE_FIND_PACKAGE_SDL2=TRUE \
@@ -56,8 +56,8 @@ fi
 
 # The checks: no libstdc++ left to find on the user's system, and which of
 # SDL's backends made it in.
-if ldd "$build/bin/fu_viewer" | grep -q 'libstdc++'; then
-  echo "build-appimage.sh: fu_viewer still needs libstdc++.so" >&2
+if ldd "$build/bin/fu_flight" | grep -q 'libstdc++'; then
+  echo "build-appimage.sh: fu_flight still needs libstdc++.so" >&2
   exit 1
 fi
 config="$(find "$build/_deps" -name SDL_config.h -path '*sdl2-build*' | head -1)"
@@ -79,7 +79,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   done
   if [ "${REQUIRE_BACKENDS:-0}" = 1 ] && [ "$required" = 1 ]; then exit 1; fi
 fi
-glibc="$(objdump -T "$build/bin/fu_viewer" "$build/bin/fu_res" \
+glibc="$(objdump -T "$build/bin/fu_flight" "$build/bin/fu_res" \
            "$build"/lib/libSDL2-2.0.so.0 2>/dev/null |
          grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
 echo "   needs glibc >= ${glibc#GLIBC_}"
@@ -98,12 +98,12 @@ fi
 echo "== packing"
 appdir="$build/AppDir"
 rm -rf "$appdir"
-mkdir -p "$dist" "$appdir/usr/share/doc/fu_viewer"
+mkdir -p "$dist" "$appdir/usr/share/doc/fu_flight"
 # The licences of what is inside.
-cp "$root/LICENSE" "$appdir/usr/share/doc/fu_viewer/LICENSE"
+cp "$root/LICENSE" "$appdir/usr/share/doc/fu_flight/LICENSE"
 for dep in sdl2 imgui glm gfx1993 abseil-cpp; do
   for file in "$build/_deps/$dep-src"/LICENSE* "$build/_deps/$dep-src"/copying*; do
-    [ -f "$file" ] && cp "$file" "$appdir/usr/share/doc/fu_viewer/LICENSE.$dep"
+    [ -f "$file" ] && cp "$file" "$appdir/usr/share/doc/fu_flight/LICENSE.$dep"
   done
 done
 cd "$build"
@@ -112,12 +112,12 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
 export LD_LIBRARY_PATH="$build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "$tool" --appdir "$appdir" \
-  --executable "$build/bin/fu_viewer" \
+  --executable "$build/bin/fu_flight" \
   --executable "$build/bin/fu_res" \
-  --desktop-file "$here/fu_viewer.desktop" \
-  --icon-file "$here/fu_viewer.svg" \
+  --desktop-file "$here/fu_flight.desktop" \
+  --icon-file "$here/fu_flight.svg" \
   --custom-apprun "$here/AppRun" \
   --output appimage
-out="$dist/fu_viewer-$version-$arch.AppImage"
-mv -f "$build"/fu_viewer-*.AppImage "$out"
+out="$dist/fu_flight-$version-$arch.AppImage"
+mv -f "$build"/fu_flight-*.AppImage "$out"
 echo "== $out ($(du -h "$out" | cut -f1))"
