@@ -578,10 +578,16 @@ void Flight::startLesson() {
       std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
     }
   }
-  if (!skip && lesson.demoDue())
+  // The introduction once, not each time it is started over; T during it goes
+  // on at once.
+  using Opening = FlightLesson::Opening;
+  const bool again =
+      lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
+  const bool welcome = !again && lesson.hasWelcome();
+  if (!skip && !welcome && lesson.demoDue())
     startDemo();
   else
-    startTry(true);
+    startTry(true, welcome ? Opening::Welcome : Opening::None);
 }
 
 void Flight::showBriefing() {
@@ -599,11 +605,12 @@ void Flight::flyFromBriefing() {
     startLesson();
 }
 
-void Flight::startTry(bool hush) {
+void Flight::startTry(bool hush, FlightLesson::Opening opening) {
   if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
-  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f);
+  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f,
+               FlightLesson::Flyer::Student, opening);
   if (lesson.atAltitude)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
   else if (now.crashed)
@@ -765,7 +772,10 @@ void Flight::update(float dt) {
   place(dt);
   updateSound();
   updateVoice();
-  if (demonstrating()) handOver();
+  if (demonstrating())
+    handOver();
+  else if (lesson.takeDemo())
+    goOn([this] { startDemo(); });
 }
 
 void Flight::handOver() {
@@ -778,11 +788,15 @@ void Flight::handOver() {
     stopLesson();
     return;
   }
-  // The lesson flown, whatever is picked for the next.
+  // The instructor may finish the sentence.
+  goOn([this] { startTry(false, FlightLesson::Opening::YourTurn); });
+}
+
+void Flight::goOn(const std::function<void()> &start) {
   const int picked = lesson.selected;
   lesson.selected = static_cast<int>(&lesson.lesson() - lesson.lessons.data());
   try {
-    startTry(false); // the instructor may finish the sentence
+    start();
   } catch (const std::exception &e) {
     std::fprintf(stderr, "fu_flight: %s\n", e.what());
     stopLesson();

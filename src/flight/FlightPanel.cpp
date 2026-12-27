@@ -546,6 +546,8 @@ void FlightPanel::lesson(Flight &f) {
     }
   } else if (l.pause() == FlightLesson::Break::Phase::Low) {
     ImGui::TextDisabled("too low; climb and it starts again");
+  } else if (l.opening()) {
+    ImGui::TextDisabled("the instructor's introduction; T skips it");
   } else if (l.pause() != FlightLesson::Break::Phase::None) {
     ImGui::TextDisabled("failed; it starts again in a moment");
   } else if (const auto g = l.follower().grade()) {
@@ -610,8 +612,10 @@ void FlightPanel::lessonCaption(const Flight &f) {
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10", g->score / 10.);
     text(score, lineColor(FlightLesson::Line::Kind::Good));
-    if (!settings_.notepad) // it is written there
+    if (!settings_.notepad) { // it is written there
       text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
+      text(l.restartHint(), ImVec4(1.f, 1.f, 1.f, 1.f));
+    }
   } else if (!l.log().empty()) {
     const auto &line = l.log().back();
     // The result stays until the next try. What is on the notepad isn't here
@@ -729,7 +733,9 @@ void FlightPanel::notepad(const Flight &f) {
                           IM_COL32(110, 110, 110, 255), 3.f);
     }
     // As large as fits: the longest lines take more of the paper.
-    const std::string &words = f.lesson.notepad();
+    std::string words = f.lesson.notepad();
+    if (const std::string hint = f.lesson.restartHint(); !hint.empty())
+      words += (words.empty() ? "" : "\n\n") + hint;
     const float wide = size.x * (kPaper.right - kPaper.left),
                 high = size.y * (kPaper.bottom - kPaper.top);
     float px = size.x * 0.095f;

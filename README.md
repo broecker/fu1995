@@ -341,7 +341,13 @@ lesson, the sign takes you back to it), Esc goes back to the flight and the FBO 
 again, and "whiteboard first" (or `--no-briefing`) turns it off. `--headless` never shows
 it.
 
-After the whiteboard the instructor flies the lesson, the first time, as in the game: the
+Every lesson but the level game (2) opens with the instructor's words, as in the game: a
+welcome (another one when you come back to it), then a tip, or the announcement of the
+demo; after the demo, that it is your turn. You fly on meanwhile, and the first step waits
+until they are said; T goes on at once. Starting the same lesson over doesn't repeat them.
+Once a try is graded, the notepad also says that T restarts the lesson.
+
+After that the instructor flies the lesson, the first time, as in the game: the
 lesson's recorded demonstration (`DEMO.nn`) is replayed in the instructor's airplane, with
 the words for it, and then it is your turn. T takes over at once, "watch the demo" shows it
 again, and "demo first" (or `--no-demo`) turns it off. Over the area it was recorded on, the

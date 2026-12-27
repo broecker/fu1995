@@ -702,6 +702,15 @@ address + 0x728A4.
   n = 1, 1 January n = 2. n = 0, "Happy Birthday!", is for the day of birth in the pilot's
   logbook, read from what was typed there. Lessons without an introduction (2, 32) don't
   greet. `fuinstructor::greeting()`.
+- **How a lesson opens** (the manager's modes 0, 26, 8, 22, 23): after the greeting the
+  introduction (`0x17b2c`), its first line ("Welcome to the Hammerhead...") while the
+  run byte (`+0x1b5f`) is 0xff, else one of the three after it at random ("Welcome back
+  to..."); 2 s of silence; "review the demo" if another lesson should come first
+  (`0x17f30`); then the demo's line 0 ("I'm going to demonstrate...") and the demo, or
+  a tip (mode 21), and the script starts. After the demo "now it's your turn"
+  (`0x180b4`, mode 15), one of as many as a byte a lesson at `0x138b78` says (0: the
+  first), and 1 s. The script waits, the student flies on. Lessons 2 and 32 have none of
+  it, 3 and 34 only the demo. `InstructorScript::welcome()`, `demoLine()`, `turnLine()`.
 - **The notepad** at the right of the screen (`[0x19e018]`; `0x69888` takes a line's
   reference, `0x698b0` a text, up to 511 characters) gets the text of every line as its
   clip starts, and the level game's targets. It keeps it until the next, or a crash

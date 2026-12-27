@@ -69,6 +69,17 @@ public:
   int tips(int lesson, int run) const;
   std::optional<Spoken> tip(int lesson, int n, int run) const;
 
+  // What a lesson opens with (0x17b2c): "Welcome to the Hammerhead..." (n = 0)
+  // until the student has flown it, then one of three "welcome back"s at
+  // random (1..3). None in the level game, 32 and the two demonstrations.
+  static constexpr int kWelcomes = 4;
+  std::optional<Spoken> welcome(int lesson, int n) const;
+  // Then, before its demonstration: "I'm going to demonstrate..." (0x18138).
+  std::optional<Spoken> demoLine(int lesson) const;
+  // And after it: "now it's your turn" (0x180b4), one of turnLines() at random.
+  int turnLines(int lesson) const;
+  std::optional<Spoken> turnLine(int lesson, int n) const;
+
   // Said when a maneuver fails (0x4d8dc): "Maneuver aborted." (by ear; the
   // game has no text for it).
   static constexpr uint16_t kFailedClip = 0x2356;
@@ -94,7 +105,11 @@ private:
   std::array<std::array<Run, 35>, kSayRuns> sayRuns_{};
   std::array<std::array<Run, 35>, kSayRuns> tipRuns_{};
   std::array<std::array<uint8_t, 35>, kSayRuns> tipCounts_{};
+  std::array<Run, 35> welcomes_{}, demoLines_{}, turnLines_{};
+  std::array<uint8_t, 35> turnCounts_{};
   std::array<uint16_t, 35> debriefs_{}; // 0: none
+  static std::optional<Spoken> spoken(const std::array<Run, 35> &runs,
+                                      int lesson, int n);
   void add(uint16_t clip, TextLine line, bool byEar = false);
 };
 

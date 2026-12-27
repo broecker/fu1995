@@ -1283,6 +1283,21 @@ void testBreak() {
   CHECK(b.update(16.4, 900, 300, false) == Next::Wait);
   CHECK(b.update(16.5, 900, 300, false) == Next::Again && !b.on());
 
+  // The introduction, 2 s, a tip or the demo's line, 1 s; after the demo only
+  // the last.
+  b.welcome();
+  CHECK(b.phase() == Phase::Welcome);
+  CHECK(b.update(17, 900, 300, true) == Next::Wait);
+  CHECK(b.update(20, 900, 300, false) == Next::Wait);
+  CHECK(b.update(21.9, 900, 300, false) == Next::Wait);
+  CHECK(b.update(22, 900, 300, false) == Next::Tip && b.phase() == Phase::Tip);
+  CHECK(b.update(22.1, 900, 300, false) == Next::Wait);
+  CHECK(b.update(23.2, 900, 300, false) == Next::Again && !b.on());
+  b.tell();
+  CHECK(b.update(24, 900, 300, true) == Next::Wait);
+  CHECK(b.update(25, 900, 300, false) == Next::Wait);
+  CHECK(b.update(26, 900, 300, false) == Next::Again && !b.on());
+
   // Too low: whole metres over the highest ground, 100 and then 110.
   CHECK(LessonBreak::tooLow(399.9, 300.7f));
   CHECK(!LessonBreak::tooLow(400.1, 300.7f));

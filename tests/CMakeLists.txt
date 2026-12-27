@@ -67,8 +67,8 @@ add_test(NAME fuview_viewer_headless
 add_test(NAME fuview_flight_headless
          COMMAND fu_flight --headless --seconds 2 --out ${CMAKE_CURRENT_BINARY_DIR}/flight.png)
 add_test(NAME fuview_flight_lesson
-         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
-set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10")
+         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 12 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
+set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Welcome.*Score [0-9.]+ of 10.*Press T to restart lesson")
 # Lessons are flown in the instructor's airplane unless another is asked for.
 add_test(NAME fuview_flight_lesson_aircraft
          COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson_aircraft.png)
@@ -89,9 +89,14 @@ add_test(NAME fuview_flight_demo
          COMMAND fu_flight --headless --lesson 6 --seconds 5 --out ${CMAKE_CURRENT_BINARY_DIR}/demo.png)
 set_tests_properties(fuview_flight_demo PROPERTIES PASS_REGULAR_EXPRESSION "the instructor flies")
 add_test(NAME fuview_flight_after_demo
-         COMMAND fu_flight --headless --lesson 0 --seconds 20 --out ${CMAKE_CURRENT_BINARY_DIR}/after_demo.png)
-set_tests_properties(fuview_flight_after_demo PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10"
+         COMMAND fu_flight --headless --lesson 0 --seconds 26 --out ${CMAKE_CURRENT_BINARY_DIR}/after_demo.png)
+set_tests_properties(fuview_flight_after_demo PROPERTIES PASS_REGULAR_EXPRESSION "Now it's your turn.*Score [0-9.]+ of 10"
                      FAIL_REGULAR_EXPRESSION "the instructor flies")
+# The introduction comes before the demo, over the student's own flight.
+add_test(NAME fuview_flight_welcome
+         COMMAND fu_flight --headless --lesson 6 --seconds 2.5 --out ${CMAKE_CURRENT_BINARY_DIR}/welcome.png)
+set_tests_properties(fuview_flight_welcome PROPERTIES PASS_REGULAR_EXPRESSION "Welcome.*I'll show you first"
+                     FAIL_REGULAR_EXPRESSION "the instructor flies;step  0")
 # Without its parameters fu1995 can't fly: said so, not taken for a crash.
 add_test(NAME fuview_flight_no_parameters
          COMMAND fu_flight --headless --engine fu1995 --lesson 0

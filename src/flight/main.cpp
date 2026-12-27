@@ -217,6 +217,8 @@ void printLesson(const FlightLesson &l) {
                 l.stepName(s.step).c_str(), s.penalty);
   for (const FlightLesson::Line &line : l.log())
     std::printf("  %6.2f s  %s\n", line.time, line.text.c_str());
+  if (const std::string hint = l.restartHint(); !hint.empty())
+    std::printf("  %s\n", hint.c_str());
   if (!l.following()) return;
   std::printf("  now: %s", l.phase().c_str());
   for (const auto &h : p.hints)
