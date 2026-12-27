@@ -27,6 +27,7 @@ WATER_PIXELS = 128  # per tile
 HEIGHT_STEP = 0.1  # metres
 JPEG_QUALITY = 90
 SMALLEST_LAKE = 5000.0  # square metres
+LARGE_LAKE = 1e6
 
 # What --area already means (sceneryFileName in src/core/FuTerrain.cpp).
 GAME_AREAS = (
@@ -61,6 +62,7 @@ class Recipe:
     season: str = ""
     credit: str = ""
     lakes: bool = True
+    even_lakes: bool = False  # one colour for large lakes, off the shore
     blend: float = 150.0  # metres from a level runway to the ground as it is
 
     @staticmethod
@@ -264,6 +266,40 @@ def level_lakes(heights, lakes):
         levels.append(float(np.median(inside)))
         heights[grown == lake] = levels[-1]
     return levels
+
+
+def even_lakes(photo, lakes):
+    """Photos of large lakes are a patchwork: every picture has its own blue, and
+    the sun glares in some. Gives each the middle colour of its open water, from
+    300 m off the shore on; nearer, only the glare goes, and the shallows stay.
+    Returns how many lakes it changed."""
+    per = photo.shape[0] // lakes.shape[0]  # photo pixels to one of the mask's
+    if per < 1:
+        raise AreaError(f"even_lakes needs photo_pixels of {WATER_PIXELS} or more")
+    size = TILE / WATER_PIXELS
+    labels, _ = ndimage.label(lakes)
+    padded = np.pad(labels, 1, mode="edge")  # the area's edge is no shore
+    changed = 0
+    for lake, (rows, columns) in enumerate(ndimage.find_objects(labels), 1):
+        around = padded[rows.start : rows.stop + 2, columns.start : columns.stop + 2] == lake
+        inside = around[1:-1, 1:-1]
+        if inside.sum() * size**2 < LARGE_LAKE:
+            continue
+        shore = ndimage.distance_transform_edt(around)[1:-1, 1:-1].astype(np.float32) * size
+        part = photo[rows.start * per : rows.stop * per, columns.start * per : columns.stop * per]
+        small = part[::per, ::per].astype(np.float32)
+        open_water = shore > 300
+        if not open_water.any():
+            continue
+        colour = np.median(small[open_water], axis=0)
+        # Glare is gray, and water, shallow or deep, has little red.
+        red = ndimage.gaussian_filter(small[..., 0], 2)
+        glare = np.clip((red - colour[0] - 15) / 25, 0, 1) * np.clip((shore - 20) / 40, 0, 1)
+        weight = np.maximum(np.clip((shore - 60) / 240, 0, 1), glare) * inside
+        weight = ndimage.zoom(weight, per, order=1, mode="nearest", grid_mode=True)[..., None]
+        part[...] = np.round(part + (colour - part) * weight).astype(np.uint8)
+        changed += 1
+    return changed
 
 
 def distance_to_strip(grid, a, b, reach):
@@ -478,4 +514,6 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
     level, ends = level_runways(grid, heights, recipe)
     say(f"  runways levelled at {level:.1f} m; the first one's ends were at {ends[0]:.1f} and {ends[1]:.1f} m")
     photo = build_photo(grid, photo_files, recipe.photo_pixels)
+    if recipe.even_lakes and lakes is not None:
+        say(f"  {even_lakes(photo, lakes)} large lakes in one colour")
     pack(out, recipe, photo, heights, lakes, "; ".join(dict.fromkeys(credits)), date)
