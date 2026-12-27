@@ -10,18 +10,18 @@
 #include <vector>
 
 #include "Viewer.h"
-#include "fuview/FuBriefing.h"
-#include "fuview/FuHoops.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuSound.h"
-#include "fuview/FuStrings.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/GameData.h"
+#include "fu/FuBriefing.h"
+#include "fu/FuHoops.h"
+#include "fu/FuInstructor.h"
+#include "fu/FuLessons.h"
+#include "fu/FuModel.h"
+#include "fu/FuRecording.h"
+#include "fu/FuSound.h"
+#include "fu/FuStrings.h"
+#include "fu/FuTerrain.h"
+#include "fu/GameData.h"
 
-namespace fuview {
+namespace fu::viewer {
 
 class GameCatalog {
 public:
@@ -95,4 +95,4 @@ private:
   mutable std::map<size_t, std::unique_ptr<BriefingLibrary>> briefings_;
 };
 
-} // namespace fuview
+} // namespace fu::viewer

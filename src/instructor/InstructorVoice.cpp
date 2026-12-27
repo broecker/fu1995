@@ -9,10 +9,10 @@ void InstructorVoice::say(uint16_t clip) {
   waiting_.push_back(clip);
 }
 
-void InstructorVoice::update(fuview::Mixer &mixer, const Clips &clips,
+void InstructorVoice::update(fu::Mixer &mixer, const Clips &clips,
                              bool paused) {
   // At rate 0 a voice stays where it is.
-  fuview::VoiceSettings settings;
+  fu::VoiceSettings settings;
   if (paused) settings.rate = settings.gain = 0.f;
   speaking_ = mixer.set(voice_, settings);
   while (!paused && !speaking_ && !waiting_.empty()) {
@@ -22,16 +22,16 @@ void InstructorVoice::update(fuview::Mixer &mixer, const Clips &clips,
     try {
       voice_ = mixer.play(clips(clip), settings);
     } catch (const std::exception &) {
-      voice_ = fuview::Mixer::kNoVoice;
+      voice_ = fu::Mixer::kNoVoice;
     }
-    speaking_ = voice_ != fuview::Mixer::kNoVoice;
+    speaking_ = voice_ != fu::Mixer::kNoVoice;
   }
 }
 
-void InstructorVoice::clear(fuview::Mixer &mixer) {
+void InstructorVoice::clear(fu::Mixer &mixer) {
   waiting_.clear();
   mixer.stop(voice_);
-  voice_ = fuview::Mixer::kNoVoice;
+  voice_ = fu::Mixer::kNoVoice;
   speaking_ = false;
 }
 

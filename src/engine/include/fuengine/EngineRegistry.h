@@ -15,7 +15,7 @@
 
 #include "fuengine/FlightEngine.h"
 
-namespace fuview {
+namespace fu {
 class Recording;
 }
 
@@ -44,6 +44,6 @@ private:
 void registerBuiltinEngines(EngineRegistry &registry);
 // ReplayEngine ("replay") for this recording.
 void registerReplayEngine(EngineRegistry &registry,
-                          std::shared_ptr<const fuview::Recording> recording);
+                          std::shared_ptr<const fu::Recording> recording);
 
 } // namespace fuengine

@@ -7,7 +7,7 @@
 
 #include <imgui.h>
 
-namespace fuview {
+namespace fu {
 
 void LayoutView::reset() {
   if (picture_) SDL_DestroyTexture(picture_);
@@ -201,4 +201,4 @@ void LayoutView::build(float bar) {
     ImGui::SetTooltip("%s", notes_[under].tip.c_str());
 }
 
-} // namespace fuview
+} // namespace fu

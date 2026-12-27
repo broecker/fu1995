@@ -1,9 +1,9 @@
-#include "fuview/Lzw.h"
+#include "fu/Lzw.h"
 
 #include <algorithm>
 #include <array>
 
-namespace fuview {
+namespace fu {
 namespace {
 
 constexpr int kBits = 14;
@@ -118,4 +118,4 @@ Bytes lzwExpand(ByteView src, std::optional<size_t> expectedSize) {
   return out;
 }
 
-} // namespace fuview
+} // namespace fu

@@ -1,4 +1,4 @@
-// The debrief's grade: the game's routines against fuview::gradeLesson, on
+// The debrief's grade: the game's routines against fu::gradeLesson, on
 // random penalties, extra points off and exits, for every lesson the dump's
 // lesson object holds. 0x4F2A8 grades debrief types 42-44 (eax the
 // manager, edx the heading, ebx the altitude, whole degrees and metres);
@@ -12,7 +12,7 @@
 #include <random>
 #include <string>
 
-#include "fuview/FuLessons.h"
+#include "fu/FuLessons.h"
 #include "oracle.h"
 
 using oracle::call;
@@ -66,16 +66,16 @@ int main(int argc, char **argv) {
   int scoreDiffers = 0, debriefDiffers = 0, penaltyDiffers = 0;
   int perType[46] = {};
   for (int t = 0; t < trials; ++t) {
-    const int n = t % fuview::LessonLibrary::kLessons;
+    const int n = t % fu::LessonLibrary::kLessons;
     const int steps = at(lesson + kSteps + 4 * n);
     if (steps <= 0 || steps >= 63) continue;
     const int debriefType = byteAt(lesson + kTypes + 64 * n + steps);
     if (debriefType < 42 || debriefType > 45) continue;
     at(mgr + kLessonNumber) = n;
     // The lesson as gradeLesson takes it: the steps, then the debrief.
-    fuview::LessonScript script;
+    fu::LessonScript script;
     for (int i = 0; i <= steps; ++i) {
-      fuview::LessonSegment g;
+      fu::LessonSegment g;
       g.type = byteAt(lesson + kTypes + 64 * n + i);
       if (i < steps) {
         g.weight = at(lesson + kWeights + 256 * n + 4 * i);
@@ -105,8 +105,8 @@ int main(int argc, char **argv) {
     call(debriefType == 45 ? 0x4F09C : 0x4F2A8, r);
     const int score = at(mgr + kScore), debrief = at(mgr + kDebrief);
     const double itemPenalty = at(mgr + kItemPenalty) / 65536.0;
-    const fuview::LessonGrade g =
-        fuview::gradeLesson(script, sums, extra, altitude, heading);
+    const fu::LessonGrade g =
+        fu::gradeLesson(script, sums, extra, altitude, heading);
     const double portPenalty =
         g.debrief >= 0 && g.debrief < 32 ? g.items[g.debrief] : -1;
     ++compared;

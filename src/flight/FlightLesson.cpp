@@ -7,11 +7,11 @@
 #include <stdexcept>
 #include <utility>
 
+#include "fu/FuFlightTrail.h"
+#include "fu/FuSound.h"
 #include "fuinstructor/eastereggs.h"
-#include "fuview/FuFlightTrail.h"
-#include "fuview/FuSound.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 using fuinstructor::LessonEvent;
@@ -820,4 +820,4 @@ std::string FlightLesson::debrief() const {
   return "";
 }
 
-} // namespace fuview
+} // namespace fu

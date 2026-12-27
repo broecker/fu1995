@@ -7,9 +7,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "fuview/Mesh.h"
+#include "fu/Mesh.h"
 
-namespace fuview {
+namespace fu {
 
 // Orbits a target point; yaw/pitch in degrees.
 struct OrbitCamera {
@@ -109,4 +109,4 @@ struct OrbitCamera {
   }
 };
 
-} // namespace fuview
+} // namespace fu

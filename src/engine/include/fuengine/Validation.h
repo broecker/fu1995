@@ -31,8 +31,8 @@
 #include <string>
 #include <vector>
 
+#include "fu/FuRecording.h"
 #include "fuengine/FlightEngine.h"
-#include "fuview/FuRecording.h"
 
 namespace fuengine {
 
@@ -64,8 +64,7 @@ struct ValidationResult {
 // the recording's; `world` gives the ground (empty: flat at 0, which is only
 // right for the airborne parts). A wrapped recording is unwrapped first.
 // Returns no runs for a recording shorter than the horizon.
-ValidationResult validate(FlightEngine &engine,
-                          const fuview::Recording &recording,
+ValidationResult validate(FlightEngine &engine, const fu::Recording &recording,
                           std::shared_ptr<const World> world = nullptr,
                           const ValidationOptions &options = {});
 

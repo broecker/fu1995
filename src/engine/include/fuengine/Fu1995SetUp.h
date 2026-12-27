@@ -10,12 +10,12 @@
 #include <functional>
 #include <map>
 
-#include "fuview/Aircraft.h"
-#include "fuview/Binary.h"
+#include "fu/Aircraft.h"
+#include "fu/Binary.h"
 
 namespace fuengine::fu1995 {
 
-using fuview::Aircraft;
+using fu::Aircraft;
 
 // The game's globals after its set-up, by address (raw 32-bit values).
 using Globals = std::map<uint32_t, int32_t>;
@@ -24,12 +24,12 @@ using Globals = std::map<uint32_t, int32_t>;
 // `dataShift` above those of the file (0 for the file itself, 0x201000 in a
 // memory dump). Throws if there is nothing there.
 struct GameCode {
-  std::function<fuview::ByteView(uint32_t address, size_t size)> at;
+  std::function<fu::ByteView(uint32_t address, size_t size)> at;
   uint32_t dataShift = 0;
 };
 
 // Follows straight-line code from `from` until it returns or gets to `to`,
-// changing `globals`. Throws fuview::FormatError at anything else than the
+// changing `globals`. Throws fu::FormatError at anything else than the
 // plain moves and sums the game's set-up consists of.
 void follow(const GameCode &code, uint32_t from, uint32_t to, Globals &globals);
 
@@ -38,8 +38,8 @@ Globals setUp(const GameCode &code, Aircraft aircraft);
 
 // The contents of a parameters file (Fu1995Engine::loadParameters reads it)
 // with all aircraft.
-fuview::Bytes parametersFile(const GameCode &code);
-// The same from FLIGHT.EXE; throws fuview::FormatError if it is not the CD's.
-fuview::Bytes parametersFile(fuview::ByteView flightExe);
+fu::Bytes parametersFile(const GameCode &code);
+// The same from FLIGHT.EXE; throws fu::FormatError if it is not the CD's.
+fu::Bytes parametersFile(fu::ByteView flightExe);
 
 } // namespace fuengine::fu1995

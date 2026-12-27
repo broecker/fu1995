@@ -1,4 +1,4 @@
-#include "fuview/ConfigFile.h"
+#include "fu/ConfigFile.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -7,7 +7,7 @@
 
 namespace fs = std::filesystem;
 
-namespace fuview {
+namespace fu {
 namespace {
 
 std::string trimmed(const std::string &s) {
@@ -86,4 +86,4 @@ void updateConfig(const fs::path &file, const ConfigValues &changes) {
   fs::rename(fresh, target);
 }
 
-} // namespace fuview
+} // namespace fu

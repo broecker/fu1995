@@ -1,9 +1,9 @@
-#include "fuview/FuAudio.h"
+#include "fu/FuAudio.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -123,4 +123,4 @@ void Mixer::mix(float *out, size_t frames) {
     out[i] = std::clamp(out[i], -1.f, 1.f);
 }
 
-} // namespace fuview
+} // namespace fu

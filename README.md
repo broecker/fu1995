@@ -474,7 +474,7 @@ Everything is in the game's own frame and units, as its recordings store them (s
 - turn rates are about those three axes: pitching up, rolling right and yawing left are
   positive.
 
-So an `AircraftState` converts to a `fuview::RecordingSample` and back
+So an `AircraftState` converts to a `fu::RecordingSample` and back
 (`sampleFromState`, `stateFromSample`), and whatever draws a recording can draw a live
 flight.
 
@@ -564,7 +564,7 @@ public:
 ```
 
 - `AircraftSetup` names the aircraft (0–4) and the `World`: a ground-height function, wind,
-  gravity and air density. `worldFromArea()` makes one from a `fuview::TerrainArea`,
+  gravity and air density. `worldFromArea()` makes one from a `fu::TerrainArea`,
   mirrored copies included.
 - `reset()` takes a complete state. That is what makes switching possible, and what lets
   the validation restart an engine anywhere along a recording.
@@ -583,7 +583,7 @@ public:
 |---|---|---|
 | `simple` | `SimpleEngine` | The textbook model, see below. **Not the game's model**: something to fly, and the baseline to beat |
 | `ballistic` | `BallisticEngine` | A point mass under gravity. The null model: an engine that follows a recording no better than this knows nothing about flying |
-| `replay` | `ReplayEngine` | Plays a `fuview::Recording`; ignores the controls. The reference |
+| `replay` | `ReplayEngine` | Plays a `fu::Recording`; ignores the controls. The reference |
 | `fu1995` | `Fu1995Engine` | The game's model, ported from `FLIGHT.EXE` in its 16.16 fixed point and its step of 0.03 s ([docs/FLIGHT_MODEL.md](docs/FLIGHT_MODEL.md)). Its parameters are worked out from the CD's `FLIGHT.EXE` at the start, so it needs `--data`; `--params FILE` (or `$FU1995_PARAMS`) takes them from a file instead. No undercarriage yet: touching the ground ends the flight |
 
 #### The textbook model
@@ -769,6 +769,10 @@ with the code that draws a recording's sample.
   the engine's step may want to interpolate between steps.
 
 ## Layout
+
+The code is in the namespace `fu`, with the viewer program's own (state, panel, catalogue)
+in `fu::viewer`; the engine, instructor, human-factors and fixed-point libraries have
+their own (`fuengine`, `fuinstructor`, `fuhuman`, `fufixed`).
 
 ```
 src/core     fuview_core: ISO 9660, LZW, LG resource files and bitmaps, game file lookup,

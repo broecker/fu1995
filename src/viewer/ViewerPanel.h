@@ -13,12 +13,12 @@
 
 #include <SDL.h>
 
-#include "fuview/FuAudio.h"
-#include "fuview/FuBriefing.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuStrings.h"
+#include "fu/FuAudio.h"
+#include "fu/FuBriefing.h"
+#include "fu/FuInstructor.h"
+#include "fu/FuStrings.h"
 
-namespace fuview {
+namespace fu::viewer {
 
 struct Viewer;
 
@@ -106,4 +106,4 @@ private:
   double sweepTime_ = 0;
 };
 
-} // namespace fuview
+} // namespace fu::viewer

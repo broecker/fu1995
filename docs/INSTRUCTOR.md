@@ -30,7 +30,7 @@ An analyzer is a black box like a flight engine, but it only watches:
       analyzer.update(state, controls);   // fuengine::AircraftState, Controls
       analyzer.events();                  // what happened in this update
       analyzer.progress();                // where it is now
-    at the debrief: analyzer.grade();     // fuview::LessonGrade, if it grades
+    at the debrief: analyzer.grade();     // fu::LessonGrade, if it grades
 
 - **The setup** names the lesson and its script, the aircraft, who flies (the
   *instructor*, for a demonstration: the game narrates and drives the panel but grades
@@ -67,11 +67,11 @@ instructor while the demo replays, and for the student when the student flies.
   each hint says and checks that the error shrinks.
 
 - **Guidance** (`LessonProgress::guidance`): the same errors as an attitude, for the
-  game's arrow and stick symbols (`fuview/FuLessonArrow.h`; [FORMATS.md](FORMATS.md),
+  game's arrow and stick symbols (`fu/FuLessonArrow.h`; [FORMATS.md](FORMATS.md),
   "The arrow and the stick symbols"). `flight_unlimited` draws the arrow before the pilot's eye
   in every view, and the symbols nearer the middle than the game, clear of its windows.
 - **The trail's colour** (`LessonProgress::worstError`): the largest error in any slot. The
-  view of the flight path (`fuview/FuFlightTrail.h`; [FORMATS.md](FORMATS.md), "The
+  view of the flight path (`fu/FuFlightTrail.h`; [FORMATS.md](FORMATS.md), "The
   flight path's view") is green up to 8, as in the game. The game drops a crumb every
   fourth frame, so its trail's length depends on the computer; ours is always 15 s.
 
@@ -115,7 +115,7 @@ level game and the debriefs with their exit: every step type the 35 lessons use.
 construction!" and never ends.) So it follows a lesson as the game does, shows what the
 game's panel shows (Panel events), says what it says (Say; Remark for the instructor speaking up), records the step penalties
 (Penalty, as each step is left), aborts as it aborts (Abort, with the reason), and
-grades the student at the debrief with `fuview::gradeLesson`, on the altitude and
+grades the student at the debrief with `fu::gradeLesson`, on the altitude and
 heading off the entry as the debrief's first frame takes them.
 
 It gets an `AircraftState`, not the game's samples: the axes, position, velocity and

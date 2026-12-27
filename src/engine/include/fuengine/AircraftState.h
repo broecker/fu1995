@@ -2,10 +2,10 @@
 // What a flight engine returns, and the world it flies in.
 //
 // Everything is in the game's own frame and units, as its recordings store
-// them (fuview/FuRecording.h, docs/FORMATS.md): metres, seconds, x east,
+// them (fu/FuRecording.h, docs/FORMATS.md): metres, seconds, x east,
 // y north, z up; an orientation whose columns are the aircraft's right,
 // forward and up axes. So an engine's state converts to a
-// fuview::RecordingSample without loss, and whatever draws a recording draws
+// fu::RecordingSample without loss, and whatever draws a recording draws
 // a live flight.
 
 #include <functional>
@@ -14,14 +14,14 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 
+#include "fu/Aircraft.h"
+#include "fu/FuRecording.h"
+#include "fu/FuTerrain.h"
 #include "fuengine/Controls.h"
-#include "fuview/Aircraft.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuTerrain.h"
 
 namespace fuengine {
 
-using fuview::Aircraft;
+using fu::Aircraft;
 
 struct AircraftState {
   double time = 0;          // seconds since the flight started
@@ -79,13 +79,13 @@ void applyControlSurfaces(const Controls &controls, Aircraft aircraft,
                           AircraftState &state);
 // The pilot's input that gives a sample's control values and RPM. The view
 // axes are 0.
-Controls controlsFromSample(const fuview::RecordingSample &sample,
+Controls controlsFromSample(const fu::RecordingSample &sample,
                             Aircraft aircraft);
 
 // A recording's sample as a state. The angular velocity is not recorded: it
 // is 0 here (Validation.h estimates it from neighbouring samples).
-AircraftState stateFromSample(const fuview::RecordingSample &sample);
-fuview::RecordingSample sampleFromState(const AircraftState &state);
+AircraftState stateFromSample(const fu::RecordingSample &sample);
+fu::RecordingSample sampleFromState(const AircraftState &state);
 
 // Makes the axes orthonormal again after integration: forward is kept, up is
 // made perpendicular to it, right completes the frame.
@@ -113,6 +113,6 @@ struct World {
 // mirrored copies, as the game continues it, in game metres whatever scale
 // the area's mesh was built at.
 std::shared_ptr<World>
-worldFromArea(std::shared_ptr<const fuview::TerrainArea> area);
+worldFromArea(std::shared_ptr<const fu::TerrainArea> area);
 
 } // namespace fuengine

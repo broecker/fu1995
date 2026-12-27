@@ -8,7 +8,7 @@
 
 #include <imgui.h>
 
-namespace fuview {
+namespace fu {
 
 // Full deflection of elevator, aileron and rudder: as far as the recordings
 // go. Signs as recorded: elevator > 0 is stick back, aileron > 0 rolls left.
@@ -37,4 +37,4 @@ inline bool controlSliders(std::array<float, 3> &c, float width = 220) {
   return changed;
 }
 
-} // namespace fuview
+} // namespace fu

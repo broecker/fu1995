@@ -15,22 +15,22 @@
 #include "FlightLesson.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fu/FuAudio.h"
+#include "fu/FuCockpit.h"
+#include "fu/FuFlightTrail.h"
+#include "fu/FuLessonArrow.h"
+#include "fu/FuModel.h"
+#include "fu/FuNotepad.h"
+#include "fu/FuSmoke.h"
+#include "fu/FuTerrain.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
 #include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
-#include "fuview/FuAudio.h"
-#include "fuview/FuCockpit.h"
-#include "fuview/FuFlightTrail.h"
-#include "fuview/FuLessonArrow.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuNotepad.h"
-#include "fuview/FuSmoke.h"
-#include "fuview/FuTerrain.h"
 
-namespace fuview {
+namespace fu {
 
 // Where a free flight starts: at the height below, or standing on the field.
 enum class StartAt { Air, Runway, Taxiway };
@@ -338,4 +338,4 @@ private:
   bool cockpitShown_ = false; // which model the renderer has
 };
 
-} // namespace fuview
+} // namespace fu

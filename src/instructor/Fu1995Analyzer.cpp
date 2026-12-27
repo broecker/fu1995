@@ -11,8 +11,8 @@ namespace fuinstructor {
 namespace {
 
 namespace checks = fu1995;
-using fuview::LessonSegment;
-using fuview::SegmentType;
+using fu::LessonSegment;
+using fu::SegmentType;
 using Status = LessonProgress::Status;
 
 constexpr double kGravity = 9.8; // the game's, 0x9CCCC
@@ -29,7 +29,7 @@ bool isDebrief(int type) {
 // demonstration's (2).
 int runOf(const LessonSetup &setup) {
   return setup.flyer == LessonSetup::Flyer::Instructor
-             ? fuview::InstructorScript::kSayRuns - 1
+             ? fu::InstructorScript::kSayRuns - 1
              : std::clamp(setup.run, 0, 1);
 }
 
@@ -306,7 +306,7 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
 
   if (debrief >= 0) {
     // The exit was taken on the debrief's first frame; the maneuver's part
-    // is the steps before it (fuview::gradeLesson). The manager's extra
+    // is the steps before it (fu::gradeLesson). The manager's extra
     // penalty (+0xC1F) has no writer found: 0.
     if (steps[debrief].type == kLevelGameOver) {
       if (!ctx_.demo) { // whatever it took (0x60180)
@@ -320,9 +320,8 @@ void Fu1995Analyzer::update(const fuengine::AircraftState &state,
       const auto known = [](int v) {
         return v == checks::CheckState::kUnset ? 0 : v;
       };
-      grade_ =
-          fuview::gradeLesson(*setup_.script, penalties, 0,
-                              known(st_.exitAltitude), known(st_.exitHeading));
+      grade_ = fu::gradeLesson(*setup_.script, penalties, 0,
+                               known(st_.exitAltitude), known(st_.exitHeading));
     }
     finish(Status::Ended, t);
     return;

@@ -5,9 +5,9 @@
 #include <set>
 #include <string>
 
-#include "fuview/GameFixes.h"
+#include "fu/GameFixes.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 int failures = 0;
@@ -57,10 +57,10 @@ void testElevation() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main() {
-  using namespace fuview;
+  using namespace fu;
   testCatalogue();
   testElevation();
   if (failures) {

@@ -9,9 +9,9 @@
 #include <string>
 
 #include "SceneRenderer.h"
-#include "fuview/ConfigFile.h"
+#include "fu/ConfigFile.h"
 
-namespace fuview {
+namespace fu {
 
 struct Flight;
 struct FlightArgs;
@@ -68,4 +68,4 @@ private:
   ConfigValues saved_;
 };
 
-} // namespace fuview
+} // namespace fu

@@ -1,4 +1,4 @@
-#include "fuview/FuCockpit.h"
+#include "fu/FuCockpit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +12,9 @@
 #include <glm/matrix.hpp>
 #include <glm/trigonometric.hpp>
 
-#include "fuview/Spring.h"
+#include "fu/Spring.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 using Scale = std::vector<std::pair<float, float>>;
@@ -429,4 +429,4 @@ std::optional<YawString> yawString(Aircraft aircraft, const Mesh &exterior,
   return s;
 }
 
-} // namespace fuview
+} // namespace fu

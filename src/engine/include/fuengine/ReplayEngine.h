@@ -10,8 +10,8 @@
 
 #include <memory>
 
+#include "fu/FuRecording.h"
 #include "fuengine/FlightEngine.h"
-#include "fuview/FuRecording.h"
 
 namespace fuengine {
 
@@ -20,21 +20,21 @@ public:
   static constexpr const char *kId = "replay";
 
   // Throws std::invalid_argument for a null or empty recording.
-  explicit ReplayEngine(std::shared_ptr<const fuview::Recording> recording);
+  explicit ReplayEngine(std::shared_ptr<const fu::Recording> recording);
 
   const EngineInfo &info() const override;
   void reset(const AircraftSetup &setup, const AircraftState &start) override;
   void step(const Controls &controls, float dt) override;
   const AircraftState &state() const override { return state_; }
 
-  const fuview::Recording &recording() const { return *recording_; }
+  const fu::Recording &recording() const { return *recording_; }
   // The recording has been played to its end.
   bool finished() const;
 
 private:
   void sample(double time);
 
-  std::shared_ptr<const fuview::Recording> recording_;
+  std::shared_ptr<const fu::Recording> recording_;
   AircraftState state_;
 };
 

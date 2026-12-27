@@ -12,10 +12,10 @@
 #include "GameCatalog.h"
 #include "Viewer.h"
 #ifdef FUVIEW_HAS_FIXES
-#include "fuview/GameFixes.h"
+#include "fu/GameFixes.h"
 #endif
 
-namespace fuview {
+namespace fu::viewer {
 
 namespace {
 
@@ -1497,9 +1497,9 @@ void ViewerPanel::terrain(Viewer &v) {
   if (rebuild) v.rebuildTerrain();
 }
 
-} // namespace fuview
+} // namespace fu::viewer
 
-namespace fuview {
+namespace fu::viewer {
 
 // The bugs found in the game, and whether fuview fixes them.
 void ViewerPanel::gameBugs(Viewer &v) {
@@ -1532,4 +1532,4 @@ void ViewerPanel::gameBugs(Viewer &v) {
 #endif
 }
 
-} // namespace fuview
+} // namespace fu::viewer

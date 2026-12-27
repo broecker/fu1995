@@ -1,0 +1,34 @@
+#pragma once
+// The game's still screens, from SCRNRES.RES: 640 x 480 pictures in 256
+// colours. See docs/FORMATS.md.
+
+#include <cstdint>
+
+#include "fu/LgImage.h"
+#include "fu/ResFile.h"
+
+namespace fu {
+
+inline constexpr const char *kScreensFile = "SCRNRES.RES";
+
+// A picture that brings its palette, in a compound resource of its own: a
+// bitmap header, a rectangle and the offset of the palette in the resource,
+// then the pixels. Colours the palette doesn't have are black. Throws
+// FormatError.
+Image screenPicture(ByteView resource);
+Palette screenPalette(ByteView resource); // its colours alone
+// One of several pictures in a resource (PANEL4.RES): the same header, then
+// pixels, plain or in runs, in the colours of the screen it is on. Alpha 0
+// where that shows through. Throws FormatError.
+Image screenBitmap(ByteView item, const Palette &palette);
+// The same by its id. Throws if the file doesn't have it.
+Image screenPicture(const ResFile &screens, uint16_t id);
+
+// The two screens the game starts with: plain bitmaps, each with its palette in
+// the resource before it. The company's logo comes up first (0x102EC), then the
+// title while the hangar loads (0x3C3D8).
+enum class FirstScreen : uint16_t { Logo = 0x1ce9, Title = 0x123 };
+// Throws if the file doesn't have it.
+Image firstPicture(const ResFile &screens, FirstScreen which);
+
+} // namespace fu

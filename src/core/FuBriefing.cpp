@@ -1,10 +1,10 @@
-#include "fuview/FuBriefing.h"
+#include "fu/FuBriefing.h"
 
 #include <algorithm>
 #include <string>
 #include <utility>
 
-namespace fuview {
+namespace fu {
 
 BriefingLibrary::BriefingLibrary(ResFile res) : res_(std::move(res)) {}
 
@@ -77,4 +77,4 @@ void BriefingPlayer::back() {
   playing_ = false;
 }
 
-} // namespace fuview
+} // namespace fu

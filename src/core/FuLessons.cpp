@@ -1,4 +1,4 @@
-#include "fuview/FuLessons.h"
+#include "fu/FuLessons.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 
 #include "fufixed/Fixed16.h"
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -197,4 +197,4 @@ std::string segmentName(uint8_t type) {
   }
 }
 
-} // namespace fuview
+} // namespace fu

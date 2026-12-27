@@ -1,4 +1,4 @@
-# Writes ${OUTPUT}, what fuview::version() returns. Run at every build (see
+# Writes ${OUTPUT}, what fu::version() returns. Run at every build (see
 # src/core/CMakeLists.txt), so it names the commit that is built; the file only
 # changes when the version does.
 #
@@ -25,7 +25,7 @@ endif()
 string(REGEX REPLACE "^v" "" version "${version}")
 file(CONFIGURE OUTPUT "${OUTPUT}" @ONLY CONTENT
 "// Written by cmake/Version.cmake.
-#include \"fuview/Version.h\"
+#include \"fu/Version.h\"
 
-const char *fuview::version() { return \"@version@\"; }
+const char *fu::version() { return \"@version@\"; }
 ")

@@ -1,12 +1,12 @@
-#include "fuview/FuLayout.h"
+#include "fu/FuLayout.h"
 
 #include <stdexcept>
 #include <string>
 
-#include "fuview/FuScreens.h"
-#include "fuview/LgImage.h"
+#include "fu/FuScreens.h"
+#include "fu/LgImage.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 // A layout's resources, counted from its first.
@@ -164,4 +164,4 @@ Layout aircraftLayout(const ResFile &file, Aircraft aircraft) {
       kAircraftButtons);
 }
 
-} // namespace fuview
+} // namespace fu

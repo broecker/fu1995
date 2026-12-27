@@ -16,9 +16,9 @@
 #include "BoardView.h"
 #include "CpuLoad.h"
 #include "Settings.h"
-#include "fuview/FuLessonArrow.h"
+#include "fu/FuLessonArrow.h"
 
-namespace fuview {
+namespace fu {
 
 struct Flight;
 
@@ -107,4 +107,4 @@ private:
   size_t logShown_ = 0; // lines of the lesson's log, to scroll to a new one
 };
 
-} // namespace fuview
+} // namespace fu

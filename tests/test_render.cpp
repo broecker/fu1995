@@ -6,7 +6,7 @@
 
 #include "SceneRenderer.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 int failures = 0;
@@ -150,10 +150,10 @@ void testSun() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main() {
-  using namespace fuview;
+  using namespace fu;
   testBackfaceCulling();
   testSun();
   if (failures) {

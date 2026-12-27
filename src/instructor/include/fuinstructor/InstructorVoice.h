@@ -13,23 +13,22 @@
 #include <functional>
 #include <memory>
 
-#include "fuview/FuAudio.h"
+#include "fu/FuAudio.h"
 
 namespace fuinstructor {
 
 class InstructorVoice {
 public:
-  using Clips =
-      std::function<std::shared_ptr<const fuview::Sound>(uint16_t id)>;
+  using Clips = std::function<std::shared_ptr<const fu::Sound>(uint16_t id)>;
   // Lines waiting for the one spoken; one more, and the oldest is dropped.
   static constexpr size_t kMaxWaiting = 2;
 
   void say(uint16_t clip);
   // Starts the next line when the last is over; holds it in mid-word while
   // paused. A clip that isn't there or doesn't decode is skipped.
-  void update(fuview::Mixer &mixer, const Clips &clips, bool paused);
+  void update(fu::Mixer &mixer, const Clips &clips, bool paused);
   // Silence, and nothing waiting.
-  void clear(fuview::Mixer &mixer);
+  void clear(fu::Mixer &mixer);
   // Speaking, or about to.
   bool busy() const { return speaking_ || !waiting_.empty(); }
   // The clip spoken as of the last update(); 0 if none is.
@@ -37,7 +36,7 @@ public:
 
 private:
   std::deque<uint16_t> waiting_;
-  fuview::Mixer::VoiceId voice_ = fuview::Mixer::kNoVoice;
+  fu::Mixer::VoiceId voice_ = fu::Mixer::kNoVoice;
   uint16_t clip_ = 0;     // the last one started
   bool speaking_ = false; // as of the last update()
 };

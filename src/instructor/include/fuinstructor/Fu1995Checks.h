@@ -429,7 +429,7 @@ void exitCheck(const CheckContext &c, CheckState &st, const Sample &s,
 void accumulate(Penalties &p, int step, const std::array<int32_t, 6> &slots);
 
 // A step of the lesson's script as the interpreter reads it (the lesson
-// object's tables; fuview::LessonSegment).
+// object's tables; fu::LessonSegment).
 struct ScriptStep {
   int type = 0;
   int32_t param = 0;

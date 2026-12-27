@@ -9,12 +9,12 @@
 
 #include <imgui.h>
 
+#include "fu/FuScreens.h"
+#include "fu/Version.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/SimpleEngine.h"
-#include "fuview/FuScreens.h"
-#include "fuview/Version.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 constexpr float kText = 20.f, kTitle = 44.f; // pixels
@@ -1200,4 +1200,4 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c,
   return action;
 }
 
-} // namespace fuview
+} // namespace fu

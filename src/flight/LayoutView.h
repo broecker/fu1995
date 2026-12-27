@@ -7,9 +7,9 @@
 
 #include <SDL.h>
 
-#include "fuview/FuLayout.h"
+#include "fu/FuLayout.h"
 
-namespace fuview {
+namespace fu {
 
 class LayoutView {
 public:
@@ -57,4 +57,4 @@ private:
   SDL_FRect place_{};   // where the picture is in the window
 };
 
-} // namespace fuview
+} // namespace fu

@@ -3,13 +3,13 @@
 
 #include <optional>
 
-#include "fuview/FuInstructor.h"
+#include "fu/FuInstructor.h"
 
 namespace fuinstructor {
 
 struct Greeting {
-  fuview::InstructorScript::Spoken spoken; // the clip and its line
-  const char *text = "";                   // without the game's text
+  fu::InstructorScript::Spoken spoken; // the clip and its line
+  const char *text = "";               // without the game's text
 };
 
 // The greeting for a day (month 1..12), before the first lesson; the game's

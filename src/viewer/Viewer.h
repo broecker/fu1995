@@ -13,19 +13,19 @@
 
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
+#include "fu/FuAudio.h"
+#include "fu/FuCockpit.h"
+#include "fu/FuHoops.h"
+#include "fu/FuLessons.h"
+#include "fu/FuModel.h"
+#include "fu/FuRecording.h"
+#include "fu/FuSmoke.h"
+#include "fu/FuTerrain.h"
+#include "fu/Mesh.h"
+#include "fu/MeshIO.h"
 #include "fuinstructor/AnalyzerRegistry.h"
-#include "fuview/FuAudio.h"
-#include "fuview/FuCockpit.h"
-#include "fuview/FuHoops.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuModel.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuSmoke.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/Mesh.h"
-#include "fuview/MeshIO.h"
 
-namespace fuview {
+namespace fu::viewer {
 
 class GameCatalog;
 
@@ -396,4 +396,4 @@ struct Viewer {
   }
 };
 
-} // namespace fuview
+} // namespace fu::viewer

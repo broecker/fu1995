@@ -16,6 +16,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "fu/GameData.h"
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Fu1995Engine.h"
@@ -28,7 +29,6 @@
 #include "fuengine/SimulationThread.h"
 #include "fuengine/Validation.h"
 #include "fufixed/Fixed16.h"
-#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -262,7 +262,7 @@ void testState() {
   CHECK_NEAR(s.elevator, controlScaling(Aircraft::Extra).elevator, 1e-6);
 
   // And back, for a powered aircraft and for the glider's lever.
-  fuview::RecordingSample sample = sampleFromState(s);
+  fu::RecordingSample sample = sampleFromState(s);
   sample.rpm = 1650.f; // half way between idle and full
   Controls back = controlsFromSample(sample, Aircraft::Extra);
   CHECK_NEAR(back.pitch, 1, 1e-5);
@@ -282,7 +282,7 @@ void testState() {
   CHECK(sound(st));
   CHECK_NEAR(st.airspeed, 50, 1e-4);
   CHECK(st.time == 12.5 && st.position.z == 300.0);
-  const fuview::RecordingSample round = sampleFromState(st);
+  const fu::RecordingSample round = sampleFromState(st);
   CHECK(round.position == sample.position && round.velocity == sample.velocity);
 
   CHECK(orthonormalized(glm::mat3(0.f)) == glm::mat3(1.f));
@@ -434,7 +434,7 @@ constexpr Aircraft kPowered[] = {Aircraft::Extra, Aircraft::Decathlon,
                                  Aircraft::Pitts, Aircraft::Sukhoi};
 
 // The speeds the simple engine's aircraft are rigged for (m/s).
-constexpr float kCruise[fuview::kAircraftCount] = {75, 55, 70, 80, 28};
+constexpr float kCruise[fu::kAircraftCount] = {75, 55, 70, 80, 28};
 
 float deg(float radians) { return glm::degrees(radians); }
 float heading(const AircraftState &s) { // degrees east of north
@@ -477,7 +477,7 @@ void testSimpleEngine() {
 
   // Hands off at the speed and power it is rigged for, it keeps flying:
   // the right way up, near its height, speed and heading.
-  for (Aircraft a : fuview::kAllAircraft) {
+  for (Aircraft a : fu::kAllAircraft) {
     Controls c = cruise;
     if (isGlider(a)) c.throttle = 1; // airbrakes closed
     AircraftState start = levelFlight(kCruise[aircraftIndex(a)]);
@@ -580,9 +580,9 @@ void testSimpleEngine() {
     return 200.f + 0.05f * static_cast<float>(x);
   };
   hilly->wind = {3.f, 0.f, 0.f};
-  for (Aircraft a : fuview::kAllAircraft) {
-    const Aircraft other = *fuview::aircraftFromIndex(
-        (aircraftIndex(a) + 3) % int(fuview::kAircraftCount));
+  for (Aircraft a : fu::kAllAircraft) {
+    const Aircraft other = *fu::aircraftFromIndex((aircraftIndex(a) + 3) %
+                                                  int(fu::kAircraftCount));
     SimpleEngine alone, together, companion;
     alone.reset({a, nullptr}, levelFlight());
     together.reset({a, nullptr}, levelFlight());
@@ -954,8 +954,8 @@ void testGround() {
 
 // A flight of the simple engine, sampled four times a second as the game's
 // recorder does: steep turns, climbs and dives, throttle changes.
-std::shared_ptr<fuview::Recording> recordSimpleFlight(float seconds) {
-  auto rec = std::make_shared<fuview::Recording>();
+std::shared_ptr<fu::Recording> recordSimpleFlight(float seconds) {
+  auto rec = std::make_shared<fu::Recording>();
   rec->name = "SYNTH.00";
   rec->aircraft = Aircraft::Extra;
   SimpleEngine e;
@@ -982,7 +982,7 @@ std::shared_ptr<fuview::Recording> recordSimpleFlight(float seconds) {
 void testReplay() {
   const auto rec = recordSimpleFlight(30.f);
   CHECK_THROWS(ReplayEngine(nullptr), std::invalid_argument);
-  CHECK_THROWS(ReplayEngine(std::make_shared<fuview::Recording>()),
+  CHECK_THROWS(ReplayEngine(std::make_shared<fu::Recording>()),
                std::invalid_argument);
 
   ReplayEngine e(rec);
@@ -993,7 +993,7 @@ void testReplay() {
   c.roll = 1;
   for (int i = 0; i < 100; ++i) e.step(c, 0.1f);
   CHECK_NEAR(e.state().time, 10.0, 1e-3);
-  const fuview::RecordingSample want = rec->at(10.f);
+  const fu::RecordingSample want = rec->at(10.f);
   CHECK(glm::length(glm::vec3(e.state().position) - want.position) < 0.05f);
   CHECK(glm::length(e.state().velocity - want.velocity) < 0.05f);
   CHECK_NEAR(e.state().elevator, want.controls[0], 1e-4);
@@ -1076,7 +1076,7 @@ void testValidation() {
   const auto brief = recordSimpleFlight(0.5f);
   const ValidationResult none = validate(simple, *brief);
   CHECK(none.runs.empty() && none.position == 0);
-  fuview::Recording empty;
+  fu::Recording empty;
   CHECK(validate(simple, empty).runs.empty());
 }
 
@@ -1276,14 +1276,14 @@ void testFu1995() {
 // FLIGHT.EXE ($FU_DATA) and a file made from a memory dump ($FU1995_PARAMS),
 // also that both give the same parameters.
 void testFu1995SetUp() {
-  namespace fu = fuengine::fu1995;
-  const auto run = [](const fuview::Bytes &code, uint32_t shift = 0) {
-    fu::Globals g{{0x150000, 0x28000}};
-    fu::follow({[&](uint32_t address, size_t size) {
-                  return fuview::subspan(code, address - 0x10000, size);
-                },
-                shift},
-               0x10000, 0, g);
+  namespace fu1995 = fuengine::fu1995;
+  const auto run = [](const fu::Bytes &code, uint32_t shift = 0) {
+    fu1995::Globals g{{0x150000, 0x28000}};
+    fu1995::follow({[&](uint32_t address, size_t size) {
+                      return fu::subspan(code, address - 0x10000, size);
+                    },
+                    shift},
+                   0x10000, 0, g);
     return g;
   };
   const auto g = run(
@@ -1309,17 +1309,17 @@ void testFu1995SetUp() {
       0x1000);
   CHECK(g.at(0x150004) == 0xD555); // 2.5 / 3
   CHECK(g.at(0x150008) == -0x6AAB && g.at(0x15000C) == 0x6AAB);
-  using fuview::FormatError;
+  using fu::FormatError;
   CHECK_THROWS(run({0xCC}), FormatError);                // unknown
   CHECK_THROWS(run({0xA1, 4, 0, 0x15, 0}), FormatError); // not set yet
   CHECK_THROWS(run({0x53}), FormatError);                // runs off the end
   CHECK_THROWS(run({0xE8, 0, 0, 0, 0}), FormatError);    // an unknown call
-  CHECK_THROWS(fu::parametersFile(fuview::Bytes(100)), FormatError);
+  CHECK_THROWS(fu1995::parametersFile(fu::Bytes(100)), FormatError);
 
   // Damaged files are refused.
-  fuview::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,
-                     0,   0,   0,   0,   2,   0,   0,   0,   9, 9, 9, 9};
-  auto p = std::make_unique<fu::Parameters<fufixed::Fixed16>>();
+  fu::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,
+                 0,   0,   0,   0,   2,   0,   0,   0,   9, 9, 9, 9};
+  auto p = std::make_unique<fu1995::Parameters<fufixed::Fixed16>>();
   std::string why;
   const auto parse = [&](Aircraft aircraft) {
     return Fu1995Engine::parseParameters(file, "file", aircraft, *p, &why);
@@ -1334,17 +1334,17 @@ void testFu1995SetUp() {
 
   const char *data = std::getenv("FU_DATA");
   if (!data) return;
-  const fuview::GameFiles files(data);
+  const fu::GameFiles files(data);
   const auto exe = files.find("FLIGHT.EXE");
   CHECK(exe.has_value());
   if (!exe) return;
-  const fuview::Bytes made = fu::parametersFile(files.read(*exe));
+  const fu::Bytes made = fu1995::parametersFile(files.read(*exe));
   if (const char *dumped = std::getenv("FU1995_PARAMS"))
-    CHECK(made == fuview::readFile(dumped));
+    CHECK(made == fu::readFile(dumped));
   // The engine takes them from memory and flies.
   Fu1995Engine::setGame(files);
-  for (const Aircraft aircraft : fuview::kAllAircraft) {
-    fu::Parameters<fufixed::Fixed16> p;
+  for (const Aircraft aircraft : fu::kAllAircraft) {
+    fu1995::Parameters<fufixed::Fixed16> p;
     CHECK(Fu1995Engine::parseParameters(made, "made", aircraft, p));
     CHECK(p.inverseMass.raw() > 0);
   }

@@ -1,9 +1,9 @@
-#include "fuview/FuMovie.h"
+#include "fu/FuMovie.h"
 
 #include <algorithm>
 #include <cstring>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -249,4 +249,4 @@ Movie decodeMovie(ByteView d) {
   return movie;
 }
 
-} // namespace fuview
+} // namespace fu

@@ -27,9 +27,9 @@
 #include "GraphicsPreview.h"
 #include "LayoutView.h"
 #include "Settings.h"
-#include "fuview/ResFile.h"
+#include "fu/ResFile.h"
 
-namespace fuview {
+namespace fu {
 
 // What the screens show and change; the window owns it.
 struct MenuContext {
@@ -155,4 +155,4 @@ private:
   std::string status_;
 };
 
-} // namespace fuview
+} // namespace fu

@@ -1,11 +1,11 @@
-#include "fuview/FuLessonArrow.h"
+#include "fu/FuLessonArrow.h"
 
 #include <cmath>
 #include <stdexcept>
 
 #include <glm/gtc/matrix_transform.hpp>
 
-namespace fuview {
+namespace fu {
 namespace {
 
 // The game's model axes (x aft, y right, z up) in the viewer's.
@@ -162,4 +162,4 @@ std::array<Image, kStickSymbols> stickPictures(const GameFiles &files,
   throw std::runtime_error("no pictures of the stick (resource 0x48F)");
 }
 
-} // namespace fuview
+} // namespace fu

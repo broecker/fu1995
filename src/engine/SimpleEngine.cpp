@@ -14,7 +14,7 @@ constexpr float kDeg = kPi / 180.f;
 
 // Rough published figures (weights, wing areas, spans, engine power) and
 // textbook estimates for the rest. Tuned only as far as flying plausibly.
-const SimpleAircraft kAircraft[fuview::kAircraftCount] = {
+const SimpleAircraft kAircraft[fu::kAircraftCount] = {
     {
         .name = "Extra 300S",
         .mass = 820,
@@ -185,7 +185,7 @@ const SimpleAircraft kAircraft[fuview::kAircraftCount] = {
 };
 // Speeds at which the aircraft are rigged to fly level, hands off (m/s),
 // and the throttle they are rigged at.
-const float kCruiseSpeed[fuview::kAircraftCount] = {75, 55, 70, 80, 28};
+const float kCruiseSpeed[fu::kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr int kWingStrips = 4;           // on each side

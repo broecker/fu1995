@@ -4,9 +4,9 @@
 
 #include <SDL.h>
 
-#include "fuview/Mesh.h"
+#include "fu/Mesh.h"
 
-namespace fuview {
+namespace fu {
 
 // A picture that changes every frame, and may change its size.
 class PictureTexture {
@@ -48,4 +48,4 @@ private:
 // The picture as large as the ImGui window has room for, and the rate below.
 void showPreview(SDL_Texture *picture, const FrameRate &rate);
 
-} // namespace fuview
+} // namespace fu

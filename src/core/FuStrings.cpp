@@ -1,8 +1,8 @@
-#include "fuview/FuStrings.h"
+#include "fu/FuStrings.h"
 
 #include <algorithm>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -75,4 +75,4 @@ std::string StringLibrary::get(uint16_t id, size_t index) const {
   return index < t.size() ? t[index] : std::string();
 }
 
-} // namespace fuview
+} // namespace fu

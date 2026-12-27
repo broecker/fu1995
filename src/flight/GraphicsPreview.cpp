@@ -4,7 +4,7 @@
 
 #include <imgui.h>
 
-namespace fuview {
+namespace fu {
 
 void PictureTexture::update(SDL_Renderer *renderer, const Image &image) {
   if (!texture_ || width_ != image.width || height_ != image.height) {
@@ -61,4 +61,4 @@ void showPreview(SDL_Texture *picture, const FrameRate &rate) {
   ImGui::TextDisabled("drawing the picture takes %.1f ms", rate.drawMs());
 }
 
-} // namespace fuview
+} // namespace fu

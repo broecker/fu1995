@@ -1,4 +1,4 @@
-#include "fuview/Mesh.h"
+#include "fu/Mesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
-namespace fuview {
+namespace fu {
 
 // -----------------------------------------------------------------------------
 // Mesh
@@ -342,4 +342,4 @@ Mesh makeDemoTerrain(int cells, float size) {
   return m;
 }
 
-} // namespace fuview
+} // namespace fu

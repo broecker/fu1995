@@ -32,13 +32,13 @@
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
 
+#include "fu/FuRecording.h"
+#include "fu/FuTerrain.h"
+#include "fu/GameData.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/Validation.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/GameData.h"
 
 namespace fuengine {
 namespace {
@@ -123,9 +123,9 @@ int cmdFly(const Args &args) {
   registerBuiltinEngines(engines);
 
   AircraftSetup setup;
-  setup.aircraft = *fuview::aircraftFromIndex(
+  setup.aircraft = *fu::aircraftFromIndex(
       std::clamp(static_cast<int>(args.number("aircraft", 0)), 0,
-                 static_cast<int>(fuview::kAircraftCount) - 1));
+                 static_cast<int>(fu::kAircraftCount) - 1));
   const bool glider = isGlider(setup.aircraft);
   const float seconds = std::clamp(args.number("seconds", 30), 0.f, 3600.f);
 
@@ -167,7 +167,7 @@ int cmdFly(const Args &args) {
     if (!out) throw std::runtime_error("cannot write " + outPath);
     std::fprintf(out, "# fu_engine_cli fly: aircraft %d (%s)\n",
                  aircraftIndex(setup.aircraft),
-                 fuview::aircraftName(setup.aircraft));
+                 fu::aircraftName(setup.aircraft));
     std::fprintf(out, "time,x,y,z,vx,vy,vz,right_x,right_y,right_z,forward_x,"
                       "forward_y,forward_z,up_x,up_y,up_z,elevator,aileron,"
                       "rudder,rpm\n");
@@ -177,7 +177,7 @@ int cmdFly(const Args &args) {
   sim.start(args.get("engine", "simple"), start);
   std::printf(
       "%s, %s; throttle %.2f pitch %.2f trim %.2f roll %.2f rudder %.2f\n",
-      fuview::aircraftName(setup.aircraft), sim.engine().name.c_str(),
+      fu::aircraftName(setup.aircraft), sim.engine().name.c_str(),
       controls.throttle, controls.pitch, controls.trim, controls.roll,
       controls.rudder);
   std::printf("  time  engine      east   north  height  speed  climb    g  "
@@ -231,15 +231,15 @@ int cmdFly(const Args &args) {
 
 // The area a recording flew over, for its ground; null (flat) if the data
 // doesn't have it or the recording was made on another layout.
-std::shared_ptr<const World> worldFor(const fuview::GameFiles &files,
-                                      const fuview::Recording &rec) {
+std::shared_ptr<const World> worldFor(const fu::GameFiles &files,
+                                      const fu::Recording &rec) {
   try {
-    const std::string name = fuview::sceneryFileName(std::to_string(rec.area));
-    fuview::TerrainOptions options;
+    const std::string name = fu::sceneryFileName(std::to_string(rec.area));
+    fu::TerrainOptions options;
     options.lodCount = 1; // only the heights are needed
     options.skirts = false;
-    auto area = std::make_shared<fuview::TerrainArea>(
-        fuview::Scenery(files.openRes(name)).area(options));
+    auto area = std::make_shared<fu::TerrainArea>(
+        fu::Scenery(files.openRes(name)).area(options));
     if (!rec.matches(*area)) {
       std::printf("note: recorded on another terrain layout than today's %s; "
                   "no ground.\n",
@@ -261,16 +261,15 @@ int cmdValidate(const Args &args) {
   const std::string data = args.get("data", "");
 
   std::shared_ptr<const World> world;
-  fuview::Recording rec;
+  fu::Recording rec;
   if (data.empty()) {
-    rec = fuview::Recording::parse(
-        fuview::readFile(file),
-        std::filesystem::path(file).filename().string());
+    rec = fu::Recording::parse(fu::readFile(file),
+                               std::filesystem::path(file).filename().string());
   } else {
-    const fuview::GameFiles files(data);
+    const fu::GameFiles files(data);
     const auto path = files.find(file);
     if (!path) throw std::runtime_error(file + " not found in " + data);
-    rec = fuview::Recording::parse(files.read(*path), file);
+    rec = fu::Recording::parse(files.read(*path), file);
     world = worldFor(files, rec);
     try {
       Fu1995Engine::setGame(files);
@@ -281,8 +280,8 @@ int cmdValidate(const Args &args) {
   }
   rec.unwrap();
   std::printf("%s: %s, %.0f s, %zu samples%s\n", rec.name.c_str(),
-              fuview::aircraftName(rec.aircraft),
-              rec.endTime() - rec.startTime(), rec.samples.size(),
+              fu::aircraftName(rec.aircraft), rec.endTime() - rec.startTime(),
+              rec.samples.size(),
               world ? "" : "; flat ground at 0 (airborne parts only)");
 
   EngineRegistry engines;

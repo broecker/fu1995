@@ -6,7 +6,7 @@
 #include <functional>
 #include <stdexcept>
 
-namespace fuview {
+namespace fu::viewer {
 
 GameCatalog::GameCatalog(const std::string &data) : files_(data) {
   if (files_.find("MODELRES.RES"))
@@ -211,4 +211,4 @@ SceneItem GameCatalog::tile(const std::string &file, int t,
   return item;
 }
 
-} // namespace fuview
+} // namespace fu::viewer

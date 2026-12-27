@@ -1,11 +1,11 @@
-#include "fuview/IsoImage.h"
+#include "fu/IsoImage.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
 
-namespace fuview {
+namespace fu {
 namespace fs = std::filesystem;
 
 namespace {
@@ -161,4 +161,4 @@ void IsoImage::extractAll(
   }
 }
 
-} // namespace fuview
+} // namespace fu

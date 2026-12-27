@@ -9,7 +9,7 @@ means consistent with everything seen so far but not proven, and **unknown** mea
 
 ## Disc and installation
 
-- The disc is plain ISO 9660 with 2048-byte sectors. `fuview::IsoImage` reads files from it
+- The disc is plain ISO 9660 with 2048-byte sectors. `fu::IsoImage` reads files from it
   directly.
 - The game data that matters lives in `CDROM/GENPILE` (models, textures) and `CDROM/CATS`
   (scenery). The installed `FLIGHT` folder holds the executable, configuration, saved
@@ -259,7 +259,7 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
   | `0x6CFB0`–`0x6D08D` | the airspeed needle, per aircraft *a* (0–4): the entry at `0x1AC378` + 16*a* holds (minimum, maximum, step, scale). The needle takes the mph from `0x4FC44`, multiplies by the scale (presumably to the dial's unit), clamps, and interpolates the angle linearly in a 14-entry table at `0x1AC3C8` + 56*a*, one entry per step. The angle is in percent of a turn (`0x6D095`: / 100 × 2π). Both tables are filled at run time. The Sukhoi's (*a* = 3): 0 to 449, step 50, scale 1.85, angles 3.11, 9, 15, 26.62, 37.72, 49.52, 61.31, 72.83, 84.5, 96 |
   | `0x76CF0`–`0x76DE1` | playback fills those globals from the sample. `0x189628`–`0x189648` holds (position, velocity, acceleration) for x, then y, then z, so `0x189640` is the altitude, `0x189644` the vertical speed and `0x189648` the vertical acceleration; `[0x1AC615]` = −velocity · column 0 of `0x156BA0`, i.e. the speed along the nose (no wind in playback); `[0x1ACD3C]` and `[0x1896B0]` = RPM / 9.49 (`0x76E3B`) |
   | `0x76459`–`0x76476` | the recorder takes a sample's position from `0x156BC8` (x, y, z; z less `[0x1ACD58]`), its velocity from `0x156BD4` (m/s) and its rotation from the matrix at `0x156BA0`, transposed: the sample's rows are the matrix's columns. The forward row is −(column 0) (`0x763E6`–`0x76423`), so the game's body x axis points aft; the up row is column 2 |
-  | `0x77A40`–`0x77A67` | replaying, z gets `[0x1ACD58]` back: 0 for the demos, so they fly where the airplane is, except lesson 3's (the landing, `DEMO.03`): the area's highest ground (`[[0x1AA17C] + 0x13C]`, whole metres) − 627.72 m (`0x273B851`), which puts it on the runway (Sedona: 532 − 627.72 = −95.7 m; its z of 577.1 lands 1.4 m above the runway's 480). `fuview::replayHeightOffset` |
+  | `0x77A40`–`0x77A67` | replaying, z gets `[0x1ACD58]` back: 0 for the demos, so they fly where the airplane is, except lesson 3's (the landing, `DEMO.03`): the area's highest ground (`[[0x1AA17C] + 0x13C]`, whole metres) − 627.72 m (`0x273B851`), which puts it on the runway (Sedona: 532 − 627.72 = −95.7 m; its z of 577.1 lands 1.4 m above the runway's 480). `fu::replayHeightOffset` |
   | `0x55210` | airspeed for the instructor ("PERFECT airspeed", `0x5FAD8`): the integer part of the 16.16 value at `[[obj + 0x63] + 0x58C]`, a structure reached through a pointer, not a fixed address |
 
 
@@ -583,7 +583,7 @@ above). `research/hoops.py` lists them and checks them against their ghosts.
 
 55 resources, `0x4b0`–`0x4e6`, uncompressed, each a **Creative Voice file** (VOC 1.10:
 `Creative Voice File\x1a`, header size 26, then blocks of a type byte and a 24-bit length).
-`fuview::decodeVoc` and `SoundLibrary` (`FuSound.h`) read them.
+`fu::decodeVoc` and `SoundLibrary` (`FuSound.h`) read them.
 
 - 8-bit unsigned PCM (128 = silence) in block 1: time constant, codec 0, samples. The
   time constant 211 gives 1,000,000 / (256 − 211) = 22,222 Hz; `0x4e6` is at 11,111 Hz.
@@ -601,12 +601,12 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4b0 + 4a + 3` | engine catching | once, after 4.5, 6, 4.5 or 4 s (table `0x138dbc`) |
 | `0x4b0 + 4a + 1` | engine, low loop | channel 2, looped; rate = RPM / 400 |
 | `0x4b0 + 4a + 2` | engine, high loop | channel 3, looped; rate = RPM / 2200, at least 0.75 |
-| `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fuview::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
+| `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fu::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
 | `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
 | `0x4d9` | tire squeal | three times in a table at `0x13a788` |
 
-- **Engine mix** (`0x1d810`, `fuview::engineMix`): both loops play together, the RPM
+- **Engine mix** (`0x1d810`, `fu::engineMix`): both loops play together, the RPM
   clamped to at least 100.
   - Rates: low = RPM / 400, high = RPM / 2200 but at least 0.75. The recording RPMs are
     at `0x138cf0` (8 bytes per aircraft), the same for all. Both rates are also scaled
@@ -636,7 +636,7 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 
 One file per language, `ENGPILE`, `FRNPILE` and `GERPILE` (51, 64 and 60 MB), each with
 the same 1,571 resources `0x1db0`–`0x23d2`: 73, 95 and 85 minutes of speech. FLIGHT.EXE
-opens the file in `instruct.cc` (`0x4d217`). `fuview::decodeMovi` reads them; the
+opens the file in `instruct.cc` (`0x4d217`). `fu::decodeMovi` reads them; the
 viewer's *Instructor* tab plays them.
 
 Every resource is a **Looking Glass movie** (`MOVI`, the container System Shock used)
@@ -661,7 +661,7 @@ The chunks follow the index; each runs to the next entry's offset. All are type 
 `0x1db0` is played for a line that has no recording (identified by ear).
 
 **Transcripts** are in `HD/ENGPILE/STRINGS.RES` (and `FRNPILE`, `GERPILE`), read by
-`fuview::StringLibrary` (`FuStrings.h`): 58 string tables, each a compound resource
+`fu::StringLibrary` (`FuStrings.h`): 58 string tables, each a compound resource
 (type 1) with one null-terminated string per item, in code page 437 (French `0x82` é,
 German `0x81` ü). Among them: `0x22a` the 35 lesson names (level, rudder turn, level game, landing demo,
 inverted, two point roll, loop, immelman, split s, slow roll, …), `0x236`–`0x255` each
@@ -669,7 +669,7 @@ lesson's lines (25–53 each), `0x256` the flight fundamentals demo, `0x226` sho
 ("good!", "establish knife edge"), `0x258` the debriefs ("The first quarter of the turn
 was rough."), `0x25c` coaching with numbers ("rise %d feet", "PERFECT heading!").
 
-**Which clip speaks which line** (`fuview::InstructorScript`, read from FLIGHT.EXE). There
+**Which clip speaks which line** (`fu::InstructorScript`, read from FLIGHT.EXE). There
 is no table of all of them: the lesson code plays a group of lines as a run, clip + n
 with line + n, from pairs of per-lesson tables (35 entries each, 0 where a lesson has
 none): string references (u32, table << 16 | line) and the clip of the run's first line
@@ -718,7 +718,7 @@ address + 0x728A4.
   `0x1d7f`, `0x1d8b`, `0x1d8f`, `0x1d87` for aircraft 0–4 (`0x13abb8`; the third is 141 × 226, at
   640 × 480): a compound resource of one bitmap, header and palette as in the stick's
   pictures (`0x48f`, below). Yellow paper in the Decathlon, white in the Pitts, the others
-  not seen in a dump. `fuview::notepadPicture()`.
+  not seen in a dump. `fu::notepadPicture()`.
 - **Three prompts** the lesson code repeats while the student isn't there yet call
   `0x18aa8` (`mov edx, clip; mov ebx, reference; mov ecx, 3`), which says one of the first
   three of a group at random: "Now level out." (`0x25d` #0x1a from `0x239a`, at
@@ -756,7 +756,7 @@ address + 0x728A4.
 
 "Lesson segment data for flite": each of the 35 lessons is a script of up to 64
 segments, which the lesson code steps through one at a time. Read by
-`fuview::LessonLibrary` (`FuLessons.h`); `fu_res lessons DATA [LESSON]` prints them with
+`fu::LessonLibrary` (`FuLessons.h`); `fu_res lessons DATA [LESSON]` prints them with
 the lines they say.
 
 **Layout.** Eight plain resources (type "image", uncompressed), one field each, an i32 per
@@ -850,7 +850,7 @@ dumps of the loop lesson (in DOSBox, Decathlon):
   ("maneuver done"). Slots 1–5 had no items: the errors go into the slots' values,
   which the penalties are made of (below).
 
-**The arrow and the stick symbols** (`fuview/FuLessonArrow.h`;
+**The arrow and the stick symbols** (`fu/FuLessonArrow.h`;
 `research/oracle/arrowtest` compares the arrow with the game's drawing). Both show the
 errors of slots 1–3, in whole degrees, as the check left them; preference `0x19` has a
 part in both, and lessons 3 and 34 don't have them.
@@ -886,7 +886,7 @@ part in both, and lessons 3 and 34 don't have them.
   u16 count, RGB) is used for all. The file is `SCRNRES.RES`, by its size: in the dumps
   the resource comes from more than 25 MB into its file.
 
-**The flight path's view** (`fuview/FuFlightTrail.h`), the black box at the left of the
+**The flight path's view** (`fu/FuFlightTrail.h`), the black box at the left of the
 screen. An object at `[0x1aa178]` (made at `0x61b8a` by `0x849a4`); the main loop
 (`0x63861`) calls `0x85d24` with it every frame, which adds to the trail and draws it, if
 the screen shown has the box (its virtual function, `0x26238`).
@@ -1196,7 +1196,7 @@ to its end, every step's panel report in place (start roll, rolling..., level), 
 three penalty tables empty and the grade unset (−1, −9999): in mode 13 the script only
 drives the narration and the panel.
 
-**The grade** (`0x4f2a8`, with `0x4f750`; `fuview::gradeLesson`). The checks record up to
+**The grade** (`0x4f2a8`, with `0x4f750`; `fu::gradeLesson`). The checks record up to
 three penalties a step, 16.16, in the manager's tables at `+0x1823`, `+0x1923` and
 `+0x1a23` (step · 4). At the debrief:
 1. Each step before the debrief (0 … `0x28f` − 1) counts with its weight (`0x291`,
@@ -1253,7 +1253,7 @@ while." (a) or "Begin level flight." (b).
 
 "Ground school" (FLIGHT.EXE: "Not enough memory for ground school movie."): the
 whiteboard the game shows before a lesson loads. One file a language (`ENGPILE`,
-`FRNPILE`, `GERPILE`), read by `fuview::BriefingLibrary` (`FuBriefing.h`), which
+`FRNPILE`, `GERPILE`), read by `fu::BriefingLibrary` (`FuBriefing.h`), which
 decodes the movies with `decodeMovie` (`FuMovie.h`); the viewer's *Briefings* tab shows them, `fu_res briefing` writes them
 as PNGs.
 

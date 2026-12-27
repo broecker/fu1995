@@ -1,10 +1,10 @@
-#include "fuview/FuScreens.h"
+#include "fu/FuScreens.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <string>
 
-namespace fuview {
+namespace fu {
 namespace {
 
 constexpr size_t kPictureHeader = 28;
@@ -133,4 +133,4 @@ Image firstPicture(const ResFile &screens, FirstScreen which) {
                 decodePalette(screens.load(entry(screens, id - 1))));
 }
 
-} // namespace fuview
+} // namespace fu

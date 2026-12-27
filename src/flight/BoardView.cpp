@@ -4,7 +4,7 @@
 
 #include <imgui.h>
 
-namespace fuview {
+namespace fu {
 
 void BoardView::reset() {
   if (texture_) SDL_DestroyTexture(texture_);
@@ -161,4 +161,4 @@ BoardView::Action BoardView::build(BriefingPlayer &b, const char *back,
   return action;
 }
 
-} // namespace fuview
+} // namespace fu

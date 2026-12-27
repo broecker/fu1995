@@ -15,8 +15,8 @@
 
 #include "GameCatalog.h"
 #include "Viewer.h"
-#include "fuview/FuModel.h"
-#include "fuview/Mesh.h"
+#include "fu/FuModel.h"
+#include "fu/Mesh.h"
 
 #ifdef FUVIEW_HAS_SDL
 #include <SDL.h>
@@ -24,7 +24,7 @@
 #include "ViewerPanel.h"
 #endif
 
-namespace fuview {
+namespace fu::viewer {
 namespace {
 
 void usage() {
@@ -357,10 +357,11 @@ int runWindow(Viewer &v) {
 #endif
 
 } // namespace
-} // namespace fuview
+} // namespace fu::viewer
 
 int main(int argc, char **argv) {
-  using namespace fuview;
+  using namespace fu;
+  using namespace fu::viewer;
   Args args;
   try {
     if (!parse(argc, argv, args)) {

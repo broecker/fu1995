@@ -26,9 +26,9 @@
 #include <string>
 
 #include "Flight.h"
+#include "fu/Mesh.h"
+#include "fu/Version.h"
 #include "fuengine/Fu1995Engine.h"
-#include "fuview/Mesh.h"
-#include "fuview/Version.h"
 
 #ifdef FUVIEW_HAS_SDL
 #include <SDL.h>
@@ -39,7 +39,7 @@
 #include "fuengine/SdlInput.h"
 #endif
 
-namespace fuview {
+namespace fu {
 namespace {
 
 void usage() {
@@ -699,10 +699,10 @@ int Window::run() {
 #endif
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main(int argc, char **argv) {
-  using namespace fuview;
+  using namespace fu;
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--version") {
       std::printf("flight_unlimited %s\n", version());

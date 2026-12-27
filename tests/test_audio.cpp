@@ -5,9 +5,9 @@
 #include <memory>
 #include <vector>
 
-#include "fuview/FuAudio.h"
+#include "fu/FuAudio.h"
 
-namespace fuview {
+namespace fu {
 namespace {
 
 int failures = 0;
@@ -163,10 +163,10 @@ void testMixing() {
 }
 
 } // namespace
-} // namespace fuview
+} // namespace fu
 
 int main() {
-  using namespace fuview;
+  using namespace fu;
   testPlayback();
   testRate();
   testLoop();

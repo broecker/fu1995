@@ -12,19 +12,19 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "fu/FuRecording.h"
+#include "fu/FuScreens.h"
+#include "fu/GameData.h"
 #include "fuengine/AircraftState.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuhuman/NoHumanFactors.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuScreens.h"
-#include "fuview/GameData.h"
 #ifdef FUVIEW_HAS_FIXES
-#include "fuview/GameFixes.h"
+#include "fu/GameFixes.h"
 #endif
 
-namespace fuview {
+namespace fu {
 namespace {
 
 // The speeds the textbook engine rigs the aircraft for, hands off (m/s),
@@ -302,7 +302,7 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
     RiggedModel inside = models.loadRigged(cockpitModel(which));
     cockpit = std::move(inside.mesh);
     cockpitRig = std::make_shared<const ModelRig>(std::move(inside.rig));
-    eyeOffset = fuview::eyeOffset(*rig, *cockpitRig).value_or(glm::vec3(0.f));
+    eyeOffset = fu::eyeOffset(*rig, *cockpitRig).value_or(glm::vec3(0.f));
     eyeHeight = cockpitEyeHeight(cockpit);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "no cockpit model: %s\n", e.what());
@@ -312,8 +312,8 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
   cockpitRest = cockpit.positions;
   yawString.reset();
   if (cockpitRig)
-    yawString = fuview::yawString(which, exterior, *rig, cockpit, *cockpitRig,
-                                  eyeOffset);
+    yawString =
+        fu::yawString(which, exterior, *rig, cockpit, *cockpitRig, eyeOffset);
   if (yawString) yawString->addRibbon(cockpit);
   // The panel's texture gets a copy of its own to paint the needles into.
   panelImage.reset();
@@ -412,7 +412,7 @@ void Flight::load() {
 
     loadAircraft(files, aircraft);
     try {
-      stickPictures = fuview::stickPictures(files);
+      stickPictures = fu::stickPictures(files);
     } catch (const std::exception &e) {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
@@ -1120,4 +1120,4 @@ std::string Flight::screenshot() {
   return name;
 }
 
-} // namespace fuview
+} // namespace fu

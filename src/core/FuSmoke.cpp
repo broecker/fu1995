@@ -1,10 +1,10 @@
-#include "fuview/FuSmoke.h"
+#include "fu/FuSmoke.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 
-namespace fuview {
+namespace fu {
 
 namespace {
 
@@ -316,4 +316,4 @@ Mesh SmokeSystem::getParticles(const glm::vec3 &eyePosition,
   return mesh;
 }
 
-} // namespace fuview
+} // namespace fu

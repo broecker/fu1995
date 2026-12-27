@@ -9,18 +9,18 @@
 #include <utility>
 #include <vector>
 
+#include "fu/FuBriefing.h"
+#include "fu/FuInstructor.h"
+#include "fu/FuLessons.h"
+#include "fu/FuRecording.h"
+#include "fu/FuStrings.h"
+#include "fu/GameData.h"
 #include "fuengine/Simulation.h"
 #include "fuinstructor/AnalyzerRegistry.h"
 #include "fuinstructor/LessonBreak.h"
 #include "fuinstructor/LessonFollower.h"
-#include "fuview/FuBriefing.h"
-#include "fuview/FuInstructor.h"
-#include "fuview/FuLessons.h"
-#include "fuview/FuRecording.h"
-#include "fuview/FuStrings.h"
-#include "fuview/GameData.h"
 
-namespace fuview {
+namespace fu {
 
 class FlightLesson {
 public:
@@ -244,4 +244,4 @@ private:
   std::vector<Step> steps_;
 };
 
-} // namespace fuview
+} // namespace fu

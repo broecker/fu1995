@@ -1,6 +1,6 @@
-#include "fuview/Aircraft.h"
+#include "fu/Aircraft.h"
 
-namespace fuview {
+namespace fu {
 
 const char *aircraftName(Aircraft aircraft) {
   switch (aircraft) {
@@ -18,4 +18,4 @@ const char *aircraftName(Aircraft aircraft) {
   return "unknown aircraft";
 }
 
-} // namespace fuview
+} // namespace fu

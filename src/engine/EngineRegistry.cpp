@@ -56,7 +56,7 @@ void registerBuiltinEngines(EngineRegistry &registry) {
 }
 
 void registerReplayEngine(EngineRegistry &registry,
-                          std::shared_ptr<const fuview::Recording> recording) {
+                          std::shared_ptr<const fu::Recording> recording) {
   registry.add([recording = std::move(recording)] {
     return std::make_unique<ReplayEngine>(recording);
   });

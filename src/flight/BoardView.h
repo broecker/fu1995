@@ -4,9 +4,9 @@
 
 #include <SDL.h>
 
-#include "fuview/FuBriefing.h"
+#include "fu/FuBriefing.h"
 
-namespace fuview {
+namespace fu {
 
 class BoardView {
 public:
@@ -42,4 +42,4 @@ private:
   SDL_FRect at_{}; // where it is in the window
 };
 
-} // namespace fuview
+} // namespace fu

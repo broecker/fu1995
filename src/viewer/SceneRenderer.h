@@ -1,5 +1,5 @@
 #pragma once
-// Draws a fuview::Mesh, or a whole terrain area with per-tile detail
+// Draws a fu::Mesh, or a whole terrain area with per-tile detail
 // levels and view-frustum culling, with gfx1993's software rasterizer; over
 // either, optionally a second mesh placed by a matrix (a replayed aircraft)
 // and a polyline (its track).
@@ -19,10 +19,10 @@
 #include <Texture.h>
 
 #include "OrbitCamera.h"
-#include "fuview/FuTerrain.h"
-#include "fuview/Mesh.h"
+#include "fu/FuTerrain.h"
+#include "fu/Mesh.h"
 
-namespace fuview {
+namespace fu {
 
 struct RenderOptions {
   bool lighting = true;
@@ -264,4 +264,4 @@ private:
   size_t sunPointCount_ = 0;
 };
 
-} // namespace fuview
+} // namespace fu
