@@ -268,7 +268,13 @@ something, then a menu over the title picture, a stand-in until there is a 3D FB
 An FBO sign on any screen goes back to the top of the menu, and Esc one screen back. The
 arrows and Enter, or a gamepad's cross and A, press the buttons without a mouse.
 `--fly` skips the menu and flies the aircraft, area and engine of the command line at once,
-and so does `--lesson N`. The settings last until you quit; they aren't saved.
+and so does `--lesson N`. 
+What you change in the options, on the pause screen or with F1 to F4 is kept in
+`~/.config/fu1995/settings.conf` (or in `$XDG_CONFIG_HOME/fu1995`), a text file with a
+`key = value` on each line. Only what you changed is in it: the command line's options count
+for one run, and deleting a line, or the file, brings the default back. `--headless` neither
+reads nor writes it. Windows isn't done; there it belongs in `%APPDATA%\fu1995`, and
+`configFolder()` in `src/core/ConfigFile.cpp` is the one place that has to know.
 
 Esc (or Start on the gamepad) stops the flight and shows the pause screen: resume, start
 over, the FBO sign, quit, the same settings and graphics, and the controls. Those are drawn from the

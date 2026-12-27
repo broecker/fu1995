@@ -6,11 +6,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 
+#include "fuview/ConfigFile.h"
 #include "fuview/FuBriefing.h"
 #include "fuview/FuFlightTrail.h"
 #include "fuview/FuLayout.h"
@@ -781,6 +785,48 @@ void testLeImage() {
   CHECK(throws([&] { LeImage(ByteView(f).first(le + 0x108)); }));
 }
 
+void testConfigFile() {
+  namespace fs = std::filesystem;
+  const fs::path folder = fs::temp_directory_path() / "fuview_config_test";
+  fs::remove_all(folder);
+  const fs::path file = folder / "deeper" / "settings.conf";
+  CHECK(readConfig(file).empty());
+  updateConfig(file, {{"sound", "no"}, {"view", "chase"}}); // makes them
+  CHECK((readConfig(file) == ConfigValues{{"sound", "no"}, {"view", "chase"}}));
+
+  // What it doesn't know stays, notes too.
+  std::ofstream(file) << "# mine\n  sound=no \r\nnonsense\nother = a = b\n";
+  updateConfig(file, {{"sound", "yes"}, {"volume", "0.5"}});
+  std::ifstream in(file);
+  const std::string text{std::istreambuf_iterator<char>(in), {}};
+  CHECK(text == "# mine\nsound = yes\nnonsense\nother = a = b\n"
+                "volume = 0.5\n");
+  CHECK(readConfig(file).at("other") == "a = b");
+  CHECK(!fs::exists(folder / "deeper" / "settings.conf.new"));
+  bool refused = false; // a file is no folder
+  try {
+    updateConfig(file / "below", {{"a", "b"}});
+  } catch (const std::exception &) {
+    refused = true;
+  }
+  CHECK(refused);
+#ifndef _WIN32
+  const fs::path link = folder / "link.conf";
+  fs::create_symlink(file, link);
+  updateConfig(link, {{"volume", "1"}});
+  CHECK(fs::is_symlink(link) && readConfig(file).at("volume") == "1");
+
+  setenv("XDG_CONFIG_HOME", folder.c_str(), 1);
+  CHECK(configFolder() == folder / "fu1995");
+  setenv("XDG_CONFIG_HOME", "not/absolute", 1);
+  setenv("HOME", "/home/someone", 1);
+  CHECK(configFolder() == fs::path("/home/someone/.config/fu1995"));
+  unsetenv("HOME");
+  CHECK(!configFolder());
+#endif
+  fs::remove_all(folder);
+}
+
 } // namespace
 } // namespace fuview
 
@@ -800,6 +846,7 @@ int main() {
   testLayout();
   testLeImage();
   testBriefingPlayer();
+  testConfigFile();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

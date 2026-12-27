@@ -1,6 +1,15 @@
 #include "Settings.h"
 
+#include <charconv>
+#include <cmath>
+#include <cstdio>
+#include <locale>
+#include <sstream>
+#include <stdexcept>
+#include <type_traits>
+
 #include "Flight.h"
+#include "fuengine/Fu1995Engine.h"
 
 namespace fuview {
 
@@ -50,6 +59,136 @@ void Settings::apply(FlightArgs &a) const {
   a.lensFlare = render.lensFlare;
   a.resolution_w = width;
   a.resolution_h = height;
+}
+
+// Every one that is stored: its name in the file, the command line's option for
+// it, and for a number its range.
+template <class S, class F> void Settings::each(S &s, F f) {
+  f("engine", "--engine", s.engine, 0, 0);
+  f("view", "--view", s.view, 0, 0);
+  f("sound", "--silent", s.sound, 0, 0);
+  f("volume", "", s.volume, 0, 1);
+  f("whiteboard_first", "--no-briefing", s.briefingFirst, 0, 0);
+  f("demo_first", "--no-demo", s.demoFirst, 0, 0);
+  f("instructor_voice", "", s.voice, 0, 0);
+  f("captions", "", s.captions, 0, 0);
+  f("arrow_and_symbols", "", s.guide, 0, 0);
+  f("try_again", "", s.retry, 0, 0);
+  f("human_factors", "--human", s.human, 0, 0);
+  f("head_motion", "", s.headMotion, 0, 0);
+  f("lens_flare", "--no-flare", s.render.lensFlare, 0, 0);
+  f("picture_width", "--resolution", s.width, 64, 7680);
+  f("picture_height", "--resolution", s.height, 40, 4320);
+  f("textures", "", s.render.textures, 0, 0);
+  f("lighting", "", s.render.lighting, 0, 0);
+  f("fluffy_smoke", "", s.render.smokePuffs, 0, 0);
+  f("terrain_detail", "", s.render.lodDistance, 0.05f, 16);
+  f("terrain_beyond_area", "", s.render.mirror, 0, 0);
+  f("terrain_distance", "", s.render.mirrorRadius, 1, 16);
+  f("haze", "", s.render.haze, 0, 0);
+  f("window_panel", "", s.panel, 0, 0);
+  f("window_lesson", "", s.lessonWindow, 0, 0);
+  f("window_path_in_lessons", "", s.trailInLesson, 0, 0);
+  f("window_path_in_free_flight", "", s.trailInFlight, 0, 0);
+  f("window_notepad", "", s.notepad, 0, 0);
+}
+
+ConfigValues Settings::values() const {
+  ConfigValues out;
+  each(*this, [&](const char *name, const char *, const auto &value, float,
+                  float) {
+    using T = std::decay_t<decltype(value)>;
+    if constexpr (std::is_same_v<T, std::string>) {
+      out[name] = value;
+    } else if constexpr (std::is_same_v<T, View>) {
+      out[name] = viewName(value);
+    } else if constexpr (std::is_same_v<T, bool>) {
+      out[name] = value ? "yes" : "no";
+    } else { // the same in every locale
+      char text[32];
+      out[name] =
+          std::string(text, std::to_chars(text, text + sizeof text, value).ptr);
+    }
+  });
+  return out;
+}
+
+void Settings::read(const ConfigValues &values,
+                    const std::set<std::string> &given) {
+  fuengine::EngineRegistry engines;
+  fuengine::registerBuiltinEngines(engines);
+  fuhuman::HumanFactorsRegistry humans;
+  fuhuman::registerBuiltinHumanFactors(humans);
+  const auto known = [](const auto &infos, const std::string &id) {
+    for (const auto &info : infos)
+      if (info.id == id) return true;
+    return false;
+  };
+  each(*this, [&](const std::string &name, const char *option, auto &value,
+                  float least, float most) {
+    const auto found = values.find(name);
+    if (found == values.end() || given.count(option)) return;
+    const std::string &text = found->second;
+    using T = std::decay_t<decltype(value)>;
+    bool good = true;
+    if constexpr (std::is_same_v<T, std::string>) {
+      if (&value == &engine)
+        good = text.empty() || known(engines.engines(), text);
+      else
+        good = known(humans.models(), text);
+      if (good) value = text;
+    } else if constexpr (std::is_same_v<T, View>) {
+      try {
+        value = parseView(text);
+      } catch (const std::exception &) {
+        good = false;
+      }
+    } else if constexpr (std::is_same_v<T, bool>) {
+      good = text == "yes" || text == "no";
+      if (good) value = text == "yes";
+    } else {
+      std::istringstream in(text);
+      in.imbue(std::locale::classic());
+      T number{};
+      good = in >> number && in.eof() && float(number) >= least &&
+             float(number) <= most;
+      if (good) value = number;
+    }
+    if (!good)
+      std::fprintf(stderr, "settings: %s can't be \"%s\"\n", name.c_str(),
+                   text.c_str());
+  });
+  // The default where it can fly; without the game's data another is.
+  if (!given.count("--engine") && engine == fuengine::Fu1995Engine::kId)
+    engine.clear();
+}
+
+void SettingsFile::open(Settings &s, const std::set<std::string> &given) {
+  try {
+    const auto folder = configFolder();
+    if (!folder) throw std::runtime_error("the system has no folder for them");
+    const std::filesystem::path file = *folder / "settings.conf";
+    s.read(readConfig(file), given);
+    file_ = file;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "the settings won't be kept: %s\n", e.what());
+  }
+  saved_ = s.values();
+}
+
+void SettingsFile::save(const Settings &s) {
+  if (file_.empty()) return;
+  ConfigValues now = s.values(), changes;
+  for (const auto &[name, value] : now)
+    if (saved_.at(name) != value) changes[name] = value;
+  if (changes.empty()) return;
+  saved_ = std::move(now);
+  try {
+    updateConfig(file_, changes);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "the settings aren't kept: %s\n", e.what());
+    file_.clear(); // once is enough
+  }
 }
 
 } // namespace fuview

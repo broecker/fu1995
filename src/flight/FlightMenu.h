@@ -31,8 +31,6 @@
 
 namespace fuview {
 
-class FlightPanel;
-
 // What the screens show and change; the window owns it.
 struct MenuContext {
   explicit MenuContext(const FlightArgs &a) : settings(a) {
@@ -44,7 +42,6 @@ struct MenuContext {
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound
-  FlightPanel *panel = nullptr; // its windows are switched on and off
 };
 
 struct Selection; // a layout and notes about its buttons
@@ -105,6 +102,11 @@ private:
   MenuContext &c_;
   FlightArgs args_; // of the next flight
   fuengine::EngineRegistry engines_;
+  // The one that flies if none was picked.
+  std::string defaultEngine_;
+  const std::string &engine() const {
+    return c_.settings.engine.empty() ? defaultEngine_ : c_.settings.engine;
+  }
   std::unique_ptr<ResFile> layouts_; // null: placeholders
   std::string layoutProblem_;        // why the game's screen isn't shown
   SDL_Texture *logo_ = nullptr, *title_ = nullptr; // may be missing

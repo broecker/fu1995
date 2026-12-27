@@ -9,7 +9,6 @@
 
 #include <imgui.h>
 
-#include "FlightPanel.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuview/FuScreens.h"
@@ -251,10 +250,9 @@ void settingsPage(MenuContext &c) {
   ImGui::SeparatorText("Sound");
   ImGui::Checkbox("sound", &s.sound);
   if (c.mixer) {
-    float volume = c.mixer->masterGain();
     ImGui::SetNextItemWidth(220);
-    if (ImGui::SliderFloat("volume", &volume, 0.f, 1.f, "%.2f"))
-      c.mixer->setMasterGain(volume);
+    if (ImGui::SliderFloat("volume", &s.volume, 0.f, 1.f, "%.2f"))
+      c.mixer->setMasterGain(s.volume);
   } else {
     ImGui::TextDisabled("no sound device, or no game data");
   }
@@ -283,11 +281,11 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("lens flare", &s.render.lensFlare);
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
   ImGui::SeparatorText("Windows in flight");
-  ImGui::Checkbox("panel (F1)", &c.panel->visible);
-  ImGui::Checkbox("lesson (F2)", &c.panel->lessonVisible);
-  ImGui::Checkbox("flight path (F3) in lessons", &c.panel->trailInLesson);
-  ImGui::Checkbox("flight path (F3) in free flight", &c.panel->trailInFlight);
-  ImGui::Checkbox("notepad (F4) in lessons", &c.panel->notepadVisible);
+  ImGui::Checkbox("panel (F1)", &s.panel);
+  ImGui::Checkbox("lesson (F2)", &s.lessonWindow);
+  ImGui::Checkbox("flight path (F3) in lessons", &s.trailInLesson);
+  ImGui::Checkbox("flight path (F3) in free flight", &s.trailInFlight);
+  ImGui::Checkbox("notepad (F4) in lessons", &s.notepad);
   ImGui::EndTable();
 }
 
@@ -463,14 +461,9 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
   fuengine::registerBuiltinEngines(engines_);
   if (!args.aircraft.empty())
     lessonPlane_ = aircraft_ = parseAircraft(args.aircraft);
-  // To name the one that will fly; the flight reads them for itself.
-  const auto pickEngine = [this] {
-    if (c_.settings.engine.empty())
-      c_.settings.engine = defaultEngine(aircraft_);
-  };
   if (args.data.empty()) {
     lessons_.loadPlaceholders();
-    pickEngine();
+    defaultEngine_ = defaultEngine(aircraft_);
     return;
   }
   const GameFiles files(args.data);
@@ -483,8 +476,9 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
       std::fprintf(stderr, "fu_flight: %s\n", e.what());
     }
   };
+  // To name the one that will fly; the flight reads them for itself.
   attempt([&] { fuengine::Fu1995Engine::setGame(files); });
-  pickEngine();
+  defaultEngine_ = defaultEngine(aircraft_);
   try {
     layouts_ = std::make_unique<ResFile>(openLayouts(files));
   } catch (const std::exception &e) {
@@ -614,7 +608,7 @@ void FlightMenu::showAircraft(int focus) {
       s.notes[i].tip = "The placeholder hills have no airfield.";
     else if (isGlider(aircraft_))
       s.notes[i].tip = "There is no tow plane for the glider yet.";
-    else if (c_.settings.engine != fuengine::SimpleEngine::kId)
+    else if (engine() != fuengine::SimpleEngine::kId)
       s.notes[i].tip = "Flown with the textbook engine, the only one with "
                        "wheels so far.";
     s.notes[i].enabled = !args_.data.empty() && !isGlider(aircraft_);
@@ -1066,7 +1060,8 @@ void FlightMenu::options(float dt) {
     if (ImGui::BeginTabBar("##pages")) {
       if (ImGui::BeginTabItem("Settings")) {
         ImGui::SetNextItemWidth(260);
-        engineCombo(engines_, c_.settings.engine);
+        std::string id = engine();
+        if (engineCombo(engines_, id)) c_.settings.engine = id;
         ImGui::SetNextItemWidth(260);
         viewCombo(c_.settings.view, "view to start in");
         settingsPage(c_);

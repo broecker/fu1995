@@ -15,6 +15,7 @@
 
 #include "BoardView.h"
 #include "CpuLoad.h"
+#include "Settings.h"
 #include "fuview/FuLessonArrow.h"
 
 namespace fuview {
@@ -23,7 +24,8 @@ struct Flight;
 
 class FlightPanel {
 public:
-  FlightPanel(SDL_Window *window, SDL_Renderer *renderer);
+  // `settings` must outlive this.
+  FlightPanel(SDL_Window *window, SDL_Renderer *renderer, Settings &settings);
   ~FlightPanel();
   FlightPanel(const FlightPanel &) = delete;
   FlightPanel &operator=(const FlightPanel &) = delete;
@@ -56,12 +58,11 @@ public:
   // The flight shown is over; the next is another one.
   void endFlight();
 
-  bool visible = false;
-  bool lessonVisible = false; // the Lesson window
-  // The view of the path flown, in a lesson and in a free flight.
-  bool trailInLesson = true, trailInFlight = false;
+  // The windows, which `settings` switches on and off. The Lesson window also
+  // shows while it has to say why a lesson didn't start.
+  void toggleLesson();
+  // The setting for the view of the path flown: in a lesson, or a free flight.
   bool &trailVisible(const Flight &f);
-  bool notepadVisible = true; // in a lesson: the instructor's words in writing
 
 private:
   void act(Flight &f, BoardView::Action action);
@@ -79,6 +80,11 @@ private:
   void performance(Flight &f, double renderMs, double frameMs);
   void graphics(Flight &f);
 
+  bool lessonShown() const {
+    return settings_.lessonWindow || !lessonError_.empty();
+  }
+
+  Settings &settings_;
   SDL_Renderer *renderer_;
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;

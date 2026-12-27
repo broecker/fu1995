@@ -113,8 +113,9 @@ void drawStickSymbol(ImDrawList *draw, ImVec2 at, float scale, StickSymbol s) {
 
 } // namespace
 
-FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer)
-    : renderer_(renderer), board_(renderer) {
+FlightPanel::FlightPanel(SDL_Window *window, SDL_Renderer *renderer,
+                         Settings &settings)
+    : settings_(settings), renderer_(renderer), board_(renderer) {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the binary
@@ -142,11 +143,17 @@ void FlightPanel::processEvent(const SDL_Event &e) {
 bool FlightPanel::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool FlightPanel::wantsKeyboard() const {
-  return (visible || lessonVisible) && ImGui::GetIO().WantCaptureKeyboard;
+  return (settings_.panel || lessonShown()) &&
+         ImGui::GetIO().WantCaptureKeyboard;
 }
 
 bool &FlightPanel::trailVisible(const Flight &f) {
-  return f.lesson.active() ? trailInLesson : trailInFlight;
+  return f.lesson.active() ? settings_.trailInLesson : settings_.trailInFlight;
+}
+
+void FlightPanel::toggleLesson() {
+  settings_.lessonWindow = !lessonShown();
+  lessonError_.clear();
 }
 
 void FlightPanel::newFrame() {
@@ -204,7 +211,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
     }
   }
 
-  if (visible) {
+  if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
     if (ImGui::Begin("fu_flight  (F1 hides this)", nullptr,
@@ -233,9 +240,9 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
     }
     ImGui::End();
   }
-  if (lessonVisible) lesson(f);
+  if (lessonShown()) lesson(f);
   if (trailVisible(f)) trail(f);
-  if (notepadVisible && f.lesson.active()) notepad(f);
+  if (settings_.notepad && f.lesson.active()) notepad(f);
   if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
   stickSymbols(f);
   ImGui::Render();
@@ -273,7 +280,6 @@ void FlightPanel::startLesson(Flight &f) {
     f.startLesson();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
-    lessonVisible = true; // it says so
   }
 }
 
@@ -283,7 +289,6 @@ void FlightPanel::startDemo(Flight &f) {
     f.startDemo();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
-    lessonVisible = true; // it says so
   }
 }
 
@@ -293,7 +298,6 @@ void FlightPanel::showBriefing(Flight &f) {
     f.showBriefing();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
-    lessonVisible = true; // it says so
   }
 }
 
@@ -307,7 +311,6 @@ void FlightPanel::act(Flight &f, BoardView::Action action) {
       f.flyFromBriefing();
     } catch (const std::exception &e) {
       lessonError_ = e.what();
-      lessonVisible = true; // it says so
     }
     return;
   case BoardView::Action::Back:
@@ -607,13 +610,13 @@ void FlightPanel::lessonCaption(const Flight &f) {
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10", g->score / 10.);
     text(score, lineColor(FlightLesson::Line::Kind::Good));
-    if (!notepadVisible) // it is written there
+    if (!settings_.notepad) // it is written there
       text(l.debrief(), lineColor(FlightLesson::Line::Kind::Say));
   } else if (!l.log().empty()) {
     const auto &line = l.log().back();
     // The result stays until the next try. What is on the notepad isn't here
     // too, if that shows.
-    if (!(line.written && notepadVisible) &&
+    if (!(line.written && settings_.notepad) &&
         (!l.following() || l.now() - line.time < kShown))
       text(line.text, lineColor(line.kind));
   }
@@ -837,7 +840,7 @@ void FlightPanel::sound(Flight &f) {
   float volume = f.mixer->masterGain();
   ImGui::SetNextItemWidth(150);
   if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
-    f.mixer->setMasterGain(volume);
+    f.mixer->setMasterGain(settings_.volume = volume);
   if (!f.sound || f.physics->paused) return;
   if (!isGlider(f.aircraft) && f.now.rpm > 0)
     ImGui::Text("engine loops: low x %.2f at %.0f%%, high x %.2f at %.0f%%",
