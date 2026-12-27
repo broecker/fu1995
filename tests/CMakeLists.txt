@@ -71,6 +71,17 @@ if(FUVIEW_WITH_AREAS)
                          PASS_REGULAR_EXPRESSION "nobody; made up.*over Madeup, Nowhere: 2 x 1 tiles; on the runway")
 endif()
 
+# The tool that makes custom areas, where there is a Python with its packages.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND AND NOT Python3_VERSION VERSION_LESS 3.11)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy, PIL, rasterio, scipy"
+                    RESULT_VARIABLE FU_AREA_PACKAGES_MISSING OUTPUT_QUIET ERROR_QUIET)
+    if(FU_AREA_PACKAGES_MISSING EQUAL 0)
+        add_test(NAME fu_area_tool
+                 COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/src/tools/fu_area/test_fu_area.py)
+    endif()
+endif()
+
 # Smoke tests for the command-line programs.
 add_test(NAME fuview_res_list COMMAND fu_res list ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lgwriter.res)
 add_test(NAME fuview_engine_cli_engines COMMAND fu_engine_cli engines)

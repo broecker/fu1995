@@ -1,0 +1,52 @@
+# fu_area: custom areas from open data
+
+Makes the areas `flight_unlimited` can fly over beside the game's own (see "Custom areas" in
+the main README). Not needed to build or fly anything. Python 3.11 or later:
+
+```sh
+pip install -r requirements.txt
+python fu_area.py build samedan                # to ~/.local/share/fu1995/areas
+python fu_area.py check ~/.local/share/fu1995/areas/samedan.zip
+```
+
+`build` downloads the photos and heights that cover the area, at the detail needed, and
+keeps them in `~/.cache/fu1995`. It then
+
+1. puts them on a flat grid of the game's tiles, true to scale and with north up;
+2. marks the lakes, and sets the ground under each to its water level;
+3. levels the runways: all ground under them, and between the first one and the taxiway's
+   start position, gets the average height of the first runway's two ends, and blends into
+   the ground beside it over 150 m (`blend`);
+4. writes the zip file, reads it back, and only then puts it in place.
+
+## Recipes
+
+| Recipe | Tiles | Photo | Heights |
+|---|---|---|---|
+| `samedan` | 12 x 12 | SWISSIMAGE, 1.5 m a pixel | swissALTI3D |
+
+A recipe is a short TOML file; [`recipes/samedan.toml`](recipes/samedan.toml) shows what
+goes into it. Its file name becomes the area's name for `--area`. Places are latitude and
+longitude in degrees, headings degrees clockwise from north. The two start positions should
+be near opposite ends of the runway: a flight that starts in the air heads from the
+taxiway's to the runway's.
+
+For a place without a built-in source, give your own GeoTIFFs, in any projection, and a
+`credit` in the recipe:
+
+```sh
+python fu_area.py build my-field.toml --photo a.tif b.tif --heights c.tif
+```
+
+`credit = "..."` adds a line for your own sources, `lakes = false` leaves the lakes out, and
+`photo_year = 2019` takes photos no newer than that.
+
+## Sources
+
+| | For | Terms |
+|---|---|---|
+| swisstopo | photos and heights of Switzerland | [any use](https://www.swisstopo.admin.ch/ogd-conditions), naming the source |
+| Copernicus GLO-30 | lakes; heights elsewhere (`heights = "copernicus"`, 30 m) | free, with a fixed notice |
+
+The tool writes what each source asks for into the area's `credit`. No photos or heights
+belong in this repository.
