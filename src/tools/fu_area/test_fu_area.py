@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE))
 
 import area  # noqa: E402
 import sources  # noqa: E402
+import sunlight  # noqa: E402
 
 RECIPE = """
 name = "Test"
@@ -86,13 +87,14 @@ class Build(unittest.TestCase):
         f = self.folder
         sign = Image.new("RGBA", (40, 30), (0, 90, 0, 255))
         sign.save(f / "sign.png")
-        placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]\nsun = [155, 45.5]'
+        placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]\nsun = [155, 45.5]\nremove_sunlight = true'
         self.recipe_file.write_text(RECIPE.replace('credit = "nobody"', placed))
         done = self.run_tool(
             "build", self.recipe_file, "--out", f, "--photo", f / "a.tif", f / "b.tif", "--heights", f / "h.tif"
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("credit: nobody", done.stdout)
+        self.assertIn("sunlight removed", done.stdout)
         with zipfile.ZipFile(f / "test.zip") as z:
             conf = area.read_conf(z.read("area.conf").decode())
             samples = np.asarray(Image.open(io.BytesIO(z.read("heights.png"))))
@@ -180,6 +182,45 @@ class Build(unittest.TestCase):
         self.assertTrue((photo[:112] == before[:112]).all())
         self.assertTrue((photo[112:118, 300:500] == before[112:118, 300:500]).all())
 
+    def test_sunlight(self):
+        # A steep mountain and a lake, 3 m a pixel, photographed under a low sun.
+        size, sun = 3.0, (155, 35)
+        y, x = np.mgrid[0:600, 0:600] * size
+        away = np.hypot(x - 900, y - 1000)
+        heights = np.maximum(0, 700 - 1.2 * away).astype(np.float32)
+        random = np.random.default_rng(1)
+        ground = 0.2 * np.exp(0.15 * random.standard_normal(x.shape))
+        facing, sky = sunlight.slopes(heights, size, sun)
+        lit = sunlight.in_sun(heights, size, sun)
+        # In the north-north-west of it lies its shadow.
+        self.assertEqual(lit[int(1000 - 750) // 3, int(900 - 350) // 3], 0)
+        self.assertEqual(lit[int(1000 + 750) // 3, int(900 + 350) // 3], 1)
+        colours = []
+        for open_sky, shade in ((0.3, 0.1), (0.3, 0.12), (0.5, 0.25)):
+            light = lit * (np.clip(facing, 0, 1) + open_sky * sky) + (1 - lit) * shade * sky
+            colours.append(sunlight.from_linear(ground * light))
+        photo = np.round(np.stack(colours, -1) * 255).astype(np.uint8)
+        lakes = np.zeros((300, 300), bool)
+        lakes[250:290, 20:80] = True
+        before = photo.copy()
+        shaded = sunlight.remove(photo, heights, sun, 1800, lakes)
+        self.assertAlmostEqual(shaded, 1 - lit.mean(), delta=0.03)
+        self.assertTrue((photo[502:578, 42:158] == before[502:578, 42:158]).all())
+
+        def middles(picture):
+            """Of the sunny slope, the other slope or shadow, and flat ground."""
+            linear = sunlight.to_linear(picture[20:480, :, 1])
+            here, face = lit[20:480], facing[20:480]
+            flat = np.sin(np.radians(sun[1]))
+            return [np.median(linear[p]) for p in ((face > flat + 0.2), here < 0.02, (here > 0.98) & (abs(face - flat) < 0.01))]
+
+        sunny, dark, flat = middles(before)
+        self.assertGreater(sunny / flat, 1.3)
+        self.assertLess(dark / flat, 0.25)
+        sunny, dark, flat = middles(photo)
+        self.assertAlmostEqual(sunny / flat, 1, delta=0.1)
+        self.assertAlmostEqual(dark / flat, 1, delta=0.2)
+
     def test_american_sources(self):
         def item(name, date):
             return {"id": name, "properties": {"datetime": f"{date}T16:00:00Z"}}
@@ -210,6 +251,7 @@ class Build(unittest.TestCase):
         refused("columns = 3", "columns = 0", "tiles")
         refused("columns = 3", "colums = 3", "colums")
         refused("photo_pixels = 64", "photo_pixels = 100", "power of two")
+        refused("lakes = false", "remove_sunlight = true", "where the sun was")
         refused("[46.5, 9.91]", "[46.5, 9.99]", "outside")
         refused("columns = 3", "columns =", "test.toml")
 

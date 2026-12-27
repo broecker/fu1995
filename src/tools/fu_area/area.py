@@ -19,6 +19,7 @@ from rasterio.enums import Resampling
 from scipy import ndimage
 
 import sources
+import sunlight
 
 TILE = 768.0  # metres
 SQUARES = 64  # heights per tile edge, without the shared last one
@@ -63,6 +64,7 @@ class Recipe:
     sun: tuple = ()  # in the photo: degrees clockwise from north, degrees up
     credit: str = ""
     lakes: bool = True
+    remove_sunlight: bool = False  # and shadows from the photo; needs `sun`
     even_lakes: bool = False  # one colour for large lakes, off the shore
     map_picture: str = ""  # a file beside the recipe, up to 64 x 64 pixels
     map_offset: tuple = (0, 0)  # of its picture on the game's map, in pixels
@@ -96,6 +98,8 @@ class Recipe:
             raise AreaError("photo_pixels must be a power of two from 64 to 2048")
         if self.sun and not (len(self.sun) == 2 and 0 <= self.sun[0] <= 360 and 0 < self.sun[1] <= 90):
             raise AreaError("sun is two numbers: degrees from north, and degrees up")
+        if self.remove_sunlight and not self.sun:
+            raise AreaError("remove_sunlight needs to know where the sun was: sun = [155, 45]")
         if not self.runways:
             raise AreaError("the airfield needs a runway")
         for text in (self.name, self.region, self.airport, self.credit, self.season):
@@ -529,6 +533,13 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
     level, ends = level_runways(grid, heights, recipe)
     say(f"  runways levelled at {level:.1f} m; the first one's ends were at {ends[0]:.1f} and {ends[1]:.1f} m")
     photo = build_photo(grid, photo_files, recipe.photo_pixels)
+    if recipe.remove_sunlight:
+        # Finer than the area's own heights, and as they were on the day.
+        transform, shape = grid.pixels(recipe.photo_pixels // 2)
+        ground = on_grid(height_files, transform, shape, grid.crs, Resampling.bilinear)
+        missing(np.isnan(ground), "the heights")
+        shaded = sunlight.remove(photo, ground, recipe.sun, recipe.columns * TILE, lakes)
+        say(f"  sunlight removed; {100 * shaded:.1f}% lay in mountains' shadows")
     if recipe.even_lakes and lakes is not None:
         say(f"  {even_lakes(photo, lakes)} large lakes in one colour")
     pack(out, recipe, photo, heights, lakes, " | ".join(dict.fromkeys(credits)), date)
