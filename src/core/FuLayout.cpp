@@ -1,5 +1,6 @@
 #include "fu/FuLayout.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -156,6 +157,27 @@ Layout mapLayout(const ResFile &file, int map) {
           layoutAction({2, actions[4 * i + 1], actions[4 * i + 2], 0});
   }
   return out;
+}
+
+std::optional<MapPlace> placeOnMap(double latitude, double longitude) {
+  constexpr double kDegree = 3.14159265358979323846 / 180;
+  if (!(std::abs(latitude) < 85)) return std::nullopt;
+  const double north =
+      std::log(std::tan((45 + latitude / 2) * kDegree)) / kDegree;
+  // x and y, each per degree of longitude, per degree of `north`, and at 0.
+  constexpr double kFits[kMapLayouts][2][3] = {
+      {{10.8197, -0.3814, 1380.5644}, {-0.2583, -10.7123, 605.2753}},
+      {{16.6742, -0.0494, 238.9768}, {0.0736, -15.8952, 1151.0049}}};
+  for (int map = 0; map < kMapLayouts; ++map) {
+    const auto at = [&](const double (&f)[3]) {
+      return static_cast<float>(f[0] * longitude + f[1] * north + f[2]);
+    };
+    const MapPlace p{map, at(kFits[map][0]), at(kFits[map][1])};
+    // Alaska has a map of its own in America's south-west corner.
+    const bool alaska = map == 0 && p.x < 190 && p.y > 283;
+    if (p.x >= 0 && p.x < 640 && p.y >= 0 && p.y < 480 && !alaska) return p;
+  }
+  return std::nullopt;
 }
 
 Layout aircraftLayout(const ResFile &file, Aircraft aircraft) {

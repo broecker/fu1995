@@ -136,6 +136,9 @@ struct Flight {
   explicit Flight(FlightArgs a);
 
   FlightArgs args;
+  // Towards the sun in the area's photos; nothing: the game's sun. The light
+  // comes from there too, so that it goes with the photos' shadows.
+  std::optional<glm::vec3> photoSun;
   RenderOptions render;
 
   // The scene.
