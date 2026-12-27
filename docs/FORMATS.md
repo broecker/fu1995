@@ -1340,7 +1340,7 @@ Pictures of type 4 are in runs, as in System Shock. A code n with its operands:
 | `0x80`, u16 m | m = 0: the end; m < `0x8000`: m see-through; m < `0xc000`: m − `0x8000` pixels follow; else m − `0xc000` pixels of the colour that follows |
 
 This is read from the code (the runs at `0xfd587`), and the layouts' ids and sizes from
-memory dumps..
+memory dumps. With the real file the screens look right.
 
 An aircraft on the ground starts at the airfield's record 0 (taxiway) or 1 (runway) of
 scenery resource `0x0807`, facing as the record says (`0x60908`).

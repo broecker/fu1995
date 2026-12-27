@@ -2,7 +2,7 @@
 # (src/engine), drawn as fu_viewer draws (fuview_render).
 add_executable(fu_flight main.cpp Flight.cpp FlightLesson.cpp)
 target_link_libraries(fu_flight PRIVATE fuview_render fuview_engine
-                      fuview_instructor)
+                      fuview_instructor fuview_human)
 target_compile_options(fu_flight PRIVATE -Wall -Wextra)
 
 if(FUVIEW_WITH_FIXES)

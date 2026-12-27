@@ -163,6 +163,21 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("textures", &s.render.textures);
   ImGui::Checkbox("haze", &s.render.haze);
   ImGui::Checkbox("fluffy smoke", &s.render.smokePuffs);
+  ImGui::SeparatorText("Pilot");
+  std::string name = s.human;
+  for (const auto &info : c.humans.models())
+    if (info.id == s.human) name = info.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("human factors", name.c_str())) {
+    for (const auto &info : c.humans.models()) {
+      if (ImGui::Selectable(info.name.c_str(), info.id == s.human))
+        s.human = info.id;
+      ImGui::SetItemTooltip("%s", info.description.c_str());
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("What the g and the sun do to your sight");
+  ImGui::Checkbox("lens flare", &s.render.lensFlare);
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
   ImGui::SeparatorText("Windows in flight");
   ImGui::Checkbox("panel (F1)", &c.panel->visible);

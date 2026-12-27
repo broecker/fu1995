@@ -106,12 +106,56 @@ void testBackfaceCulling() {
   }
 }
 
+// The sun: where it stands, what hides it, and its flare.
+void testSun() {
+  constexpr int w = 200, h = 150;
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(hills());
+  RenderOptions options;
+  options.mirror = true;
+  options.mirrorRadius = 2;
+  // From above the hills, looking level along -z.
+  OrbitCamera camera;
+  OrbitCamera::Pose pose;
+  pose.eye = {0.f, 50.f, 0.f};
+  camera.pose = pose;
+  const auto draw = [&](const glm::vec3 &sun) {
+    options.sunDirection = glm::normalize(sun);
+    renderer.render(camera, options);
+    return renderer.image();
+  };
+  const Image without = draw({0, 0.2f, -1});
+  CHECK(renderer.sun().cosine == -1.f && renderer.sun().visible == 0.f);
+
+  options.sun = true;
+  const Image with = draw({0, 0.2f, -1});
+  CHECK(std::abs(renderer.sun().cosine - 1.f / std::sqrt(1.04f)) < 1e-3f);
+  CHECK(renderer.sun().visible == 1.f);
+  // White at its middle, 0.2 / tan(35 degrees) of the way up.
+  const int row = static_cast<int>(h / 2 * (1 - 0.2f / 0.7002f));
+  CHECK(with.pixel(w / 2, row)[0] == 255);
+  CHECK(without.pixel(w / 2, row)[0] < 255);
+  options.lensFlare = true;
+  CHECK(differing(with, draw({0, 0.2f, -1})) > 50);
+
+  // Behind the ground, behind the camera, and out of the picture: no flare.
+  for (const glm::vec3 sun :
+       {glm::vec3(0, -0.5f, -1), glm::vec3(0, 0.2f, 1), glm::vec3(0, 1, -1)}) {
+    options.lensFlare = true;
+    const Image flare = draw(sun);
+    CHECK(renderer.sun().visible == 0.f);
+    options.lensFlare = false;
+    CHECK(differing(flare, draw(sun)) == 0);
+  }
+}
+
 } // namespace
 } // namespace fuview
 
 int main() {
   using namespace fuview;
   testBackfaceCulling();
+  testSun();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

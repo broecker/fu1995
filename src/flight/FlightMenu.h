@@ -34,9 +34,12 @@ class FlightPanel;
 
 // What the screens show and change; the window owns it.
 struct MenuContext {
-  explicit MenuContext(const FlightArgs &a) : settings(a) {}
+  explicit MenuContext(const FlightArgs &a) : settings(a) {
+    fuhuman::registerBuiltinHumanFactors(humans);
+  }
 
   Settings settings;
+  fuhuman::HumanFactorsRegistry humans; // to pick from
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound

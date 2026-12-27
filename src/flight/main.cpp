@@ -3,6 +3,7 @@
 //
 //   fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT] [--engine ID]
 //             [--height M] [--speed M/S] [--view VIEW]
+//             [--start PLACE] [--human ID] [--no-flare]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
@@ -43,10 +44,10 @@ void usage() {
   std::printf(
       "usage: fu_flight [--data DATA] [--area AREA] [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
-      "                 [--start PLACE]\n"
-      "                 [--speed M/S] [--view V] [--lesson N [--analyzer "
-      "ID]\n"
-      "                 [--no-briefing] [--no-demo]]\n"
+      "                 [--start PLACE] [--speed M/S] [--view V]\n"
+      "                 [--human ID] [--no-flare]\n"
+      "                 [--lesson N [--analyzer ID] [--no-briefing] "
+      "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
@@ -70,6 +71,10 @@ void usage() {
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       chase (default), orbit or cockpit\n"
+      "  --human ID     what the g and the sun do to your sight: fu1995 "
+      "(default,\n"
+      "                 the game's own) or none\n"
+      "  --no-flare     no lens flare\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
       "                 without --data, 0 (level), 2 (the level game) or 6 (a "
@@ -144,6 +149,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
         throw std::runtime_error("--start: air, runway or taxiway");
     } else if (s == "--view")
       a.view = next();
+    else if (s == "--human")
+      a.human = next();
+    else if (s == "--no-flare")
+      a.lensFlare = false;
     else if (s == "--lesson") {
       const float n = number();
       if (n < 0 || n > 34 || n != std::floor(n))
@@ -212,7 +221,7 @@ int runHeadless(Flight &f) {
   const double ms = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - t0)
                         .count();
-  writeImage(f.renderer.image(), f.args.out);
+  writeImage(f.picture(), f.args.out);
   std::printf("wrote %s (%s view, %dx%d, %zu triangles, %.1f ms)\n",
               f.args.out.c_str(), viewName(f.view), f.renderer.width(),
               f.renderer.height(), f.renderer.stats().triangles, ms);
@@ -511,7 +520,7 @@ void Window::drawFlight(float dt) {
   renderMs_ = 0.9 * renderMs_ + 0.1 * std::chrono::duration<double, std::milli>(
                                           std::chrono::steady_clock::now() - t0)
                                           .count();
-  const Image img = f.renderer.image();
+  const Image img = f.picture();
   SDL_UpdateTexture(texture_, nullptr, img.rgba.data(), img.width * 4);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);

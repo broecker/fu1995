@@ -24,7 +24,8 @@ struct Settings {
   bool headMotion = true;
   bool briefingFirst = true, demoFirst = true; // FlightLesson
   bool voice = true, captions = true, guide = true, retry = true;
-  RenderOptions render;
+  std::string human;    // the human factors' id
+  RenderOptions render; // and the lens flare
 
   // From and to a flight that is loaded.
   void take(const Flight &f);

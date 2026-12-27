@@ -1,6 +1,7 @@
 #include "SceneRenderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <utility>
 
@@ -350,6 +351,9 @@ void SceneRenderer::render(const OrbitCamera &camera,
   if (options.sky)
     drawSky(view, projection, terrain_ && options.mirror && options.haze);
 
+  sun_ = {};
+  if (options.sun && terrain_) drawSun(view, projection, options.sunDirection);
+
   transform_->viewMatrix = view;
   transform_->projectionMatrix = projection;
   config_.vertexShader = transform_;
@@ -362,6 +366,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
   if (terrain_) {
     drawTerrain(camera, view, projection, options);
     drawOverlay(options);
+    hideSun();
     if (actorInCockpit_ && hasActor_ && actorVisible_) {
       // Around the eye: its own depth range, in front of everything.
       config_.depthbuffer->clear();
@@ -371,7 +376,12 @@ void SceneRenderer::render(const OrbitCamera &camera,
       stats_.triangles += actor_.triangles;
       drawMarker(options);
       transform_->projectionMatrix = projection;
+      hideSun();
     }
+    if (sunPointCount_ > 0)
+      sun_.visible =
+          static_cast<float>(sunPoints_.size()) / float(sunPointCount_);
+    if (options.sun && options.lensFlare) drawLensFlare();
   } else {
     stats_.triangles = mesh_.triangles;
     if (hasMesh_) drawMesh(mesh_, options);
@@ -587,6 +597,88 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
       }
     }
   }
+}
+
+// The sun and its flare, from FLIGHT.EXE (0x7E4A4, 0x7E648; see
+// docs/HUMAN_FACTORS.md). The game's sizes are parts of the picture's width
+// at a field of view of 90 degrees; they grow as the view zooms in.
+void SceneRenderer::drawSun(const glm::mat4 &view, const glm::mat4 &projection,
+                            const glm::vec3 &direction) {
+  constexpr float kRadius = 0.12f / 2; // of the sun with its halo
+  sunPoints_.clear();
+  sunPointCount_ = 0;
+  const glm::vec3 to = glm::normalize(glm::mat3(view) * direction);
+  sun_.cosine = -to.z; // the camera looks along -z
+  if (to.z > -0.01f) return;
+  sunScale_ = projection[1][1] * height_;
+  sunCenter_ = {
+      (1.f + projection[0][0] * to.x / -to.z) * 0.5f * width_,
+      (1.f - projection[1][1] * to.y / -to.z) * 0.5f * height_,
+  };
+  // From the game's picture of it: the halo's three steps, then the disc.
+  const float r = kRadius * sunScale_;
+  blendRing(sunCenter_, 0.76f * r, 0.98f * r, 0.15f);
+  blendRing(sunCenter_, 0.71f * r, 0.76f * r, 0.3f);
+  blendRing(sunCenter_, 0.53f * r, 0.71f * r, 0.4f);
+  blendRing(sunCenter_, 0.f, 0.53f * r, 1.f);
+
+  constexpr int kGrid = 24;
+  for (int j = 0; j < kGrid; ++j)
+    for (int i = 0; i < kGrid; ++i) {
+      const glm::vec2 at =
+          (glm::vec2(i, j) + 0.5f) * (2.f / kGrid) - glm::vec2(1.f);
+      if (glm::dot(at, at) > 1.f) continue;
+      const glm::ivec2 p(glm::floor(sunCenter_ + at * r));
+      if (p.x >= 0 && p.x < width_ && p.y >= 0 && p.y < height_)
+        sunPoints_.push_back(p);
+    }
+  sunPointCount_ = sunPoints_.size();
+}
+
+void SceneRenderer::hideSun() {
+  // Whatever is drawn is nearer than the far plane, at 1.
+  std::erase_if(sunPoints_, [this](const glm::ivec2 &p) {
+    return config_.depthbuffer->getDepth(p) <= 1.f;
+  });
+}
+
+void SceneRenderer::drawLensFlare() {
+  // Reflections along the line from the sun through the picture's middle:
+  // `along` it (0 the sun, 1 the middle), their radii and how bright.
+  struct Reflection {
+    float along, inner, outer, alpha;
+  };
+  static constexpr Reflection kReflections[] = {
+      {1.f / 3, 0.f, 0.02f, 0.25f}, {5.f / 3, 0.f, 0.015f, 0.25f},
+      {-0.5f, 0.f, 0.008f, 0.625f}, {1.5f, 0.136f, 0.14f, 0.25f},
+      {0.8f, 0.04f, 0.07f, 0.25f},
+  };
+  // From 45 degrees off, growing steeply towards the middle.
+  if (sun_.cosine <= 0.7f) return;
+  const float strength =
+      std::pow((std::min(sun_.cosine, 1.f) - 0.667f) * 3.f, 4.f) * sun_.visible;
+  const glm::vec2 middle(width_ * 0.5f, height_ * 0.5f);
+  for (const Reflection &r : kReflections)
+    blendRing(sunCenter_ + (middle - sunCenter_) * r.along, r.inner * sunScale_,
+              r.outer * sunScale_, std::min(r.alpha, strength));
+}
+
+void SceneRenderer::blendRing(const glm::vec2 &center, float inner, float outer,
+                              float alpha) {
+  if (alpha <= 0) return;
+  outer = std::max(outer, 0.5f);
+  auto &fb = *config_.framebuffer;
+  const auto from = [](float v) {
+    return std::max(static_cast<int>(std::floor(v)), 0);
+  };
+  const int x1 = std::min(static_cast<int>(center.x + outer) + 1, width_),
+            y1 = std::min(static_cast<int>(center.y + outer) + 1, height_);
+  for (int y = from(center.y - outer); y < y1; ++y)
+    for (int x = from(center.x - outer); x < x1; ++x) {
+      const float d = glm::length(glm::vec2(x, y) + 0.5f - center);
+      if (d > outer || d <= inner) continue;
+      fb.plot(x, y, glm::mix(fb.getPixel(x, y), glm::vec4(1.f), alpha));
+    }
 }
 
 void SceneRenderer::setSmoke(const std::optional<Mesh> smoke) {

@@ -50,6 +50,22 @@ struct RenderOptions {
   bool smokePuffs = true;
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
+  // The sun's disc in the sky (terrain areas only), and its reflections in
+  // the lens, as the game draws them (docs/HUMAN_FACTORS.md). The flare needs
+  // the sun.
+  bool sun = false, lensFlare = false;
+  // Towards the sun, where the game has it in every area: about north-west,
+  // 31 degrees up. Not lightDirection: the light on the models is our own.
+  glm::vec3 sunDirection = glm::normalize(glm::vec3(-8.f, 6.f, -6.f));
+};
+
+// Where the last render() had the sun.
+struct SunView {
+  // Of the angle between the line of sight and the sun; -1 without a sun.
+  float cosine = -1.f;
+  // How much of it shows, 0 ... 1, of what is inside the picture: 0 behind
+  // the ground, an aircraft or the cockpit, or out of view.
+  float visible = 0.f;
 };
 
 // Surface colour (the texel if a texture is set, else the vertex colour),
@@ -131,6 +147,7 @@ public:
   int height() const { return height_; }
   size_t triangleCount() const { return stats_.triangles; }
   const FrameStats &stats() const { return stats_; }
+  const SunView &sun() const { return sun_; }
 
 private:
   // Triangles that share a texture (or have none) are drawn in one call.
@@ -184,6 +201,15 @@ private:
   // hazed terrain) instead of darkening towards the ground.
   void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                bool hazyGround);
+  // The sun over the sky, before anything that can hide it.
+  void drawSun(const glm::mat4 &view, const glm::mat4 &projection,
+               const glm::vec3 &direction);
+  // Drops the points of the sun that something was drawn over.
+  void hideSun();
+  void drawLensFlare();
+  // Blends white into a ring of pixels, `inner` 0 for a disc.
+  void blendRing(const glm::vec2 &center, float inner, float outer,
+                 float alpha);
   void buildMesh(const Mesh &mesh, MeshBuffers &out);
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
@@ -226,6 +252,14 @@ private:
   std::array<int, 3> windowKey_{};       // column, row, radius it was made for
   int windowFills_ = 0;
   FrameStats stats_;
+
+  SunView sun_;
+  glm::vec2 sunCenter_{0.f}; // pixels
+  float sunScale_ = 0.f;     // pixels per unit of the game's sizes
+  // Pixels spread over the sun, those nothing hides yet, and how many there
+  // were inside the picture.
+  std::vector<glm::ivec2> sunPoints_;
+  size_t sunPointCount_ = 0;
 };
 
 } // namespace fuview

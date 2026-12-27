@@ -6,7 +6,10 @@ namespace fuview {
 
 Settings::Settings(const FlightArgs &a)
     : engine(a.engine), view(parseView(a.view)), sound(a.sound),
-      briefingFirst(a.briefing), demoFirst(a.demo), render(flightRendering()) {}
+      briefingFirst(a.briefing), demoFirst(a.demo), human(a.human),
+      render(flightRendering()) {
+  render.lensFlare = a.lensFlare;
+}
 
 void Settings::take(const Flight &f) {
   sound = f.sound;
@@ -17,6 +20,7 @@ void Settings::take(const Flight &f) {
   captions = f.lesson.captions;
   guide = f.lesson.guide;
   retry = f.lesson.retry;
+  human = f.human->info().id;
   render = f.render;
 }
 
@@ -29,6 +33,7 @@ void Settings::apply(Flight &f) const {
   f.lesson.captions = captions;
   f.lesson.guide = guide;
   f.lesson.retry = retry;
+  if (f.human->info().id != human) f.setHuman(human);
   f.render = render;
 }
 
@@ -38,6 +43,8 @@ void Settings::apply(FlightArgs &a) const {
   a.sound = sound;
   a.briefing = briefingFirst;
   a.demo = demoFirst;
+  a.human = human;
+  a.lensFlare = render.lensFlare;
 }
 
 } // namespace fuview
