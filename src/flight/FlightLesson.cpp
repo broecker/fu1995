@@ -480,6 +480,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       if (retrying && Break::tooLow(z, ground)) {
         break_.sink();
       } else {
+        lessons[flying_].tried = true;
         follower_.add(s.state, s.controls);
         noteTargets();
         if (follower_.following()) continue;
@@ -552,8 +553,9 @@ void FlightLesson::noteTargets() {
   log_.back().written = true;
 }
 
-// The first words, and the script waits. A lesson counts as flown once its
-// demo was seen, as the game has it before there is a score in the logbook.
+// The first words, and the script waits. The game goes by the score in the
+// logbook, or the demo, for whether the lesson is new; there is no logbook
+// here, so by what was flown since the program started.
 void FlightLesson::open(double time) {
   opened_ = true;
   if (opening_ == Opening::Welcome)
@@ -561,9 +563,9 @@ void FlightLesson::open(double time) {
   else
     break_.tell();
   if (placeholders_) {
-    say(time, opening_ == Opening::Welcome
-                  ? "Welcome to this placeholder of a lesson."
-                  : "Now it's your turn.");
+    say(time, opening_ == Opening::YourTurn ? "Now it's your turn."
+              : lesson().tried ? "Welcome back to this placeholder of a lesson."
+                               : "Welcome to this placeholder of a lesson.");
     return;
   }
   const Choice &c = lesson();
@@ -573,9 +575,9 @@ void FlightLesson::open(double time) {
   const auto line =
       opening_ == Opening::YourTurn
           ? script_->turnLine(c.number, one(script_->turnLines(c.number)))
-          : script_->welcome(
-                c.number,
-                c.demoSeen ? 1 + one(InstructorScript::kWelcomes - 1) : 0);
+          : script_->welcome(c.number,
+                             c.tried ? 1 + one(InstructorScript::kWelcomes - 1)
+                                     : 0);
   if (line) say(time, text(line->text), line->clip);
 }
 
@@ -756,9 +758,7 @@ std::vector<FlightLesson::Correction> FlightLesson::corrections() const {
 }
 
 std::string FlightLesson::restartHint() const {
-  if (!active() || demonstrating() || following() || crashed_ || break_.on() ||
-      !follower_.grade())
-    return "";
+  if (!over() || crashed_ || !follower_.grade()) return "";
   return "Press T to restart lesson";
 }
 

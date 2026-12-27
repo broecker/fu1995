@@ -57,9 +57,10 @@ struct FlightArgs {
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
-  bool demo = true;        // the lesson starts with the instructor's demo
-  bool briefing = true;    // and before that with its whiteboard
-  std::set<int> demosSeen; // lessons whose demo was flown since the start
+  bool demo = true;           // the lesson starts with the instructor's demo
+  bool briefing = true;       // and before that with its whiteboard
+  std::set<int> demosSeen;    // lessons whose demo was flown since the start
+  std::set<int> lessonsTried; // likewise, or flown by the student
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.

@@ -65,8 +65,8 @@ public:
   // on the screen for a frame.
   std::optional<FlightArgs> takeLaunch();
   bool quit() const { return quit_; }
-  // Lessons whose demo was flown; the next flight is told.
-  std::set<int> demosSeen;
+  // Lessons whose demo was flown, and those tried; the next flight is told.
+  std::set<int> demosSeen, lessonsTried;
 
 private:
   enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options };

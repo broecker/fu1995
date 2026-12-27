@@ -34,6 +34,7 @@ public:
     // The instructor flying it (DEMO.nn), as recorded; null without one.
     std::shared_ptr<const Recording> demo;
     bool demoSeen = false;     // since the program started
+    bool tried = false;        // likewise, or its demo was seen
     bool hasBriefing = false;  // a whiteboard to read before it
     bool briefingSeen = false; // since the program started
     // What it is flown in: the instructor's airplane, else the Decathlon.
@@ -109,7 +110,8 @@ public:
   // lesson's first step waits for it. Nothing where the lesson has no words.
   enum class Opening {
     None,
-    Welcome,  // the introduction, then a tip or, if it is due, the demo
+    Welcome,  // the introduction (a "welcome back" once the lesson was tried),
+              // then a tip or, if it is due, the demo
     YourTurn, // after the demo
   };
   // `altimeterOffset`: feet it shows less than the height over z = 0.
@@ -137,6 +139,10 @@ public:
     return follower_.following() && !crashed_ && !break_.on();
   }
   bool crashed() const { return crashed_; }
+  // The student's try is over, graded or not, and no other follows by itself.
+  bool over() const {
+    return active() && !demonstrating() && !following() && !break_.on();
+  }
   // Between two tries (None: it isn't).
   using Break = fuinstructor::LessonBreak;
   Break::Phase pause() const { return break_.phase(); }

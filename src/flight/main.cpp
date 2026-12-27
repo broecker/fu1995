@@ -361,8 +361,10 @@ void Window::end() {
   }
   if (!menu_) menu_ = std::make_unique<FlightMenu>(sdl_, args_, context_);
   if (flight_)
-    for (const FlightLesson::Choice &c : flight_->lesson.lessons)
+    for (const FlightLesson::Choice &c : flight_->lesson.lessons) {
       if (c.demoSeen) menu_->demosSeen.insert(c.number);
+      if (c.tried) menu_->lessonsTried.insert(c.number);
+    }
   panel_->endFlight();
   flight_.reset();
   dragging_ = false;

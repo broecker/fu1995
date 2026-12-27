@@ -502,8 +502,10 @@ void Flight::load() {
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
-  for (FlightLesson::Choice &c : lesson.lessons)
+  for (FlightLesson::Choice &c : lesson.lessons) {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
+    c.tried = args.lessonsTried.count(c.number) > 0;
+  }
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -578,12 +580,12 @@ void Flight::startLesson() {
       std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
     }
   }
-  // The introduction once, not each time it is started over; T during it goes
-  // on at once.
+  // The introduction for a new lesson, or a "welcome back" after a try; in the
+  // middle of one, or of the introduction, it goes on at once.
   using Opening = FlightLesson::Opening;
   const bool again =
       lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
-  const bool welcome = !again && lesson.hasWelcome();
+  const bool welcome = (!again || lesson.over()) && lesson.hasWelcome();
   if (!skip && !welcome && lesson.demoDue())
     startDemo();
   else
