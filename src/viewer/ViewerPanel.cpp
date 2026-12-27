@@ -72,7 +72,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
       camera(v);
       performance(v, renderMs, frameMs);
       rendering(v);
-      if (v.item().isTerrain()) terrain(v);
+      if (v.item().isTerrain() || v.item().area) terrain(v);
       gameBugs(v);
       if (ImGui::CollapsingHeader("Mouse and keys")) {
         ImGui::TextUnformatted(
@@ -1460,6 +1460,7 @@ void ViewerPanel::terrain(Viewer &v) {
                        "window: %d cells each side");
     }
 
+    if (!v.item().isTerrain()) return; // a custom area is as it is
     // These change the meshes: rebuilt when the control is released.
     ImGui::SetNextItemWidth(140);
     ImGui::SliderInt("##levels", &t.lodCount, 1, Scenery::kMaxAreaLods,

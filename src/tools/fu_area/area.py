@@ -19,6 +19,7 @@ from rasterio.enums import Resampling
 from scipy import ndimage
 
 import sources
+import sunlight
 
 TILE = 768.0  # metres
 SQUARES = 64  # heights per tile edge, without the shared last one
@@ -60,9 +61,13 @@ class Recipe:
     photo_date: str = ""
     heights: str = ""
     season: str = ""
+    sun: tuple = ()  # in the photo: degrees clockwise from north, degrees up
     credit: str = ""
     lakes: bool = True
+    remove_sunlight: bool = False  # and shadows from the photo; needs `sun`
     even_lakes: bool = False  # one colour for large lakes, off the shore
+    map_picture: str = ""  # a file beside the recipe, up to 64 x 64 pixels
+    map_offset: tuple = (0, 0)  # of its picture on the game's map, in pixels
     blend: float = 150.0  # metres from a level runway to the ground as it is
 
     @staticmethod
@@ -75,6 +80,8 @@ class Recipe:
                 raise AreaError(f"{path}: {e}") from e
         try:
             recipe = Recipe(id=path.stem.lower(), **values)
+            if recipe.map_picture:
+                recipe.map_picture = str(path.parent / recipe.map_picture)
         except TypeError as e:
             raise AreaError(f"{path}: {str(e).replace('Recipe.__init__() ', '')}") from e
         recipe.check()
@@ -89,6 +96,10 @@ class Recipe:
             raise AreaError("an area has 1 to 4096 tiles")
         if self.photo_pixels not in (64, 128, 256, 512, 1024, 2048):
             raise AreaError("photo_pixels must be a power of two from 64 to 2048")
+        if self.sun and not (len(self.sun) == 2 and 0 <= self.sun[0] <= 360 and 0 < self.sun[1] <= 90):
+            raise AreaError("sun is two numbers: degrees from north, and degrees up")
+        if self.remove_sunlight and not self.sun:
+            raise AreaError("remove_sunlight needs to know where the sun was: sun = [155, 45]")
         if not self.runways:
             raise AreaError("the airfield needs a runway")
         for text in (self.name, self.region, self.airport, self.credit, self.season):
@@ -360,6 +371,7 @@ def conf(recipe, base, credit, date):
         ("photo.pixels", recipe.photo_pixels),
         ("photo.date", date),
         ("season", recipe.season),
+        ("sun", " ".join(f"{x:g}" for x in recipe.sun)),
         ("height.base", base),
         ("height.step", HEIGHT_STEP),
         ("airfield", "{:.6f} {:.6f}".format(*recipe.airfield)),
@@ -370,6 +382,8 @@ def conf(recipe, base, credit, date):
         x, y = grid.metres(lat, lon)
         h = math.radians(heading)
         lines.append((f"start.{place}", f"{x:.1f} {y:.1f} {math.sin(h):.5f} {math.cos(h):.5f}"))
+    if any(recipe.map_offset):
+        lines.append(("map.offset", "{} {}".format(*recipe.map_offset)))
     lines.append(("credit", credit))
     return "".join(f"{key} = {value}\n" for key, value in lines if value != "")
 
@@ -393,6 +407,11 @@ def pack(path, recipe, photo, heights, lakes, credit, date):
     }
     if lakes is not None and lakes.any():
         files["water.png"] = encoded((lakes * 255).astype(np.uint8), "PNG")
+    if recipe.map_picture:
+        picture = Image.open(recipe.map_picture)
+        if max(picture.size) > 64:
+            raise AreaError(f"{recipe.map_picture} is larger than 64 x 64 pixels")
+        files["map.png"] = encoded(np.asarray(picture.convert("RGBA")), "PNG")
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_name(path.name + ".new")
@@ -514,6 +533,13 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
     level, ends = level_runways(grid, heights, recipe)
     say(f"  runways levelled at {level:.1f} m; the first one's ends were at {ends[0]:.1f} and {ends[1]:.1f} m")
     photo = build_photo(grid, photo_files, recipe.photo_pixels)
+    if recipe.remove_sunlight:
+        # Finer than the area's own heights, and as they were on the day.
+        transform, shape = grid.pixels(recipe.photo_pixels // 2)
+        ground = on_grid(height_files, transform, shape, grid.crs, Resampling.bilinear)
+        missing(np.isnan(ground), "the heights")
+        shaded = sunlight.remove(photo, ground, recipe.sun, recipe.columns * TILE, lakes)
+        say(f"  sunlight removed; {100 * shaded:.1f}% lay in mountains' shadows")
     if recipe.even_lakes and lakes is not None:
         say(f"  {even_lakes(photo, lakes)} large lakes in one colour")
-    pack(out, recipe, photo, heights, lakes, "; ".join(dict.fromkeys(credits)), date)
+    pack(out, recipe, photo, heights, lakes, " | ".join(dict.fromkeys(credits)), date)

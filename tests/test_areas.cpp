@@ -8,6 +8,8 @@
 #include <functional>
 #include <string>
 
+#include <glm/glm.hpp>
+
 #include "fu/CustomAreas.h"
 
 using namespace fu;
@@ -83,6 +85,11 @@ void testInfo() {
   CHECK(refused("height.base", "1 2"));
   CHECK(refused("height.step", "0"));
   CHECK(refused("airfield", "105 40"));
+  CHECK(refused("sun", "150"));
+  CHECK(refused("sun", "400 30"));
+  CHECK(refused("sun", "150 0"));
+  CHECK(refused("map.offset", "5"));
+  CHECK(refused("map.offset", "5 -500"));
   // Start positions come in a pair, inside the area, with the elevation.
   ConfigValues field = with(kConf, "start.taxiway", "24691 -3107 2 0");
   CHECK(contains(error([&] { areas::parseAreaInfo(field); }), "elevation"));
@@ -100,7 +107,14 @@ void testLoad(const areas::AreaInfo &info) {
   CHECK(info.id == "madeup" && info.displayName() == "Madeup, Nowhere");
   CHECK(info.credit == "nobody; made up" && info.season == "summer");
   CHECK(info.position && info.position->x == 40);
+  CHECK(info.mapOffset == glm::ivec2(5, -10));
+  const auto sign = areas::readMapPicture(info);
+  CHECK(sign && sign->width == 32 && sign->height == 24);
+  CHECK(sign->pixel(0, 0)[3] == 0 && sign->pixel(16, 12)[3] == 255);
+  CHECK(sign->pixel(16, 12)[1] == 160);
   const LoadedArea a = areas::loadArea(info);
+  CHECK(a.sunDirection); // in the east, 30 degrees up
+  CHECK(glm::dot(*a.sunDirection, glm::vec3(0.8660254f, 0.5f, 0)) > 0.99999f);
   const TerrainArea &t = *a.terrain;
   CHECK(t.name == "Madeup, Nowhere" && t.columns == 2 && t.rows == 1);
   CHECK(t.tiles.size() == 2 && t.lodCount() == 5);
@@ -161,8 +175,11 @@ void testDamaged() {
     bad[i] ^= 0x55;
     writeFile(file.string(), bad);
     error([&] {
-      if (const auto a = areas::findArea(folder.path, "madeup"))
+      if (const auto a = areas::findArea(folder.path, "madeup")) {
         CHECK(areas::loadArea(*a).terrain->tiles.size() == 2);
+        if (const auto sign = areas::readMapPicture(*a))
+          CHECK(sign->width == 32);
+      }
     });
   }
 }

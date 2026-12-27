@@ -1,10 +1,15 @@
 #include "GameCatalog.h"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <functional>
 #include <stdexcept>
+
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
+#endif
 
 namespace fu::viewer {
 
@@ -16,6 +21,15 @@ GameCatalog::GameCatalog(const std::string &data) : files_(data) {
     if (!files_.find(file)) continue;
     areas_.push_back({i, file, sceneryDisplayName(file)});
   }
+#ifdef FUVIEW_HAS_AREAS
+  if (const auto folder = areas::defaultFolder()) {
+    std::vector<std::string> problems;
+    for (const areas::AreaInfo &a : areas::findAreas(*folder, &problems))
+      areas_.push_back({-1, a.id, a.displayName()});
+    for (const std::string &p : problems)
+      std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
+  }
+#endif
 }
 
 const std::vector<ModelInfo> &GameCatalog::models() const {
@@ -136,6 +150,24 @@ std::shared_ptr<Scenery> GameCatalog::scenery(const std::string &file) const {
 
 SceneItem GameCatalog::area(const std::string &file,
                             const TerrainOptions &o) const {
+#ifdef FUVIEW_HAS_AREAS
+  const bool custom =
+      std::any_of(areas_.begin(), areas_.end(), [&](const Area &a) {
+        return a.index < 0 && a.file == file;
+      });
+  const auto folder = areas::defaultFolder();
+  if (custom && folder) { // built one way only: `o` is for the game's
+    const auto info = areas::findArea(*folder, file);
+    if (!info) throw std::runtime_error("the area " + file + " is gone");
+    SceneItem item;
+    item.area = areas::loadArea(*info).terrain;
+    item.key = areaKey(file);
+    std::printf("%s: photos and heights: %s\n", info->displayName().c_str(),
+                info->credit.empty() ? "source not named"
+                                     : info->credit.c_str());
+    return item;
+  }
+#endif
   std::shared_ptr<Scenery> sc = scenery(file);
   std::function<SceneItem(const TerrainOptions &)> build =
       [sc](const TerrainOptions &opts) {

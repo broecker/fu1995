@@ -272,6 +272,9 @@ struct LoadedArea {
   std::optional<AirfieldInfo> airfield; // where to start, if it is known
   float highestGround = 0; // game metres, whole (Scenery::highestGround)
   bool custom = false;     // not one of the game's
+  // Towards the sun in the photos, in world space (a unit vector); nothing: the
+  // game's sun.
+  std::optional<glm::vec3> sunDirection;
 };
 LoadedArea loadArea(const Scenery &scenery);
 

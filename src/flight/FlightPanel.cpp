@@ -230,21 +230,6 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
       human(f);
       performance(f, times);
       graphics(f);
-      if (ImGui::CollapsingHeader("Keys")) {
-        ImGui::TextUnformatted(
-            "arrows: stick (up pushes forward)   Z / X: rudder\n"
-            "= / -: throttle (the glider: airbrakes)\n"
-            "1 ... 9, 0: throttle 10 ... 100 %\n"
-            "PgUp / PgDn: trim nose up / down (stays)\n"
-            "B: brakes   , / .: the left / right one\n"
-            "I J K L: look while held   drag: look / turn   wheel: zoom\n"
-            "C: view   Home or double-click: look ahead\n"
-            "R: restart   P: pause   M: sound   PrtSc: screenshot\n"
-            "T: start the lesson, start it over, or take over from the "
-            "demo\n"
-            "F1: panel   F2: lesson   F3: flight path   F4: notepad\n"
-            "Esc: pause, settings, the controls, back to the menu");
-      }
     }
     ImGui::End();
   }
@@ -866,7 +851,7 @@ void FlightPanel::sound(Flight &f) {
 }
 
 void FlightPanel::physics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen))
+  if (!ImGui::CollapsingHeader("Physics"))
     return;
 
   const fuengine::EngineInfo engine = f.physics->engine();
@@ -1022,7 +1007,7 @@ void FlightPanel::camera(Flight &f) {
 }
 
 void FlightPanel::human(Flight &f) {
-  if (!ImGui::CollapsingHeader("Pilot", ImGuiTreeNodeFlags_DefaultOpen)) return;
+  if (!ImGui::CollapsingHeader("Pilot")) return;
   const std::string id = f.human->info().id;
   ImGui::SetNextItemWidth(200);
   if (ImGui::BeginCombo("human factors", f.human->info().name.c_str())) {
@@ -1083,7 +1068,8 @@ void FlightPanel::stages(const FrameTimes &times) {
 }
 
 void FlightPanel::performance(Flight &f, const FrameTimes &times) {
-  if (!ImGui::CollapsingHeader("Performance")) return;
+  if (!ImGui::CollapsingHeader("Performance",
+    ImGuiTreeNodeFlags_DefaultOpen)) return;
   const FrameStats &st = f.renderer.stats();
   ImGui::Text("%dx%d: render %.1f ms, frame %.1f ms (%.0f fps)",
               f.renderer.width(), f.renderer.height(), times.render(),
@@ -1263,7 +1249,8 @@ void FlightPanel::memory() {
 }
 
 void FlightPanel::graphics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Graphics")) return;
+  if (!ImGui::CollapsingHeader("Graphics",
+    ImGuiTreeNodeFlags_DefaultOpen)) return;
   RenderOptions &r = f.render;
   ImGui::Checkbox("lighting", &r.lighting);
   ImGui::SameLine();

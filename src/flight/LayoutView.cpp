@@ -55,10 +55,10 @@ int LayoutView::at(float x, float y) const {
   if (place_.w <= 0 || place_.h <= 0) return -1;
   x = (x - place_.x) / place_.w * layout_.picture.width;
   y = (y - place_.y) / place_.h * layout_.picture.height;
-  for (size_t i = 0; i < layout_.buttons.size(); ++i) {
+  // The last is on top.
+  for (int i = static_cast<int>(layout_.buttons.size()) - 1; i >= 0; --i) {
     const LayoutButton &b = layout_.buttons[i];
-    if (x >= b.left && x < b.right && y >= b.top && y < b.bottom)
-      return static_cast<int>(i);
+    if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return i;
   }
   return -1;
 }
@@ -190,6 +190,22 @@ void LayoutView::build(float bar) {
                     note.enabled ? IM_COL32(30, 50, 130, 255)
                                  : IM_COL32(30, 50, 130, 90),
                     note.label.c_str(), nullptr, across);
+    }
+    if (!note.beside.empty()) { // on the right, if there is room
+      const float size = 20 * scale, gap = 3 * scale;
+      const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(
+          size, FLT_MAX, 0.f, note.beside.c_str());
+      const float y = (a.y + z.y - text.y) / 2,
+                  x = z.x + gap + text.x < place_.x + place_.w
+                          ? z.x + gap
+                          : a.x - gap - text.x;
+      const float off = std::max(1.f, scale);
+      for (const ImVec2 d : {ImVec2(-off, 0), ImVec2(off, 0), ImVec2(0, -off),
+                             ImVec2(0, off)}) // the map has names of its own
+        draw->AddText(ImGui::GetFont(), size, {x + d.x, y + d.y},
+                      IM_COL32(245, 240, 215, 150), note.beside.c_str());
+      draw->AddText(ImGui::GetFont(), size, {x, y}, IM_COL32(170, 10, 20, 255),
+                    note.beside.c_str());
     }
     if (i == focus_ && !pointer_)
       draw->AddRect({a.x - 3, a.y - 3}, {z.x + 3, z.y + 3},

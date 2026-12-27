@@ -579,6 +579,21 @@ void testLayout() {
   CHECK(layoutAction({3, 0, 0, 0}).kind == Kind::None);
 }
 
+void testMapPlaces() {
+  // Cities, and where they are in the maps' pictures.
+  const auto near = [](double latitude, double longitude, int map, float x,
+                       float y) {
+    const auto p = placeOnMap(latitude, longitude);
+    return p && p->map == map && std::hypot(p->x - x, p->y - y) < 5;
+  };
+  CHECK(near(41.88, -87.63, 0, 414.5f, 133));    // Chicago
+  CHECK(near(29.95, -90.07, 0, 394.5f, 292.5f)); // New Orleans
+  CHECK(near(52.52, 13.4, 1, 458.3f, 166));      // Berlin
+  CHECK(near(45.76, 4.84, 1, 320, 331.7f));      // Lyon
+  CHECK(!placeOnMap(-33.9, 151.2) && !placeOnMap(90, 0)); // Sydney, the pole
+  CHECK(!placeOnMap(63, -151)); // Denali: on Alaska's own map
+}
+
 void testBriefingPlayer() {
   Movie m;
   for (int i = 0; i < 5; ++i) m.frames.push_back({float(i) * 2, {}});
@@ -889,6 +904,7 @@ int main() {
   testLayout();
   testLeImage();
   testPeImage();
+  testMapPlaces();
   testBriefingPlayer();
   testConfigFile();
   if (failures) {
