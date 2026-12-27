@@ -142,7 +142,7 @@ The `release` workflow does so on Windows, and attaches it to a release next to 
 ### A portable release (AppImage)
 
 `packaging/linux/build-appimage.sh` builds `flight_unlimited` and `fu_res` and packs them into
-one file, `dist/flight_unlimited-<version>-x86_64.AppImage`, which runs without installing
+one file, `dist/flight_unlimited-<version>-linux-x86_64.AppImage`, which runs without installing
 anything:
 
 ```sh
