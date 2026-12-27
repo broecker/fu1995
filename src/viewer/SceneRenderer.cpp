@@ -492,7 +492,10 @@ void SceneRenderer::render(const OrbitCamera &camera,
   const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
   const glm::mat4 view = camera.view(), projection = camera.projection(aspect);
 
-  config_.clearBuffers(kBackground);
+  // The sky fills the picture; it needs no other background.
+  gfx1993::RenderConfig toClear = config_;
+  if (options.sky) toClear.framebuffer = nullptr;
+  rasterizer_.clearBuffers(toClear, kBackground);
   // Decoded game meshes may not have consistent winding, so draw both sides
   // (the terrain, whose winding is ours, sets this for itself).
   config_.cullBackFaces = false;
@@ -516,6 +519,8 @@ void SceneRenderer::render(const OrbitCamera &camera,
     drawShadowMaps(camera, options);
     drawTerrain(camera, view, projection, options);
     drawOverlay(camera, options);
+    // Before the buffers are read here, or cleared.
+    rasterizer_.flush();
     hideSun();
     if (actorInCockpit_ && hasActor_ && actorVisible_) {
       // Around the eye: its own depth range, in front of everything.
@@ -524,6 +529,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
       drawActor(camera, options);
       drawMarker(options);
       transform_->projectionMatrix = projection;
+      rasterizer_.flush();
       hideSun();
     }
     if (sunPointCount_ > 0)
@@ -533,6 +539,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
   } else {
     stats_.triangles = mesh_.triangles;
     if (hasMesh_) drawMesh(mesh_, options);
+    rasterizer_.flush();
   }
 }
 
@@ -717,39 +724,56 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
     const glm::vec4 p = inv * glm::vec4(ndcX, ndcY, 1, 1);
     return glm::vec3(p) / p.w - eye;
   };
-  auto &fb = *config_.framebuffer;
   const float halfPixel = 1.f / width_;
+  // The view ray through each row's first pixel, and the step to the next.
+  struct Row {
+    glm::vec3 left, step;
+  };
+  std::vector<Row> rows(height_);
   for (int y = 0; y < height_; ++y) {
     const float ndcY = 1.f - 2.f * (y + 0.5f) / height_;
     const glm::vec3 left = far(-1.f + halfPixel, ndcY),
                     right = far(1.f - halfPixel, ndcY);
-    const glm::vec3 step =
-        width_ > 1 ? (right - left) / float(width_ - 1) : glm::vec3(0.f);
-    auto colour = [&](int x) {
-      const glm::vec3 dir = left + step * float(x);
-      const float e = dir.y / glm::length(dir);
-      return e >= 0 ? glm::mix(horizon, zenith, std::sqrt(std::min(e, 1.f)))
-             : hazyGround ? horizon
-                          : glm::mix(horizon, ground,
-                                     std::sqrt(std::min(-e * 4.f, 1.f)));
-    };
-    // The colour changes smoothly: exact every kSpan pixels, blended between
-    // (except across the horizon, where the ground's gradient starts).
-    constexpr int kSpan = 8;
-    for (int x0 = 0; x0 < width_; x0 += kSpan) {
-      const int x1 = std::min(x0 + kSpan, width_ - 1);
-      const glm::vec3 c0 = colour(x0), c1 = colour(x1);
-      const bool crosses =
-          (left + step * float(x0)).y * (left + step * float(x1)).y < 0;
-      for (int x = x0; x < std::min(x0 + kSpan, width_); ++x) {
-        const glm::vec3 c =
-            crosses
-                ? colour(x)
-                : glm::mix(c0, c1, x1 > x0 ? float(x - x0) / (x1 - x0) : 0.f);
-        fb.plot(x, y, glm::vec4(c, 1.f));
-      }
-    }
+    rows[y] = {left, width_ > 1 ? (right - left) / float(width_ - 1)
+                                : glm::vec3(0.f)};
   }
+  // By rectangles, which may be drawn after this returns and from several
+  // threads: it has to have copies.
+  rasterizer_.drawPixels(
+      config_, [rows = std::move(rows), zenith, horizon, ground, hazyGround,
+                width = width_, framebuffer = config_.framebuffer](
+                   const glm::ivec2 &first, const glm::ivec2 &last) {
+        auto &fb = *framebuffer;
+        for (int y = first.y; y <= last.y; ++y) {
+          const auto &[left, step] = rows[y];
+          const auto colour = [&, left = left, step = step](int x) {
+            const glm::vec3 dir = left + step * float(x);
+            const float e = dir.y / glm::length(dir);
+            return e >= 0
+                       ? glm::mix(horizon, zenith, std::sqrt(std::min(e, 1.f)))
+                   : hazyGround ? horizon
+                                : glm::mix(horizon, ground,
+                                           std::sqrt(std::min(-e * 4.f, 1.f)));
+          };
+          // The colour changes smoothly: exact every kSpan pixels, blended between
+          // (except across the horizon, where the ground's gradient starts).
+          constexpr int kSpan = 8;
+          for (int x0 = first.x / kSpan * kSpan; x0 <= last.x; x0 += kSpan) {
+            const int x1 = std::min(x0 + kSpan, width - 1);
+            const glm::vec3 c0 = colour(x0), c1 = colour(x1);
+            const bool crosses =
+                (left + step * float(x0)).y * (left + step * float(x1)).y < 0;
+            for (int x = std::max(x0, first.x);
+                 x <= std::min(x0 + kSpan - 1, last.x); ++x) {
+              const glm::vec3 c =
+                  crosses ? colour(x)
+                          : glm::mix(c0, c1,
+                                     x1 > x0 ? float(x - x0) / (x1 - x0) : 0.f);
+              fb.plot(x, y, glm::vec4(c, 1.f));
+            }
+          }
+        }
+      });
 }
 
 // The sun and its flare, from FLIGHT.EXE (0x7E4A4, 0x7E648; see
@@ -770,10 +794,17 @@ void SceneRenderer::drawSun(const glm::mat4 &view, const glm::mat4 &projection,
   };
   // From the game's picture of it: the halo's three steps, then the disc.
   const float r = kRadius * sunScale_;
-  blendRing(sunCenter_, 0.76f * r, 0.98f * r, 0.15f);
-  blendRing(sunCenter_, 0.71f * r, 0.76f * r, 0.3f);
-  blendRing(sunCenter_, 0.53f * r, 0.71f * r, 0.4f);
-  blendRing(sunCenter_, 0.f, 0.53f * r, 1.f);
+  rasterizer_.drawPixels(
+      config_, [r, center = sunCenter_, framebuffer = config_.framebuffer](
+                   const glm::ivec2 &first, const glm::ivec2 &last) {
+        const auto ring = [&](float inner, float outer, float alpha) {
+          blendRing(*framebuffer, first, last, center, inner, outer, alpha);
+        };
+        ring(0.76f * r, 0.98f * r, 0.15f);
+        ring(0.71f * r, 0.76f * r, 0.3f);
+        ring(0.53f * r, 0.71f * r, 0.4f);
+        ring(0.f, 0.53f * r, 1.f);
+      });
 
   constexpr int kGrid = 24;
   for (int j = 0; j < kGrid; ++j)
@@ -812,22 +843,25 @@ void SceneRenderer::drawLensFlare() {
       std::pow((std::min(sun_.cosine, 1.f) - 0.667f) * 3.f, 4.f) * sun_.visible;
   const glm::vec2 middle(width_ * 0.5f, height_ * 0.5f);
   for (const Reflection &r : kReflections)
-    blendRing(sunCenter_ + (middle - sunCenter_) * r.along, r.inner * sunScale_,
+    blendRing(*config_.framebuffer, glm::ivec2(0),
+              glm::ivec2(width_, height_) - 1,
+              sunCenter_ + (middle - sunCenter_) * r.along, r.inner * sunScale_,
               r.outer * sunScale_, std::min(r.alpha, strength));
 }
 
-void SceneRenderer::blendRing(const glm::vec2 &center, float inner, float outer,
-                              float alpha) {
+void SceneRenderer::blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
+                              const glm::ivec2 &last, const glm::vec2 &center,
+                              float inner, float outer, float alpha) {
   if (alpha <= 0) return;
   outer = std::max(outer, 0.5f);
-  auto &fb = *config_.framebuffer;
-  const auto from = [](float v) {
-    return std::max(static_cast<int>(std::floor(v)), 0);
-  };
-  const int x1 = std::min(static_cast<int>(center.x + outer) + 1, width_),
-            y1 = std::min(static_cast<int>(center.y + outer) + 1, height_);
-  for (int y = from(center.y - outer); y < y1; ++y)
-    for (int x = from(center.x - outer); x < x1; ++x) {
+  const int x0 = std::max(static_cast<int>(std::floor(center.x - outer)),
+                          first.x),
+            y0 = std::max(static_cast<int>(std::floor(center.y - outer)),
+                          first.y),
+            x1 = std::min(static_cast<int>(center.x + outer), last.x),
+            y1 = std::min(static_cast<int>(center.y + outer), last.y);
+  for (int y = y0; y <= y1; ++y)
+    for (int x = x0; x <= x1; ++x) {
       const float d = glm::length(glm::vec2(x, y) + 0.5f - center);
       if (d > outer || d <= inner) continue;
       fb.plot(x, y, glm::mix(fb.getPixel(x, y), glm::vec4(1.f), alpha));

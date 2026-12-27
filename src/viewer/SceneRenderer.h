@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <BoundingVolumes.h>
+#include <Framebuffer.h>
 #include <Geometry.h>
 #include <Rasterizer.h>
 #include <RenderConfig.h>
@@ -248,9 +249,11 @@ private:
   // Drops the points of the sun that something was drawn over.
   void hideSun();
   void drawLensFlare();
-  // Blends white into a ring of pixels, `inner` 0 for a disc.
-  void blendRing(const glm::vec2 &center, float inner, float outer,
-                 float alpha);
+  // Blends white into a ring of pixels, `inner` 0 for a disc, as far as they
+  // are between `first` and `last` (both included).
+  static void blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
+                        const glm::ivec2 &last, const glm::vec2 &center,
+                        float inner, float outer, float alpha);
   void buildMesh(const Mesh &mesh, MeshBuffers &out);
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
