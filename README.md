@@ -205,7 +205,7 @@ The window has a control panel (Dear ImGui; F1 hides it):
   where the pilot looks, the field of view, head motion and head roll. Reset view,
   screenshot.
 - **Terrain:**
-  - frustum and backface culling, smooth or flat shading, level tint and the full-detail distance, which apply immediately;
+  - frustum and backface culling, smooth or flat shading, level tint, drawing by tiles and the full-detail distance, which apply immediately;
   - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
     a tint for the mirrored copies and haze; the Performance section then
     shows the window's centre cell and how often it was refilled;
