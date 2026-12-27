@@ -60,6 +60,7 @@ class Recipe:
     photo_date: str = ""
     heights: str = ""
     season: str = ""
+    sun: tuple = ()  # in the photo: degrees clockwise from north, degrees up
     credit: str = ""
     lakes: bool = True
     even_lakes: bool = False  # one colour for large lakes, off the shore
@@ -93,6 +94,8 @@ class Recipe:
             raise AreaError("an area has 1 to 4096 tiles")
         if self.photo_pixels not in (64, 128, 256, 512, 1024, 2048):
             raise AreaError("photo_pixels must be a power of two from 64 to 2048")
+        if self.sun and not (len(self.sun) == 2 and 0 <= self.sun[0] <= 360 and 0 < self.sun[1] <= 90):
+            raise AreaError("sun is two numbers: degrees from north, and degrees up")
         if not self.runways:
             raise AreaError("the airfield needs a runway")
         for text in (self.name, self.region, self.airport, self.credit, self.season):
@@ -364,6 +367,7 @@ def conf(recipe, base, credit, date):
         ("photo.pixels", recipe.photo_pixels),
         ("photo.date", date),
         ("season", recipe.season),
+        ("sun", " ".join(f"{x:g}" for x in recipe.sun)),
         ("height.base", base),
         ("height.step", HEIGHT_STEP),
         ("airfield", "{:.6f} {:.6f}".format(*recipe.airfield)),

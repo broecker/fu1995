@@ -21,6 +21,7 @@ rows = 1
 photo.pixels = 64
 photo.date = 2023-07
 season = summer
+sun = 90 30
 height.base = 1500
 height.step = 0.1
 airfield = 40 -105

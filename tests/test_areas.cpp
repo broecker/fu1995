@@ -8,6 +8,8 @@
 #include <functional>
 #include <string>
 
+#include <glm/glm.hpp>
+
 #include "fu/CustomAreas.h"
 
 using namespace fu;
@@ -83,6 +85,9 @@ void testInfo() {
   CHECK(refused("height.base", "1 2"));
   CHECK(refused("height.step", "0"));
   CHECK(refused("airfield", "105 40"));
+  CHECK(refused("sun", "150"));
+  CHECK(refused("sun", "400 30"));
+  CHECK(refused("sun", "150 0"));
   CHECK(refused("map.offset", "5"));
   CHECK(refused("map.offset", "5 -500"));
   // Start positions come in a pair, inside the area, with the elevation.
@@ -108,6 +113,8 @@ void testLoad(const areas::AreaInfo &info) {
   CHECK(sign->pixel(0, 0)[3] == 0 && sign->pixel(16, 12)[3] == 255);
   CHECK(sign->pixel(16, 12)[1] == 160);
   const LoadedArea a = areas::loadArea(info);
+  CHECK(a.sunDirection); // in the east, 30 degrees up
+  CHECK(glm::dot(*a.sunDirection, glm::vec3(0.8660254f, 0.5f, 0)) > 0.99999f);
   const TerrainArea &t = *a.terrain;
   CHECK(t.name == "Madeup, Nowhere" && t.columns == 2 && t.rows == 1);
   CHECK(t.tiles.size() == 2 && t.lodCount() == 5);

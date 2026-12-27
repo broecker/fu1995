@@ -320,6 +320,10 @@ void Flight::rest() {
 }
 
 void Flight::draw() {
+  // Set for every picture: `render` is also what the settings keep.
+  const RenderOptions usual = flightRendering();
+  render.sunDirection = photoSun.value_or(usual.sunDirection);
+  render.lightDirection = photoSun.value_or(usual.lightDirection);
   renderer.render(camera, render);
   // Real time, also while paused: it helps to look around.
   const SunView &sun = renderer.sun();
@@ -518,6 +522,7 @@ void Flight::load() {
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
   const auto ground = fuengine::worldFromArea(area);
+  photoSun = loaded.sunDirection;
   ground->anyRunwayDirection = loaded.custom;
   world = ground;
   if (onField) {

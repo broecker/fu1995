@@ -44,6 +44,10 @@ python fu_area.py build my-field.toml --photo a.tif b.tif --heights c.tif
 transparent background, stands on the game's map where the airfield is; without it there is a
 pin. `map_offset = [2, 10]` moves it, in the map's pixels.
 
+`sun = [155, 45]` puts the sun where it was when the photo was taken: degrees clockwise from
+north, and degrees up. Without it the sun is where the game always has it, in the
+north-west, and the shadows in a photo from north of the tropics point towards it.
+
 `credit = "..."` adds a line for your own sources, `lakes = false` leaves the lakes out, and
 `photo_year = 2019` takes photos no newer than that. `even_lakes = true` gives lakes of a
 square kilometre and more one colour, the photo's own middle one, from 300 m off the shore
