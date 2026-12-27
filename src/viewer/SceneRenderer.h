@@ -116,6 +116,21 @@ public:
   glm::vec3 hazeColor{1.f};
 };
 
+// Places a vertex, then projects it. DefaultVertexTransform does both with one
+// matrix, whose rounding shows when the model's own coordinates are large and
+// its place cancels them: a terrain tile seen from OrbitCamera::origin.
+class PlacedVertexTransform : public gfx1993::DefaultVertexTransform {
+public:
+  void beginDraw() override;
+  std::shared_ptr<gfx1993::VertexShader> snapshot() const override {
+    return std::make_shared<PlacedVertexTransform>(*this);
+  }
+  gfx1993::VertexOut transformSingle(const gfx1993::Vertex &in) override;
+
+private:
+  glm::mat4 viewProjection_{1.f};
+};
+
 // What the last render() drew (terrain counts are 0 for plain meshes).
 struct FrameStats {
   size_t triangles = 0;
@@ -149,10 +164,13 @@ public:
 
   // The overlay survives setMesh / setTerrain; clearOverlay() removes it.
   void setActor(const Mesh &mesh); // built once
+  // To the camera's coordinates, from its origin, as the marker's and the
+  // outside's.
   void setActorTransform(const glm::mat4 &model, bool visible);
   void setActorPositions(std::span<const glm::vec3> positions); // as above
-  // Track points in world space; the first `done` segments are drawn in the
-  // "flown" colour, the rest in the "to come" colour.
+  // Track points in the scene's coordinates, as the area's, the props' and the
+  // smoke's; the first `done` segments are drawn in the "flown" colour, the
+  // rest in the "to come" colour.
   void setTrack(std::vector<glm::vec3> points);
   void setTrackProgress(size_t done) { trackDone_ = done; }
   // A vertical line from a point down to the ground (or none).
@@ -282,7 +300,8 @@ private:
   std::unique_ptr<gfx1993::Rasterizer> rasterizer_;
   bool tiled_ = false;
   gfx1993::RenderConfig config_;
-  std::shared_ptr<gfx1993::DefaultVertexTransform> transform_;
+  std::shared_ptr<PlacedVertexTransform> transform_;
+  glm::mat4 scene_{1.f}; // from the scene's to the camera's coordinates
   std::shared_ptr<SurfaceShader> surface_;
   std::shared_ptr<gfx1993::InputColorShader> unlit_;
   std::shared_ptr<gfx1993::SingleColorShader> edgeColor_;

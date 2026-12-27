@@ -392,6 +392,55 @@ void testMemory() {
   CHECK(model.memoryBytes() >= 3 * sizeof(glm::vec3) + sizeof(Triangle));
 }
 
+// Far from the middle of a large area the picture is as steady as in it: the
+// mirrored hills repeat every 400 m, so 30 km on they look the same, and so does
+// the cockpit around the eye.
+void testFarFromTheMiddle() {
+  constexpr int w = 160, h = 120;
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(hills());
+  Mesh cockpit; // posts close to the eye
+  for (int i = -4; i <= 4; ++i) {
+    const float x = 0.1f * i;
+    cockpit.addQuad(cockpit.addVertex({x, -0.4f, -0.5f}),
+                    cockpit.addVertex({x + 0.02f, -0.4f, -0.5f}),
+                    cockpit.addVertex({x + 0.05f, 0.1f, -0.5f}),
+                    cockpit.addVertex({x + 0.03f, 0.1f, -0.5f}), {200, 60, 40});
+  }
+  renderer.setActor(cockpit);
+  renderer.setActorInCockpit(true);
+  RenderOptions options;
+  options.mirror = true;
+  options.mirrorRadius = 3;
+  const glm::mat4 turned = glm::rotate(
+      glm::mat4(1.f), 0.6f, glm::normalize(glm::vec3(0.1f, 1.f, 0.2f)));
+  const auto from = [&](const glm::vec3 &origin, const glm::vec3 &eye) {
+    OrbitCamera camera;
+    camera.origin = origin;
+    OrbitCamera::Pose pose;
+    pose.eye = eye;
+    pose.axes = glm::mat3(turned);
+    camera.pose = pose;
+    camera.target = eye;
+    renderer.setActorTransform(glm::translate(glm::mat4(1.f), eye) * turned,
+                               true);
+    renderer.render(camera, options);
+    return renderer.image();
+  };
+  for (const bool tiled : {false, true}) {
+    options.tiled = tiled;
+    for (int i = 0; i < 5; ++i) {
+      const glm::vec3 eye(0.137f * i, 0.211f * i, -0.173f * i);
+      const Image middle = from({0, 12, 0}, eye);
+      CHECK(differing(middle, from({30000, 12, -15600}, eye)) == 0);
+      // The origin is only where the numbers start: the same place as counted
+      // from the scene's own.
+      CHECK(differing(middle, from({0, 0, 0}, eye + glm::vec3(0, 12, 0))) <
+            w * h / 100);
+    }
+  }
+}
+
 } // namespace
 } // namespace fu
 
@@ -403,6 +452,7 @@ int main() {
   testSmoothTerrain();
   testShadows();
   testMemory();
+  testFarFromTheMiddle();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;
