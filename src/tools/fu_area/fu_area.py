@@ -19,6 +19,8 @@ RECIPES = pathlib.Path(__file__).parent / "recipes"
 
 
 def areas_folder():
+    if local := os.environ.get("LOCALAPPDATA", ""):  # Windows
+        return pathlib.Path(local) / "fu1995/areas"
     base = os.environ.get("XDG_DATA_HOME", "")
     base = pathlib.Path(base) if base.startswith("/") else pathlib.Path.home() / ".local/share"
     return base / "fu1995/areas"
