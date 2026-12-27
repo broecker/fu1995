@@ -1,7 +1,6 @@
 # Flight Unlimited's flight model
 
-What `FLIGHT.EXE` does to fly the aircraft, as found for the port
-(see [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) for the plan). Addresses are
+What `FLIGHT.EXE` does to fly the aircraft, as found for the port. Addresses are
 those of the file image, as in [FORMATS.md](FORMATS.md). In a running game add
 0x21D000 to code addresses and 0x201000 to data addresses.
 
@@ -256,6 +255,10 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | crash on the ground | 0x3773C, 0x377F7 | yes, in the game's first setting | read, not compared |
 | wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
 | keyboard filter, limits in flight | 0x36BB4 | not yet | |
+
+Still to do: run `validate()` (`fuengine/Validation.h`, `fu_engine_cli validate`) over all
+the game's recordings for `fu1995`, `simple` and `ballistic`. `fu1995` should follow them
+far more closely than `simple`; what is left over is what the recordings do not hold.
 
 `Fu1995Engine` (id `fu1995`) wraps the model for `FlightEngine`: a step of 0x7AE
 (0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion
