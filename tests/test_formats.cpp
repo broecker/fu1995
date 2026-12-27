@@ -861,8 +861,8 @@ void testAreaFromHeights() {
   for (int t = 0; t < 2; ++t) a.addTile(source(t), 3, 5.f);
   CHECK(a.tiles.size() == 2 && a.lodCount() == 3);
   CHECK(a.tiles[1].column == 1 && a.tiles[1].row == 0);
-  CHECK(a.tiles[1].lods[2].name == "MADEUP tile 1 LOD2");
-  CHECK(a.tiles[1].lods[1].materials[0].texture->width == 256);
+  CHECK(a.tileMesh(a.tiles[1], 2).name == "MADEUP tile 1 LOD2");
+  CHECK(a.tiles[1].levels[1].texture->width == 256);
   CHECK(a.bounds().min.x == -768 && a.bounds().max.x == 768);
   CHECK(a.bounds().min.y == 1695.25f && a.bounds().max.y == 1828.75f);
   CHECK(a.heightAt(-768, -384) == 1700.25f);
@@ -899,12 +899,14 @@ void testArea() {
   CHECK(t3.column == 1 && t3.row == 1);
   for (int lod = 0; lod < 3; ++lod) {
     const size_t n = 64 / (1u << lod) + 1;
-    CHECK(t3.lods[lod].positions.size() == n * n + 4 * n);
-    CHECK(t3.lods[lod].triangles.size() == 2 * (n - 1) * (n - 1) + 8 * (n - 1));
+    const Mesh m = a.tileMesh(t3, lod);
+    CHECK(m.positions.size() == n * n + 4 * n);
+    CHECK(m.triangles.size() == 2 * (n - 1) * (n - 1) + 8 * (n - 1));
+    CHECK(tileTriangleCount(lod, true) == m.triangles.size());
   }
-  CHECK(near(t3.lods[0].positions[0], {0.f, (64 + 64) / 2.f, 0.f}));
-  CHECK(near(t3.lods[0].positions[64 * 65 + 64],
-             {640.f, (128 + 128) / 2.f, 640.f}));
+  const Mesh full = a.tileMesh(t3, 0);
+  CHECK(near(full.positions[0], {0.f, (64 + 64) / 2.f, 0.f}));
+  CHECK(near(full.positions[64 * 65 + 64], {640.f, (128 + 128) / 2.f, 640.f}));
   const Bounds b = a.bounds();
   CHECK(near(b.min.x, -640.f) && near(b.max.x, 640.f) &&
         near(b.min.z, -640.f) && near(b.max.z, 640.f));
@@ -912,7 +914,8 @@ void testArea() {
 
   // Counter-clockwise is the front: the ground faces up, and each skirt faces
   // away from the tile.
-  for (const Mesh &m : t3.lods) {
+  for (int lod = 0; lod < 3; ++lod) {
+    const Mesh m = a.tileMesh(t3, lod);
     const size_t n = static_cast<size_t>(
         std::lround(std::sqrt(m.positions.size() + 4.0)) - 2);
     const size_t ground = 2 * (n - 1) * (n - 1);
@@ -936,12 +939,12 @@ void testArea() {
   // heights).
   for (int lod = 0; lod < 3; ++lod) {
     const int n = 64 / (1 << lod) + 1;
+    const Mesh west = a.tileMesh(a.tiles[0], lod),
+               east = a.tileMesh(a.tiles[1], lod);
     bool same = true;
     for (int j = 0; j < n; ++j) {
-      const glm::vec3 &l =
-          a.tiles[0].lods[lod].positions[static_cast<size_t>(j) * n + (n - 1)];
-      const glm::vec3 &r =
-          a.tiles[1].lods[lod].positions[static_cast<size_t>(j) * n];
+      const glm::vec3 &l = west.positions[static_cast<size_t>(j) * n + (n - 1)];
+      const glm::vec3 &r = east.positions[static_cast<size_t>(j) * n];
       same = same && near(l, r);
     }
     CHECK(same);
@@ -957,11 +960,11 @@ void testArea() {
   // of its corners toward -x and -z, or of the opposite one, and both the rest.
   {
     fu::TerrainArea b = a;
-    auto &p = b.tiles[0].lods[0].positions;
-    p[0].y = 1, p[1].y = 5, p[65].y = 3, p[66].y = 27;
-    const float s = p[1].x - p[0].x;
+    auto &h = b.tiles[0].heights;
+    h[0] = 1, h[1] = 5, h[65] = 3, h[66] = 27;
+    const float s = b.sampleSpacing();
     const auto at = [&](float u, float v) {
-      return *b.heightAt(p[0].x + u * s, p[0].z + v * s);
+      return *b.heightAt(-640.f + u * s, -640.f + v * s);
     };
     CHECK(near(at(0.25f, 0.25f), 1 + 0.25f * 4 + 0.25f * 2));
     CHECK(near(at(0.5f, 0.5f), 4.f));
@@ -989,7 +992,10 @@ void testArea() {
 
   // Without skirts the tiles are bare grids.
   o.skirts = false;
-  CHECK(sc.area(o).tiles[0].lods[0].triangles.size() == 2 * 64 * 64);
+  {
+    const TerrainArea bare = sc.area(o);
+    CHECK(bare.tileMesh(bare.tiles[0], 0).triangles.size() == 2 * 64 * 64);
+  }
 
   // Level selection: full detail inside the distance, one level coarser per
   // doubling.
@@ -1006,9 +1012,9 @@ void testArea() {
 
   // appendMesh remaps vertices and materials.
   Mesh merged;
-  appendMesh(merged, a.tiles[0].lods[2]);
-  appendMesh(merged, a.tiles[1].lods[2]);
-  const Mesh &second = a.tiles[1].lods[2];
+  appendMesh(merged, a.tileMesh(a.tiles[0], 2));
+  appendMesh(merged, a.tileMesh(a.tiles[1], 2));
+  const Mesh second = a.tileMesh(a.tiles[1], 2);
   CHECK(merged.positions.size() == 2 * second.positions.size() &&
         merged.materials.size() == 2);
   const Triangle &last = merged.triangles.back();

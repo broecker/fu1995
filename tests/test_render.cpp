@@ -23,37 +23,22 @@ int failures = 0;
 
 // 2 x 2 tiles of gentle hills, wound as Scenery::area() winds its tiles.
 std::shared_ptr<TerrainArea> hills() {
-  constexpr int n = 65; // as the game's: TerrainArea::heightAt() needs it
+  constexpr int n = kTileSamples;
   constexpr float tile = 100.f, step = tile / (n - 1);
   auto a = std::make_shared<TerrainArea>();
   a->columns = a->rows = 2;
   a->tileSize = tile;
   for (int t = 0; t < 4; ++t) {
-    TerrainTile out;
-    out.index = t;
-    out.column = t % 2;
-    out.row = t / 2;
-    Mesh m;
-    m.materials.push_back({"ground", Rgba{90, 140, 70}, nullptr});
+    TileSource source;
     for (int j = 0; j < n; ++j)
       for (int i = 0; i < n; ++i) {
-        const float x = (out.column - 1) * tile + i * step,
-                    z = (out.row - 1) * tile + j * step;
-        m.addVertex({x, 4.f * std::sin(x / 15.f + z / 40.f), z});
+        const float x = (t % 2 - 1) * tile + i * step,
+                    z = (t / 2 - 1) * tile + j * step;
+        source.heights.push_back(4.f * std::sin(x / 15.f + z / 40.f));
       }
-    for (uint32_t j = 0; j + 1 < n; ++j)
-      for (uint32_t i = 0; i + 1 < n; ++i) {
-        const uint32_t v = j * n + i;
-        Triangle tri;
-        tri.material = 0;
-        tri.v = {v, v + n, v + n + 1};
-        m.triangles.push_back(tri);
-        tri.v = {v, v + n + 1, v + 1};
-        m.triangles.push_back(tri);
-      }
-    out.bounds = m.bounds();
-    out.lods.push_back(std::move(m));
-    a->tiles.push_back(std::move(out));
+    source.photo = [](int) { return nullptr; };
+    a->addTile(source, 1, 0.f);
+    a->tiles.back().levels[0].color = Rgba{90, 140, 70};
   }
   return a;
 }
@@ -314,9 +299,8 @@ void testMemory() {
   auto area = hills();
   const auto photo = std::make_shared<Image>(32, 16);
   // Tiles 0 and 1 share one, 2 has its own, 3 has none.
-  for (const int t : {0, 1})
-    area->tiles[t].lods[0].materials[0].texture = photo;
-  area->tiles[2].lods[0].materials[0].texture = std::make_shared<Image>(8, 8);
+  for (const int t : {0, 1}) area->tiles[t].levels[0].texture = photo;
+  area->tiles[2].levels[0].texture = std::make_shared<Image>(8, 8);
 
   SceneRenderer renderer(100, 50);
   const RenderMemory empty = renderer.memory();

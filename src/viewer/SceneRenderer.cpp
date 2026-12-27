@@ -165,7 +165,8 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
     buffers.bounds = tile.bounds;
     buffers.box.min = tile.bounds.min;
     buffers.box.max = tile.bounds.max;
-    for (const Mesh &mesh : tile.lods) {
+    for (int lod = 0; lod < static_cast<int>(tile.levels.size()); ++lod) {
+      const Mesh mesh = terrain_->tileMesh(tile, lod);
       // Terrain uvs are per vertex, so the grid's vertices can be shared (a
       // quarter of the vertices to transform compared with one copy per
       // triangle corner).
@@ -176,8 +177,8 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
       level.vertices.reserve(mesh.positions.size());
       // Normals over this level's own spacing, or the coarse levels would pick
       // up bumps they don't have. A skirt has those of the edge it hangs from.
-      const float spacing = terrain_->sampleSpacing() *
-                            static_cast<float>(1 << (&mesh - tile.lods.data()));
+      const float spacing =
+          terrain_->sampleSpacing() * static_cast<float>(1 << lod);
       for (const glm::vec3 &p : mesh.positions)
         level.vertices.emplace_back(
             glm::vec4(p, 1.f), terrain_->normalAt(p.x, p.z, spacing),

@@ -329,8 +329,8 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
 - **Performance:** render time, triangles and tiles, as in the viewer; on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the
-  last four minutes and a table of what takes it (the terrain's meshes and photos, the
-  renderer's copy of the meshes, the airplane, the sounds, the picture), with how much each has
+  last four minutes and a table of what takes it (the terrain's heights and photos, the
+  renderer's meshes, the airplane, the sounds, the picture), with how much each has
   grown since the flight began.
 - **Graphics**, as in the viewer: lighting, textures, wireframe, sky, culling,
   the airplane's shadows, smooth terrain, detail distance, *draw by tiles* (each

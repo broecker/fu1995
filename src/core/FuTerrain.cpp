@@ -217,100 +217,170 @@ float tileEdgeGap(const std::vector<float> &h, int lodCount) {
   return worst;
 }
 
-Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
-                   glm::vec3 offset, float skirtDepth) {
-  const std::vector<float> &h = tile.heights;
-  checkHeights(h);
-  lod = std::clamp(lod, 0, kTileLods - 1);
-  const int s = 1 << lod, n = (kTileSamples - 1) / s + 1;
+namespace {
 
-  Mesh mesh;
-  mesh.name = tile.areaName + " tile " + std::to_string(tile.index) +
-              (lod ? " LOD" + std::to_string(lod) : "");
+// Samples along a tile's edge at a detail level.
+int levelSamples(int lod) {
+  return ((kTileSamples - 1) >> std::clamp(lod, 0, kTileLods - 1)) + 1;
+}
+
+// The k-th sample along an edge: north, south, west, east.
+std::pair<int, int> edgeSample(int edge, int k, int n) {
+  switch (edge) {
+  case 0:
+    return {k, 0};
+  case 1:
+    return {k, n - 1};
+  case 2:
+    return {0, k};
+  default:
+    return {n - 1, k};
+  }
+}
+
+Material photoMaterial(const TileSource &tile, int lod) {
   Material m;
   m.name = "tile" + std::to_string(tile.index);
   m.texture = tile.photo(lod);
-  m.color = averageColor(*m.texture);
-  mesh.materials.push_back(m);
+  if (m.texture) m.color = averageColor(*m.texture);
+  return m;
+}
 
+std::string tileName(const TileSource &tile) {
+  return tile.areaName + " tile " + std::to_string(tile.index);
+}
+
+Mesh assembleTile(const std::string &name, const Material &material,
+                  std::vector<glm::vec3> positions, int lod, bool skirts) {
+  Mesh mesh;
+  mesh.name = name + (lod ? " LOD" + std::to_string(lod) : "");
+  mesh.materials.push_back(material);
+  mesh.positions = std::move(positions);
+  const TileGrid grid = tileGrid(lod, skirts);
+  mesh.triangles.reserve(grid.triangles.size() / 3);
+  for (size_t i = 0; i < grid.triangles.size(); i += 3) {
+    const uint32_t *v = &grid.triangles[i];
+    mesh.triangles.push_back(
+        {{v[0], v[1], v[2]},
+         material.color,
+         0,
+         {grid.uvs[v[0]], grid.uvs[v[1]], grid.uvs[v[2]]}});
+  }
+  return mesh;
+}
+
+} // namespace
+
+size_t tileTriangleCount(int lod, bool skirts) {
+  const size_t squares = levelSamples(lod) - 1;
+  return 2 * squares * squares + (skirts ? 4 * 2 * squares : 0);
+}
+
+TileGrid tileGrid(int lod, bool skirts) {
+  const int n = levelSamples(lod);
+  TileGrid grid;
+  grid.uvs.reserve(static_cast<size_t>(n) * (n + (skirts ? 4 : 0)));
+  grid.triangles.reserve(3 * tileTriangleCount(lod, skirts));
+  const auto uv = [&](int i, int j) {
+    return Uv{static_cast<float>(i) / (n - 1), static_cast<float>(j) / (n - 1)};
+  };
+  const auto at = [&](int i, int j) {
+    return static_cast<uint32_t>(j * n + i);
+  };
+  const auto add = [&](uint32_t a, uint32_t b, uint32_t c) {
+    grid.triangles.insert(grid.triangles.end(), {a, b, c});
+  };
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) grid.uvs.push_back(uv(i, j));
+  for (int j = 0; j + 1 < n; ++j) {
+    for (int i = 0; i + 1 < n; ++i) {
+      add(at(i, j), at(i, j + 1), at(i + 1, j + 1));
+      add(at(i, j), at(i + 1, j + 1), at(i + 1, j));
+    }
+  }
+  if (!skirts) return grid;
+
+  // Each edge: a strip from the edge down, textured with the edge texels. The
+  // strips face away from the tile (counter-clockwise seen from outside), the
+  // side a crack is seen from.
+  for (int edge = 0; edge < 4; ++edge) {
+    const uint32_t base = static_cast<uint32_t>(grid.uvs.size());
+    for (int k = 0; k < n; ++k) {
+      const auto [i, j] = edgeSample(edge, k, n);
+      grid.uvs.push_back(uv(i, j));
+    }
+    for (int k = 0; k + 1 < n; ++k) {
+      // Along the north and east edges k runs clockwise seen from outside.
+      const int k0 = edge == 0 || edge == 3 ? k + 1 : k, k1 = 2 * k + 1 - k0;
+      const auto [i0, j0] = edgeSample(edge, k0, n);
+      const auto [i1, j1] = edgeSample(edge, k1, n);
+      const uint32_t top0 = at(i0, j0), top1 = at(i1, j1), bottom0 = base + k0,
+                     bottom1 = base + k1;
+      add(top0, bottom0, bottom1);
+      add(top0, bottom1, top1);
+    }
+  }
+  return grid;
+}
+
+std::vector<glm::vec3> tilePositions(const std::vector<float> &h, int lod,
+                                     float tileSize, glm::vec3 offset,
+                                     float skirtDepth) {
+  checkHeights(h);
+  const int n = levelSamples(lod), s = (kTileSamples - 1) / (n - 1);
+  const bool skirts = skirtDepth > 0;
+  std::vector<glm::vec3> out;
+  out.reserve(static_cast<size_t>(n) * (n + (skirts ? 4 : 0)));
   const float step = tileSize / static_cast<float>(n - 1);
   for (int j = 0; j < n; ++j)
     for (int i = 0; i < n; ++i)
-      mesh.addVertex({offset.x + (i - (n - 1) * 0.5f) * step,
-                      offset.y + height(h, i * s, j * s),
-                      offset.z + (j - (n - 1) * 0.5f) * step});
-  auto uv = [&](int i, int j) {
-    return Uv{static_cast<float>(i) / (n - 1), static_cast<float>(j) / (n - 1)};
-  };
-  auto at = [&](int i, int j) { return static_cast<uint32_t>(j * n + i); };
-  for (int j = 0; j + 1 < n; ++j) {
-    for (int i = 0; i + 1 < n; ++i) {
-      mesh.triangles.push_back({{at(i, j), at(i, j + 1), at(i + 1, j + 1)},
-                                m.color,
-                                0,
-                                {uv(i, j), uv(i, j + 1), uv(i + 1, j + 1)}});
-      mesh.triangles.push_back({{at(i, j), at(i + 1, j + 1), at(i + 1, j)},
-                                m.color,
-                                0,
-                                {uv(i, j), uv(i + 1, j + 1), uv(i + 1, j)}});
+      out.push_back({offset.x + (i - (n - 1) * 0.5f) * step,
+                     offset.y + height(h, i * s, j * s),
+                     offset.z + (j - (n - 1) * 0.5f) * step});
+  for (int edge = 0; skirts && edge < 4; ++edge)
+    for (int k = 0; k < n; ++k) {
+      const auto [i, j] = edgeSample(edge, k, n);
+      glm::vec3 p = out[static_cast<size_t>(j) * n + i];
+      p.y -= skirtDepth;
+      out.push_back(p);
     }
-  }
+  return out;
+}
 
-  if (skirtDepth > 0) {
-    // Each edge: a strip from the edge down by skirtDepth, textured with the
-    // edge texels. The strips face away from the tile (counter-clockwise seen
-    // from outside), the side a crack is seen from.
-    for (int edge = 0; edge < 4; ++edge) {
-      auto ij = [&](int k) {
-        switch (edge) {
-        case 0:
-          return std::pair{k, 0};
-        case 1:
-          return std::pair{k, n - 1};
-        case 2:
-          return std::pair{0, k};
-        default:
-          return std::pair{n - 1, k};
-        }
-      };
-      const uint32_t base = static_cast<uint32_t>(mesh.positions.size());
-      for (int k = 0; k < n; ++k) {
-        const auto [i, j] = ij(k);
-        glm::vec3 p = mesh.positions[at(i, j)];
-        p.y -= skirtDepth;
-        mesh.addVertex(p);
-      }
-      for (int k = 0; k + 1 < n; ++k) {
-        // Along the north and east edges k runs clockwise seen from outside.
-        const int k0 = edge == 0 || edge == 3 ? k + 1 : k, k1 = 2 * k + 1 - k0;
-        const auto [i0, j0] = ij(k0);
-        const auto [i1, j1] = ij(k1);
-        const uint32_t top0 = at(i0, j0), top1 = at(i1, j1),
-                       bottom0 = base + k0, bottom1 = base + k1;
-        const Uv u0 = uv(i0, j0), u1 = uv(i1, j1);
-        mesh.triangles.push_back(
-            {{top0, bottom0, bottom1}, m.color, 0, {u0, u0, u1}});
-        mesh.triangles.push_back(
-            {{top0, bottom1, top1}, m.color, 0, {u0, u1, u1}});
-      }
-    }
-  }
-  return mesh;
+Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
+                   glm::vec3 offset, float skirtDepth) {
+  lod = std::clamp(lod, 0, kTileLods - 1);
+  return assembleTile(
+      tileName(tile), photoMaterial(tile, lod),
+      tilePositions(tile.heights, lod, tileSize, offset, skirtDepth), lod,
+      skirtDepth > 0);
 }
 
 void TerrainArea::addTile(const TileSource &source, int lods,
                           float skirtDepth) {
   TerrainTile tile;
+  tile.name = tileName(source);
   tile.index = static_cast<int>(tiles.size());
   tile.column = tile.index % columns;
   tile.row = tile.index / columns;
-  const glm::vec3 offset = cellCenter(tile.column, tile.row);
-  for (int lod = 0; lod < lods; ++lod) {
-    tile.lods.push_back(
-        buildTileMesh(source, lod, tileSize, offset, skirtDepth));
-    tile.bounds.extend(tile.lods.back().bounds());
-  }
+  tile.heights = source.heights;
+  tile.skirtDepth = skirtDepth;
+  // The coarser levels' vertices are some of the finest's.
+  for (const glm::vec3 &p :
+       tilePositions(tile.heights, 0, tileSize,
+                     cellCenter(tile.column, tile.row), skirtDepth))
+    tile.bounds.extend(p);
+  for (int lod = 0; lod < lods; ++lod)
+    tile.levels.push_back(photoMaterial(source, lod));
   tiles.push_back(std::move(tile));
+}
+
+Mesh TerrainArea::tileMesh(const TerrainTile &tile, int lod) const {
+  return assembleTile(tile.name, tile.levels.at(static_cast<size_t>(lod)),
+                      tilePositions(tile.heights, lod, tileSize,
+                                    cellCenter(tile.column, tile.row),
+                                    tile.skirtDepth),
+                      lod, tile.skirtDepth > 0);
 }
 
 TileSource Scenery::tileSource(int tile, float unit) const {
@@ -436,18 +506,16 @@ std::optional<float> TerrainArea::heightAt(float x, float z) const {
             row = static_cast<int>(std::floor(fz));
   if (col < 0 || col >= columns || row < 0 || row >= rows) return std::nullopt;
   const size_t index = static_cast<size_t>(row) * columns + col;
-  if (index >= tiles.size() || tiles[index].lods.empty()) return std::nullopt;
-  const Mesh &m = tiles[index].lods[0];
-  if (m.positions.size() < static_cast<size_t>(kTileSamples) * kTileSamples)
+  if (index >= tiles.size()) return std::nullopt;
+  const std::vector<float> &heights = tiles[index].heights;
+  if (heights.size() < static_cast<size_t>(kTileSamples) * kTileSamples)
     return std::nullopt;
   const float u = std::clamp(fx - col, 0.f, 1.f) * (kTileSamples - 1),
               v = std::clamp(fz - row, 0.f, 1.f) * (kTileSamples - 1);
   const int i = std::min(static_cast<int>(u), kTileSamples - 2),
             j = std::min(static_cast<int>(v), kTileSamples - 2);
   const float tu = u - i, tv = v - j;
-  auto h = [&](int a, int b) {
-    return m.positions[static_cast<size_t>(b) * kTileSamples + a].y;
-  };
+  auto h = [&](int a, int b) { return height(heights, a, b); };
   // The plane of one of the square's two triangles, as the game takes it
   // (0x9EF60): they meet along the line from (i + 1, j) to (i, j + 1).
   const float right = h(i + 1, j), below = h(i, j + 1);

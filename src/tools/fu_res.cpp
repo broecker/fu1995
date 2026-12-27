@@ -312,7 +312,8 @@ int cmdExportArea(const std::string &data, const std::string &scenery,
   const TerrainArea area = sc.area(o);
   Mesh mesh;
   mesh.name = area.name + (lod ? " LOD" + std::to_string(lod) : "");
-  for (const auto &tile : area.tiles) appendMesh(mesh, tile.lods.back());
+  for (const auto &tile : area.tiles)
+    appendMesh(mesh, area.tileMesh(tile, lod));
   std::printf("%s: %d x %d tiles\n", area.name.c_str(), area.columns,
               area.rows);
   fs::create_directories(outDir);

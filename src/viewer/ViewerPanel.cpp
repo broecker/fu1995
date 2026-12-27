@@ -924,7 +924,8 @@ void ViewerPanel::performance(Viewer &v, double renderMs, double frameMs) {
       ImGui::TableNextColumn();
       ImGui::Text("%zu", area.tiles.empty()
                              ? size_t(0)
-                             : area.tiles[0].lods[lod].triangles.size());
+                             : tileTriangleCount(static_cast<int>(lod),
+                                                 area.tiles[0].skirtDepth > 0));
     }
     ImGui::EndTable();
   }

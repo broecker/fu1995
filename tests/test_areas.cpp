@@ -120,8 +120,8 @@ void testLoad(const areas::AreaInfo &info) {
   CHECK(std::abs(t.altimeter->feet(1620.f) - 5000) < 0.1f);
   // Red in the west and blue in the east, at every level.
   for (int lod = 0; lod < 5; ++lod) {
-    const Image &west = *t.tiles[0].lods[lod].materials[0].texture,
-                &east = *t.tiles[1].lods[lod].materials[0].texture;
+    const Image &west = *t.tiles[0].levels[lod].texture,
+                &east = *t.tiles[1].levels[lod].texture;
     CHECK(west.width == 64 >> lod && west.height == 64 >> lod);
     CHECK(west.pixel(1, 1)[0] > 180 && west.pixel(1, 1)[2] < 60);
     CHECK(east.pixel(1, 1)[0] < 60 && east.pixel(1, 1)[2] > 180);
