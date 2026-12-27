@@ -48,6 +48,11 @@ pin. `map_offset = [2, 10]` moves it, in the map's pixels.
 north, and degrees up. Without it the sun is where the game always has it, in the
 north-west, and the shadows in a photo from north of the tropics point towards it.
 
+`remove_sunlight = true` then takes that sun's light out of the photo: slopes get the
+brightness they would have on flat ground, and the shadows of mountains are brightened. The
+simulator lights the ground itself, from the same sun, also where the area is mirrored
+beyond its edges. Shadows of trees and houses stay, and faint edges of the mountains'.
+
 `credit = "..."` adds a line for your own sources, `lakes = false` leaves the lakes out, and
 `photo_year = 2019` takes photos no newer than that. `even_lakes = true` gives lakes of a
 square kilometre and more one colour, the photo's own middle one, from 300 m off the shore
