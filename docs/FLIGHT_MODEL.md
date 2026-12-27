@@ -149,8 +149,8 @@ each limited to ±|127 × its gain|. The keyboard instead drives second-order fi
 (0x189610–0x189624) whose values are added; the port leaves that to the host. The
 aerodynamics get sin and cos of −rudder (0x18A178), −elevator (0x18A180) and
 aileron (0x18A188). The frame also checks the structural limits (0x19D600 + 12 i:
-load in g and airspeed, warnings from 70 % and 85 %), drives the red-out and black-out
-(0x18A168) and starts the crash (`0x30E14`); the port reports only the crash.
+load in g and airspeed, warnings from 70 % and 85 %), drives the gray-out and black-out
+(0x18A168, see [HUMAN_FACTORS.md](HUMAN_FACTORS.md)) and starts the crash (`0x30E14`); the port reports only the crash.
 
 ## The parameters
 

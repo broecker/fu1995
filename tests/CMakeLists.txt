@@ -37,7 +37,14 @@ target_link_libraries(fuview_instructor_tests PRIVATE fuview_instructor fuview_f
 target_compile_options(fuview_instructor_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_instructor COMMAND fuview_instructor_tests)
 
-# The renderer on a made-up area: backface culling and mirrored tiles.
+# The human factors: the registry, the game's gray-out and black-out against values from
+# its own code, the glare, and a vision laid over a picture.
+add_executable(fuview_human_tests test_human.cpp)
+target_link_libraries(fuview_human_tests PRIVATE fuview_human)
+target_compile_options(fuview_human_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_human COMMAND fuview_human_tests)
+
+# The renderer on a made-up area: backface culling, mirrored tiles and the sun.
 add_executable(fuview_render_tests test_render.cpp)
 target_link_libraries(fuview_render_tests PRIVATE fuview_render)
 target_compile_options(fuview_render_tests PRIVATE -Wall -Wextra)
