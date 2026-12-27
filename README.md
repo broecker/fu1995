@@ -288,19 +288,6 @@ for one run, and deleting a line, or the file, brings the default back. `--headl
 reads nor writes it. Windows isn't done; there it belongs in `%APPDATA%\fu1995`, and
 `configFolder()` in `src/core/ConfigFile.cpp` is the one place that has to know.
 
-### Custom areas
-
-`flight_unlimited` can fly over areas that aren't the game's, with or without its data.
-Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
-(`$XDG_DATA_HOME/fu1995/areas`), or in the folder given with `--areas`. The menu shows them
-only with **custom content** switched on in the options, which it isn't at first; the map
-then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
-either way. One that can't be read is named on the console and left out.
-
-What the files hold is in `src/areas/include/fu/CustomAreas.h`. Tiles have the game's size
-and shape, 768 m with 65 x 65 heights, but the photo can be finer, and heights are in
-decimetres or so instead of the game's 3 to 6 m steps.
-
 The window opens at the resolution set there (`picture_width`, `picture_height`) or with
 `--resolution`. One too small for the menu, under 800x500, is enlarged by a whole number:
 640x400, the default, opens at 1280x800. `--scale N` sets that number. Changing the
@@ -421,6 +408,19 @@ placeholders, straight and level (0), the level game (2) and a loop (6).
 The judgement is closest to the game's with `--engine fu1995`, but any flight
 engine will do; without the game's data `fu1995` can't fly, and a lesson doesn't start. The corrections are fu1995's own wording of the errors the game's checks measure, not
 the game's hints.
+
+### Custom areas
+
+`flight_unlimited` can fly over areas that aren't the game's, with or without its data.
+Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
+(`$XDG_DATA_HOME/fu1995/areas`), or in the folder given with `--areas`. The menu shows them
+only with **custom content** switched on in the options, which it isn't at first; the map
+then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
+either way. One that can't be read is named on the console and left out.
+
+What the files hold is in `src/areas/include/fu/CustomAreas.h`. Tiles have the game's size
+and shape, 768 m with 65 x 65 heights, but the photo can be finer, and heights come in steps
+of about 0.1 m instead of the game's 3 to 6 m.
 
 ## Tools
 
