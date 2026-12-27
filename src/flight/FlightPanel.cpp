@@ -229,6 +229,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
             "= / -: throttle (the glider: airbrakes)\n"
             "1 ... 9, 0: throttle 10 ... 100 %\n"
             "PgUp / PgDn: trim nose up / down (stays)\n"
+            "B: brakes   , / .: the left / right one\n"
             "I J K L: look while held   drag: look / turn   wheel: zoom\n"
             "C: view   Home or double-click: look ahead\n"
             "R: restart   P: pause   M: sound   PrtSc: screenshot\n"
