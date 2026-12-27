@@ -1433,6 +1433,10 @@ void ViewerPanel::terrain(Viewer &v) {
     ImGui::Checkbox("backface culling", &r.backfaceCulling);
     ImGui::SameLine();
     ImGui::Checkbox("tint levels", &r.showLods);
+    ImGui::Checkbox("draw by tiles", &r.tiled);
+    ImGui::SetItemTooltip("Each processor core draws whole tiles of the "
+                          "picture.\nOff: one triangle after the other. Both "
+                          "give the same picture.");
     ImGui::BeginDisabled(!r.lighting);
     ImGui::Checkbox("smooth shading", &r.smoothTerrain);
     ImGui::EndDisabled();
