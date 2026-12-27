@@ -81,6 +81,9 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("picture_height", "--resolution", s.height, 40, 4320);
   f("textures", "", s.render.textures, 0, 0);
   f("lighting", "", s.render.lighting, 0, 0);
+  f("smooth_terrain", "", s.render.smoothTerrain, 0, 0);
+  f("shadow_on_airplane", "", s.render.shadowOnAirplane, 0, 0);
+  f("shadow_on_ground", "", s.render.shadowOnGround, 0, 0);
   f("fluffy_smoke", "", s.render.smokePuffs, 0, 0);
   f("terrain_detail", "", s.render.lodDistance, 0.05f, 16);
   f("terrain_beyond_area", "", s.render.mirror, 0, 0);

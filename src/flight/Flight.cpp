@@ -349,6 +349,7 @@ void Flight::showAircraft(Aircraft which) {
   // The renderer has the old ones.
   const bool inside = cockpitShown_;
   renderer.setActor(inside && !cockpit.positions.empty() ? cockpit : exterior);
+  renderer.setOutside(exterior);
 }
 
 void Flight::load() {
@@ -499,6 +500,7 @@ void Flight::load() {
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
+  renderer.setOutside(exterior);
   renderer.setMarker(lessonArrow());
   cockpitShown_ = false;
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
@@ -929,6 +931,10 @@ void Flight::place(float dt) {
     const bool model = !cockpit.positions.empty();
     renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
                                model);
+    if (render.shadowOnGround)
+      renderer.setOutsideTransform(m, rig && !rig->empty()
+                                          ? rig->posed(exteriorRest, parts)
+                                          : exteriorRest);
     // The head as the engine swings it, in the model's axes (right, up, back).
     const glm::vec3 sway = headMotion
                                ? glm::vec3(now.head.x, now.head.z, -now.head.y)

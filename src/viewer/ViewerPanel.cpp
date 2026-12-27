@@ -944,6 +944,10 @@ void ViewerPanel::rendering(Viewer &v) {
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
   ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
                         "faster.");
+  ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
+  ImGui::SameLine();
+  ImGui::Checkbox("on the ground", &r.shadowOnGround);
+  ImGui::SetItemTooltip("The replayed aircraft's, over an area.");
 
   // Light direction as azimuth / elevation in degrees.
   const glm::vec3 d = glm::normalize(r.lightDirection);
@@ -1429,6 +1433,9 @@ void ViewerPanel::terrain(Viewer &v) {
     ImGui::Checkbox("backface culling", &r.backfaceCulling);
     ImGui::SameLine();
     ImGui::Checkbox("tint levels", &r.showLods);
+    ImGui::BeginDisabled(!r.lighting);
+    ImGui::Checkbox("smooth shading", &r.smoothTerrain);
+    ImGui::EndDisabled();
     ImGui::SetNextItemWidth(288);
     ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                        "full detail within %.2f tiles",

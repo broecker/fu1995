@@ -1,8 +1,10 @@
 // Tests for the terrain renderer (SceneRenderer) on a made-up area.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <utility>
 
 #include "SceneRenderer.h"
 
@@ -21,7 +23,7 @@ int failures = 0;
 
 // 2 x 2 tiles of gentle hills, wound as Scenery::area() winds its tiles.
 std::shared_ptr<TerrainArea> hills() {
-  constexpr int n = 17;
+  constexpr int n = 65; // as the game's: TerrainArea::heightAt() needs it
   constexpr float tile = 100.f, step = tile / (n - 1);
   auto a = std::make_shared<TerrainArea>();
   a->columns = a->rows = 2;
@@ -149,6 +151,163 @@ void testSun() {
   }
 }
 
+// Smooth shading: the normals, and the picture they make.
+void testSmoothTerrain() {
+  const auto area = hills();
+  const float s = area->sampleSpacing();
+  // Against the hills' own slope, inside a tile and on the edge of two.
+  for (const glm::vec2 p : {glm::vec2(-50, 25), glm::vec2(0, 25)}) {
+    const float c = 4.f * std::cos(p.x / 15.f + p.y / 40.f);
+    const glm::vec3 want = glm::normalize(glm::vec3(-c / 15.f, 1, -c / 40.f));
+    CHECK(glm::distance(area->normalAt(p.x, p.y, s), want) < 0.01f);
+  }
+  // Where the area meets its reflection the ground is level across the edge.
+  CHECK(std::abs(area->normalAt(100, 25, s).x) < 1e-3f);
+  CHECK(std::abs(area->normalAt(25, -100, s).z) < 1e-3f);
+  CHECK(TerrainArea{}.normalAt(0, 0, 1) == glm::vec3(0, 1, 0));
+
+  constexpr int w = 160, h = 120;
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(area);
+  RenderOptions options;
+  options.sky = options.haze = false;
+  options.mirror = true;
+  options.mirrorRadius = 2;
+  // The greatest step in brightness between pixels side by side, close up.
+  const auto steps = [&](const glm::vec3 &target, bool smooth) {
+    OrbitCamera camera;
+    camera.target = target;
+    camera.distance = 12.f;
+    camera.sceneRadius = 100.f;
+    camera.pitch = 80.f;
+    options.smoothTerrain = smooth;
+    renderer.render(camera, options);
+    const Image image = renderer.image();
+    int most = 0;
+    for (int y = 2; y < h - 2; ++y)
+      for (int x = 2; x < w - 3; ++x)
+        most = std::max(most, std::abs(int(image.pixel(x, y)[1]) -
+                                       int(image.pixel(x + 1, y)[1])));
+    return most;
+  };
+  // In a tile, where four meet, and across the area's edges.
+  for (const glm::vec3 target : {glm::vec3(-50, 0, 25), glm::vec3(0, 0, 0),
+                                 glm::vec3(100, 0, 25), glm::vec3(25, 0, 100)})
+    CHECK(steps(target, true) <= 1);
+  CHECK(steps({-50, 0, 25}, false) > 1);
+
+  // Without light there is nothing to smooth.
+  options.lighting = false;
+  options.smoothTerrain = true;
+  renderer.render(OrbitCamera{}, options);
+  const Image unlit = renderer.image();
+  options.smoothTerrain = false;
+  renderer.render(OrbitCamera{}, options);
+  CHECK(differing(unlit, renderer.image()) == 0);
+}
+
+// The airplane's shadows: a board of 8 x 8 m that hangs over the ground, with a
+// smaller one above it.
+void testShadows() {
+  constexpr int w = 160, h = 120;
+  const auto area = hills();
+  Mesh boards;
+  for (const auto &[half, y] : {std::pair{4.f, 0.f}, std::pair{1.f, 2.f}}) {
+    const uint32_t a = boards.addVertex({-half, y, -half}),
+                   b = boards.addVertex({-half, y, half}),
+                   c = boards.addVertex({half, y, half}),
+                   d = boards.addVertex({half, y, -half});
+    boards.addQuad(a, b, c, d, {200, 200, 200});
+  }
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(area);
+  renderer.setActor(boards);
+  RenderOptions options;
+  options.sky = options.haze = false;
+  options.mirror = true;
+  options.mirrorRadius = 2;
+  options.lightDirection = glm::normalize(glm::vec3(1, 1, 0));
+
+  // What the pixel at the middle shows, looking from `eye` at `at`.
+  const auto look = [&](const glm::vec3 &eye, const glm::vec3 &at, bool self,
+                        bool ground) {
+    OrbitCamera camera;
+    OrbitCamera::Pose pose;
+    pose.eye = eye;
+    pose.axes = glm::transpose(
+        glm::mat3(glm::lookAt(eye, at, glm::vec3(0.1f, 0.2f, 1))));
+    pose.fovY = 30.f;
+    pose.nearPlane = 0.1f;
+    camera.pose = pose;
+    camera.target = at;
+    options.shadowOnAirplane = self;
+    options.shadowOnGround = ground;
+    renderer.render(camera, options);
+    return int(renderer.image().pixel(w / 2, h / 2)[1]);
+  };
+  const auto groundAt = [&](float x, float z) {
+    return glm::vec3(x, *area->heightAtMirrored(x, z), z);
+  };
+
+  // On the ground, down the light from the board and beside that; the picture
+  // is taken from below the board.
+  renderer.setActorTransform(
+      glm::translate(glm::mat4(1.f), glm::vec3(0, 20, 0)), true);
+  const float down = 20.f - groundAt(-20, 0).y;
+  const glm::vec3 in = groundAt(-down, 0), out = groundAt(-down, 12);
+  const glm::vec3 above(0, 6, 0);
+  const int lit = look(in + above, in, true, false);
+  CHECK(look(in + above, in, false, true) < lit * 3 / 4);
+  CHECK(look(out + above, out, false, true) ==
+        look(out + above, out, false, false));
+  // Not on what is between the board and the sun.
+  const glm::vec3 up = groundAt(30, 0);
+  renderer.setActorTransform(
+      glm::translate(glm::mat4(1.f), up - glm::vec3(30, 30, 0)), true);
+  CHECK(look(up + above, up, false, true) ==
+        look(up + above, up, false, false));
+  // From far away the sun shines around it: a fainter shadow, then none.
+  const auto from = [&](float distance) {
+    renderer.setActorTransform(
+        glm::translate(glm::mat4(1.f), in + options.lightDirection * distance),
+        true);
+    return look(in + above, in, false, true);
+  };
+  CHECK(from(100) < from(1500) && from(1500) < lit && from(100000) == lit);
+
+  // On itself: the small board's shadow on the large one, 2 m to the side.
+  const glm::vec3 place(0, 50, 0);
+  renderer.setActorTransform(glm::translate(glm::mat4(1.f), place), true);
+  for (const bool cockpit : {false, true}) {
+    renderer.setActorInCockpit(cockpit);
+    const glm::vec3 shaded = place + glm::vec3(-2, 0, 0),
+                    open = place + glm::vec3(2, 0, 0), side(-1, 1.5f, 0.5f);
+    const int light = look(open + side, open, true, false);
+    CHECK(look(shaded + side, shaded, true, false) < light * 3 / 4);
+    CHECK(std::abs(look(shaded + side, shaded, false, true) - light) <= 1);
+    // Nothing shades itself where the light falls on it, and the underside is
+    // dark.
+    const glm::vec3 below(0.5f, -2, 0.5f);
+    CHECK(look(open + below, open, true, false) < light * 3 / 4);
+    for (float z = -3.5f; z < 3.6f; z += 0.35f) {
+      const glm::vec3 p = place + glm::vec3(2.5f, 0, z);
+      CHECK(look(p + side, p, true, false) == light);
+    }
+  }
+
+  // In a cockpit the airplane from outside casts the shadow on the ground.
+  renderer.setActorTransform(
+      glm::translate(glm::mat4(1.f), glm::vec3(0, 20, 0)), true);
+  Mesh away = boards;
+  for (glm::vec3 &p : away.positions) p.z += 12.f;
+  renderer.setOutside(away);
+  renderer.setOutsideTransform(
+      glm::translate(glm::mat4(1.f), glm::vec3(0, 20, 0)), away.positions);
+  CHECK(look(in + above, in, false, true) == lit);
+  CHECK(look(out + above, out, false, true) <
+        look(out + above, out, false, false) * 3 / 4);
+}
+
 } // namespace
 } // namespace fu
 
@@ -156,6 +315,8 @@ int main() {
   using namespace fu;
   testBackfaceCulling();
   testSun();
+  testSmoothTerrain();
+  testShadows();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

@@ -182,6 +182,28 @@ bool graphicsSettings(MenuContext &c) {
       r.lighting = l.lighting;
     }
   }
+  constexpr struct {
+    const char *name;
+    bool airplane, ground;
+  } kShadows[] = {{"none", false, false},
+                  {"on the airplane and in the cockpit", true, false},
+                  {"on the ground", false, true},
+                  {"on both", true, true}};
+  const auto chosen = [&r](const auto &s) {
+    return r.shadowOnAirplane == s.airplane && r.shadowOnGround == s.ground;
+  };
+  ImGui::SetNextItemWidth(wide);
+  if (ImGui::BeginCombo(
+          "airplane's shadow",
+          std::find_if(std::begin(kShadows), std::end(kShadows), chosen)
+              ->name)) {
+    for (const auto &s : kShadows)
+      if (ImGui::Selectable(s.name, chosen(s))) {
+        r.shadowOnAirplane = s.airplane;
+        r.shadowOnGround = s.ground;
+      }
+    ImGui::EndCombo();
+  }
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
 
   ImGui::SeparatorText("Terrain");
@@ -207,6 +229,10 @@ bool graphicsSettings(MenuContext &c) {
                      "full up to %.2f tiles", ImGuiSliderFlags_Logarithmic);
   ImGui::SetItemTooltip("Each time the distance doubles, the ground gets one "
                         "step coarser.");
+  ImGui::BeginDisabled(!r.lighting);
+  ImGui::Checkbox("smooth shading", &r.smoothTerrain);
+  ImGui::SetItemTooltip("Of the lit ground. Off: one shade per triangle.");
+  ImGui::EndDisabled();
   ImGui::Checkbox("the ground goes on beyond the area", &r.mirror);
   ImGui::SetItemTooltip("Reflected at its edges, as in the game.");
   ImGui::BeginDisabled(!r.mirror);
@@ -217,9 +243,11 @@ bool graphicsSettings(MenuContext &c) {
   const RenderOptions &b = before.render;
   return s.width != before.width || s.height != before.height ||
          r.textures != b.textures || r.lighting != b.lighting ||
-         r.smokePuffs != b.smokePuffs || r.lodDistance != b.lodDistance ||
-         r.mirror != b.mirror || r.mirrorRadius != b.mirrorRadius ||
-         r.haze != b.haze;
+         r.shadowOnAirplane != b.shadowOnAirplane ||
+         r.shadowOnGround != b.shadowOnGround ||
+         r.smoothTerrain != b.smoothTerrain || r.smokePuffs != b.smokePuffs ||
+         r.lodDistance != b.lodDistance || r.mirror != b.mirror ||
+         r.mirrorRadius != b.mirrorRadius || r.haze != b.haze;
 }
 
 // The settings with `preview` beside them, or below in a narrow window.

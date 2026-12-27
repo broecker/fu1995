@@ -19,6 +19,7 @@
 #include <Texture.h>
 
 #include "OrbitCamera.h"
+#include "ShadowMap.h"
 #include "fu/FuTerrain.h"
 #include "fu/Mesh.h"
 
@@ -38,6 +39,15 @@ struct RenderOptions {
   // the front, as in OpenGL), so the ground can't be seen from below. Other
   // meshes are always drawn two-sided.
   bool backfaceCulling = true;
+  // Light the terrain smoothly (Gouraud): the light at each vertex, blended
+  // across the triangles. Off: flat, one shade per triangle.
+  bool smoothTerrain = true;
+  // The airplane's shadow (terrain areas only), by a shadow map of
+  // shadowMapSize texels squared: on the airplane itself, or its cockpit, and
+  // on the ground. The light comes from the sun if that is drawn, else from
+  // lightDirection.
+  bool shadowOnAirplane = true, shadowOnGround = true;
+  int shadowMapSize = 512;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -69,7 +79,8 @@ struct SunView {
 };
 
 // Surface colour (the texel if a texture is set, else the vertex colour),
-// optionally lit by flat Lambert shading from the triangle's surface normal.
+// optionally lit by Lambert shading: flat, from the triangle's surface normal,
+// or smooth, from its vertices' normals.
 // Two-sided, because decoded game meshes may not have consistent winding.
 // Textures use nearest-texel lookup, as in 1995.
 class SurfaceShader : public gfx1993::FragmentShader {
@@ -80,8 +91,15 @@ public:
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
   bool lighting = true;
+  bool smooth = false; // needs vertex normals
   glm::vec3 lightDirection{0, 1, 0};
   float ambient = 0.42f;
+  // The airplane's shadows; all null: none. On itself: the first map that
+  // covers a point counts, and only the side of a surface that the eye and the
+  // light are both on is lit. On the ground: shadowOnGround.
+  std::array<const ShadowMap *, 2> shadowOnSelf{};
+  const ShadowMap *shadowOnGround = nullptr;
+  glm::vec3 eye{0.f};
   glm::vec3 tint{1.f};
   // Haze: towards hazeColor between hazeStart and hazeEnd metres (measured
   // across the ground from hazeCenter); off while hazeEnd is 0.
@@ -151,6 +169,13 @@ public:
   const FrameStats &stats() const { return stats_; }
   const SunView &sun() const { return sun_; }
 
+  // What casts the shadow on the ground while the actor is a cockpit: the
+  // airplane from outside. Without it, or without positions for the frame, the
+  // cockpit does.
+  void setOutside(const Mesh &mesh);
+  void setOutsideTransform(const glm::mat4 &model,
+                           std::span<const glm::vec3> positions);
+
 private:
   // Triangles that share a texture (or have none) are drawn in one call.
   struct DrawGroup {
@@ -216,7 +241,9 @@ private:
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
-  void drawOverlay(const RenderOptions &options);
+  void drawOverlay(const OrbitCamera &camera, const RenderOptions &options);
+  void drawShadowMaps(const OrbitCamera &camera, const RenderOptions &options);
+  void drawActor(const OrbitCamera &camera, const RenderOptions &options);
   void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
@@ -241,6 +268,13 @@ private:
   bool actorInCockpit_ = false;
   bool markerVisible_ = false;
   glm::mat4 actorModel_{1.f}, markerModel_{1.f};
+  MeshBuffers outside_;
+  glm::mat4 outsideModel_{1.f};
+  // Of the actor, of the part of a cockpit around the eye, and of outside_.
+  ShadowMap actorShadow_, nearShadow_, outsideShadow_;
+  // Those of this frame.
+  std::array<const ShadowMap *, 2> selfShadows_{};
+  const ShadowMap *groundShadow_ = nullptr;
   gfx1993::VertexList trackVertices_;
   gfx1993::IndexList trackDoneIdx_, trackTodoIdx_;
   size_t trackDone_ = 0;

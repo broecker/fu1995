@@ -136,6 +136,12 @@ struct TerrainArea {
   std::pair<int, int> cellAt(float x, float z) const;
   // Ground height at (x, z) anywhere on the mirrored grid.
   std::optional<float> heightAtMirrored(float x, float z) const;
+  // Metres between the full-detail heights.
+  float sampleSpacing() const;
+  // Unit normal of the ground at (x, z) on the mirrored grid, from the heights
+  // `spacing` metres to each side. Tiles agree along the edge they share, and
+  // so do an area and its reflection. Straight up where there are no heights.
+  glm::vec3 normalAt(float x, float z, float spacing) const;
 };
 
 // Detail level for a tile seen from `eye`: 0 while the eye is within `distance`
