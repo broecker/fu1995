@@ -93,8 +93,8 @@ struct StartPosition {
 // above sea level, which sets the altimeter (FLIGHT.EXE 0x60F79).
 struct AirfieldInfo {
   static constexpr size_t kStarts = 2;
-  StartPosition starts[kStarts];
-  int elevationFeet = 0; // +0x124, as stored
+  StartPosition starts[kStarts]; // the taxiway's, then the runway's
+  int elevationFeet = 0;         // +0x124, as stored
 };
 
 // The game's altimeter (0x4FC98 with the reference set at 0x60F79): feet =
@@ -149,6 +149,9 @@ struct TerrainArea {
   // Ground height at (x, z) from the full-detail tiles; nullopt outside the
   // area.
   std::optional<float> heightAt(float x, float z) const;
+  // Sets the altimeter so that it reads the field's elevation at its first
+  // start position, as the game does. Not where there is no ground.
+  void setAltimeter(const AirfieldInfo &field);
 
   // Beyond its edges the game continues an area mirrored, so the ground
   // seems endless: the neighbouring copies are reflected, and the edge rows
@@ -262,5 +265,14 @@ private:
   int columns_ = 0, rows_ = 0, tiles_ = 0;
   float heightUnit_ = 1.f;
 };
+
+// An area ready to fly over, whatever file it comes from.
+struct LoadedArea {
+  std::shared_ptr<const TerrainArea> terrain;
+  std::optional<AirfieldInfo> airfield; // where to start, if it is known
+  float highestGround = 0; // game metres, whole (Scenery::highestGround)
+  bool custom = false;     // not one of the game's
+};
+LoadedArea loadArea(const Scenery &scenery);
 
 } // namespace fu

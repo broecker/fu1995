@@ -87,7 +87,8 @@ set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # - fea831d draws triangles about 12 to 15 times faster, with the same images;
 # - 4dc7514 keeps lines inside the screen; they could write past the depth buffer and crash
 #   (wireframe);
-# - 0f67533 adds TiledRasterizer, which draws by tiles of the screen.
+# - 0f67533 adds TiledRasterizer, which draws by tiles of the screen;
+# - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy.
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -96,7 +97,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "0f67533ee94baffa0a6b69f1e4275231f53416f6")
+set(_fuview_gfx1993_tag "9af854d45e524d7e147d2cf503deddf919ac2eb7")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()

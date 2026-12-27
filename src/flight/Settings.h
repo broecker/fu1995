@@ -24,6 +24,7 @@ struct Settings {
   std::string engine; // a flight engine's id; empty: defaultEngine()
   View view;          // the one to start in
   // The rest changes a flight in the air too.
+  bool customContent = false; // the menu offers areas that aren't the game's
   bool sound = true;
   bool headMotion = true;
   bool briefingFirst = true, demoFirst = true; // FlightLesson

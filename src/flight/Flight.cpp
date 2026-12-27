@@ -23,6 +23,9 @@
 #ifdef FUVIEW_HAS_FIXES
 #include "fu/GameFixes.h"
 #endif
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
+#endif
 
 namespace fu {
 namespace {
@@ -124,6 +127,41 @@ std::shared_ptr<TerrainArea> makeDemoArea() {
       a->tiles.push_back(std::move(t));
     }
   return a;
+}
+
+// The area `args` names: one of the game's, whose names come first, or a custom
+// one, whether or not the menu shows those. Without the game its own areas are
+// the placeholder hills, for which `terrain` is null. Throws if there is none.
+LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
+  const std::string file = sceneryFileName(args.area);
+  if (files && files->find(file))
+    return loadArea(Scenery(files->openRes(file)));
+  const bool known = !sceneryDisplayName(file).empty();
+#ifdef FUVIEW_HAS_AREAS
+  const auto folder = args.areas.empty()
+                          ? areas::defaultFolder()
+                          : std::optional<std::filesystem::path>(args.areas);
+  if (!known && folder)
+    if (const auto custom = areas::findArea(*folder, args.area)) {
+      LoadedArea area = areas::loadArea(*custom);
+      std::printf("%s: photos and heights: %s\n", custom->name.c_str(),
+                  custom->credit.empty() ? "source not named"
+                                         : custom->credit.c_str());
+      return area;
+    }
+#endif
+  if (!files && known) return {};
+  throw std::runtime_error(
+      "no area \"" + args.area + "\"" +
+      (files ? " (" + file + " is not in the data; " : " (") +
+      "areas: denali, sugarloaf, sedona, springfield, skybryce, dinan or 0..5; "
+      "with the Windows 95 disc also frontroyal, glacier, newhampshire, "
+      "bordeaux, california or 6..10"
+#ifdef FUVIEW_HAS_AREAS
+      "; or a custom area" +
+      (folder ? " in " + folder->string() : "")
+#endif
+      + ")");
 }
 
 // The placeholder aircraft, turned to fly nose first in the game's model
@@ -365,29 +403,27 @@ void Flight::load() {
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
   bool overRunway = false;
   const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
-  if (onField && args.data.empty())
-    throw std::runtime_error("the placeholder hills have no airfield");
   if (onField && !args.engine.empty() && !hasWheels(args.engine))
     throw std::runtime_error("the " + args.engine +
                              " engine has no wheels: it can't start on the "
                              "ground");
   const auto t0 = std::chrono::steady_clock::now();
-  if (args.data.empty()) {
+  std::unique_ptr<const GameFiles> data;
+  if (!args.data.empty()) data = std::make_unique<GameFiles>(args.data);
+  LoadedArea loaded = findArea(args, data.get());
+  if (onField && !loaded.terrain)
+    throw std::runtime_error("the placeholder hills have no airfield");
+  if (onField && !loaded.airfield)
+    throw std::runtime_error("this area doesn't say where its airfield is");
+  area = loaded.terrain ? std::move(loaded.terrain) : makeDemoArea();
+  highestGround = loaded.highestGround; // as the game takes it
+  if (!data) {
     demo = true;
-    area = makeDemoArea();
     exterior = demoAircraft();
     lesson.loadPlaceholders();
     pickAircraft();
   } else {
-    const GameFiles files(args.data);
-    const std::string file = sceneryFileName(args.area);
-    if (!files.find(file))
-      throw std::runtime_error(
-          "no area \"" + args.area + "\" (" + file +
-          " is not in the data; areas: denali, sugarloaf, sedona, "
-          "springfield, skybryce, dinan or 0..5; with the Windows 95 disc "
-          "also frontroyal, glacier, newhampshire, bordeaux, california or "
-          "6..10)");
+    const GameFiles &files = *data;
     // Whatever engine flies first: the panel can switch to fu1995 later.
     try {
       fuengine::Fu1995Engine::setGame(files);
@@ -397,27 +433,6 @@ void Flight::load() {
     }
     lesson.load(files);
     pickAircraft();
-    if (onField && isGlider(aircraft))
-      throw std::runtime_error("the glider needs a tow from the ground, and "
-                               "there is no tow plane yet");
-    const Scenery scenery(files.openRes(file));
-    area = std::make_shared<const TerrainArea>(scenery.area());
-    // Over the first start position on the runway, along the runway: towards
-    // the second, which is at its other end.
-    if (const auto info = scenery.airfield()) {
-      const StartPosition &a = info->starts[0], &b = info->starts[1];
-      startPoint = {a.x, a.y};
-      overRunway = true;
-      const glm::vec2 along(b.x - a.x, b.y - a.y);
-      if (glm::length(along) > 1.f) heading = glm::normalize(along);
-      if (onField) { // the game's places (0x60908)
-        const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
-        startPoint = {p.x, p.y};
-        const glm::vec2 faces(p.headingX, p.headingY);
-        if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
-      }
-    }
-
     loadAircraft(files, aircraft);
     try {
       stickPictures = fu::stickPictures(files);
@@ -431,7 +446,6 @@ void Flight::load() {
     } catch (const std::exception &e) {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
-    highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
     try {
@@ -448,6 +462,25 @@ void Flight::load() {
             ResFile::fromBytes(files.read(*path), *path));
     } catch (const std::exception &e) {
       std::fprintf(stderr, "no instructor's voice: %s\n", e.what());
+    }
+  }
+  if (onField && isGlider(aircraft))
+    throw std::runtime_error("the glider needs a tow from the ground, and "
+                             "there is no tow plane yet");
+  // Over the first start position on the runway, along the runway: towards the
+  // second, which is at its other end.
+  if (loaded.airfield) {
+    const StartPosition &a = loaded.airfield->starts[0],
+                        &b = loaded.airfield->starts[1];
+    startPoint = {a.x, a.y};
+    overRunway = true;
+    const glm::vec2 along(b.x - a.x, b.y - a.y);
+    if (glm::length(along) > 1.f) heading = glm::normalize(along);
+    if (onField) { // the game's places (0x60908)
+      const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
+      startPoint = {p.x, p.y};
+      const glm::vec2 faces(p.headingX, p.headingY);
+      if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
     }
   }
   exteriorRest = exterior.positions;
@@ -467,7 +500,7 @@ void Flight::load() {
       for (const glm::vec3 &p : t.lods.front().positions)
         highest = std::max(highest, p.y);
   highest *= area->gameHeightScale();
-  if (demo) highestGround = highest;
+  if (highestGround == 0) highestGround = highest; // the placeholder hills
 
   const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
   const float speed =
@@ -484,7 +517,9 @@ void Flight::load() {
                   : scaling.idleRpm +
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
-  world = fuengine::worldFromArea(area);
+  const auto ground = fuengine::worldFromArea(area);
+  ground->anyRunwayDirection = loaded.custom;
+  world = ground;
   if (onField) {
     const glm::vec2 p = startPoint;
     start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);

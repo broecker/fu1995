@@ -161,6 +161,17 @@ The drag goes with the speed, so nothing holds an aircraft quite still: with bot
 and the lever closed, the game's creep at 0.1 to 0.2 m/s, the Sukhoi at 0.6 m/s once its
 propeller has turned.
 
+**Runways in other directions** (ours, not the game's). The ±20 m/s limit counts east-west
+and north-south apart. The game's runways run east-west, so it only ever cuts the speed
+along them; on a runway at an angle it cuts the two parts unevenly, and the drag pulls the
+wheels aside. In custom areas (`World::anyRunwayDirection`) the limit counts along and
+across the nose instead, which on an east-west runway comes to the same. The game's own
+areas keep its arithmetic.
+
+**Far from the corner.** 16.16 metres end at 32,768, and a custom area can be larger. The
+engine counts x and y from a point it moves along with the aircraft, by whole metres. Only
+sums and the ground's height use x and y, so this changes no bit of the results.
+
 **Ground.** The terrain query (`0x602A4`, `0x9EF60`) takes the plane of one of the two
 triangles of each 12 m square; they meet along the diagonal from its north-east to its
 south-west corner. `fu::TerrainArea::heightAt` does the same (interpolating the

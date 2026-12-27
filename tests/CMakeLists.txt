@@ -57,6 +57,31 @@ if(FUVIEW_WITH_FIXES)
     add_test(NAME fuview_fixes COMMAND fuview_fixes_tests)
 endif()
 
+if(FUVIEW_WITH_AREAS)
+    add_executable(fuview_area_tests test_areas.cpp)
+    target_link_libraries(fuview_area_tests PRIVATE fuview_areas)
+    target_compile_options(fuview_area_tests PRIVATE -Wall -Wextra)
+    target_compile_definitions(fuview_area_tests PRIVATE FUVIEW_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    add_test(NAME fuview_areas COMMAND fuview_area_tests)
+    # On the made-up area's runway, 5,000 ft up.
+    add_test(NAME fuview_flight_custom_area
+             COMMAND flight_unlimited --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas
+                     --area madeup --start runway --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/custom_area.png)
+    set_tests_properties(fuview_flight_custom_area PROPERTIES
+                         PASS_REGULAR_EXPRESSION "nobody; made up.*over Madeup, Nowhere: 2 x 1 tiles; on the runway")
+endif()
+
+# The tool that makes custom areas, where there is a Python with its packages.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND AND NOT Python3_VERSION VERSION_LESS 3.11)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy, PIL, rasterio, scipy"
+                    RESULT_VARIABLE FU_AREA_PACKAGES_MISSING OUTPUT_QUIET ERROR_QUIET)
+    if(FU_AREA_PACKAGES_MISSING EQUAL 0)
+        add_test(NAME fu_area_tool
+                 COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/src/tools/fu_area/test_fu_area.py)
+    endif()
+endif()
+
 # Smoke tests for the command-line programs.
 add_test(NAME fuview_res_list COMMAND fu_res list ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lgwriter.res)
 add_test(NAME fuview_engine_cli_engines COMMAND fu_engine_cli engines)

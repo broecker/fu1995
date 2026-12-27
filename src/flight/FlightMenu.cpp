@@ -19,7 +19,8 @@ namespace {
 
 constexpr float kText = 20.f, kTitle = 44.f; // pixels
 constexpr float kLogoSeconds = 3.f;
-constexpr uint16_t kStartSound = 0x4d4; // the game plays it then (0x101BE)
+constexpr uint16_t kStartSound = 0x4d4;      // the game plays it then (0x101BE)
+constexpr const char *kUsualArea = "sedona"; // as FlightArgs has it
 constexpr ImVec4 kProblem{1.f, 0.55f, 0.45f, 1.f};
 
 // The menu's look: larger than the flight's windows.
@@ -291,6 +292,12 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("captions", &s.captions);
   ImGui::Checkbox("arrow and stick symbols", &s.guide);
   ImGui::Checkbox("try again after a failed maneuver", &s.retry);
+#ifdef FUVIEW_HAS_AREAS
+  ImGui::SeparatorText("Extras");
+  ImGui::Checkbox("custom content", &s.customContent);
+  ImGui::SetItemTooltip(
+      "Offers the areas you have installed beside the game's own.");
+#endif
   ImGui::TableNextColumn();
   ImGui::SeparatorText("Pilot");
   std::string name = s.human;
@@ -557,7 +564,7 @@ void FlightMenu::go(Screen s) {
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
   if (s == Screen::Map) {
-    map_ = mapOfArea(area());
+    map_ = area() < 0 ? 0 : mapOfArea(area());
     showMap();
   }
 }
@@ -565,6 +572,7 @@ void FlightMenu::go(Screen s) {
 void FlightMenu::open(const std::string &problem) {
   board_.reset();
   launch_.reset();
+  updateAreas();
   go(logoLeft_ > 0 ? Screen::Logo : Screen::Top);
   problem_ = problem;
 }
@@ -633,14 +641,16 @@ void FlightMenu::showAircraft(int focus) {
       if (focus < 0) focus = static_cast<int>(i);
       continue;
     }
-    if (args_.data.empty())
-      s.notes[i].tip = "The placeholder hills have no airfield.";
+    if (!hasAirfield())
+      s.notes[i].tip = args_.data.empty() && area() >= 0
+                           ? "The placeholder hills have no airfield."
+                           : "This area doesn't say where its airfield is.";
     else if (isGlider(aircraft_))
       s.notes[i].tip = "There is no tow plane for the glider yet.";
     else if (!hasWheels(engine()))
       s.notes[i].tip = "Flown with the textbook engine: the one picked has no "
                        "wheels.";
-    s.notes[i].enabled = !args_.data.empty() && !isGlider(aircraft_);
+    s.notes[i].enabled = hasAirfield() && !isGlider(aircraft_);
   }
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
@@ -672,7 +682,85 @@ int FlightMenu::area() const {
   const std::string file = sceneryFileName(args_.area);
   for (int i = 0; i < kSceneryCount; ++i)
     if (sceneryFileName(std::to_string(i)) == file) return i;
-  return 0;
+  return -1;
+}
+
+std::string FlightMenu::areaName() const {
+#ifdef FUVIEW_HAS_AREAS
+  if (const auto *custom = customArea()) return custom->displayName();
+#endif
+  if (args_.data.empty() && area() >= 0) return "placeholder hills";
+  const std::string name = sceneryDisplayName(sceneryFileName(args_.area));
+  return name.empty() ? args_.area : name;
+}
+
+bool FlightMenu::hasAirfield() const {
+#ifdef FUVIEW_HAS_AREAS
+  if (const auto *custom = customArea()) return custom->airfield.has_value();
+#endif
+  return !args_.data.empty() || area() < 0;
+}
+
+#ifdef FUVIEW_HAS_AREAS
+const areas::AreaInfo *FlightMenu::customArea() const {
+  if (area() >= 0) return nullptr; // the game's names come first
+  for (const areas::AreaInfo &a : areas_)
+    if (a.id == args_.area) return &a;
+  return nullptr;
+}
+
+void FlightMenu::updateAreas() {
+  areas_.clear();
+  if (!c_.settings.customContent) {
+    // One from the command line stays until the switch was used.
+    if (area() < 0 && !args_.given.count("--area")) args_.area = kUsualArea;
+    return;
+  }
+  const auto folder = args_.areas.empty()
+                          ? areas::defaultFolder()
+                          : std::optional<std::filesystem::path>(args_.areas);
+  if (!folder) return;
+  std::vector<std::string> problems;
+  areas_ = areas::findAreas(*folder, &problems);
+  for (const std::string &p : problems)
+    std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
+}
+
+// The custom areas, beside what the map shows.
+void FlightMenu::customAreaCombo() {
+  if (areas_.empty()) return;
+  const areas::AreaInfo *picked = customArea();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 13);
+  if (ImGui::BeginCombo("##areas",
+                        picked ? picked->displayName().c_str() : "Your areas",
+                        ImGuiComboFlags_HeightLarge)) {
+    if (args_.data.empty() &&
+        ImGui::Selectable("placeholder hills", area() >= 0))
+      args_.area = kUsualArea;
+    for (const areas::AreaInfo &a : areas_) {
+      ImGui::PushID(a.id.c_str());
+      if (ImGui::Selectable(a.displayName().c_str(), &a == picked)) {
+        args_.area = a.id;
+        showMap(); // without the mark on the game's
+      }
+      if (!a.airport.empty()) ImGui::SetItemTooltip("%s", a.airport.c_str());
+      ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("Areas that aren't the game's");
+  ImGui::SameLine();
+}
+#else
+void FlightMenu::updateAreas() {}
+void FlightMenu::customAreaCombo() {}
+#endif
+
+bool FlightMenu::mapDue() const {
+#ifdef FUVIEW_HAS_AREAS
+  if (!areas_.empty()) return true;
+#endif
+  return !args_.data.empty();
 }
 
 void FlightMenu::showMap() {
@@ -681,7 +769,13 @@ void FlightMenu::showMap() {
                        [&] { return placeholderMap(map_); });
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
-    if (a.kind != LayoutAction::Kind::Area || a.value != area()) continue;
+    if (a.kind != LayoutAction::Kind::Area) continue;
+    if (args_.data.empty()) {
+      s.notes[i].enabled = false;
+      s.notes[i].tip = "This one needs the game's data.";
+      continue;
+    }
+    if (a.value != area()) continue;
     s.notes[i].chosen = true;
     focus = static_cast<int>(i);
   }
@@ -921,7 +1015,7 @@ void FlightMenu::top() {
     if (now) ImGui::SetKeyboardFocusHere();
     if (ImGui::Button("Free flight", wide)) go(Screen::Aircraft);
     if (ImGui::Button("Lessons", wide)) go(Screen::Lessons);
-    if (!args_.data.empty() && ImGui::Button("Map", wide)) {
+    if (mapDue() && ImGui::Button("Map", wide)) {
       mapFrom_ = Screen::Top;
       go(Screen::Map);
     }
@@ -965,10 +1059,8 @@ void FlightMenu::flightChoices(bool lesson) {
     ImGui::SetItemTooltip("Its own is the one the instructor shows it in");
     ImGui::SameLine();
   }
-  if (!args_.data.empty()) {
-    const std::string name = sceneryDisplayName(sceneryFileName(args_.area));
-    if (ImGui::Button(("Map: " + (name.empty() ? args_.area : name) + "###map")
-                          .c_str())) {
+  if (mapDue()) {
+    if (ImGui::Button(("Map: " + areaName() + "###map").c_str())) {
       mapFrom_ = screen_;
       go(Screen::Map);
     }
@@ -1029,9 +1121,9 @@ void FlightMenu::map() {
                           : mapFrom_ == Screen::Lessons ? "to the lessons (Esc)"
                                                         : "back (Esc)");
     ImGui::SameLine();
+    customAreaCombo();
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("Flying over %s",
-                sceneryDisplayName(sceneryFileName(args_.area)).c_str());
+    ImGui::Text("Flying over %s", areaName().c_str());
   }
   ImGui::End();
   if (leave) back();
@@ -1093,7 +1185,12 @@ void FlightMenu::options(float dt) {
         if (engineCombo(engines_, id)) c_.settings.engine = id;
         ImGui::SetNextItemWidth(260);
         viewCombo(c_.settings.view, "view to start in");
+        const bool custom = c_.settings.customContent;
         settingsPage(c_);
+        if (custom != c_.settings.customContent) {
+          args_.given.erase("--area"); // the switch counts now
+          updateAreas();
+        }
         ImGui::EndTabItem();
       }
       if (ImGui::BeginTabItem("Graphics")) {

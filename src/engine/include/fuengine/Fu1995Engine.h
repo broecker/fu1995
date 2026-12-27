@@ -60,21 +60,29 @@ public:
   const AircraftState &state() const override { return state_; }
 
   const std::string &parametersError() const { return error_; }
+  // Its x and y count from origin().
   const fu1995::Model<fufixed::Fixed16> &model() const { return *model_; }
 
+  glm::dvec2 origin() const { return origin_; }
+
   // A model's state as this engine publishes it: all of AircraftState but
-  // the time, onGround and crashed.
+  // the time, onGround and crashed; its position from the model's origin.
   static void stateOf(const fu1995::Model<fufixed::Fixed16> &m,
                       AircraftState &state);
 
 private:
   void publish();
+  // The model's 16.16 metres end at 32,768, so it counts x and y from a point
+  // near the aircraft: a whole number of metres, which changes no result.
+  void setOrigin(glm::dvec2 origin);
+  void followAircraft();
   void settle();
 
   std::unique_ptr<fu1995::Model<fufixed::Fixed16>> model_ =
       std::make_unique<fu1995::Model<fufixed::Fixed16>>();
   std::shared_ptr<const World> world_;
   AircraftState state_;
+  glm::dvec2 origin_{0.0}; // game metres
   std::string error_;
   bool ready_ = false;
   bool parked_ = false;  // from a start on the ground until the throttle opens

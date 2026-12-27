@@ -1112,7 +1112,7 @@ namespace {
 // By MemoryPart, then what is left over.
 constexpr ImU32 kMemoryColors[kMemoryParts + 1] = {
     IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
-    IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0xd2, 0x8e, 0x05, 255),
+    IM_COL32(0x00, 0xa8, 0x88, 255),
     IM_COL32(0xe2, 0x4d, 0x8b, 255), IM_COL32(0x0a, 0xac, 0x23, 255),
     IM_COL32(0x98, 0x87, 0xef, 255), IM_COL32(0x80, 0x80, 0x80, 255)};
 
@@ -1129,9 +1129,6 @@ void FlightPanel::memory() {
                 megabytes(now.process.peak));
   else
     ImGui::Text("%.0f MB in the parts below", megabytes(now.total()));
-  if (now.photos)
-    ImGui::Text("%zu of %zu photos unpacked to draw", now.photosDrawn,
-                now.photos);
 
   // The graph: a column for each sample, the newest at the right.
   const auto part = [](const MemoryPoint &p, size_t i) {
@@ -1218,11 +1215,7 @@ void FlightPanel::memory() {
     const MemoryPart p = static_cast<MemoryPart>(i);
     row(i, memoryPartName(p),
         p == MemoryPart::DrawnTerrain ? "The renderer's own copy of the meshes."
-        : p == MemoryPart::DrawnPhotos
-            ? "The renderer's own copy of the photos, 16 bytes a pixel "
-              "instead\n"
-              "of 4. Each is made when it is first drawn, and kept."
-            : nullptr,
+                                      : nullptr,
         now.parts[i], memoryFirst_.parts[i]);
   }
   ImGui::EndTable();
