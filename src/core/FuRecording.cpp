@@ -181,7 +181,8 @@ bool Recording::matches(const TerrainArea &area) const {
          std::abs(d - area.rows * TerrainOptions::kGameTileSize) < 1.f;
 }
 
-glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
+namespace {
+template <typename Vec> Vec toArea(const TerrainArea &area, const Vec &game) {
   const float k = area.tileSize / TerrainOptions::kGameTileSize;
   // A height step is 3 * heightUnit game metres; the mesh makes it
   // heightStep, so altitudes keep their place relative to the ground.
@@ -189,6 +190,15 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
       area.heightUnit > 0 ? area.heightStep / (3.f * area.heightUnit) : k;
   return {game.x * k - area.columns * area.tileSize * 0.5f, game.z * kz,
           -game.y * k - area.rows * area.tileSize * 0.5f};
+}
+} // namespace
+
+glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
+  return toArea(area, game);
+}
+
+glm::dvec3 gameToAreaPrecise(const TerrainArea &area, const glm::dvec3 &game) {
+  return toArea(area, game);
 }
 
 float replayHeightOffset(const std::string &name, float highestGround) {

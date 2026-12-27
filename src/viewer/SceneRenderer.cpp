@@ -78,6 +78,18 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
   return gfx1993::Fragment{glm::vec4(c, base.a)};
 }
 
+void PlacedVertexTransform::beginDraw() {
+  DefaultVertexTransform::beginDraw();
+  viewProjection_ = projectionMatrix * viewMatrix;
+}
+
+gfx1993::VertexOut
+PlacedVertexTransform::transformSingle(const gfx1993::Vertex &in) {
+  gfx1993::VertexOut out = DefaultVertexTransform::transformSingle(in);
+  out.clipPosition = viewProjection_ * glm::vec4(out.worldPosition, 1.f);
+  return out;
+}
+
 void SceneRenderer::resize(int width, int height) {
   width_ = width;
   height_ = height;
@@ -88,7 +100,7 @@ void SceneRenderer::resize(int width, int height) {
 
 SceneRenderer::SceneRenderer(int width, int height) {
   resize(width, height);
-  transform_ = std::make_shared<gfx1993::DefaultVertexTransform>();
+  transform_ = std::make_shared<PlacedVertexTransform>();
   transform_->modelMatrix = glm::mat4(1.f);
   surface_ = std::make_shared<SurfaceShader>();
   unlit_ = std::make_shared<gfx1993::InputColorShader>();
@@ -396,7 +408,7 @@ void SceneRenderer::drawMarker(const RenderOptions &options) {
   drawMesh(marker_, options);
   surface_->lighting = options.lighting;
   stats_.triangles += marker_.triangles;
-  transform_->modelMatrix = glm::mat4(1.f);
+  transform_->modelMatrix = scene_;
 }
 
 void SceneRenderer::setOutside(const Mesh &mesh) { buildMesh(mesh, outside_); }
@@ -505,6 +517,8 @@ void SceneRenderer::render(const OrbitCamera &camera,
   sun_ = {};
   if (options.sun && terrain_) drawSun(view, projection, options.sunDirection);
 
+  scene_ = glm::translate(glm::mat4(1.f), -camera.origin);
+  transform_->modelMatrix = scene_;
   transform_->viewMatrix = view;
   transform_->projectionMatrix = projection;
   config_.vertexShader = transform_;
@@ -547,13 +561,13 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
                                 const glm::mat4 &projection,
                                 const RenderOptions &options) {
   const gfx1993::Frustum frustum(projection, view);
-  const glm::vec3 eye = camera.eye();
+  const glm::vec3 eye = camera.origin + camera.eye(); // in the area
   const int lodCount = static_cast<int>(terrain_->lodCount());
   const float distance = options.lodDistance * terrain_->tileSize;
   const std::vector<TerrainInstance> *instances = &inPlace_;
   if (options.mirror) {
-    const glm::vec3 t = camera.target;
-    const auto [column, row] = terrain_->cellAt(t.x, t.z);
+    const glm::vec3 t = camera.target, inArea = camera.origin + t;
+    const auto [column, row] = terrain_->cellAt(inArea.x, inArea.z);
     fillWindow(column, row, std::max(options.mirrorRadius, 0));
     instances = &window_;
     if (options.haze) {
@@ -574,8 +588,11 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   config_.cullBackFaces = options.backfaceCulling;
   surface_->smooth = options.smoothTerrain;
   for (const TerrainInstance &in : *instances) {
+    gfx1993::AABB box = in.box;
+    box.min -= camera.origin;
+    box.max -= camera.origin;
     if (options.culling &&
-        frustum.testIntersection(in.box) == gfx1993::Frustum::OUTSIDE) {
+        frustum.testIntersection(box) == gfx1993::Frustum::OUTSIDE) {
       ++stats_.tilesCulled;
       continue;
     }
@@ -585,7 +602,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
     const LevelGrid &grid = levelGrid(lod, tile.skirtDepth > 0);
     if (level.vertices.empty()) makeVertices(tile, lod, grid, level.vertices);
     level.lastDrawn = terrainFrame_;
-    transform_->modelMatrix = in.model;
+    transform_->modelMatrix = scene_ * in.model;
     ++stats_.tilesDrawn;
     ++stats_.tilesPerLod[lod];
     stats_.triangles += grid.triangles.size() / 3;
@@ -600,7 +617,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
       surface_->tint = options.showLods ? kLodTints[lod] : glm::vec3(1.f);
       if (options.showMirrors && in.mirrored) surface_->tint *= 0.6f;
       surface_->shadowOnGround =
-          groundShadow_ && groundShadow_->reaches(in.box.min, in.box.max)
+          groundShadow_ && groundShadow_->reaches(box.min, box.max)
               ? groundShadow_
               : nullptr;
       config_.fragmentShader = surface_;
@@ -618,7 +635,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
     }
   }
   config_.cullBackFaces = false;
-  transform_->modelMatrix = glm::mat4(1.f);
+  transform_->modelMatrix = scene_;
   surface_->hazeEnd = 0.f;
   surface_->smooth = false;
   surface_->shadowOnGround = nullptr;
@@ -661,7 +678,7 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
       list.push_back(static_cast<unsigned int>(i));
       list.push_back(static_cast<unsigned int>(i + 1));
     }
-    transform_->modelMatrix = glm::mat4(1.f);
+    transform_->modelMatrix = scene_;
     if (!trackDoneIdx_.empty()) {
       config_.fragmentShader = trackDone_s_;
       rasterizer_->drawLines(config_, trackVertices_, trackDoneIdx_);
@@ -676,12 +693,12 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
         gfx1993::Vertex(glm::vec4(dropLine_->first, 1.f), glm::vec4(1.f)),
         gfx1993::Vertex(glm::vec4(dropLine_->second, 1.f), glm::vec4(1.f))};
     const gfx1993::IndexList idx{0, 1};
-    transform_->modelMatrix = glm::mat4(1.f);
+    transform_->modelMatrix = scene_;
     config_.fragmentShader = trackTodo_s_;
     rasterizer_->drawLines(config_, v, idx);
   }
   if (hasProps_) {
-    transform_->modelMatrix = glm::mat4(1.f);
+    transform_->modelMatrix = scene_;
     drawMesh(props_, options);
     stats_.triangles += props_.triangles;
   }
@@ -693,7 +710,7 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
     // Blended over what is drawn so far, without lighting (the quads have
     // no normals) and without writing depth, so they don't hide each other.
     // The puff texture is tinted by the particles' colours and filtered.
-    transform_->modelMatrix = glm::mat4(1.f);
+    transform_->modelMatrix = scene_;
     config_.alphaBlending = true;
     config_.depthWrite = false;
     surface_->lighting = false;
@@ -710,7 +727,7 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
     stats_.triangles += smoke_.triangles;
   }
 
-  transform_->modelMatrix = glm::mat4(1.f);
+  transform_->modelMatrix = scene_;
 }
 
 // Sky gradient by elevation of the view ray through each row: one colour per
