@@ -1,0 +1,481 @@
+"""Turns photos and heights into an area: a grid of the game's tiles around an
+airfield, and the zip file flight_unlimited reads."""
+
+import dataclasses
+import io
+import math
+import os
+import pathlib
+import re
+import tomllib
+import zipfile
+
+import numpy as np
+import rasterio
+import rasterio.merge
+import rasterio.warp
+from PIL import Image
+from rasterio.enums import Resampling
+from scipy import ndimage
+
+import sources
+
+TILE = 768.0  # metres
+SQUARES = 64  # heights per tile edge, without the shared last one
+STEP = TILE / SQUARES
+WATER_PIXELS = 128  # per tile
+HEIGHT_STEP = 0.1  # metres
+JPEG_QUALITY = 90
+SMALLEST_LAKE = 5000.0  # square metres
+
+# What --area already means (sceneryFileName in src/core/FuTerrain.cpp).
+GAME_AREAS = (
+    "denali sugarloaf sedona springfield skybryce dinan "
+    "frontroyal glacier newhampshire bordeaux california"
+).split()
+
+
+class AreaError(Exception):
+    """The recipe or the data won't do; the text says why."""
+
+
+@dataclasses.dataclass
+class Recipe:
+    id: str
+    name: str
+    airfield: tuple  # latitude, longitude
+    elevation_feet: int
+    columns: int
+    rows: int
+    tiles_west: float
+    tiles_north: float
+    runways: list
+    start: dict
+    region: str = ""
+    airport: str = ""
+    photo_pixels: int = 256
+    photo: str = ""
+    photo_year: int = 0  # 0: the latest
+    photo_date: str = ""
+    heights: str = ""
+    season: str = ""
+    credit: str = ""
+    lakes: bool = True
+    blend: float = 150.0  # metres from a level runway to the ground as it is
+
+    @staticmethod
+    def load(path):
+        path = pathlib.Path(path)
+        with open(path, "rb") as f:
+            try:
+                values = tomllib.load(f)
+            except tomllib.TOMLDecodeError as e:
+                raise AreaError(f"{path}: {e}") from e
+        try:
+            recipe = Recipe(id=path.stem.lower(), **values)
+        except TypeError as e:
+            raise AreaError(f"{path}: {str(e).replace('Recipe.__init__() ', '')}") from e
+        recipe.check()
+        return recipe
+
+    def check(self):
+        if not re.fullmatch(r"[a-z0-9_-]+", self.id) or self.id.isdigit():
+            raise AreaError(f'"{self.id}" can\'t be an area\'s id: use letters, digits, - and _')
+        if re.sub("[_-]", "", self.id) in GAME_AREAS:
+            raise AreaError(f"the game has an area called {self.id}")
+        if self.columns < 1 or self.rows < 1 or self.columns * self.rows > 4096:
+            raise AreaError("an area has 1 to 4096 tiles")
+        if self.photo_pixels not in (64, 128, 256, 512, 1024, 2048):
+            raise AreaError("photo_pixels must be a power of two from 64 to 2048")
+        if not self.runways:
+            raise AreaError("the airfield needs a runway")
+        for text in (self.name, self.region, self.airport, self.credit, self.season):
+            if "\n" in text:
+                raise AreaError("a text goes over more than one line")
+        for place in [*(end for r in self.runways for end in r["ends"]), *self.start.values()]:
+            x, y = Grid(self).metres(place[0], place[1])
+            if not (0 < x < self.columns * TILE and -self.rows * TILE < y < 0):
+                raise AreaError(f"{place} is outside the area")
+
+
+class Grid:
+    """The area's tiles on the ground. Metres are the game's: x east of the west
+    edge, y north of the north edge, so negative."""
+
+    def __init__(self, recipe):
+        lat, lon = recipe.airfield
+        # North up and true to scale at the airfield; 30 km away a metre is
+        # still within 0.01 mm of one.
+        self.crs = rasterio.CRS.from_proj4(f"+proj=tmerc +lat_0={lat} +lon_0={lon} +k=1 +datum=WGS84 +units=m")
+        self.columns, self.rows = recipe.columns, recipe.rows
+        self.west = -recipe.tiles_west * TILE
+        self.north = recipe.tiles_north * TILE
+
+    def metres(self, lat, lon):
+        (x,), (y,) = rasterio.warp.transform("EPSG:4326", self.crs, [lon], [lat])
+        return x - self.west, y - self.north
+
+    def pixels(self, per_tile):
+        """The transform and shape of a picture with so many pixels per tile."""
+        size = TILE / per_tile
+        return (
+            rasterio.transform.from_origin(self.west, self.north, size, size),
+            (self.rows * per_tile, self.columns * per_tile),
+        )
+
+    def samples(self):
+        """The same for the heights, which stand on the corners of the squares."""
+        return (
+            rasterio.transform.from_origin(self.west - STEP / 2, self.north + STEP / 2, STEP, STEP),
+            (self.rows * SQUARES + 1, self.columns * SQUARES + 1),
+        )
+
+    def bounds(self):
+        """In degrees, with a little to spare: west, south, east, north."""
+        spare = 200.0
+        return rasterio.warp.transform_bounds(
+            self.crs,
+            "EPSG:4326",
+            self.west - spare,
+            self.north - self.rows * TILE - spare,
+            self.west + self.columns * TILE + spare,
+            self.north + spare,
+        )
+
+
+def missing(mask, what):
+    share = mask.mean()
+    if share > 0:
+        raise AreaError(f"{what} cover only {100 * (1 - share):.1f}% of the area")
+
+
+def build_photo(grid, files, per_tile):
+    """The photos on the grid: rows x columns x 3."""
+    _, shape = grid.pixels(per_tile)
+    out = np.zeros((*shape, 3), np.uint8)
+    empty = np.ones(shape, bool)
+    for path in files:
+        with rasterio.open(path) as file:
+            # Only where this one lies on the picture.
+            left, bottom, right, top = rasterio.warp.transform_bounds(file.crs, grid.crs, *file.bounds)
+            size = TILE / per_tile
+            c0 = max(0, math.floor((left - grid.west) / size))
+            c1 = min(shape[1], math.ceil((right - grid.west) / size))
+            r0 = max(0, math.floor((grid.north - top) / size))
+            r1 = min(shape[0], math.ceil((grid.north - bottom) / size))
+            if r0 >= r1 or c0 >= c1:
+                continue
+            here = rasterio.transform.from_origin(grid.west + c0 * size, grid.north - r0 * size, size, size)
+            finer = file.res[0] < size
+            source = np.concatenate([file.read([1, 2, 3]), file.dataset_mask()[None]])
+            part = np.zeros((4, r1 - r0, c1 - c0), np.uint8)
+            rasterio.warp.reproject(
+                source,
+                part,
+                src_transform=file.transform,
+                src_crs=file.crs,
+                dst_transform=here,
+                dst_crs=grid.crs,
+                resampling=Resampling.average if finer else Resampling.bilinear,
+            )
+            # The last band says where the file has a picture at all.
+            fresh = empty[r0:r1, c0:c1] & (part[3] > 127)
+            out[r0:r1, c0:c1][fresh] = part[:3].transpose(1, 2, 0)[fresh]
+            empty[r0:r1, c0:c1] &= ~fresh
+    missing(empty, "the photos")
+    return out
+
+
+def on_grid(files, transform, shape, crs, resampling, only=None):
+    """One band of the files, joined, on another grid; NaN where there is none.
+    `only`: 1 where the band has this value, else 0."""
+    out = np.full(shape, np.nan, np.float32)
+    by_crs = {}
+    for path in files:
+        with rasterio.open(path) as file:
+            by_crs.setdefault(file.crs.to_wkt(), []).append(path)
+    for wkt, paths in by_crs.items():
+        opened = [rasterio.open(p) for p in paths]
+        try:
+            nodata = opened[0].nodata
+            joined, its_transform = rasterio.merge.merge(opened, indexes=[1], nodata=-9999, dtype="float32")
+        finally:
+            for file in opened:
+                file.close()
+        joined = joined[0]
+        joined[joined == (-9999 if nodata is None else nodata)] = np.nan
+        joined[joined == -9999] = np.nan
+        if only is not None:
+            joined = np.where(np.isnan(joined), np.nan, joined == only).astype(np.float32)
+        part = np.full(shape, np.nan, np.float32)
+        rasterio.warp.reproject(
+            joined,
+            part,
+            src_transform=its_transform,
+            src_crs=rasterio.CRS.from_wkt(wkt),
+            src_nodata=np.nan,
+            dst_nodata=np.nan,
+            dst_transform=transform,
+            dst_crs=crs,
+            resampling=resampling,
+        )
+        out = np.where(np.isnan(out), part, out)
+    return out
+
+
+def build_heights(grid, files):
+    transform, shape = grid.samples()
+    with rasterio.open(files[0]) as file:
+        metres = file.res[1] * (111320 if file.crs.is_geographic else 1)
+    resampling = Resampling.average if metres < STEP / 2 else Resampling.bilinear
+    heights = on_grid(files, transform, shape, grid.crs, resampling)
+    missing(np.isnan(heights), "the heights")
+    return heights
+
+
+def build_lakes(grid, files):
+    """True on lakes, WATER_PIXELS per tile. The shore runs between the source's
+    larger pixels, not along them."""
+    transform, shape = grid.pixels(WATER_PIXELS)
+    lakes = np.nan_to_num(on_grid(files, transform, shape, grid.crs, Resampling.cubic_spline, only=2)) > 0.5
+    labels, count = ndimage.label(lakes)
+    sizes = np.bincount(labels.ravel()) * (TILE / WATER_PIXELS) ** 2
+    return lakes & (sizes >= SMALLEST_LAKE)[labels]
+
+
+def level_lakes(heights, lakes):
+    """Sets the ground under each lake to its water level. Returns the levels."""
+    labels, count = ndimage.label(lakes)
+    if not count:
+        return []
+    # Each height stands between four of the mask's pixels, or 16 with the next
+    # ones; one that touches a lake belongs to it.
+    k = WATER_PIXELS // SQUARES
+    padded = np.pad(labels, k)
+    grown = ndimage.maximum_filter(padded, 2 * k + 1)[k::k, k::k]
+    own = ndimage.minimum_filter(np.pad(labels, k, mode="edge"), k + 1)[k::k, k::k]
+    rows, columns = heights.shape
+    grown, own = grown[:rows, :columns], own[:rows, :columns]
+    levels = []
+    for lake in range(1, count + 1):
+        inside = heights[own == lake]
+        if not len(inside):
+            inside = heights[grown == lake]
+        levels.append(float(np.median(inside)))
+        heights[grown == lake] = levels[-1]
+    return levels
+
+
+def distance_to_strip(grid, a, b, reach):
+    """Metres from each height to the line from a to b, for those within reach:
+    a slice of the heights and the distances in it."""
+    ax, ay = a
+    bx, by = b
+    c0 = max(0, math.floor((min(ax, bx) - reach) / STEP))
+    c1 = min(grid.columns * SQUARES + 1, math.ceil((max(ax, bx) + reach) / STEP) + 1)
+    r0 = max(0, math.floor((-max(ay, by) - reach) / STEP))
+    r1 = min(grid.rows * SQUARES + 1, math.ceil((-min(ay, by) + reach) / STEP) + 1)
+    x, y = np.meshgrid(np.arange(c0, c1) * STEP, -np.arange(r0, r1) * STEP)
+    dx, dy = bx - ax, by - ay
+    t = np.clip(((x - ax) * dx + (y - ay) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+    return np.s_[r0:r1, c0:c1], np.hypot(x - ax - t * dx, y - ay - t * dy)
+
+
+def height_at(heights, x, y):
+    return float(ndimage.map_coordinates(heights, [[-y / STEP], [x / STEP]], order=1)[0])
+
+
+def level_runways(grid, heights, recipe):
+    """All ground under the runways, and from the taxiway's start to the first of
+    them, gets one height: the average of the first runway at its two ends.
+    Returns it, and how high those ends were."""
+    strips = []
+    for runway in recipe.runways:
+        a, b = (np.array(grid.metres(*end)) for end in runway["ends"])
+        strips.append((a, b, runway["width"] / 2))
+    a, b, half = strips[0]
+    ends = [height_at(heights, *a), height_at(heights, *b)]
+    level = sum(ends) / 2
+    taxiway = np.array(grid.metres(*recipe.start["taxiway"][:2]))
+    t = np.clip(np.dot(taxiway - a, b - a) / np.dot(b - a, b - a), 0, 1)
+    strips.append((taxiway, a + t * (b - a), 15.0))
+
+    # 1 on the strips, falling to 0 at `blend` metres from them. The strip is a
+    # square's diagonal wider, so every triangle that touches it is level.
+    weight = np.zeros_like(heights)
+    for a, b, half in strips:
+        flat = half + STEP * math.sqrt(2)
+        part, d = distance_to_strip(grid, a, b, flat + recipe.blend)
+        w = np.clip(1 - (d - flat) / recipe.blend, 0, 1)
+        weight[part] = np.maximum(weight[part], w * w * (3 - 2 * w))
+    heights += (level - heights) * weight
+    return level, ends
+
+
+def conf(recipe, base, credit, date):
+    grid = Grid(recipe)
+    lines = [
+        ("format", 1),
+        ("name", recipe.name),
+        ("region", recipe.region),
+        ("airport", recipe.airport),
+        ("columns", recipe.columns),
+        ("rows", recipe.rows),
+        ("photo.pixels", recipe.photo_pixels),
+        ("photo.date", date),
+        ("season", recipe.season),
+        ("height.base", base),
+        ("height.step", HEIGHT_STEP),
+        ("airfield", "{:.6f} {:.6f}".format(*recipe.airfield)),
+        ("elevation.feet", recipe.elevation_feet),
+    ]
+    for place in ("taxiway", "runway"):
+        lat, lon, heading = recipe.start[place]
+        x, y = grid.metres(lat, lon)
+        h = math.radians(heading)
+        lines.append((f"start.{place}", f"{x:.1f} {y:.1f} {math.sin(h):.5f} {math.cos(h):.5f}"))
+    lines.append(("credit", credit))
+    return "".join(f"{key} = {value}\n" for key, value in lines if value != "")
+
+
+def encoded(array, form, **options):
+    out = io.BytesIO()
+    Image.fromarray(array).save(out, form, **options)
+    return out.getvalue()
+
+
+def pack(path, recipe, photo, heights, lakes, credit, date):
+    """Writes the zip file, whole or not at all."""
+    base = math.floor(heights.min())
+    samples = np.round((heights - base) / HEIGHT_STEP)
+    if samples.max() > 65535:
+        raise AreaError("the heights differ by more than 6,553 m")
+    files = {
+        "area.conf": conf(recipe, base, credit, date).encode(),
+        "heights.png": encoded(samples.astype(np.uint16), "PNG"),
+        "photo.jpg": encoded(photo, "JPEG", quality=JPEG_QUALITY),
+    }
+    if lakes is not None and lakes.any():
+        files["water.png"] = encoded((lakes * 255).astype(np.uint8), "PNG")
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_name(path.name + ".new")
+    try:
+        with zipfile.ZipFile(fresh, "w") as z:
+            for name, data in files.items():
+                packing = zipfile.ZIP_DEFLATED if name == "area.conf" else zipfile.ZIP_STORED
+                z.writestr(name, data, packing)
+        check(fresh)
+        os.replace(fresh, path)
+    finally:
+        fresh.unlink(missing_ok=True)
+
+
+def read_conf(text):
+    values = {}
+    for line in text.splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    return values
+
+
+def check(path):
+    """Reads an area back and compares its files with each other. Returns what
+    there is to say about it."""
+    Image.MAX_IMAGE_PIXELS = None
+    try:
+        with zipfile.ZipFile(path) as z:
+            if damaged := z.testzip():
+                raise AreaError(f"{damaged} is damaged")
+            names = z.namelist()
+            values = read_conf(z.read("area.conf").decode())
+            columns, rows = int(values["columns"]), int(values["rows"])
+            pixels = int(values["photo.pixels"])
+            pictures = {n: Image.open(io.BytesIO(z.read(n))) for n in names if n.endswith((".png", ".jpg"))}
+            packed = {i.filename: i.compress_size for i in z.infolist()}
+    except (KeyError, ValueError, OSError, zipfile.BadZipFile) as e:
+        raise AreaError(f"{path}: {e}") from e
+    photo = "photo.png" if "photo.png" in names else "photo.jpg"
+    wanted = {
+        "heights.png": (columns * SQUARES + 1, rows * SQUARES + 1),
+        photo: (columns * pixels, rows * pixels),
+    }
+    if "water.png" in names:
+        wanted["water.png"] = (columns * WATER_PIXELS, rows * WATER_PIXELS)
+    for name, size in wanted.items():
+        if name not in pictures:
+            raise AreaError(f"no {name}")
+        if pictures[name].size != size:
+            raise AreaError(f"{name} is {pictures[name].size}, not {size}")
+    if not values.get("credit"):
+        raise AreaError("no credit: say whose photos and heights these are")
+
+    heights = np.asarray(pictures["heights.png"], np.float64) * float(values["height.step"])
+    heights += float(values["height.base"])
+    starts = {}
+    for place in ("taxiway", "runway"):
+        x, y, *_ = (float(v) for v in values[f"start.{place}"].split())
+        starts[place] = height_at(heights, x, y)
+    report = [
+        f"{values['name']}, {values.get('region', '')}: {columns} x {rows} tiles, "
+        f"{columns * TILE / 1000:.1f} x {rows * TILE / 1000:.1f} km",
+        f"ground from {heights.min():,.0f} to {heights.max():,.0f} m",
+        f"runway at {starts['runway']:,.1f} m ({starts['runway'] / 0.3048:,.0f} ft; "
+        f"published: {int(values['elevation.feet']):,} ft), taxiway at {starts['taxiway']:,.1f} m",
+        f"photo of {values.get('photo.date', 'an unknown date')}, {TILE / pixels:g} m a pixel",
+    ]
+    if "water.png" in names:
+        report.append(f"lakes on {100 * (np.asarray(pictures['water.png']) > 0).mean():.1f}% of it")
+    report.append("files: " + ", ".join(f"{n} {s / 1e6:.1f} MB" for n, s in packed.items()))
+    report.append("credit: " + values["credit"])
+    return report
+
+
+def build(recipe, out, photo_files=(), height_files=(), say=print):
+    """Makes the area and writes it to `out`. Own files, if given, take the place
+    of the recipe's sources."""
+    grid = Grid(recipe)
+    bounds = grid.bounds()
+    credits = [recipe.credit] if recipe.credit else []
+
+    if photo_files:
+        date = recipe.photo_date
+    else:
+        if recipe.photo not in sources.PHOTOS:
+            raise AreaError(f'no photo source "{recipe.photo}"; there are: {", ".join(sources.PHOTOS)}')
+        say(f"photos from {recipe.photo}")
+        pieces, dates, credit = sources.PHOTOS[recipe.photo](
+            bounds, TILE / recipe.photo_pixels / 1.5, recipe.photo_year
+        )
+        photo_files = sources.fetch_all(pieces, say)
+        credits.append(credit)
+        say("  taken " + (dates[0] if len(dates) == 1 else f"{dates[0]} to {dates[-1]}"))
+        date = recipe.photo_date or dates[-1]
+    if not height_files:
+        if recipe.heights not in sources.HEIGHTS:
+            raise AreaError(f'no height source "{recipe.heights}"; there are: {", ".join(sources.HEIGHTS)}')
+        say(f"heights from {recipe.heights}")
+        pieces, credit = sources.HEIGHTS[recipe.heights](bounds, STEP / 3)
+        height_files = sources.fetch_all(pieces, say)
+        credits.append(credit)
+    lake_files = []
+    if recipe.lakes:
+        say("lakes from copernicus")
+        pieces, credit = sources.copernicus_lakes(bounds)
+        lake_files = sources.fetch_all(pieces, say)
+        credits.append(credit)
+    if not credits:
+        raise AreaError("the recipe needs a credit: say whose photos and heights these are")
+
+    say("putting them on the grid")
+    heights = build_heights(grid, height_files)
+    lakes = None
+    if lake_files:
+        lakes = build_lakes(grid, lake_files)
+        levels = level_lakes(heights, lakes)
+        say(f"  {len(levels)} lakes, {100 * lakes.mean():.1f}% of the area")
+    level, ends = level_runways(grid, heights, recipe)
+    say(f"  runways levelled at {level:.1f} m; the first one's ends were at {ends[0]:.1f} and {ends[1]:.1f} m")
+    photo = build_photo(grid, photo_files, recipe.photo_pixels)
+    pack(out, recipe, photo, heights, lakes, "; ".join(dict.fromkeys(credits)), date)

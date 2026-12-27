@@ -418,6 +418,17 @@ only with **custom content** switched on in the options, which it isn't at first
 then has a list of them. `--area NAME`, the file's name without `.zip`, flies over one
 either way. One that can't be read is named on the console and left out.
 
+`src/tools/fu_area` makes them from open aerial photos and heights, for now Samedan in
+Switzerland:
+
+```sh
+pip install -r src/tools/fu_area/requirements.txt     # Python 3.11 or later
+python src/tools/fu_area/fu_area.py build samedan     # downloads, and writes samedan.zip
+build/bin/flight_unlimited --data FlightU.iso --area samedan --start runway
+```
+
+[Its README](src/tools/fu_area/README.md) says how to make your own.
+
 What the files hold is in `src/areas/include/fu/CustomAreas.h`. Tiles have the game's size
 and shape, 768 m with 65 x 65 heights, but the photo can be finer, and heights come in steps
 of about 0.1 m instead of the game's 3 to 6 m.
@@ -844,7 +855,8 @@ src/fixes    fuview_fixes (optional): a catalogue of bugs found in the game, and
              for those that affect what fuview shows; fuview_core itself always
              reads the data as it is
 src/areas    fuview_areas (optional): finds and loads areas that aren't the game's
-src/tools    fu_res and fu_engine_cli command-line tools
+src/tools    fu_res and fu_engine_cli command-line tools; fu_area, a Python tool that makes
+             custom areas from open data
 src/viewer   fu_viewer: gfx1993 renderer (fuview_render, shared with
              flight_unlimited) + optional SDL2 window
 src/flight   flight_unlimited: flies an aircraft over an area with a flight engine: the
