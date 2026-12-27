@@ -275,9 +275,12 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
 
 ## Scenery: `CDROM/CATS/CATxxLG.RES`, `CATxxSM.RES` — mostly known
 
-There are six scenery areas, one per `LG` file. The game names its files `catxxyy.res`:
-`xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is an exact copy of the 3×3 tiles
-around the area's airfield, which is the centre tile.
+There are six scenery areas on the DOS edition's CD and eleven on the
+[Windows 95 edition's](#the-windows-95-edition), one per `LG` file. The game names its files
+`catxxyy.res`: `xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is a copy of the
+3×3 tiles around the area's airfield, which is the centre tile. The copies are exact, except
+that some pixels of CAT07's photos (tiles 21, 28 and 29) and some heights of CAT09 (tiles 10
+and 19) differ.
 
 | file | location | airfield | grid (columns × rows) | tiles | airfield tile (centre of the SM copy) | header value 5 |
 |---|---|---|---|---|---|---|
@@ -287,6 +290,11 @@ around the area's airfield, which is the centre tile.
 | CAT03LG | Springfield, Vermont | Hartness State Airport | 8 × 6 | 48 | 19 | 1.5 |
 | CAT04LG | Sky Bryce, Virginia | Sky Bryce Airport | 5 × 9 | 45 | 22 | 1.0 |
 | CAT05LG | Dinan, France | Dinan-Trélivan Airfield | 8 × 7 | 56 | 28 | 1.0 |
+| CAT06LG (Windows 95) | Front Royal, Virginia | not identified (the game's ROY) | 5 × 9 | 45 | 22 | 1.6 |
+| CAT07LG (Windows 95) | Glacier, Alaska | not identified (GLC) | 8 × 6 | 48 | 28 | 1.6 |
+| CAT08LG (Windows 95) | New Hampshire | not identified (SCR) | 9 × 5 | 45 | 21 | 1.6 |
+| CAT09LG (Windows 95) | Bordeaux, France | not identified | 9 × 5 | 45 | 20 | 1.6 |
+| CAT10LG (Windows 95) | California | not identified (DKW) | 5 × 9 | 45 | 17 | 1.75 |
 | CATnnSM | as its LG file | | 3 × 3 | 9 | 4 | as its LG file |
 
 **Airfield description: resource 2055 = 0x0807 (type 55, 312 bytes) — partly known.**
@@ -310,18 +318,26 @@ Every LG and SM file has one, almost identical between the two. Read by
   where the others have 0: a data error. A dump at Springfield confirmed 51 in the world
   object, with the reference ground at z = 279.0 m, so altitude = z − 263.5 m and the
   altimeter reads 526 ft too low everywhere in that area (about 51 ft on the runway).
-- +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
-  813): perhaps the airfield's position in that file's grid.
+  The five areas of the Windows 95 edition hold 0, so there the altimeter shows the height
+  over the runway.
+- +0x128 and +0x12C are the lowest and the highest ground in the file, in whole metres
+  (Sugarloaf 320 and 1102; its SM file 357 and 813). The lessons use the second
+  (`[[0x1AA17C] + 0x13C]`).
 - The fixes library (`src/fixes`, optional) lists Springfield's elevation among the
   game's bugs, and the viewer uses 577 ft unless its fixes are switched off.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
-- `ENGPILE/SCRNRES.RES` holds "Greetings from…" screens, six on the DOS edition's CD, ids `0x5dd`…`0x5e2`. In order
-  they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan.
-- Postcards (`0x1d6a`…`0x1d6e`) name the same places and describe their airfields. For
+- `ENGPILE/SCRNRES.RES` holds a "Greetings from…" screen for each area, ids `0x5dd` +
+  area. In order they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan, and on
+  the Windows 95 edition's CD also Front Royal, Glacier, New Hampshire, Bordeaux and
+  California.
+- That edition's short names of the areas (`STRINGS.RES` `0x22c`, lines 11–15) are ROY (VA),
+  GLC (AK), SCR (NH), Bordeaux and DKW (CA) for the five. They look like airfield codes, but
+  the real airfields aren't identified.
+- Postcards (`0x1d6a`…`0x1d6e`) name the first five places and describe their airfields. For
   example, Sedona's airport "sits astride a mesa", and Denali's is the "McKinley camp
   ranger station and airfield".
-- Each area's airfield photo matches the real airport:
+- The airfield photos of the first six areas match the real airports:
   - Sedona's runway sits on the mesa top.
   - Springfield has its two crossing runways.
   - Sky Bryce's strip is in a forested river valley.
@@ -337,10 +353,10 @@ The table below describes CAT00LG; the other files differ only in their counts.
 | app0 `0x0800` | palette |
 | app1 | a 65792-byte table (256×257 — a shading table?) |
 | app2 | four 256-byte tables |
-| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04 and 210 in CAT05); `s` (16.16, 1.0 to 2.0, table above) is the **height unit: one height step is `s` texels, i.e. 3·`s` m** — **known**, see Scale below |
-| app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`) |
+| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04, 210 in CAT05 and none in CAT06 to CAT10); `s` (16.16, 1.0 to 2.0, table above) is the **height unit: one height step is `s` texels, i.e. 3·`s` m** — **known**, see Scale below |
+| app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`). CAT06 to CAT10 have only the heightmaps and the 256×256 |
 | app5 | 693 textures = 77 tiles × 9 mip levels (256² … 1²) — aerial photography |
-| app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; other values on every tile in CAT04 and CAT05 (meaning unknown there) |
+| app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; in CAT04 every tile has 128 and in CAT05 218, with 256 more on the airfield tile and on the airfield's row of three; 16 on every tile in CAT06 to CAT10 (what the values under 256 mean is unknown) |
 | app7 `0x0807` | 312 bytes = 26 × 12-byte records |
 
 - Each tile has 19 consecutive ids, starting with its app6 value at `0x0908 + 19·t`:
@@ -349,7 +365,7 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - `+17` and `+18` unused (no resources).
 - **Layout — known:** tiles are stored row by row. Tile `t` is at column `t % columns`,
   row `t / columns`.
-  - Neighbouring tiles share their edge row of heights exactly. All six areas have zero
+  - Neighbouring tiles share their edge row of heights exactly. All eleven areas have zero
     difference across every seam, and the photos continue across the seams.
   - (An earlier version of these notes said that no simple arrangement fits. That was a
     misreading of `research/tile_order.py`, whose output shows a zero difference for the
@@ -361,7 +377,8 @@ The table below describes CAT00LG; the other files differ only in their counts.
 - **Also known:**
   - A heightmap's rows line up with its photo's rows: snow and bare rock sit on the high
     ground.
-  - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps.
+  - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps. The
+    widest range is CAT10's, 2…254.
 - **Implementation:** `src/core/FuTerrain.cpp`.
   - A tile becomes a grid of 64×64 quads with its 256² photo. An area places the tiles
     with x east and z south; row 0 is north (confirmed by the recordings).
@@ -370,7 +387,8 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - The game works in metres. A texel is **3 m**, so a tile (256 texels) is **768 m** and a
     height sample (every 4 texels) 12 m apart. One height step is **3·`s` m**, with `s` from
     the header: 6 m in Denali, 5.25 m in Sugarloaf, 3.75 m in Sedona, 4.5 m in
-    Springfield, 3 m in Sky Bryce and Dinan.
+    Springfield, 3 m in Sky Bryce and Dinan, 5.25 m in California and 4.8 m in the other
+    four areas of the Windows 95 edition.
   - FLIGHT.EXE sets the world scale once: `mov edx, 0x30000` (3.0) stored to the global at
     `0x1AA12E` (code at `0x6021C`, file `0xD2AC0`). The terrain height query at `0x602A4`
     (file `0xD2B48`) divides x and −y by that global, looks up the height, and multiplies
@@ -429,7 +447,7 @@ its area.
 | files | count | what | name in FLIGHT.EXE |
 |---|---|---|---|
 | `RECORD/DEMO.00`…`DEMO.36` | 37 | the lessons' demonstrations: `DEMO.nn` is lesson nn's (`0x75d54`, "YO! Lesson number"), e.g. the landing (03, 176 s) and flight fundamentals (34, 121 s); 02, 32, 35 and 36 are one 20 s placeholder (02 and 32 are the games). They fly where the airplane is, except the landing, which starts on the runway (see below) | `demo.0%d` / `demo.%d` |
-| `RECORD/TOWPLANE.0`…`.5` | 6 | one tow-plane flight per area (number = area), 3.5–5.5 min | `towplane.%d` |
+| `RECORD/TOWPLANE.0`…`.5` (`.10` in the Windows 95 edition) | 6 (11) | one tow-plane flight per area (number = area), 3.5–5.5 min; the five more 1.5–2.5 min, Front Royal's in the Sukhoi | `towplane.%d` |
 | `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
 | `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
@@ -441,7 +459,7 @@ its area.
 | offset | type | meaning |
 |---|---|---|
 | 0 | u8 | version: 1 |
-| 1 | u32 | area 0…5 (CAT*nn*) |
+| 1 | u32 | area 0…5, or to 10 in the Windows 95 edition (CAT*nn*) |
 | 5 | u32 | aircraft 0…4: Extra 300S, Decathlon, Pitts S-2B, Sukhoi Su-31, Grob G103 Twin II (models `0x1A90` + n; the Grob's recordings have no engine RPM) |
 | 9 | u8 | 0 |
 | 10 | u32 | width of the terrain it was recorded on, in 128 m units (6 per tile) |
@@ -1338,7 +1356,7 @@ What a button does (`0x56d08`):
 | Id | Layout |
 |---|---|
 | `0x438` + 6 × group | the boards with the lessons, 8 of them (`0x57744`); how the last, `0x462`, is reached is not known yet. `0x468` is the mark for a passed lesson |
-| `0x469`, `0x470` | the maps: America, and Europe with area 5 (by area at `0x139902`, `0x577a0`) |
+| `0x469`, `0x470` | the maps: America, and Europe with area 5, and 9 in the Windows 95 edition (by area at `0x139902`, `0x577a0`) |
 | `0x47e` + aircraft | the magazine's pages; only pictures. Their buttons are `0x484`–`0x488`, that is +1 to +5 of `0x483` |
 | `0x477`, `0x489`, `0x490`, `0x499`, `0x4a2` | others, not looked at |
 
@@ -1385,12 +1403,10 @@ scenery resource `0x0807`, facing as the record says (`0x60908`).
 Its CD (volume `FLIGHT95`, 1996) has the files of the DOS edition's, in the same formats
 and under the same names, with these differences:
 
-- Five more sceneries, `CAT06` to `CAT10`, each with its tow plane's path (`TOWPLANE.6` to
-  `.10`). Their "Greetings from…" screens (`0x5e3`–`0x5e7`) name Front Royal, Glacier, New
-  Hampshire, Bordeaux and California, and the short names (`STRINGS.RES` `0x22c`, lines
-  11–15) are ROY (VA), GLC (AK), SCR (NH), Bordeaux and DKW (CA). Which airfields they are
-  isn't known. Their elevation (+0x124) is 0, so the altimeter shows the height over the
-  runway.
+- Five more sceneries, `CAT06` to `CAT10`: Front Royal, Glacier, New Hampshire, Bordeaux and
+  California. They are in the tables under
+  [Scenery](#scenery-cdromcatscatxxlgres-catxxsmres--mostly-known), and each has its tow
+  plane's path (`TOWPLANE.6` to `.10`).
 - The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
 - The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
 - No `GENPILE/SUPER.0` to `.4`.
