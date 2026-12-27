@@ -67,8 +67,6 @@ const char *memoryPartName(MemoryPart p) {
     return "terrain photos";
   case MemoryPart::DrawnTerrain:
     return "meshes, to draw";
-  case MemoryPart::DrawnPhotos:
-    return "photos, to draw";
   case MemoryPart::Airplane:
     return "airplane";
   case MemoryPart::Sound:
@@ -124,11 +122,8 @@ MemorySample sampleMemory(const Flight &f) {
 
   const RenderMemory r = f.renderer.memory();
   part(MemoryPart::DrawnTerrain) = r.terrain;
-  part(MemoryPart::DrawnPhotos) = r.photos;
   part(MemoryPart::Picture) = r.picture;
   airplane += r.models;
-  s.photosDrawn = r.photosUnpacked;
-  s.photos = r.photosTotal;
   return s;
 }
 

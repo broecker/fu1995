@@ -86,7 +86,7 @@ struct SunView {
 class SurfaceShader : public gfx1993::FragmentShader {
 public:
   gfx1993::Fragment shadeSingle(const gfx1993::ShadingGeometry &in) override;
-  std::shared_ptr<gfx1993::Texture> texture;
+  std::shared_ptr<gfx1993::Texture8> texture;
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
@@ -119,15 +119,12 @@ struct FrameStats {
 };
 
 // The bytes a SceneRenderer holds, by what they are for. Its own copies only:
-// the TerrainArea and the meshes it was given are their owner's.
+// the TerrainArea and the meshes it was given are their owner's, and so are the
+// textures, which it reads in place.
 struct RenderMemory {
   size_t terrain = 0; // the tiles' vertices and indices
-  size_t photos = 0;  // the tiles' photos, unpacked to floating point
-  size_t models = 0;  // all other meshes, with their textures
+  size_t models = 0;  // all other meshes
   size_t picture = 0; // the picture, its depth buffer and the shadow maps
-  // A photo is unpacked when it is first drawn: so many of all there are, with
-  // one for each detail level of a tile.
-  size_t photosUnpacked = 0, photosTotal = 0;
 };
 
 class SceneRenderer {
@@ -193,7 +190,7 @@ public:
 private:
   // Triangles that share a texture (or have none) are drawn in one call.
   struct DrawGroup {
-    std::shared_ptr<gfx1993::Texture> texture;
+    std::shared_ptr<gfx1993::Texture8> texture;
     gfx1993::IndexList indices;
     const Image *image = nullptr; // the texture's source
   };
@@ -218,7 +215,7 @@ private:
     // one axis: the reflection turns them back to counter-clockwise.
     gfx1993::IndexList reversed;
     std::shared_ptr<Image> image;
-    std::shared_ptr<gfx1993::Texture> texture; // made on first use
+    std::shared_ptr<gfx1993::Texture8> texture; // made on first use
   };
   struct TerrainTileBuffers {
     Bounds bounds;
@@ -261,7 +258,7 @@ private:
   void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
                    const glm::mat4 &projection, const RenderOptions &options);
-  std::shared_ptr<gfx1993::Texture>
+  std::shared_ptr<gfx1993::Texture8>
   toTexture(const std::shared_ptr<Image> &image);
 
   int width_, height_;
@@ -274,7 +271,7 @@ private:
 
   MeshBuffers mesh_;
   bool hasMesh_ = false;
-  std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
+  std::map<const Image *, std::shared_ptr<gfx1993::Texture8>> textures_;
 
   MeshBuffers actor_, props_, smoke_, marker_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;

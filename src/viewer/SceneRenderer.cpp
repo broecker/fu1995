@@ -30,12 +30,12 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
       const glm::vec2 f = t - glm::floor(t);
       auto at = [&](int dx, int dy) {
         return texture->getTexel(i + glm::ivec2(dx, dy),
-                                 gfx1993::Texture::CLAMP);
+                                 gfx1993::Texture8::CLAMP);
       };
       texel = glm::mix(glm::mix(at(0, 0), at(1, 0), f.x),
                        glm::mix(at(0, 1), at(1, 1), f.x), f.y);
     } else {
-      texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
+      texel = texture->getTexel(in.texcoord, gfx1993::Texture8::CLAMP);
     }
     base = modulate ? texel * in.color : texel;
     // Nothing to blend in (a puff's empty corners): skip the blend.
@@ -99,19 +99,14 @@ SceneRenderer::SceneRenderer(int width, int height) {
       glm::vec4(0.95f, 0.95f, 1.f, 1.f)); // to come: white
 }
 
-std::shared_ptr<gfx1993::Texture>
+std::shared_ptr<gfx1993::Texture8>
 SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
   if (!image || image->width <= 0 || image->height <= 0) return nullptr;
   auto &slot = textures_[image.get()];
-  if (!slot) {
-    std::vector<glm::vec4> texels(static_cast<size_t>(image->width) *
-                                  image->height);
-    for (size_t i = 0; i < texels.size(); ++i)
-      texels[i] = glm::vec4(image->rgba[i * 4], image->rgba[i * 4 + 1],
-                            image->rgba[i * 4 + 2], image->rgba[i * 4 + 3]) /
-                  255.f;
-    slot = gfx1993::Texture::fromVec4s(image->width, image->height, texels);
-  }
+  if (!slot) // the image's own pixels, which the texture keeps alive
+    slot = gfx1993::Texture8::fromBytes(
+        image->width, image->height,
+        std::shared_ptr<const uint8_t>(image, image->rgba.data()));
   return slot;
 }
 
@@ -133,42 +128,22 @@ RenderMemory SceneRenderer::memory() const {
   const auto bytes = [](const auto &list) {
     return list.capacity() * sizeof(list[0]);
   };
-  const auto texels = [](const gfx1993::Texture &t) {
-    return static_cast<size_t>(t.getWidth()) * t.getHeight() *
-           sizeof(glm::vec4);
-  };
   RenderMemory out;
-  // Textures are shared: each counts once, a photo as the terrain's.
-  std::set<const Image *> photos;
-  std::set<const gfx1993::Texture *> counted;
   out.terrain = bytes(tiles_) + bytes(inPlace_) + bytes(window_);
   for (const TerrainTileBuffers &tile : tiles_) {
     out.terrain += bytes(tile.levels);
     for (const TileLevel &l : tile.levels) {
       out.terrain += bytes(l.vertices) + bytes(l.triangles) + bytes(l.edges) +
                      bytes(l.reversed);
-      if (l.image) photos.insert(l.image.get());
-      if (l.texture && counted.insert(l.texture.get()).second)
-        out.photos += texels(*l.texture);
     }
   }
-  out.photosTotal = photos.size();
-  out.photosUnpacked = counted.size();
-
-  const auto countTexture = [&](const gfx1993::Texture *t) {
-    if (t && counted.insert(t).second) out.models += texels(*t);
-  };
   for (const MeshBuffers *m :
        {&mesh_, &actor_, &props_, &smoke_, &marker_, &outside_}) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
                   bytes(m->lineVertices) + bytes(m->lines) + bytes(m->source) +
                   bytes(m->lineSource);
-    for (const DrawGroup &g : m->groups) {
-      out.models += bytes(g.indices);
-      countTexture(g.texture.get());
-    }
+    for (const DrawGroup &g : m->groups) out.models += bytes(g.indices);
   }
-  for (const auto &[image, texture] : textures_) countTexture(texture.get());
   out.models +=
       bytes(trackVertices_) + bytes(trackDoneIdx_) + bytes(trackTodoIdx_);
 
