@@ -165,6 +165,7 @@ int runWindow(Viewer &v) {
   bool running = true, dragging = false, panning = false;
   int frame = 0;
   double renderMs = 0, frameMs = 0;
+  Image img; // the picture, used again every frame
   auto lastFrame = std::chrono::steady_clock::now();
   auto lastUpdate = lastFrame;
   size_t titleItem = SIZE_MAX;
@@ -313,7 +314,7 @@ int runWindow(Viewer &v) {
     renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
                                           std::chrono::steady_clock::now() - t0)
                                           .count();
-    const Image img = v.renderer.image();
+    v.renderer.image(img);
     SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
 
     // The frame keeps its aspect ratio in the window (black bars if needed);

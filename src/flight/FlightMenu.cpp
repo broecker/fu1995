@@ -1295,7 +1295,8 @@ void FlightMenu::preview(float dt) {
   preview_->draw();
   const double ms = 1000. * double(SDL_GetPerformanceCounter() - begun) /
                     double(SDL_GetPerformanceFrequency());
-  previewPicture_.update(renderer_, preview_->picture());
+  preview_->picture(previewImage_);
+  previewPicture_.update(renderer_, previewImage_);
   previewRate_.add(ImGui::GetIO().DeltaTime, ms);
   showPreview(previewPicture_.get(), previewRate_);
 }

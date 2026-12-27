@@ -162,9 +162,9 @@ void FlightPanel::newFrame() {
   ImGui::NewFrame();
 }
 
-void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
+void FlightPanel::build(Flight &f, const FrameTimes &times) {
   const size_t slot = frames_++ % kHistory;
-  renderHistory_[slot] = static_cast<float>(renderMs);
+  renderHistory_[slot] = static_cast<float>(times.render());
   loadHistory_[slot] = f.now.load / kGameGravity;
 
   newFrame();
@@ -228,7 +228,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
       physics(f);
       camera(f);
       human(f);
-      performance(f, renderMs, frameMs);
+      performance(f, times);
       graphics(f);
     }
     ImGui::End();
@@ -1027,13 +1027,54 @@ void FlightPanel::human(Flight &f) {
                       v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
 }
 
-void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
+// Where the frame's time goes: a bar of the stages, one after the other, and
+// their names and times.
+void FlightPanel::stages(const FrameTimes &times) {
+  constexpr ImU32 kColors[kFrameStages] = {
+      IM_COL32(0x80, 0x80, 0x80, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
+      IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
+      IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0x98, 0x87, 0xef, 255),
+      IM_COL32(0x50, 0x50, 0x58, 255)};
+  const double frame = times.frame();
+  if (frame <= 0) return;
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const ImVec2 at = ImGui::GetCursorScreenPos(), size(310, 14);
+  float x = at.x;
+  for (size_t i = 0; i < kFrameStages; ++i) {
+    const double ms = times.ms(static_cast<FrameStage>(i));
+    const float next = x + size.x * static_cast<float>(ms / frame);
+    draw->AddRectFilled({x, at.y}, {next, at.y + size.y}, kColors[i]);
+    x = next;
+  }
+  ImGui::Dummy(size);
+  if (!ImGui::BeginTable("##stages", 2, ImGuiTableFlags_SizingFixedFit)) return;
+  const float square = ImGui::GetFontSize() * 0.6f;
+  for (size_t i = 0; i < kFrameStages; ++i) {
+    const auto stage = static_cast<FrameStage>(i);
+    ImGui::TableNextColumn();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float y = p.y + (ImGui::GetTextLineHeight() - square) / 2;
+    draw->AddRectFilled({p.x, y}, {p.x + square, y + square}, kColors[i]);
+    ImGui::Dummy({square, square});
+    ImGui::SameLine();
+    ImGui::TextUnformatted(frameStageName(stage));
+    if (stage == FrameStage::Present)
+      ImGui::SetItemTooltip("Mostly the wait for the display's next refresh:\n"
+                            "time to spare, not work.");
+    ImGui::TableNextColumn();
+    ImGui::Text("%5.1f ms", times.ms(stage));
+  }
+  ImGui::EndTable();
+}
+
+void FlightPanel::performance(Flight &f, const FrameTimes &times) {
   if (!ImGui::CollapsingHeader("Performance",
     ImGuiTreeNodeFlags_DefaultOpen)) return;
   const FrameStats &st = f.renderer.stats();
   ImGui::Text("%dx%d: render %.1f ms, frame %.1f ms (%.0f fps)",
-              f.renderer.width(), f.renderer.height(), renderMs, frameMs,
-              frameMs > 0 ? 1000.0 / frameMs : 0.0);
+              f.renderer.width(), f.renderer.height(), times.render(),
+              times.frame(), times.frame() > 0 ? 1000.0 / times.frame() : 0.0);
+  stages(times);
   const size_t n = std::min(frames_, kHistory);
   float peak = 1.f;
   for (size_t i = 0; i < n; ++i) peak = std::max(peak, renderHistory_[i]);

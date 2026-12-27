@@ -327,7 +327,8 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
-- **Performance:** render time, triangles and tiles, as in the viewer; on Linux what the
+- **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
+  frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the
   last four minutes and a table of what takes it (the terrain's meshes and photos, the
   renderer's copy of the meshes, the airplane, the sounds, the picture), with how much each has

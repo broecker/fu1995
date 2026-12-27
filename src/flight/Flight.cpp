@@ -332,9 +332,21 @@ void Flight::draw() {
 }
 
 Image Flight::picture() const {
-  Image image = renderer.image();
-  if (!previewing()) fuhuman::applyVision(image, human->vision());
+  Image image;
+  picture(image);
   return image;
+}
+
+void Flight::picture(Image &into) const {
+  const fuhuman::Vision vision =
+      previewing() ? fuhuman::Vision{} : human->vision();
+  if (vision.clear())
+    renderer.image(into);
+  else
+    renderer.image(into, [&vision](Image &picture, const glm::ivec2 &first,
+                                   const glm::ivec2 &last) {
+      fuhuman::applyVision(picture, vision, first, last);
+    });
 }
 
 void Flight::loadAircraft(const GameFiles &files, Aircraft which) {

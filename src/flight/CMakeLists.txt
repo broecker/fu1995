@@ -21,7 +21,7 @@ if(FUVIEW_WITH_SDL)
         target_link_libraries(flight_unlimited PRIVATE SDL2::SDL2main)
     endif()
     target_sources(flight_unlimited PRIVATE BoardView.cpp ControlsPage.cpp
-                   CpuLoad.cpp FlightMenu.cpp FlightPanel.cpp GraphicsPreview.cpp LayoutView.cpp
-                   MemoryUse.cpp Settings.cpp)
+                   CpuLoad.cpp FlightMenu.cpp FlightPanel.cpp FrameTimes.cpp
+                   GraphicsPreview.cpp LayoutView.cpp MemoryUse.cpp Settings.cpp)
     target_link_libraries(flight_unlimited PRIVATE SDL2::SDL2 fuview_imgui)
 endif()

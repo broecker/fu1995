@@ -864,16 +864,45 @@ void SceneRenderer::setSmoke(const std::optional<Mesh> smoke) {
 }
 
 Image SceneRenderer::image() const {
-  Image img(width_, height_);
-  const glm::vec4 *px = config_.framebuffer->getPixels();
-  for (size_t i = 0; i < static_cast<size_t>(width_) * height_; ++i) {
-    const glm::vec4 c = glm::clamp(px[i], 0.f, 1.f);
-    img.rgba[i * 4 + 0] = static_cast<uint8_t>(c.r * 255.f + 0.5f);
-    img.rgba[i * 4 + 1] = static_cast<uint8_t>(c.g * 255.f + 0.5f);
-    img.rgba[i * 4 + 2] = static_cast<uint8_t>(c.b * 255.f + 0.5f);
-    img.rgba[i * 4 + 3] = 255;
-  }
+  Image img;
+  image(img);
   return img;
+}
+
+void SceneRenderer::image(Image &into, const PictureFilter &filter) const {
+  if (into.width != width_ || into.height != height_)
+    into = Image(width_, height_);
+  const auto convert = [&into, &filter, width = width_,
+                        from = config_.framebuffer->getPixels()](
+                           const glm::ivec2 &first, const glm::ivec2 &last) {
+    for (int y = first.y; y <= last.y; ++y) {
+      const float *px = &from[static_cast<size_t>(y) * width + first.x].x;
+      uint8_t *out = into.pixel(first.x, y);
+      const int n = 4 * (last.x - first.x + 1);
+      // Clamped into a block of its own first: the compiler vectorizes the two
+      // short loops, which is three times as fast as one.
+      constexpr int kBlock = 256;
+      float clamped[kBlock];
+      for (int at = 0; at < n; at += kBlock) {
+        const int count = std::min(kBlock, n - at);
+        for (int i = 0; i < count; ++i) {
+          const float c = px[at + i], positive = c > 0.f ? c : 0.f;
+          clamped[i] = positive < 1.f ? positive : 1.f;
+        }
+        for (int i = 0; i < count; ++i)
+          out[at + i] =
+              static_cast<uint8_t>(static_cast<int>(clamped[i] * 255.f + 0.5f));
+      }
+      for (int i = 3; i < n; i += 4) out[i] = 255; // alpha
+    }
+    if (filter) filter(into, first, last);
+  };
+  if (!rasterizer_) { // nothing was rendered yet
+    convert({0, 0}, {width_ - 1, height_ - 1});
+    return;
+  }
+  rasterizer_->drawPixels(config_, convert);
+  rasterizer_->flush(); // `into` and `filter` are the caller's
 }
 
 } // namespace fu
