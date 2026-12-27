@@ -6,6 +6,7 @@
 #include <limits>
 #include <locale>
 #include <memory>
+#include <numbers>
 #include <sstream>
 
 #include <glm/geometric.hpp>
@@ -191,6 +192,12 @@ AreaInfo parseAreaInfo(const ConfigValues &values) {
       throw FormatError("airfield must be a latitude and a longitude");
     a.position = glm::dvec2(p[0], p[1]);
   }
+  if (values.count("sun")) {
+    const auto p = numbers(values, "sun", 2);
+    if (!(p[0] >= 0 && p[0] <= 360 && p[1] > 0 && p[1] <= 90))
+      throw FormatError("sun must be degrees from north and degrees up");
+    a.sun = glm::vec2(p[0], p[1]);
+  }
   if (values.count("map.offset")) {
     const auto p = numbers(values, "map.offset", 2);
     if (std::abs(p[0]) > 640 || std::abs(p[1]) > 480)
@@ -323,7 +330,14 @@ LoadedArea loadArea(const AreaInfo &info) {
           std::min(int(-p.y / area->tileSize), info.rows - 1) * info.columns +
           std::min(int(p.x / area->tileSize), info.columns - 1);
     }
-    return {area, info.airfield, std::floor(highest), true};
+    LoadedArea loaded{area, info.airfield, std::floor(highest), true, {}};
+    if (info.sun) {
+      const glm::vec2 a = *info.sun * (std::numbers::pi_v<float> / 180.f);
+      loaded.sunDirection =
+          glm::vec3(std::sin(a.x) * std::cos(a.y), std::sin(a.y),
+                    -std::cos(a.x) * std::cos(a.y));
+    }
+    return loaded;
   } catch (const std::exception &e) {
     throw FormatError(info.path.string() + ": " + e.what());
   }

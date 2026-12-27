@@ -32,6 +32,9 @@ struct AreaInfo {
                          // the sources; empty: it doesn't say
   std::string season;    // of the photo, "summer"; may be empty
   std::string photoDate; // "2023-07"; may be empty
+  // Where the sun was when the photo was taken, if given: degrees clockwise
+  // from north, and degrees up.
+  std::optional<glm::vec2> sun;
   int columns = 0, rows = 0;
   int photoPixels = 256;                // per tile
   float heightBase = 0, heightStep = 0; // metres
