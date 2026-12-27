@@ -175,15 +175,13 @@ std::string Scenery::shortName() const {
 
 namespace {
 
-constexpr int kSamples = kTileSamples;
-
 void checkHeights(const std::vector<float> &heights) {
-  if (heights.size() != static_cast<size_t>(kSamples) * kSamples)
+  if (heights.size() != static_cast<size_t>(kTileSamples) * kTileSamples)
     throw std::invalid_argument("a terrain tile needs 65x65 heights");
 }
 
 float height(const std::vector<float> &h, int i, int j) {
-  return h[static_cast<size_t>(j) * kSamples + i];
+  return h[static_cast<size_t>(j) * kTileSamples + i];
 }
 
 } // namespace
@@ -199,15 +197,15 @@ float tileEdgeGap(const std::vector<float> &h, int lodCount) {
         case 0:
           return height(h, k, 0);
         case 1:
-          return height(h, k, kSamples - 1);
+          return height(h, k, kTileSamples - 1);
         case 2:
           return height(h, 0, k);
         default:
-          return height(h, kSamples - 1, k);
+          return height(h, kTileSamples - 1, k);
         }
       };
-      for (int k = 0; k < kSamples; ++k) {
-        const int a = (k / s) * s, b = std::min(a + s, kSamples - 1);
+      for (int k = 0; k < kTileSamples; ++k) {
+        const int a = (k / s) * s, b = std::min(a + s, kTileSamples - 1);
         const float t =
             b == a ? 0.f
                    : static_cast<float>(k - a) / static_cast<float>(b - a);
@@ -224,7 +222,7 @@ Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
   const std::vector<float> &h = tile.heights;
   checkHeights(h);
   lod = std::clamp(lod, 0, kTileLods - 1);
-  const int s = 1 << lod, n = (kSamples - 1) / s + 1;
+  const int s = 1 << lod, n = (kTileSamples - 1) / s + 1;
 
   Mesh mesh;
   mesh.name = tile.areaName + " tile " + std::to_string(tile.index) +
@@ -317,7 +315,7 @@ void TerrainArea::addTile(const TileSource &source, int lods,
 
 TileSource Scenery::tileSource(int tile, float unit) const {
   const IndexedImage h = heightmap(tile, 0);
-  if (h.width != kSamples || h.height != kSamples)
+  if (h.width != kTileSamples || h.height != kTileSamples)
     throw FormatError("tile " + std::to_string(tile) +
                       ": heightmap is not 65x65");
   TileSource source;
@@ -440,15 +438,15 @@ std::optional<float> TerrainArea::heightAt(float x, float z) const {
   const size_t index = static_cast<size_t>(row) * columns + col;
   if (index >= tiles.size() || tiles[index].lods.empty()) return std::nullopt;
   const Mesh &m = tiles[index].lods[0];
-  if (m.positions.size() < static_cast<size_t>(kSamples) * kSamples)
+  if (m.positions.size() < static_cast<size_t>(kTileSamples) * kTileSamples)
     return std::nullopt;
-  const float u = std::clamp(fx - col, 0.f, 1.f) * (kSamples - 1),
-              v = std::clamp(fz - row, 0.f, 1.f) * (kSamples - 1);
-  const int i = std::min(static_cast<int>(u), kSamples - 2),
-            j = std::min(static_cast<int>(v), kSamples - 2);
+  const float u = std::clamp(fx - col, 0.f, 1.f) * (kTileSamples - 1),
+              v = std::clamp(fz - row, 0.f, 1.f) * (kTileSamples - 1);
+  const int i = std::min(static_cast<int>(u), kTileSamples - 2),
+            j = std::min(static_cast<int>(v), kTileSamples - 2);
   const float tu = u - i, tv = v - j;
   auto h = [&](int a, int b) {
-    return m.positions[static_cast<size_t>(b) * kSamples + a].y;
+    return m.positions[static_cast<size_t>(b) * kTileSamples + a].y;
   };
   // The plane of one of the square's two triangles, as the game takes it
   // (0x9EF60): they meet along the line from (i + 1, j) to (i, j + 1).
@@ -508,7 +506,9 @@ std::optional<float> TerrainArea::heightAtMirrored(float x, float z) const {
                   mirrorCoordinate(z + d * 0.5f, d) - d * 0.5f);
 }
 
-float TerrainArea::sampleSpacing() const { return tileSize / (kSamples - 1); }
+float TerrainArea::sampleSpacing() const {
+  return tileSize / (kTileSamples - 1);
+}
 
 glm::vec3 TerrainArea::normalAt(float x, float z, float spacing) const {
   const auto west = heightAtMirrored(x - spacing, z),
