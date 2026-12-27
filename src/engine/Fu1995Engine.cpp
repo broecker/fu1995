@@ -57,7 +57,10 @@ bool Fu1995Engine::findParameters(Aircraft aircraft,
   if (!gameParameters().empty())
     return parseParameters(gameParameters(), "FLIGHT.EXE", aircraft, out,
                            error);
-  if (error) *error = "they come from the game's data (--data)";
+  if (error)
+    *error =
+        "they come from the game's data (its CD image next to the program, or "
+        "--data)";
   return false;
 }
 

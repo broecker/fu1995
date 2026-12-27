@@ -13,7 +13,8 @@
 // The aircraft starts well above the terrain (over the area's highest
 // ground), over the runway and along it, in level flight at its cruise speed
 // and power; the keyboard flies it (fuengine's default layout). Without
-// --data a placeholder flies over placeholder hills.
+// --data the game is a CD image next to the program (fu/FindGame.h); without
+// that either, a placeholder flies over placeholder hills.
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +27,7 @@
 #include <string>
 
 #include "Flight.h"
+#include "fu/FindGame.h"
 #include "fu/Mesh.h"
 #include "fu/Version.h"
 #include "fuengine/Fu1995Engine.h"
@@ -56,8 +58,11 @@ void usage() {
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
-      "files;\n"
-      "                 without it, a placeholder over placeholder hills\n"
+      "files\n"
+      "                 (default: a CD image, *.iso, in this program's folder, "
+      "the\n"
+      "                 Windows 95 disc's first), or none: a placeholder over\n"
+      "                 placeholder hills, as without an image\n"
       "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
       "                 skybryce, dinan, or 0..5; with the Windows 95 disc\n"
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
@@ -76,7 +81,8 @@ void usage() {
       "                 the lesson's, else extra)\n"
       "  --engine ID    the flight engine: fu1995 (the game's own, ported; "
       "the\n"
-      "                 default with --data), simple (the default without, and "
+      "                 default with the game), simple (the default without, "
+      "and "
       "on\n"
       "                 the ground) or ballistic\n"
       "  --params FILE  parameters for fu1995 from a file (or "
@@ -96,7 +102,8 @@ void usage() {
       "  --no-flare     no lens flare\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
-      "                 without --data, 0 (level), 2 (the level game) or 6 (a "
+      "                 without the game, 0 (level), 2 (the level game) or 6 "
+      "(a "
       "loop),\n"
       "                 placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
@@ -231,6 +238,21 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       throw std::runtime_error("unknown argument " + s);
   }
   return true;
+}
+
+// Without --data: the CD image next to the program, if there is one.
+void findGame(FlightArgs &a) {
+  if (a.given.count("--data")) {
+    if (a.data == "none") a.data.clear();
+    return;
+  }
+  const auto folder = programFolder();
+  if (!folder) return;
+  if (const auto image = findGameImage(*folder)) {
+    a.data = image->path;
+    std::printf("the game: %s (the %s disc)\n", image->path.c_str(),
+                image->windows95 ? "Windows 95" : "DOS");
+  }
 }
 
 // How the lesson went, for a run without a window.
@@ -770,6 +792,7 @@ int main(int argc, char **argv) {
     usage();
     return 2;
   }
+  findGame(args);
 
 #ifdef FUVIEW_HAS_SDL
   if (!args.headless) try {
