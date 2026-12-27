@@ -15,6 +15,7 @@
 
 #include "BoardView.h"
 #include "CpuLoad.h"
+#include "FrameTimes.h"
 #include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
@@ -41,9 +42,8 @@ public:
   // Starts an ImGui frame, for whatever is drawn instead of the flight's
   // windows: the menu, the pause screen.
   void newFrame();
-  // Builds this frame's UI. renderMs is gfx1993's time for the frame,
-  // frameMs the time between frames (including presenting).
-  void build(Flight &f, double renderMs, double frameMs);
+  // Builds this frame's UI; `times` are the last frames'.
+  void build(Flight &f, const FrameTimes &times);
   // Draws the UI on top of the frame already copied to the renderer.
   void present();
 
@@ -78,7 +78,8 @@ private:
   void physics(Flight &f);
   void camera(Flight &f);
   void human(Flight &f);
-  void performance(Flight &f, double renderMs, double frameMs);
+  void performance(Flight &f, const FrameTimes &times);
+  void stages(const FrameTimes &times);
   void memory();
   void graphics(Flight &f);
 

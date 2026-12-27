@@ -36,6 +36,7 @@
 
 #include "FlightMenu.h"
 #include "FlightPanel.h"
+#include "FrameTimes.h"
 #include "fuengine/SdlInput.h"
 #endif
 
@@ -314,7 +315,7 @@ private:
   std::unique_ptr<Flight> flight_;   // null: the menu shows
   PauseScreen pause_;
   bool running_ = true, dragging_ = false;
-  double renderMs_ = 0, frameMs_ = 0;
+  FrameTimes times_;
 };
 
 // Sound, if there is a device; it flies without. The game's sounds are the
@@ -571,15 +572,16 @@ void Window::act(PauseScreen::Action action) {
 
 void Window::drawFlight(float dt) {
   Flight &f = *flight_;
-  const auto t0 = std::chrono::steady_clock::now();
   f.update(dt);
+  times_.add(FrameStage::Fly);
   if (!f.briefing) f.draw(); // else it is all behind the whiteboard
-  const double drawMs = std::chrono::duration<double, std::milli>(
-                            std::chrono::steady_clock::now() - t0)
-                            .count();
-  renderMs_ = 0.9 * renderMs_ + 0.1 * drawMs;
+  times_.add(FrameStage::Draw);
+  const double drawMs =
+      times_.nowMs(FrameStage::Fly) + times_.nowMs(FrameStage::Draw);
   const Image img = f.picture();
+  times_.add(FrameStage::Convert);
   picture_.update(sdl_, img);
+  times_.add(FrameStage::Upload);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);
   // the panel is drawn on top at window resolution.
@@ -598,7 +600,7 @@ void Window::drawFlight(float dt) {
     action = pause_.build(f, context_, picture_.get(), drawMs);
     ImGui::Render();
   } else {
-    panel_->build(f, renderMs_, frameMs_);
+    panel_->build(f, times_);
   }
   if (!preview) SDL_RenderCopy(sdl_, picture_.get(), nullptr, &dst);
   panel_->present();
@@ -663,6 +665,7 @@ int Window::run() {
       begin(a);
     }
     auto last = std::chrono::steady_clock::now();
+    times_.restart();
     while (running_) {
       SDL_Event e;
       while (SDL_PollEvent(&e)) event(e);
@@ -676,6 +679,7 @@ int Window::run() {
             menu_->open(x.what());
           }
           last = std::chrono::steady_clock::now(); // loading took a while
+          times_.restart();
         }
       // A demo may be flown in another aircraft.
       if (const std::string title =
@@ -687,22 +691,33 @@ int Window::run() {
       const auto now = std::chrono::steady_clock::now();
       const float passed = std::chrono::duration<float>(now - last).count();
       last = now;
-      frameMs_ = 0.9 * frameMs_ + 0.1 * 1000 * passed;
       const float dt = std::min(0.25f, passed);
       SDL_SetRenderDrawColor(sdl_, 0, 0, 0, 255);
       SDL_RenderClear(sdl_);
+      times_.add(FrameStage::Events);
       if (flight_)
         drawFlight(dt);
       else
         drawMenu(dt);
+      // SDL only collects what to draw until now: apart from the wait.
+      SDL_RenderFlush(sdl_);
+      times_.add(FrameStage::Panel);
       SDL_RenderPresent(sdl_);
+      times_.add(FrameStage::Present);
+      times_.endFrame();
       if (++frames == maxFrames) running_ = false;
       // Soon, in case the program doesn't end well.
       if (now - saved_ > std::chrono::seconds(1)) saveSettings();
     }
     saveSettings();
     std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
-                renderMs_);
+                times_.render());
+    if (maxFrames)
+      for (size_t i = 0; i < kFrameStages; ++i) {
+        const auto s = static_cast<FrameStage>(i);
+        std::printf("  %-17s %6.2f ms\n", frameStageName(s),
+                    times_.averageMs(s));
+      }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     result = 1;
