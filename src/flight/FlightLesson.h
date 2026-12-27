@@ -36,6 +36,10 @@ public:
     bool demoSeen = false;     // since the program started
     bool hasBriefing = false;  // a whiteboard to read before it
     bool briefingSeen = false; // since the program started
+    // What it is flown in: the instructor's airplane, else the Decathlon.
+    Aircraft aircraft() const {
+      return demo ? demo->aircraft : Aircraft::Decathlon;
+    }
   };
   // A line of the log.
   struct Line {

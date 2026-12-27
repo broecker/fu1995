@@ -158,6 +158,13 @@ View parseView(const std::string &arg) {
   throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
 }
 
+std::string defaultEngine(Aircraft a) {
+  fuengine::fu1995::Parameters<fufixed::Fixed16> params;
+  return fuengine::Fu1995Engine::findParameters(a, params, nullptr)
+             ? fuengine::Fu1995Engine::kId
+             : fuengine::SimpleEngine::kId;
+}
+
 RenderOptions flightRendering() {
   RenderOptions r;
   r.mirror = true; // the ground goes on, as in the game
@@ -256,6 +263,13 @@ void Flight::setHuman(const std::string &id) {
   human->reset();
 }
 
+void Flight::setResolution(int width, int height) {
+  if (width == renderer.width() && height == renderer.height()) return;
+  args.resolution_w = width;
+  args.resolution_h = height;
+  renderer.resize(width, height);
+}
+
 void Flight::rest() {
   human->reset();
   feltTime_ = now.time;
@@ -326,7 +340,13 @@ void Flight::showAircraft(Aircraft which) {
 }
 
 void Flight::load() {
-  aircraft = parseAircraft(args.aircraft);
+  // The lesson may decide which.
+  const auto pickAircraft = [this] {
+    aircraft = Aircraft::Extra;
+    for (const FlightLesson::Choice &c : lesson.lessons)
+      if (c.number == args.lesson) aircraft = c.aircraft();
+    if (!args.aircraft.empty()) aircraft = parseAircraft(args.aircraft);
+  };
   const View startView = parseView(args.view);
   setHuman(args.human); // throws, naming those there are
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
@@ -334,18 +354,17 @@ void Flight::load() {
   const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
   if (onField && args.data.empty())
     throw std::runtime_error("the placeholder hills have no airfield");
+  if (onField && args.engine.empty()) args.engine = fuengine::SimpleEngine::kId;
   if (onField && args.engine != fuengine::SimpleEngine::kId)
     throw std::runtime_error("only the textbook engine has wheels so far; "
                              "starts on the ground need it");
-  if (onField && isGlider(aircraft))
-    throw std::runtime_error("the glider needs a tow from the ground, and "
-                             "there is no tow plane yet");
   const auto t0 = std::chrono::steady_clock::now();
   if (args.data.empty()) {
     demo = true;
     area = makeDemoArea();
     exterior = demoAircraft();
     lesson.loadPlaceholders();
+    pickAircraft();
   } else {
     const GameFiles files(args.data);
     const std::string file = sceneryFileName(args.area);
@@ -361,6 +380,11 @@ void Flight::load() {
       std::fprintf(stderr, "no parameters for the fu1995 engine: %s\n",
                    e.what());
     }
+    lesson.load(files);
+    pickAircraft();
+    if (onField && isGlider(aircraft))
+      throw std::runtime_error("the glider needs a tow from the ground, and "
+                               "there is no tow plane yet");
     const Scenery scenery(files.openRes(file));
     area = std::make_shared<const TerrainArea>(scenery.area());
     // Over the first start position on the runway, along the runway: towards
@@ -380,7 +404,6 @@ void Flight::load() {
     }
 
     loadAircraft(files, aircraft);
-    lesson.load(files);
     try {
       stickPictures = fuview::stickPictures(files);
     } catch (const std::exception &e) {
@@ -454,6 +477,7 @@ void Flight::load() {
   }
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
+  if (args.engine.empty()) args.engine = defaultEngine(aircraft);
   physics->start(args.engine, start); // throws for an unknown engine
   engineError = engineProblem(args.engine);
   if (!engineError.empty())

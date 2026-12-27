@@ -103,6 +103,8 @@ struct FrameStats {
 class SceneRenderer {
 public:
   SceneRenderer(int width, int height);
+  // Another size for the picture, from the next render() on.
+  void resize(int width, int height);
 
   void setMesh(const Mesh &mesh);
   void setTerrain(std::shared_ptr<const TerrainArea> area);

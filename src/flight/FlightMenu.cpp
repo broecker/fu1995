@@ -10,8 +10,10 @@
 #include <imgui.h>
 
 #include "FlightPanel.h"
+#include "fuengine/Fu1995Engine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuview/FuScreens.h"
+#include "fuview/Version.h"
 
 namespace fuview {
 namespace {
@@ -72,12 +74,12 @@ bool beginPart(const char *name, ImVec2 at, ImVec2 size, float alpha) {
 }
 
 // The way back to the top, as a sign like the whiteboard's. True if clicked.
-bool fboSign() {
+bool fboSign(ImVec2 size = {0, 0}) {
   ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(240, 236, 215, 255));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 224, 120, 255));
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(230, 190, 80, 255));
   ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(30, 40, 90, 255));
-  const bool clicked = ImGui::Button("FBO");
+  const bool clicked = ImGui::Button("FBO", size);
   ImGui::PopStyleColor(4);
   ImGui::SetItemTooltip("Back to the main menu");
   return clicked;
@@ -135,7 +137,87 @@ bool viewCombo(View &view, const char *label) {
   return changed;
 }
 
-// The settings that are the same in the menu and in a flight.
+// How the flight is drawn, in the menu and in a flight.
+void graphicsPage(MenuContext &c) {
+  Settings &s = c.settings;
+  RenderOptions &r = s.render;
+  const float wide = 340;
+  ImGui::SeparatorText("Picture");
+  const auto sizeName = [](int w, int h) {
+    return std::to_string(w) + " x " + std::to_string(h);
+  };
+  ImGui::SetNextItemWidth(wide);
+  if (ImGui::BeginCombo("resolution", sizeName(s.width, s.height).c_str(),
+                        ImGuiComboFlags_HeightLarge)) {
+    const auto choice = [&](const std::string &name, int w, int h) {
+      if (ImGui::Selectable(name.c_str(), w == s.width && h == s.height)) {
+        s.width = w;
+        s.height = h;
+      }
+    };
+    constexpr int kSizes[][2] = {{320, 200},  {640, 400},  {640, 480},
+                                 {800, 500},  {800, 600},  {1024, 640},
+                                 {1024, 768}, {1280, 800}, {1920, 1080}};
+    for (const auto &[w, h] : kSizes) choice(sizeName(w, h), w, h);
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const int w = int(display.x), h = int(display.y);
+    choice("the window's, " + sizeName(w, h), w, h);
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("Of the view out of the airplane, enlarged to fill the "
+                        "window.\nThe processor draws it: twice the pixels "
+                        "take up to twice the time.");
+  constexpr struct {
+    const char *name;
+    bool textures, lighting;
+  } kSurfaces[] = {{"untextured", false, false},
+                   {"untextured, lit", false, true},
+                   {"textured", true, false},
+                   {"textured, lit", true, true}};
+  for (const auto &l : kSurfaces) {
+    if (&l != kSurfaces) ImGui::SameLine();
+    if (ImGui::RadioButton(l.name, r.textures == l.textures &&
+                                       r.lighting == l.lighting)) {
+      r.textures = l.textures;
+      r.lighting = l.lighting;
+    }
+  }
+  ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
+
+  ImGui::SeparatorText("Terrain");
+  static const struct {
+    const char *name;
+    float distance;
+  } kDetails[] = {{"low", 0.3f},
+                  {"normal", RenderOptions{}.lodDistance},
+                  {"high", 2.f},
+                  {"highest", 16.f}};
+  const char *detail = "custom";
+  for (const auto &d : kDetails)
+    if (d.distance == r.lodDistance) detail = d.name;
+  ImGui::SetNextItemWidth(wide);
+  if (ImGui::BeginCombo("terrain detail", detail)) {
+    for (const auto &d : kDetails)
+      if (ImGui::Selectable(d.name, d.distance == r.lodDistance))
+        r.lodDistance = d.distance;
+    ImGui::EndCombo();
+  }
+  ImGui::SetNextItemWidth(wide);
+  ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
+                     "full detail within %.2f tiles",
+                     ImGuiSliderFlags_Logarithmic);
+  ImGui::SetItemTooltip("Each time the distance doubles, the ground gets one "
+                        "step coarser.");
+  ImGui::Checkbox("the ground goes on beyond the area", &r.mirror);
+  ImGui::SetItemTooltip("Reflected at its edges, as in the game.");
+  ImGui::BeginDisabled(!r.mirror);
+  ImGui::SetNextItemWidth(wide);
+  ImGui::SliderInt("how far you see it", &r.mirrorRadius, 1, 16, "%d tiles");
+  ImGui::Checkbox("haze", &r.haze);
+  ImGui::EndDisabled();
+}
+
+// The other settings that are the same in the menu and in a flight.
 void settingsPage(MenuContext &c) {
   Settings &s = c.settings;
   if (!ImGui::BeginTable("##settings", 2)) return;
@@ -158,11 +240,6 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("arrow and stick symbols", &s.guide);
   ImGui::Checkbox("try again after a failed maneuver", &s.retry);
   ImGui::TableNextColumn();
-  ImGui::SeparatorText("Picture");
-  ImGui::Checkbox("lighting", &s.render.lighting);
-  ImGui::Checkbox("textures", &s.render.textures);
-  ImGui::Checkbox("haze", &s.render.haze);
-  ImGui::Checkbox("fluffy smoke", &s.render.smokePuffs);
   ImGui::SeparatorText("Pilot");
   std::string name = s.human;
   for (const auto &info : c.humans.models())
@@ -182,8 +259,9 @@ void settingsPage(MenuContext &c) {
   ImGui::SeparatorText("Windows in flight");
   ImGui::Checkbox("panel (F1)", &c.panel->visible);
   ImGui::Checkbox("lesson (F2)", &c.panel->lessonVisible);
-  ImGui::Checkbox("flight path (F3)", &c.panel->trailVisible);
-  ImGui::Checkbox("notepad (F4)", &c.panel->notepadVisible);
+  ImGui::Checkbox("flight path (F3) in lessons", &c.panel->trailInLesson);
+  ImGui::Checkbox("flight path (F3) in free flight", &c.panel->trailInFlight);
+  ImGui::Checkbox("notepad (F4) in lessons", &c.panel->notepadVisible);
   ImGui::EndTable();
 }
 
@@ -355,10 +433,18 @@ int find(const Layout &l, LayoutAction::Kind kind) {
 FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
                        MenuContext &c)
     : renderer_(renderer), c_(c), args_(args), layout_(renderer),
-      aircraft_(parseAircraft(args.aircraft)), boardView_(renderer) {
+      aircraft_(Aircraft::Extra), boardView_(renderer) {
   fuengine::registerBuiltinEngines(engines_);
+  if (!args.aircraft.empty())
+    lessonPlane_ = aircraft_ = parseAircraft(args.aircraft);
+  // To name the one that will fly; the flight reads them for itself.
+  const auto pickEngine = [this] {
+    if (c_.settings.engine.empty())
+      c_.settings.engine = defaultEngine(aircraft_);
+  };
   if (args.data.empty()) {
     lessons_.loadPlaceholders();
+    pickEngine();
     return;
   }
   const GameFiles files(args.data);
@@ -371,6 +457,8 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
       std::fprintf(stderr, "fu_flight: %s\n", e.what());
     }
   };
+  attempt([&] { fuengine::Fu1995Engine::setGame(files); });
+  pickEngine();
   try {
     layouts_ = std::make_unique<ResFile>(openLayouts(files));
   } catch (const std::exception &e) {
@@ -447,8 +535,14 @@ void FlightMenu::back() {
 void FlightMenu::launch(int lesson, StartAt at) {
   FlightArgs a = args_;
   c_.settings.apply(a);
-  a.aircraft = std::to_string(aircraftIndex(aircraft_));
+  if (lesson < 0)
+    a.aircraft = std::to_string(aircraftIndex(aircraft_));
+  else
+    a.aircraft =
+        lessonPlane_ ? std::to_string(aircraftIndex(*lessonPlane_)) : "";
   a.startAt = at;
+  // The only one with wheels so far.
+  if (at != StartAt::Air) a.engine = fuengine::SimpleEngine::kId;
   a.lesson = lesson;
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
@@ -493,10 +587,9 @@ void FlightMenu::showAircraft(int focus) {
     else if (isGlider(aircraft_))
       s.notes[i].tip = "There is no tow plane for the glider yet.";
     else if (c_.settings.engine != fuengine::SimpleEngine::kId)
-      s.notes[i].tip =
-          "Only the textbook flight engine has wheels so far: pick "
-          "it in the options.";
-    s.notes[i].enabled = s.notes[i].tip.empty();
+      s.notes[i].tip = "Flown with the textbook engine, the only one with "
+                       "wheels so far.";
+    s.notes[i].enabled = !args_.data.empty() && !isGlider(aircraft_);
   }
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
@@ -589,7 +682,7 @@ void FlightMenu::press(int button) {
     return;
   case LayoutAction::Kind::Area:
     args_.area = std::to_string(a.value);
-    open(); // picked: back to the main menu
+    back(); // picked: to where the map was opened
     return;
   case LayoutAction::Kind::Lesson:
     openLesson(lessonIndex(a.value));
@@ -782,7 +875,7 @@ void FlightMenu::top() {
       go(Screen::Map);
     }
     if (ImGui::Button("Options", wide)) go(Screen::Options);
-    if (ImGui::Button("Quit", wide)) quit_ = true;
+    if (ImGui::Button("Quit to DOS", wide)) quit_ = true;
     if (!problem_.empty()) {
       ImGui::PushTextWrapPos(wide.x + 10);
       ImGui::TextColored(kProblem, "The flight didn't start: %s",
@@ -791,18 +884,34 @@ void FlightMenu::top() {
     }
   }
   ImGui::End();
+  ImGui::SetNextWindowPos({display.x - 16, display.y - 16}, ImGuiCond_Always,
+                          {1.f, 1.f});
+  ImGui::SetNextWindowBgAlpha(0.6f);
+  if (ImGui::Begin("##version", nullptr,
+                   kScreen | ImGuiWindowFlags_AlwaysAutoResize |
+                       ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs)) {
+    ImGui::PushFont(nullptr, kText * 1.5f);
+    ImGui::Text("Version %s", version());
+    ImGui::PopFont();
+  }
+  ImGui::End();
 }
 
 // Beside each other: what a flight is loaded with.
-void FlightMenu::flightChoices(bool withAircraft) {
+void FlightMenu::flightChoices(bool lesson) {
   const float unit = ImGui::GetFontSize();
-  if (withAircraft) {
+  if (lesson) {
     ImGui::SetNextItemWidth(unit * 11);
-    if (ImGui::BeginCombo("##aircraft", aircraftName(aircraft_))) {
+    const char *own = "the lesson's";
+    if (ImGui::BeginCombo("##aircraft",
+                          lessonPlane_ ? aircraftName(*lessonPlane_) : own)) {
+      if (ImGui::Selectable(own, !lessonPlane_)) lessonPlane_.reset();
       for (const Aircraft a : kAllAircraft)
-        if (ImGui::Selectable(aircraftName(a), a == aircraft_)) aircraft_ = a;
+        if (ImGui::Selectable(aircraftName(a), a == lessonPlane_))
+          lessonPlane_ = a;
       ImGui::EndCombo();
     }
+    ImGui::SetItemTooltip("Its own is the one the instructor shows it in");
     ImGui::SameLine();
   }
   if (!args_.data.empty()) {
@@ -892,6 +1001,10 @@ void FlightMenu::options() {
         settingsPage(c_);
         ImGui::EndTabItem();
       }
+      if (ImGui::BeginTabItem("Graphics")) {
+        graphicsPage(c_);
+        ImGui::EndTabItem();
+      }
       if (ImGui::BeginTabItem("Controls")) {
         if (ImGui::BeginChild("##controls", {}, ImGuiChildFlags_NavFlattened))
           controlsPage(c_.input, c_.pads);
@@ -942,13 +1055,14 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
   ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, display,
                                                 IM_COL32(0, 0, 0, 110));
   Action action = Action::None;
-  const float side = 210;
+  const float side = 250;
   beginParts("##pausescreen");
   if (beginPart("##pause", {0, 0}, {side, display.y}, 0.7f)) {
     ImGui::PushFont(nullptr, kTitle * 0.8f);
     ImGui::TextUnformatted("Paused");
     ImGui::PopFont();
     ImGui::PushTextWrapPos(side - 8);
+    ImGui::Text("Version %s", version());
     ImGui::TextDisabled("%s", f.title().c_str());
     if (f.lesson.active())
       ImGui::TextDisabled("Lesson: %s", f.lesson.lesson().name.c_str());
@@ -958,12 +1072,8 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
     if (now) ImGui::SetKeyboardFocusHere();
     if (ImGui::Button("Resume (Esc)", wide)) action = Action::Resume;
     if (ImGui::Button("Start over", wide)) action = Action::Restart;
-    if (ImGui::Button("Quit", wide)) action = Action::Quit;
-    ImGui::Spacing();
-    if (fboSign()) action = Action::Menu;
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("main menu");
+    if (fboSign(wide)) action = Action::Menu;
+    if (ImGui::Button("Quit to DOS", wide)) action = Action::Quit;
   }
   ImGui::EndChild();
   if (beginPart("##pages", {side, 0}, {display.x - side, display.y}, 0.6f)) {
@@ -993,6 +1103,12 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c) {
         if (viewCombo(view, "view")) f.setView(view);
         c.settings.take(f);
         settingsPage(c);
+        c.settings.apply(f);
+        ImGui::EndTabItem();
+      }
+      if (ImGui::BeginTabItem("Graphics")) {
+        c.settings.take(f);
+        graphicsPage(c);
         c.settings.apply(f);
         ImGui::EndTabItem();
       }

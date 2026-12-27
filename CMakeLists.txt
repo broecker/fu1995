@@ -27,6 +27,8 @@ option(FUVIEW_WITH_SDL "Build the interactive SDL2 viewer window (headless rende
 option(FUVIEW_BUILD_TESTS "Build fuview's unit tests" ON)
 option(FUVIEW_WITH_FIXES "Build the fixes for bugs in the game's data (src/fixes); the viewer applies them unless switched off" ON)
 
+set(FUVIEW_VERSION "" CACHE STRING "The version the programs show (empty: from git describe)")
+
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/fixed)

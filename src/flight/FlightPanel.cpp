@@ -139,13 +139,14 @@ void FlightPanel::processEvent(const SDL_Event &e) {
   ImGui_ImplSDL2_ProcessEvent(&e);
 }
 
-bool FlightPanel::wantsMouse() const {
-  return (visible || lessonVisible || trailVisible || notepadVisible) &&
-         ImGui::GetIO().WantCaptureMouse;
-}
+bool FlightPanel::wantsMouse() const { return ImGui::GetIO().WantCaptureMouse; }
 
 bool FlightPanel::wantsKeyboard() const {
   return (visible || lessonVisible) && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+bool &FlightPanel::trailVisible(const Flight &f) {
+  return f.lesson.active() ? trailInLesson : trailInFlight;
 }
 
 void FlightPanel::newFrame() {
@@ -233,7 +234,7 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
     ImGui::End();
   }
   if (lessonVisible) lesson(f);
-  if (trailVisible) trail(f);
+  if (trailVisible(f)) trail(f);
   if (notepadVisible && f.lesson.active()) notepad(f);
   if (f.lesson.captions && f.lesson.active()) lessonCaption(f);
   stickSymbols(f);
@@ -272,6 +273,7 @@ void FlightPanel::startLesson(Flight &f) {
     f.startLesson();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
+    lessonVisible = true; // it says so
   }
 }
 
@@ -281,6 +283,7 @@ void FlightPanel::startDemo(Flight &f) {
     f.startDemo();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
+    lessonVisible = true; // it says so
   }
 }
 
@@ -290,6 +293,7 @@ void FlightPanel::showBriefing(Flight &f) {
     f.showBriefing();
   } catch (const std::exception &e) {
     lessonError_ = e.what();
+    lessonVisible = true; // it says so
   }
 }
 
@@ -303,6 +307,7 @@ void FlightPanel::act(Flight &f, BoardView::Action action) {
       f.flyFromBriefing();
     } catch (const std::exception &e) {
       lessonError_ = e.what();
+      lessonVisible = true; // it says so
     }
     return;
   case BoardView::Action::Back:

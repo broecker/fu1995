@@ -1,7 +1,7 @@
 #pragma once
 // fu_flight's Dear ImGui overlay, smaller than the viewer's panel: the flight
 // (engine, restart, pause, time, sound), what the physics engine reports, the
-// camera, performance and the graphics settings. F1 hides it; a crash or a
+// camera, performance and the graphics settings. F1 shows it; a crash or a
 // pause is announced over the picture either way. A second window (F2) has the
 // lesson: which one, who judges it, and what they say while it is flown. A
 // third (F3) has the game's view of the path flown. A lesson's whiteboard takes
@@ -56,10 +56,12 @@ public:
   // The flight shown is over; the next is another one.
   void endFlight();
 
-  bool visible = true;
-  bool lessonVisible = true;  // the Lesson window
-  bool trailVisible = true;   // the view of the path flown
-  bool notepadVisible = true; // the instructor's words in writing
+  bool visible = false;
+  bool lessonVisible = false; // the Lesson window
+  // The view of the path flown, in a lesson and in a free flight.
+  bool trailInLesson = true, trailInFlight = false;
+  bool &trailVisible(const Flight &f);
+  bool notepadVisible = true; // in a lesson: the instructor's words in writing
 
 private:
   void act(Flight &f, BoardView::Action action);

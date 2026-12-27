@@ -58,11 +58,16 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
   return gfx1993::Fragment{glm::vec4(c, base.a)};
 }
 
-SceneRenderer::SceneRenderer(int width, int height)
-    : width_(width), height_(height) {
+void SceneRenderer::resize(int width, int height) {
+  width_ = width;
+  height_ = height;
   config_.viewport = std::make_shared<gfx1993::Viewport>(0, 0, width, height);
   config_.framebuffer = std::make_shared<gfx1993::Framebuffer>(width, height);
   config_.depthbuffer = std::make_shared<gfx1993::Depthbuffer>(width, height);
+}
+
+SceneRenderer::SceneRenderer(int width, int height) {
+  resize(width, height);
   transform_ = std::make_shared<gfx1993::DefaultVertexTransform>();
   transform_->modelMatrix = glm::mat4(1.f);
   surface_ = std::make_shared<SurfaceShader>();

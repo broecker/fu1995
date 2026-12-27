@@ -30,6 +30,16 @@ add_library(fuview_core STATIC
     FuBriefing.cpp
     FuSmoke.cpp
 )
+# The version, looked up at every build.
+set(version_source ${CMAKE_CURRENT_BINARY_DIR}/Version.cpp)
+add_custom_target(fuview_version BYPRODUCTS ${version_source}
+    COMMAND ${CMAKE_COMMAND} -DOUTPUT=${version_source} -DOVERRIDE=${FUVIEW_VERSION}
+            -DSOURCE=${PROJECT_SOURCE_DIR} -DFALLBACK=${PROJECT_VERSION}
+            -P ${PROJECT_SOURCE_DIR}/cmake/Version.cmake
+    COMMENT "" VERBATIM)
+set_source_files_properties(${version_source} PROPERTIES GENERATED TRUE)
+target_sources(fuview_core PRIVATE ${version_source})
+add_dependencies(fuview_core fuview_version)
 target_include_directories(fuview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_core PUBLIC fuview_glm PRIVATE fuview_fixed)
 target_compile_options(fuview_core PRIVATE -Wall -Wextra)

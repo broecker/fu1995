@@ -69,6 +69,12 @@ add_test(NAME fuview_flight_headless
 add_test(NAME fuview_flight_lesson
          COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 8 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
 set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Score [0-9.]+ of 10")
+# Lessons are flown in the instructor's airplane unless another is asked for.
+add_test(NAME fuview_flight_lesson_aircraft
+         COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson_aircraft.png)
+set_tests_properties(fuview_flight_lesson_aircraft PROPERTIES PASS_REGULAR_EXPRESSION "flies as the Bellanca Decathlon")
+add_test(NAME fuview_flight_version COMMAND fu_flight --version)
+set_tests_properties(fuview_flight_version PROPERTIES PASS_REGULAR_EXPRESSION "fu_flight [0-9]+[.][0-9]+[.][0-9]+")
 # On Christmas the first lesson starts with a greeting.
 add_test(NAME fuview_flight_greeting
          COMMAND fu_flight --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/greeting.png)

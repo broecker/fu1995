@@ -18,7 +18,7 @@
 # - glibc is the one thing taken from the user's system.
 #
 # Environment:
-#   VERSION            the version in the file name (default: git describe)
+#   VERSION            the version, in the file name too (default: git describe)
 #   BUILD_DIR          the build tree (default: build-appimage)
 #   REQUIRE_BACKENDS   1: fail if SDL was built without X11, Wayland,
 #                      PulseAudio or ALSA (the release workflow sets it)
@@ -47,6 +47,7 @@ cmake -S "$root" -B "$build" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_DISABLE_FIND_PACKAGE_SDL2=TRUE \
   -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+  -DFUVIEW_VERSION="$version" \
   -DFUVIEW_BUILD_TESTS="$tests"
 cmake --build "$build" -j "$(nproc)"
 if [ "$tests" = ON ]; then

@@ -101,6 +101,7 @@ is used if CMake finds one.
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
 | `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
+| `FUVIEW_VERSION` | (empty: from `git describe`) | the version `fu_flight` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
 | `FETCHCONTENT_SOURCE_DIR_GFX1993` | – | use a local gfx1993 checkout instead of fetching |
 
@@ -226,22 +227,22 @@ same render time (a little more tiles, a little less detail).
 ## Flying
 
 `fu_flight` flies one of the aircraft over one of the areas with a flight engine (see
-[Flight engines](#flight-engines)). The aircraft starts well above the terrain, 300 m
+[Flight engines](#flight-engines)), seen from the cockpit. The aircraft starts well above the terrain, 300 m
 above the area's highest ground, over the runway and along it, in level flight at its
 cruise speed and power.
 
 ```sh
 build/bin/fu_flight --data FlightU.iso --area sedona --aircraft pitts
-build/bin/fu_flight --data FlightU.iso --area denali --aircraft grob --view cockpit
+build/bin/fu_flight --data FlightU.iso --area denali --aircraft grob --view chase
 build/bin/fu_flight --data FlightU.iso --headless --seconds 10 --out flight.png
 ```
 
 Areas: `denali`, `sugarloaf`, `sedona` (the default), `springfield`, `skybryce`, `dinan`
-or 0–5. Aircraft: `extra` (the default), `decathlon`, `pitts`, `sukhoi`, `grob` or 0–4.
-`--engine` picks the flight engine (`simple`, the default, `ballistic`, or `fu1995`, the
-game's own: see below), `--height` the start height above the
+or 0–5. Aircraft: `extra` (the default outside lessons), `decathlon`, `pitts`, `sukhoi`, `grob`
+or 0–4. `--engine` picks the flight engine (`fu1995`, the game's own and the default with its
+data, `simple`, the default without, or `ballistic`: see below), `--height` the start height above the
 highest ground, `--start runway` or `taxiway` a start on the ground instead, `--speed` the
-start speed and `--view` the view. `--human` picks what the g and the sun do to your sight
+start speed and `--view` the view (`cockpit`, the default, `chase` or `orbit`). `--human` picks what the g and the sun do to your sight
 (`fu1995`, the default, or `none`), and `--no-flare` turns off the lens flare.
 Without `--data` a placeholder flies over placeholder hills. `fu_flight --help` lists it
 all.
@@ -250,16 +251,18 @@ It starts with the logo and the game's startup sound, for three seconds or until
 something, then a menu over the title picture, a stand-in until there is a 3D FBO:
 - **Free flight** opens the game's magazine at the page about an aircraft. Its arrows, left
   and right or the wheel turn to the next one. "Fly now" (or Enter) starts in the air,
-  "Start on runway" and "Start on taxiway" on the ground; those need the textbook engine
+  "Start on runway" and "Start on taxiway" on the ground; those fly with the textbook engine
   (the only one with wheels), and the glider has no tow plane yet.
 - **Lessons** shows the game's boards to select a lesson from. "Previous" and "Next", page
   up and down or the wheel go to another group. Picking a lesson shows its briefing, and
-  that board's FLY sign (or T) flies it.
+  that board's FLY sign (or T) flies it, in the airplane of the lesson's demonstration (the
+  Decathlon if it has none) unless you pick another below the board.
 - **Map** has the game's two maps, with the bullseye on the area to fly over. Picking
-  another goes back to the main menu. The button below the aircraft and the lessons opens
-  them too.
-- **Options** has the settings, and the controls on a picture of the keyboard and the
-  gamepad.
+  another goes back to where you came from: the button below the aircraft and the lessons
+  opens them too.
+- **Options** has the settings, the graphics (the resolution, textured or not, lit or not,
+  the detail of the terrain and how far you see it), and the controls on a picture of the
+  keyboard and the gamepad.
 
 An FBO sign on any screen goes back to the top of the menu, and Esc one screen back. The
 arrows and Enter, or a gamepad's cross and A, press the buttons without a mouse.
@@ -267,7 +270,7 @@ arrows and Enter, or a gamepad's cross and A, press the buttons without a mouse.
 and so does `--lesson N`. The settings last until you quit; they aren't saved.
 
 Esc (or Start on the gamepad) stops the flight and shows the pause screen: resume, start
-over, quit, the FBO sign, the same settings, and the controls. Those are drawn from the
+over, the FBO sign, quit, the same settings and graphics, and the controls. Those are drawn from the
 bindings in use, and light up while you press them.
 
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
@@ -275,8 +278,8 @@ the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the gl
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
-PrtSc takes a screenshot, T starts the chosen lesson, F1 hides the panel, F2 the lesson
-window, F3 the view of the flight path, F4 the notepad. Drag to look or turn the camera, the wheel zooms.
+PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
+window, F3 the view of the flight path, F4 the notepad. Only the last two show by themselves, in lessons. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -284,7 +287,7 @@ cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider 
 the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
 is silent.
 
-The panel (Dear ImGui, smaller than the viewer's):
+The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
   scale, whether the physics runs on its own thread or is stepped from the frame loop,
   and the sound: on or off, the volume, and what the loops are playing at.

@@ -36,14 +36,16 @@ enum class StartAt { Air, Runway, Taxiway };
 
 // The command line (main.cpp's usage() describes it).
 struct FlightArgs {
-  std::string data;               // CD image or folder; empty: placeholders
-  std::string area = "sedona";    // a name or 0..5, see sceneryFileName()
-  std::string aircraft = "extra"; // a name or 0..4
-  std::string engine = "simple";  // a flight engine's id
+  std::string data;            // CD image or folder; empty: placeholders
+  std::string area = "sedona"; // a name or 0..5, see sceneryFileName()
+  // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
+  std::string aircraft;
+  // A flight engine's id; empty: defaultEngine(), on the ground the textbook's.
+  std::string engine;
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
   StartAt startAt = StartAt::Air;
-  std::string view = "chase";   // chase, orbit or cockpit
+  std::string view = "cockpit"; // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
   bool menu = true; // the window opens with it, not with a flight
@@ -71,6 +73,9 @@ const char *viewName(View v);
 View parseView(const std::string &arg); // throws, naming those there are
 // 0..4, or a word of the aircraft's name ("pitts", "sukhoi"). Throws.
 Aircraft parseAircraft(const std::string &arg);
+// The game's own engine, or the textbook one while its parameters are missing
+// (fuengine::Fu1995Engine::setGame()).
+std::string defaultEngine(Aircraft a);
 // How a flight is drawn unless it is set otherwise.
 RenderOptions flightRendering();
 
@@ -163,6 +168,8 @@ struct Flight {
   std::unique_ptr<fuhuman::HumanFactors> human;
   // Another pilot, rested. Throws std::out_of_range for an unknown id.
   void setHuman(const std::string &id);
+  // The size of the picture, in pixels.
+  void setResolution(int width, int height);
 
   // The lesson, if one is flown.
   FlightLesson lesson;

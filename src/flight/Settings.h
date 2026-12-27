@@ -17,7 +17,7 @@ struct Settings {
   explicit Settings(const FlightArgs &a);
 
   // For the next flight only: a flight in the air has its own.
-  std::string engine; // a flight engine's id
+  std::string engine; // a flight engine's id; empty: defaultEngine()
   View view;          // the one to start in
   // The rest changes a flight in the air too.
   bool sound = true;
@@ -26,6 +26,7 @@ struct Settings {
   bool voice = true, captions = true, guide = true, retry = true;
   std::string human;    // the human factors' id
   RenderOptions render; // and the lens flare
+  int width, height;    // of the picture, in pixels
 
   // From and to a flight that is loaded.
   void take(const Flight &f);

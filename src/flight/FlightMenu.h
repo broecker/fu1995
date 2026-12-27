@@ -85,7 +85,7 @@ private:
   void lessonBoard();
   void map();
   void options();
-  void flightChoices(bool aircraft); // area, engine, view, height
+  void flightChoices(bool lesson);   // the aircraft (a lesson's), area, view
   void turn(int by);                 // to another aircraft, or lesson board
   void showAircraft(int focus = -1); // -1: on "fly now"
   void showLessons();
@@ -109,11 +109,12 @@ private:
   float logoLeft_ = 0;                             // s
   Mixer::VoiceId sound_ = Mixer::kNoVoice;         // the start's
   LayoutView layout_; // of the aircraft's page and the lesson board
-  Aircraft aircraft_;
-  int group_ = 0;                // of the lessons
-  int map_ = 0;                  // of the areas
-  Screen mapFrom_ = Screen::Top; // where the map goes back to
-  FlightLesson lessons_;         // the list and the whiteboards; none is flown
+  Aircraft aircraft_; // of a free flight
+  std::optional<Aircraft> lessonPlane_; // null: each lesson's own
+  int group_ = 0;                       // of the lessons
+  int map_ = 0;                         // of the areas
+  Screen mapFrom_ = Screen::Top;        // where the map goes back to
+  FlightLesson lessons_; // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;

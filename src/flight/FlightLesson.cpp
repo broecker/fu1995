@@ -167,6 +167,7 @@ std::shared_ptr<const Recording> placeholderDemo(bool loop) {
   const float turn = 2 * 3.14159265f, round = turn * kRadius / kSpeed;
   Recording r;
   r.name = "placeholder demo";
+  r.aircraft = Aircraft::Decathlon;
   const float length = kEntry + kLevel + (loop ? round : 0.f);
   for (int i = 0; float(i) * kStep <= length; ++i) {
     RecordingSample s;

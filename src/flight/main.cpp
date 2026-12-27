@@ -27,6 +27,7 @@
 #include "Flight.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuview/Mesh.h"
+#include "fuview/Version.h"
 
 #ifdef FUVIEW_HAS_SDL
 #include <SDL.h>
@@ -56,10 +57,14 @@ void usage() {
       "                 without it, a placeholder over placeholder hills\n"
       "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
       "                 skybryce, dinan, or 0..5\n"
-      "  --aircraft A   extra (default), decathlon, pitts, sukhoi, grob, or "
-      "0..4\n"
-      "  --engine ID    the flight engine: simple (default), ballistic or\n"
-      "                 fu1995 (the game's own, ported; needs --data)\n"
+      "  --aircraft A   extra, decathlon, pitts, sukhoi, grob, or 0..4 "
+      "(default:\n"
+      "                 the lesson's, else extra)\n"
+      "  --engine ID    the flight engine: fu1995 (the game's own, ported; "
+      "the\n"
+      "                 default with --data), simple (the default without, and "
+      "on\n"
+      "                 the ground) or ballistic\n"
       "  --params FILE  parameters for fu1995 from a file (or "
       "$FU1995_PARAMS)\n"
       "                 instead of the game's FLIGHT.EXE\n"
@@ -70,7 +75,7 @@ void usage() {
       "                 simple, not the glider, not in a lesson)\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
-      "  --view V       chase (default), orbit or cockpit\n"
+      "  --view V       cockpit (default), chase or orbit\n"
       "  --human ID     what the g and the sun do to your sight: fu1995 "
       "(default,\n"
       "                 the game's own) or none\n"
@@ -85,6 +90,7 @@ void usage() {
       "  --no-demo      without the instructor's demonstration first\n"
       "  --fly          straight into the air, without the menu first (so does "
       "--lesson)\n"
+      "  --version      print the version and quit\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
       "  --seconds S    for this long (default 3)\n"
@@ -458,10 +464,11 @@ void Window::key(const SDL_KeyboardEvent &e) {
     panel_->lessonVisible = !panel_->lessonVisible;
     break;
   case SDLK_F3:
-    panel_->trailVisible = !panel_->trailVisible;
+    panel_->trailVisible(f) = !panel_->trailVisible(f);
     break;
   case SDLK_F4:
-    panel_->notepadVisible = !panel_->notepadVisible;
+    if (f.lesson.active()) // the only time it shows
+      panel_->notepadVisible = !panel_->notepadVisible;
     break;
   case SDLK_t:
     panel_->startLesson(f);
@@ -521,6 +528,15 @@ void Window::drawFlight(float dt) {
                                           std::chrono::steady_clock::now() - t0)
                                           .count();
   const Image img = f.picture();
+  int textureW = 0, textureH = 0;
+  if (texture_)
+    SDL_QueryTexture(texture_, nullptr, nullptr, &textureW, &textureH);
+  if (textureW != img.width || textureH != img.height) {
+    if (texture_) SDL_DestroyTexture(texture_);
+    texture_ =
+        SDL_CreateTexture(sdl_, SDL_PIXELFORMAT_RGBA32,
+                          SDL_TEXTUREACCESS_STREAMING, img.width, img.height);
+  }
   SDL_UpdateTexture(texture_, nullptr, img.rgba.data(), img.width * 4);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);
@@ -584,9 +600,6 @@ int Window::run() {
     SDL_Quit();
     return 1;
   }
-  texture_ = SDL_CreateTexture(sdl_, SDL_PIXELFORMAT_RGBA32,
-                               SDL_TEXTUREACCESS_STREAMING, args_.resolution_w,
-                               args_.resolution_h);
   openSound();
   panel_ = std::make_unique<FlightPanel>(window_, sdl_);
   context_.panel = panel_.get();
@@ -647,7 +660,7 @@ int Window::run() {
   flight_.reset();
   menu_.reset();
   panel_.reset();
-  SDL_DestroyTexture(texture_);
+  if (texture_) SDL_DestroyTexture(texture_);
   SDL_DestroyRenderer(sdl_);
   for (auto &[id, pad] : context_.pads) {
     if (pad.controller) SDL_GameControllerClose(pad.controller);
@@ -664,6 +677,11 @@ int Window::run() {
 
 int main(int argc, char **argv) {
   using namespace fuview;
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--version") {
+      std::printf("fu_flight %s\n", version());
+      return 0;
+    }
   FlightArgs args;
   try {
     if (!parse(argc, argv, args)) {
