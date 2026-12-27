@@ -88,44 +88,20 @@ std::shared_ptr<TerrainArea> makeDemoArea() {
       p[2] = dark ? 64 : 82;
       p[3] = 255;
     }
-  const Material ground{"placeholder", Rgba{102, 135, 73}, texture};
-  for (int row = 0; row < a->rows; ++row)
-    for (int column = 0; column < a->columns; ++column) {
-      TerrainTile t;
-      t.index = row * a->columns + column;
-      t.column = column;
-      t.row = row;
-      for (int lod = 0; lod < 5; ++lod) { // 65, 33, 17, 9, 5 samples
-        const int n = 64 / (1 << lod) + 1;
-        const float step = 1.f / static_cast<float>(n - 1);
-        Mesh m;
-        m.name = a->name;
-        m.materials.push_back(ground);
-        for (int j = 0; j < n; ++j)
-          for (int i = 0; i < n; ++i) {
-            const float x = -half + (column + i * step) * tile,
-                        z = -half + (row + j * step) * tile;
-            m.addVertex({x, hills(x, z), z});
-          }
-        const auto uv = [&](int i, int j) { return Uv(i * step, j * step); };
-        for (int j = 0; j + 1 < n; ++j)
-          for (int i = 0; i + 1 < n; ++i) {
-            const auto v = static_cast<uint32_t>(j * n + i), right = v + 1,
-                       below = v + static_cast<uint32_t>(n);
-            Triangle tri;
-            tri.material = 0;
-            tri.v = {v, below, right};
-            tri.uv = {uv(i, j), uv(i, j + 1), uv(i + 1, j)};
-            m.triangles.push_back(tri);
-            tri.v = {right, below, below + 1};
-            tri.uv = {uv(i + 1, j), uv(i, j + 1), uv(i + 1, j + 1)};
-            m.triangles.push_back(tri);
-          }
-        t.bounds.extend(m.bounds());
-        t.lods.push_back(std::move(m));
-      }
-      a->tiles.push_back(std::move(t));
-    }
+  const int tiles = a->columns * a->rows;
+  for (int index = 0; index < tiles; ++index) {
+    const int column = index % a->columns, row = index / a->columns;
+    TileSource t;
+    t.areaName = a->name;
+    t.index = index;
+    t.photo = [&](int) { return texture; };
+    constexpr float step = 1.f / (kTileSamples - 1);
+    for (int j = 0; j < kTileSamples; ++j)
+      for (int i = 0; i < kTileSamples; ++i)
+        t.heights.push_back(hills(-half + (column + i * step) * tile,
+                                  -half + (row + j * step) * tile));
+    a->addTile(t, TerrainOptions{}.lodCount, 0.f);
+  }
   return a;
 }
 
@@ -512,9 +488,7 @@ void Flight::load() {
   // Well above the terrain: over the highest ground of the whole area.
   float highest = -1e30f;
   for (const TerrainTile &t : area->tiles)
-    if (!t.lods.empty())
-      for (const glm::vec3 &p : t.lods.front().positions)
-        highest = std::max(highest, p.y);
+    for (const float h : t.heights) highest = std::max(highest, h);
   highest *= area->gameHeightScale();
   if (highestGround == 0) highestGround = highest; // the placeholder hills
 

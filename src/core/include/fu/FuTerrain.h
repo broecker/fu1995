@@ -50,11 +50,17 @@ struct TerrainOptions {
                       // between neighbours drawn at different levels
 };
 
-// One tile of an area, with its meshes from full detail (lods[0]) down.
+// One tile of an area: what its meshes are made from, not the meshes, which
+// take some 50 times the memory (TerrainArea::tileMesh() makes one).
 struct TerrainTile {
+  std::string name; // "CAT00LG tile 3"
   int index = 0, column = 0, row = 0;
-  Bounds bounds; // all levels, skirts included
-  std::vector<Mesh> lods;
+  Bounds bounds;              // all levels, skirts included
+  std::vector<float> heights; // kTileSamples squared, as in TileSource
+  float skirtDepth = 0;       // 0: no skirts
+  // The detail levels, from full detail down: each one's photo, if there is
+  // one, and its average colour.
+  std::vector<Material> levels;
 };
 
 // A tile's heights are 65x65 samples, the edge rows shared with the
@@ -67,10 +73,25 @@ struct TileSource {
   int index = 0;
   std::vector<float>
       heights; // kTileSamples squared, in metres, north row first
-  // The photo for a detail level, 0 the finest; never null.
+  // The photo for a detail level, 0 the finest; null for none.
   std::function<std::shared_ptr<Image>(int lod)> photo;
 };
 
+// The part of a detail level's mesh that is the same for every tile: the
+// vertices' texture coordinates, and three vertices for each triangle,
+// counter-clockwise seen from the front.
+struct TileGrid {
+  std::vector<Uv> uvs;
+  std::vector<uint32_t> triangles;
+};
+TileGrid tileGrid(int lod, bool skirts);
+// How many triangles that is.
+size_t tileTriangleCount(int lod, bool skirts);
+// The part that differs, in the same order: where the vertices are, for a tile
+// centred on `offset` (skirts as in buildTileMesh).
+std::vector<glm::vec3> tilePositions(const std::vector<float> &heights, int lod,
+                                     float tileSize, glm::vec3 offset,
+                                     float skirtDepth);
 // One detail level of a tile centred on `offset`, draped with its photo.
 // `skirtDepth` > 0 hangs strips of that depth below its edges.
 Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
@@ -141,10 +162,12 @@ struct TerrainArea {
   // Adds the next tile, row by row from the north-west, with its first `lods`
   // detail levels. The grid and tileSize must be set.
   void addTile(const TileSource &source, int lods, float skirtDepth);
+  // A tile of this area at one of its detail levels, in place.
+  Mesh tileMesh(const TerrainTile &tile, int lod) const;
 
   Bounds bounds() const;
   size_t lodCount() const {
-    return tiles.empty() ? 0 : tiles.front().lods.size();
+    return tiles.empty() ? 0 : tiles.front().levels.size();
   }
   // Ground height at (x, z) from the full-detail tiles; nullopt outside the
   // area.

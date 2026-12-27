@@ -23,37 +23,22 @@ int failures = 0;
 
 // 2 x 2 tiles of gentle hills, wound as Scenery::area() winds its tiles.
 std::shared_ptr<TerrainArea> hills() {
-  constexpr int n = 65; // as the game's: TerrainArea::heightAt() needs it
+  constexpr int n = kTileSamples;
   constexpr float tile = 100.f, step = tile / (n - 1);
   auto a = std::make_shared<TerrainArea>();
   a->columns = a->rows = 2;
   a->tileSize = tile;
   for (int t = 0; t < 4; ++t) {
-    TerrainTile out;
-    out.index = t;
-    out.column = t % 2;
-    out.row = t / 2;
-    Mesh m;
-    m.materials.push_back({"ground", Rgba{90, 140, 70}, nullptr});
+    TileSource source;
     for (int j = 0; j < n; ++j)
       for (int i = 0; i < n; ++i) {
-        const float x = (out.column - 1) * tile + i * step,
-                    z = (out.row - 1) * tile + j * step;
-        m.addVertex({x, 4.f * std::sin(x / 15.f + z / 40.f), z});
+        const float x = (t % 2 - 1) * tile + i * step,
+                    z = (t / 2 - 1) * tile + j * step;
+        source.heights.push_back(4.f * std::sin(x / 15.f + z / 40.f));
       }
-    for (uint32_t j = 0; j + 1 < n; ++j)
-      for (uint32_t i = 0; i + 1 < n; ++i) {
-        const uint32_t v = j * n + i;
-        Triangle tri;
-        tri.material = 0;
-        tri.v = {v, v + n, v + n + 1};
-        m.triangles.push_back(tri);
-        tri.v = {v, v + n + 1, v + 1};
-        m.triangles.push_back(tri);
-      }
-    out.bounds = m.bounds();
-    out.lods.push_back(std::move(m));
-    a->tiles.push_back(std::move(out));
+    source.photo = [](int) { return nullptr; };
+    a->addTile(source, 1, 0.f);
+    a->tiles.back().levels[0].color = Rgba{90, 140, 70};
   }
   return a;
 }
@@ -348,9 +333,8 @@ void testMemory() {
   auto area = hills();
   const auto photo = std::make_shared<Image>(32, 16);
   // Tiles 0 and 1 share one, 2 has its own, 3 has none.
-  for (const int t : {0, 1})
-    area->tiles[t].lods[0].materials[0].texture = photo;
-  area->tiles[2].lods[0].materials[0].texture = std::make_shared<Image>(8, 8);
+  for (const int t : {0, 1}) area->tiles[t].levels[0].texture = photo;
+  area->tiles[2].levels[0].texture = std::make_shared<Image>(8, 8);
 
   SceneRenderer renderer(100, 50);
   const RenderMemory empty = renderer.memory();
@@ -358,10 +342,9 @@ void testMemory() {
   CHECK(empty.picture >= 100 * 50 * 20);
 
   renderer.setTerrain(area);
-  const RenderMemory loaded = renderer.memory();
-  // 65 x 65 vertices and 64 x 64 x 2 triangles, wound both ways, per tile.
-  CHECK(loaded.terrain >= 4 * (65 * 65 * sizeof(gfx1993::Vertex) +
-                               2 * 64 * 64 * 6 * sizeof(unsigned int)));
+  // Nothing is made before it is drawn.
+  constexpr size_t vertices = 65 * 65 * sizeof(gfx1993::Vertex);
+  CHECK(renderer.memory().terrain < vertices);
 
   OrbitCamera camera;
   camera.pitch = 60.f;
@@ -371,7 +354,27 @@ void testMemory() {
   options.culling = false; // every tile
   renderer.render(camera, options);
   const RenderMemory drawn = renderer.memory();
-  CHECK(drawn.terrain == loaded.terrain && drawn.models == 0);
+  // 65 x 65 vertices per tile, and once for all of them 64 x 64 x 2
+  // triangles, wound both ways, and their edges.
+  constexpr size_t triangles = 2 * 64 * 64 * 6 * sizeof(unsigned int);
+  CHECK(drawn.terrain >= 4 * vertices + triangles);
+  CHECK(drawn.terrain < 4 * vertices + 3 * triangles);
+  CHECK(drawn.models == 0);
+  const Image picture = renderer.image();
+
+  // Looking away, the vertices are kept for a while, then dropped; looking
+  // back brings the same picture.
+  OrbitCamera away = camera;
+  away.target = glm::vec3(1e5f, 0.f, 0.f);
+  options.culling = true;
+  renderer.render(away, options);
+  CHECK(renderer.memory().terrain == drawn.terrain);
+  for (int i = 0; i < 700; ++i) renderer.render(away, options);
+  CHECK(renderer.memory().terrain <= drawn.terrain - 4 * vertices);
+  options.culling = false;
+  renderer.render(camera, options);
+  CHECK(renderer.memory().terrain == drawn.terrain);
+  CHECK(differing(renderer.image(), picture) == 0);
 
   // A model with a texture of its own.
   Mesh model;
@@ -388,7 +391,7 @@ void testMemory() {
 
   renderer.setTerrain(nullptr);
   // (Emptied lists keep a little room.)
-  CHECK(renderer.memory().terrain < loaded.terrain / 100);
+  CHECK(renderer.memory().terrain < drawn.terrain / 100);
   CHECK(model.memoryBytes() >= 3 * sizeof(glm::vec3) + sizeof(Triangle));
 }
 

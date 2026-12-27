@@ -61,8 +61,8 @@ ProcessMemory processMemory() {
 
 const char *memoryPartName(MemoryPart p) {
   switch (p) {
-  case MemoryPart::TerrainMeshes:
-    return "terrain meshes";
+  case MemoryPart::TerrainHeights:
+    return "terrain heights";
   case MemoryPart::TerrainPhotos:
     return "terrain photos";
   case MemoryPart::DrawnTerrain:
@@ -97,22 +97,25 @@ MemorySample sampleMemory(const Flight &f) {
     return s.parts[static_cast<size_t>(p)];
   };
   std::set<const Image *> images; // shared ones count once
-  const auto addMesh = [&](const Mesh &m, size_t &meshes, size_t &textures) {
-    meshes += m.memoryBytes();
-    for (const Material &material : m.materials)
+  const auto textures = [&](const std::vector<Material> &materials) {
+    size_t bytes = 0;
+    for (const Material &material : materials)
       if (material.texture && images.insert(material.texture.get()).second)
-        textures += material.texture->rgba.capacity();
+        bytes += material.texture->rgba.capacity();
+    return bytes;
   };
 
   if (f.area)
-    for (const TerrainTile &tile : f.area->tiles)
-      for (const Mesh &m : tile.lods)
-        addMesh(m, part(MemoryPart::TerrainMeshes),
-                part(MemoryPart::TerrainPhotos));
+    for (const TerrainTile &tile : f.area->tiles) {
+      part(MemoryPart::TerrainHeights) +=
+          sizeof tile + tile.heights.capacity() * sizeof(float) +
+          tile.levels.capacity() * sizeof(Material);
+      part(MemoryPart::TerrainPhotos) += textures(tile.levels);
+    }
 
   size_t &airplane = part(MemoryPart::Airplane);
-  addMesh(f.exterior, airplane, airplane);
-  addMesh(f.cockpit, airplane, airplane);
+  for (const Mesh *m : {&f.exterior, &f.cockpit})
+    airplane += m->memoryBytes() + textures(m->materials);
   airplane += (f.exteriorRest.capacity() + f.cockpitRest.capacity()) *
                   sizeof(glm::vec3) +
               f.panelClean.rgba.capacity();

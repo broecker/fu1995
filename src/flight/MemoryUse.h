@@ -24,12 +24,12 @@ struct ProcessMemory {
 ProcessMemory processMemory();
 
 enum class MemoryPart {
-  TerrainMeshes, // the area's meshes, at every detail level
-  TerrainPhotos, // its photos, 4 bytes a pixel, which are drawn as they are
-  DrawnTerrain,  // the renderer's copy of the meshes
-  Airplane,      // models, cockpit and textures, the renderer's copy too
-  Sound,         // the game's sound files and what was decoded of them
-  Picture,       // the picture, its depth buffer, the shadow maps
+  TerrainHeights, // the area's heights, which its meshes are made from
+  TerrainPhotos,  // its photos, 4 bytes a pixel, which are drawn as they are
+  DrawnTerrain,   // the renderer's meshes, of the tiles in view
+  Airplane,       // models, cockpit and textures, the renderer's copy too
+  Sound,          // the game's sound files and what was decoded of them
+  Picture,        // the picture, its depth buffer, the shadow maps
 };
 constexpr size_t kMemoryParts = 6;
 const char *memoryPartName(MemoryPart p);
