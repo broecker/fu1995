@@ -168,6 +168,13 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   loadHistory_[slot] = f.now.load / kGameGravity;
 
   newFrame();
+  if (const double t = ImGui::GetTime(); t >= memoryDue_) {
+    memoryDue_ = t + 1.;
+    memoryNow_ = sampleMemory(f);
+    if (memorySamples_ == 0) memoryFirst_ = memoryNow_;
+    memoryHistory_[memorySamples_++ % kHistory] = {memoryNow_.parts,
+                                                   memoryNow_.other()};
+  }
 
   // The windows keep their order meanwhile: none takes the focus when it is
   // back (NoFocusOnAppearing).
@@ -336,6 +343,8 @@ void FlightPanel::endFlight() {
   status_.clear();
   lessonError_.clear();
   logShown_ = 0;
+  memorySamples_ = 0;
+  memoryDue_ = 0;
 }
 
 namespace {
@@ -1091,6 +1100,132 @@ void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
       ImGui::SetItemTooltip("Threads nobody named.");
     }
   }
+  if (memorySamples_ &&
+      ImGui::TreeNodeEx("Memory", ImGuiTreeNodeFlags_DefaultOpen)) {
+    memory();
+    ImGui::TreePop();
+  }
+}
+
+namespace {
+
+// By MemoryPart, then what is left over.
+constexpr ImU32 kMemoryColors[kMemoryParts + 1] = {
+    IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
+    IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0xd2, 0x8e, 0x05, 255),
+    IM_COL32(0xe2, 0x4d, 0x8b, 255), IM_COL32(0x0a, 0xac, 0x23, 255),
+    IM_COL32(0x98, 0x87, 0xef, 255), IM_COL32(0x80, 0x80, 0x80, 255)};
+
+double megabytes(size_t bytes) { return static_cast<double>(bytes) / 1048576.; }
+
+} // namespace
+
+// What takes the memory: the parts stacked over the last minutes, and each
+// one's size now and what it has grown by since the flight began.
+void FlightPanel::memory() {
+  const MemorySample &now = memoryNow_;
+  if (now.process.valid)
+    ImGui::Text("%.0f MB in use, %.0f MB at most", megabytes(now.total()),
+                megabytes(now.process.peak));
+  else
+    ImGui::Text("%.0f MB in the parts below", megabytes(now.total()));
+  if (now.photos)
+    ImGui::Text("%zu of %zu photos unpacked to draw", now.photosDrawn,
+                now.photos);
+
+  // The graph: a column for each sample, the newest at the right.
+  const auto part = [](const MemoryPoint &p, size_t i) {
+    return i < kMemoryParts ? p.parts[i] : p.other;
+  };
+  const size_t n = std::min(memorySamples_, kHistory);
+  const auto sample = [&](size_t age) -> const MemoryPoint & {
+    return memoryHistory_[(memorySamples_ - 1 - age) % kHistory];
+  };
+  size_t most = 1;
+  for (size_t age = 0; age < n; ++age) {
+    size_t sum = 0;
+    for (size_t i = 0; i <= kMemoryParts; ++i) sum += part(sample(age), i);
+    most = std::max(most, sum);
+  }
+  const ImVec2 size(310, 80), at = ImGui::GetCursorScreenPos();
+  const float bottom = at.y + size.y, right = at.x + size.x,
+              step = size.x / kHistory,
+              scale = size.y / (static_cast<float>(most) * 1.1f);
+  ImGui::InvisibleButton("##memory", size);
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, ImVec2(right, bottom),
+                      ImGui::GetColorU32(ImGuiCol_FrameBg));
+  for (size_t age = 0; age < n; ++age) {
+    // On whole pixels, so that no gaps show between the columns.
+    const float x = std::floor(right - static_cast<float>(age) * step),
+                left = std::floor(right - static_cast<float>(age + 1) * step);
+    float y = bottom;
+    for (size_t i = 0; i <= kMemoryParts; ++i) {
+      const float top = y - static_cast<float>(part(sample(age), i)) * scale;
+      draw->AddRectFilled(ImVec2(left, top), ImVec2(x, y), kMemoryColors[i]);
+      y = top;
+    }
+  }
+  if (ImGui::IsItemHovered()) {
+    const float x = ImGui::GetIO().MousePos.x;
+    const size_t age = static_cast<size_t>(std::max(0.f, (right - x) / step));
+    if (age < n && ImGui::BeginTooltip()) {
+      draw->AddLine(ImVec2(x, at.y), ImVec2(x, bottom), IM_COL32_WHITE);
+      const MemoryPoint &p = sample(age);
+      size_t sum = 0;
+      for (size_t i = 0; i <= kMemoryParts; ++i) sum += part(p, i);
+      ImGui::Text("%zu s ago: %.0f MB", age, megabytes(sum));
+      for (size_t i = kMemoryParts + 1; i-- > 0;)
+        if (part(p, i))
+          ImGui::Text("%7.1f  %s", megabytes(part(p, i)),
+                      i < kMemoryParts
+                          ? memoryPartName(static_cast<MemoryPart>(i))
+                          : "other");
+      ImGui::EndTooltip();
+    }
+  }
+
+  if (!ImGui::BeginTable("parts", 3, ImGuiTableFlags_SizingFixedFit)) return;
+  ImGui::TableSetupColumn("part");
+  ImGui::TableSetupColumn("MB now");
+  ImGui::TableSetupColumn("since the start");
+  ImGui::TableHeadersRow();
+  const auto row = [&](size_t i, const char *name, const char *tip,
+                       size_t bytes, size_t before) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    const float line = ImGui::GetTextLineHeight(), box = line * 0.7f;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float y = p.y + (line - box) * 0.5f;
+    draw->AddRectFilled(ImVec2(p.x, y), ImVec2(p.x + box, y + box),
+                        kMemoryColors[i], 2.f);
+    ImGui::Dummy(ImVec2(box, line));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(name);
+    if (tip) ImGui::SetItemTooltip("%s", tip);
+    ImGui::TableNextColumn();
+    ImGui::Text("%7.1f", megabytes(bytes));
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("%+8.1f", megabytes(bytes) - megabytes(before));
+  };
+  // The graph's order, from the top down.
+  if (now.process.valid)
+    row(kMemoryParts, "other",
+        "The program itself, SDL, the menu's pictures, and memory that was\n"
+        "freed but not given back to the system.",
+        now.other(), memoryFirst_.other());
+  for (size_t i = kMemoryParts; i-- > 0;) {
+    const MemoryPart p = static_cast<MemoryPart>(i);
+    row(i, memoryPartName(p),
+        p == MemoryPart::DrawnTerrain ? "The renderer's own copy of the meshes."
+        : p == MemoryPart::DrawnPhotos
+            ? "The renderer's own copy of the photos, 16 bytes a pixel "
+              "instead\n"
+              "of 4. Each is made when it is first drawn, and kept."
+            : nullptr,
+        now.parts[i], memoryFirst_.parts[i]);
+  }
+  ImGui::EndTable();
 }
 
 void FlightPanel::graphics(Flight &f) {

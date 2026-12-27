@@ -15,6 +15,7 @@
 
 #include "BoardView.h"
 #include "CpuLoad.h"
+#include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
 
@@ -78,6 +79,7 @@ private:
   void camera(Flight &f);
   void human(Flight &f);
   void performance(Flight &f, double renderMs, double frameMs);
+  void memory();
   void graphics(Flight &f);
 
   bool lessonShown() const {
@@ -102,6 +104,16 @@ private:
   std::array<float, kHistory> cpuHistory_{};
   size_t cpuSamples_ = 0;
   double cpuDue_ = 0;
+  // Once a second, whether or not it shows, so that the graph has the flight's
+  // last minutes when it is opened.
+  struct MemoryPoint {
+    std::array<size_t, kMemoryParts> parts{};
+    size_t other = 0;
+  };
+  MemorySample memoryNow_, memoryFirst_; // the first: as the flight began
+  std::array<MemoryPoint, kHistory> memoryHistory_{};
+  size_t memorySamples_ = 0;
+  double memoryDue_ = 0;
   std::string status_;
   std::string lessonError_;
   size_t logShown_ = 0; // lines of the lesson's log, to scroll to a new one

@@ -129,6 +129,57 @@ void SceneRenderer::clear() {
   smoke_ = {};
 }
 
+RenderMemory SceneRenderer::memory() const {
+  const auto bytes = [](const auto &list) {
+    return list.capacity() * sizeof(list[0]);
+  };
+  const auto texels = [](const gfx1993::Texture &t) {
+    return static_cast<size_t>(t.getWidth()) * t.getHeight() *
+           sizeof(glm::vec4);
+  };
+  RenderMemory out;
+  // Textures are shared: each counts once, a photo as the terrain's.
+  std::set<const Image *> photos;
+  std::set<const gfx1993::Texture *> counted;
+  out.terrain = bytes(tiles_) + bytes(inPlace_) + bytes(window_);
+  for (const TerrainTileBuffers &tile : tiles_) {
+    out.terrain += bytes(tile.levels);
+    for (const TileLevel &l : tile.levels) {
+      out.terrain += bytes(l.vertices) + bytes(l.triangles) + bytes(l.edges) +
+                     bytes(l.reversed);
+      if (l.image) photos.insert(l.image.get());
+      if (l.texture && counted.insert(l.texture.get()).second)
+        out.photos += texels(*l.texture);
+    }
+  }
+  out.photosTotal = photos.size();
+  out.photosUnpacked = counted.size();
+
+  const auto countTexture = [&](const gfx1993::Texture *t) {
+    if (t && counted.insert(t).second) out.models += texels(*t);
+  };
+  for (const MeshBuffers *m :
+       {&mesh_, &actor_, &props_, &smoke_, &marker_, &outside_}) {
+    out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
+                  bytes(m->lineVertices) + bytes(m->lines) + bytes(m->source) +
+                  bytes(m->lineSource);
+    for (const DrawGroup &g : m->groups) {
+      out.models += bytes(g.indices);
+      countTexture(g.texture.get());
+    }
+  }
+  for (const auto &[image, texture] : textures_) countTexture(texture.get());
+  out.models +=
+      bytes(trackVertices_) + bytes(trackDoneIdx_) + bytes(trackTodoIdx_);
+
+  // gfx1993's depth buffer also has a count (unsigned short) for each pixel.
+  out.picture = static_cast<size_t>(width_) * height_ *
+                    (sizeof(glm::vec4) + sizeof(float) + sizeof(short)) +
+                actorShadow_.memoryBytes() + nearShadow_.memoryBytes() +
+                outsideShadow_.memoryBytes();
+  return out;
+}
+
 void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
   clear();
   terrain_ = std::move(area);

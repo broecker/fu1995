@@ -308,6 +308,64 @@ void testShadows() {
         look(out + above, out, false, false) * 3 / 4);
 }
 
+// What the renderer says it holds: the photos as they are drawn, a shared one
+// once, and nothing of the terrain once it is gone.
+void testMemory() {
+  auto area = hills();
+  const auto photo = std::make_shared<Image>(32, 16);
+  // Tiles 0 and 1 share one, 2 has its own, 3 has none.
+  for (const int t : {0, 1})
+    area->tiles[t].lods[0].materials[0].texture = photo;
+  area->tiles[2].lods[0].materials[0].texture = std::make_shared<Image>(8, 8);
+
+  SceneRenderer renderer(100, 50);
+  const RenderMemory empty = renderer.memory();
+  CHECK(empty.terrain == 0 && empty.photos == 0 && empty.models == 0);
+  CHECK(empty.photosTotal == 0);
+  CHECK(empty.picture >= 100 * 50 * 20);
+
+  renderer.setTerrain(area);
+  const RenderMemory loaded = renderer.memory();
+  // 65 x 65 vertices and 64 x 64 x 2 triangles, wound both ways, per tile.
+  CHECK(loaded.terrain >= 4 * (65 * 65 * sizeof(gfx1993::Vertex) +
+                               2 * 64 * 64 * 6 * sizeof(unsigned int)));
+  CHECK(loaded.photos == 0 && loaded.photosUnpacked == 0);
+  CHECK(loaded.photosTotal == 2);
+
+  OrbitCamera camera;
+  camera.pitch = 60.f;
+  camera.distance = 300.f;
+  camera.sceneRadius = 100.f;
+  RenderOptions options;
+  options.culling = false; // every tile
+  renderer.render(camera, options);
+  const RenderMemory drawn = renderer.memory();
+  CHECK(drawn.photosUnpacked == 2);
+  CHECK(drawn.photos == (32 * 16 + 8 * 8) * sizeof(glm::vec4));
+  CHECK(drawn.models == 0); // the photos aren't counted there again
+
+  // A model with a texture of its own.
+  Mesh model;
+  model.materials.push_back({"skin", Rgba{}, std::make_shared<Image>(10, 10)});
+  for (const glm::vec3 p :
+       {glm::vec3(0.f), glm::vec3(1, 0, 0), glm::vec3(0, 1, 0)})
+    model.addVertex(p);
+  Triangle tri;
+  tri.v = {0, 1, 2};
+  tri.material = 0;
+  model.triangles.push_back(tri);
+  renderer.setActor(model);
+  CHECK(renderer.memory().models >=
+        10 * 10 * sizeof(glm::vec4) + 3 * sizeof(gfx1993::Vertex));
+  CHECK(renderer.memory().photos == drawn.photos);
+
+  renderer.setTerrain(nullptr);
+  // (Emptied lists keep a little room.)
+  CHECK(renderer.memory().terrain < loaded.terrain / 100);
+  CHECK(renderer.memory().photos == 0);
+  CHECK(model.memoryBytes() >= 3 * sizeof(glm::vec3) + sizeof(Triangle));
+}
+
 } // namespace
 } // namespace fu
 
@@ -317,6 +375,7 @@ int main() {
   testSun();
   testSmoothTerrain();
   testShadows();
+  testMemory();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

@@ -72,6 +72,14 @@ void Mesh::addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color) {
   addPolygon(q, color);
 }
 
+size_t Mesh::memoryBytes() const {
+  return positions.capacity() * sizeof(glm::vec3) +
+         vertexColors.capacity() * sizeof(Rgba) +
+         triangles.capacity() * sizeof(Triangle) +
+         lines.capacity() * sizeof(Line) +
+         materials.capacity() * sizeof(Material);
+}
+
 Bounds Mesh::bounds() const {
   Bounds b;
   for (const auto &p : positions) b.extend(p);
