@@ -610,7 +610,9 @@ void Window::flightEvent(const SDL_Event &e) {
     if (!e.key.repeat) key(e.key);
     break;
   case SDL_CONTROLLERBUTTONDOWN:
+    // The program's own buttons; ControlsPage.cpp shows them.
     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) pause_.open(f);
+    if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) f.nextView();
     break;
   case SDL_MOUSEBUTTONDOWN:
     if (panel_->wantsMouse() || e.button.button != SDL_BUTTON_LEFT) break;
@@ -666,7 +668,7 @@ void Window::key(const SDL_KeyboardEvent &e) {
     panel_->startLesson(f);
     break;
   case SDLK_c:
-    f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));
+    f.nextView();
     break;
   case SDLK_r:
     f.restart();

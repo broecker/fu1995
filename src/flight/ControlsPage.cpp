@@ -428,7 +428,8 @@ void drawGamepad(const PadBindings &pad, float high) {
                          pad.axis(SDL_CONTROLLER_AXIS_RIGHTY)),
              up = pad.button(SDL_CONTROLLER_BUTTON_DPAD_UP),
              down = pad.button(SDL_CONTROLLER_BUTTON_DPAD_DOWN),
-             start{"this screen", Group::Program, true};
+             start{"this screen", Group::Program, true},
+             press{"next view", Group::Program, true};
 
   // Triggers and shoulder buttons, behind the body.
   const float pulledL = pad.value(SDL_CONTROLLER_AXIS_TRIGGERLEFT),
@@ -451,14 +452,18 @@ void drawGamepad(const PadBindings &pad, float high) {
 
   // The sticks, leaning as they are held.
   const auto stick = [&](const Part &part, float x, float y,
-                         SDL_GameControllerAxis ax, SDL_GameControllerAxis ay) {
+                         SDL_GameControllerAxis ax, SDL_GameControllerAxis ay,
+                         SDL_GameControllerButton pressed) {
     const float dx = pad.value(ax), dy = pad.value(ay);
     draw->AddCircleFilled(p(x, y), 25 * s, IM_COL32(40, 42, 48, 255));
-    draw->AddCircleFilled(p(x + dx * 10, y + dy * 10), 18 * s,
-                          fill(part, std::hypot(dx, dy) > 0.15f));
+    draw->AddCircleFilled(
+        p(x + dx * 10, y + dy * 10), 18 * s,
+        fill(part, std::hypot(dx, dy) > 0.15f || pad.held(pressed)));
   };
-  stick(ls, 296, 94, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY);
-  stick(rs, 422, 140, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY);
+  stick(ls, 296, 94, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
+        SDL_CONTROLLER_BUTTON_LEFTSTICK);
+  stick(rs, 422, 140, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY,
+        SDL_CONTROLLER_BUTTON_RIGHTSTICK);
 
   // The d-pad.
   const auto arm = [&](const Part &part, float dx, float dy,
@@ -505,7 +510,8 @@ void drawGamepad(const PadBindings &pad, float high) {
   label(rt, "right trigger", false, 20, p(490, 22));
   label(rb, "right bumper", false, 50, p(498, 48));
   label(start, "start", false, 94, p(408, 92));
-  label(rs, "right stick", false, 150, p(438, 142));
+  label(rs, "right stick", false, 136, p(438, 136));
+  label(press, "right stick press", false, 164, p(436, 150));
 }
 
 // What the device is, to set all of its axes at once.

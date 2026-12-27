@@ -172,8 +172,8 @@ The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), B holds both wheel brakes, `,` and `.` the
-left and right one, and I J K L look around while held. C changes
-the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
+left and right one, and I J K L look around while held. C, or pressing
+a gamepad's right stick, changes the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad (those two show by themselves in
 lessons), F5 records the flight. Drag to look or turn the camera, the wheel zooms.

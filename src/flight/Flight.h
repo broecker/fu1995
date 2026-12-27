@@ -373,6 +373,7 @@ struct Flight {
   fuengine::AircraftState drawn() const;
 
   void setView(View v);
+  void nextView(); // chase, orbit, cockpit, and around
   // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms
   // (factor < 1: closer, or a narrower field in the cockpit).
   void turn(float dx, float dy);
