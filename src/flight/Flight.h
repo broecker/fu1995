@@ -5,6 +5,7 @@
 // and the headless renderer.
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -56,9 +57,10 @@ struct FlightArgs {
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
-  bool demo = true;        // the lesson starts with the instructor's demo
-  bool briefing = true;    // and before that with its whiteboard
-  std::set<int> demosSeen; // lessons whose demo was flown since the start
+  bool demo = true;           // the lesson starts with the instructor's demo
+  bool briefing = true;       // and before that with its whiteboard
+  std::set<int> demosSeen;    // lessons whose demo was flown since the start
+  std::set<int> lessonsTried; // likewise, or flown by the student
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.
@@ -302,9 +304,12 @@ private:
   void showAircraft(Aircraft which);
   // The student's try: from the start of the flight, at the lesson's
   // altitude, or from here (FlightLesson::atAltitude). Throws.
-  void startTry(bool hush);
+  void startTry(bool hush, FlightLesson::Opening opening);
   void handOver(); // to the student, once the demo is over
-  void endDemo();  // back to the student's flight as it was
+  // Runs `start` with the lesson being flown selected, whatever is picked for
+  // the next; if it throws, the lesson stops.
+  void goOn(const std::function<void()> &start);
+  void endDemo(); // back to the student's flight as it was
   // Starts the flight over, `above` metres over the highest ground at least.
   // `hush`: the instructor stops speaking.
   void startOver(float above, bool hush = true);

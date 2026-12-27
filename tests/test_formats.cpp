@@ -1681,6 +1681,20 @@ void testGameData() {
     const auto tip = script.tip(6, 1, 0);
     CHECK(tip && tip->clip == 0x1ec3 && tip->text == (TextLine{0x23b, 7}));
     CHECK(!script.tip(6, 4, 0));
+    // What a lesson opens with, as the hammerhead's dump has the tables.
+    const auto opens = [](const auto &s, uint16_t clip, TextLine line) {
+      return s && s->clip == clip && s->text == line;
+    };
+    CHECK(opens(script.welcome(24, 0), 0x1e09, {0x24d, 2}) &&
+          opens(script.welcome(24, 3), 0x1e0c, {0x24d, 5}) &&
+          !script.welcome(24, 4));
+    CHECK(opens(script.demoLine(24), 0x1e5d, {0x24d, 0}));
+    CHECK(script.turnLines(24) == 1 && script.turnLines(5) == 3 &&
+          opens(script.turnLine(5, 2), 0x1e86, {0x23a, 3}) &&
+          !script.turnLine(5, 3));
+    for (int none : {2, 3, 32, 34, 35})
+      CHECK(!script.welcome(none, 0) && !script.demoLine(none) &&
+            script.turnLines(none) == 0);
   }
 
   // The lessons' scripts: 35 of them, every type in range, the demos framed

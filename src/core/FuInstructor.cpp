@@ -21,11 +21,12 @@ constexpr uint16_t kFirstClip = 0x1db0, kLastClip = 0x23d2;
 struct TablePair {
   uint32_t refs, clips;
 };
+constexpr TablePair kDemoLines = {0x1384b0, 0x13876c}; // before it (line 0)
+constexpr TablePair kTurnLines = {0x138aec, 0x138aa4}; // "now it's your turn"
+constexpr TablePair kWelcomeLines = {0x138654, 0x13899c}; // and "welcome back"s
 constexpr TablePair kLessonRuns[] = {
-    {0x1384b0, 0x13876c}, // the demo's narration (line 0)
-    {0x138aec, 0x138aa4}, // "now it's your turn" (line 1)
-    {0x138654, 0x13899c}, // the introduction and its "welcome back"s
-    {0x13830c, 0x138884}, // tips
+    kDemoLines,           kTurnLines,
+    kWelcomeLines,        {0x13830c, 0x138884}, // tips
     {0x138398, 0x1388ca}, {0x138424, 0x138910},
     {0x138168, 0x1387b2}, // setting up ("Make sure we're at 3,000 feet")
     {0x1381f4, 0x1387f8}, {0x138280, 0x13883e},
@@ -59,6 +60,10 @@ constexpr TablePair kTipTables[] = {
     {0x13830c, 0x138884}, {0x138398, 0x1388ca}, {0x138424, 0x138910}};
 constexpr uint32_t kTipCounts = 0x1380fc;
 constexpr int kMostTips = 5;
+// How many "now it's your turn"s the game picks from: a byte per lesson
+// (0x1810c), 0 for the first always. Not always as many as there are.
+constexpr uint32_t kTurnCounts = 0x138b78;
+constexpr int kMostTurns = 3;
 // Per lesson, its first debrief line (0x4EF7E).
 constexpr uint32_t kDebriefs = 0x139734;
 constexpr uint16_t kDebriefTable = 0x258;
@@ -181,6 +186,20 @@ InstructorScript InstructorScript::fromExe(ByteView exe) {
       script.tipCounts_[r][l] = tips;
     }
   for (int l = 0; l < kLessons; ++l) {
+    for (const auto &[table, runs] :
+         {std::pair{kWelcomeLines, &script.welcomes_},
+          std::pair{kDemoLines, &script.demoLines_},
+          std::pair{kTurnLines, &script.turnLines_}}) {
+      const uint32_t ref = dataU32(exe, table.refs + 4 * l);
+      const uint16_t clip = dataU16(exe, table.clips + 2 * l);
+      if (ref && clip) (*runs)[l] = {fromRef(ref), clip};
+    }
+    const uint8_t turns = exe[kTurnCounts + kDataToFile + l];
+    if (turns > kMostTurns)
+      throw FormatError("FLIGHT.EXE: unexpected number of lines");
+    script.turnCounts_[l] = turns;
+  }
+  for (int l = 0; l < kLessons; ++l) {
     const uint32_t ref = dataU32(exe, kDebriefs + 4 * l);
     if (ref >> 16 == kDebriefTable)
       script.debriefs_[l] = static_cast<uint16_t>(ref);
@@ -272,6 +291,37 @@ std::optional<InstructorScript::Spoken> InstructorScript::tip(int lesson, int n,
   const Run &r = tipRuns_[run][lesson];
   return Spoken{{r.first.table, static_cast<uint16_t>(r.first.line + n)},
                 static_cast<uint16_t>(r.clip + n)};
+}
+
+std::optional<InstructorScript::Spoken>
+InstructorScript::spoken(const std::array<Run, 35> &runs, int lesson, int n) {
+  if (lesson < 0 || lesson >= kLessons || !runs[lesson].clip)
+    return std::nullopt;
+  const Run &r = runs[lesson];
+  return Spoken{{r.first.table, static_cast<uint16_t>(r.first.line + n)},
+                static_cast<uint16_t>(r.clip + n)};
+}
+
+std::optional<InstructorScript::Spoken> InstructorScript::welcome(int lesson,
+                                                                  int n) const {
+  if (n < 0 || n >= kWelcomes) return std::nullopt;
+  return spoken(welcomes_, lesson, n);
+}
+
+std::optional<InstructorScript::Spoken>
+InstructorScript::demoLine(int lesson) const {
+  return spoken(demoLines_, lesson, 0);
+}
+
+int InstructorScript::turnLines(int lesson) const {
+  if (lesson < 0 || lesson >= kLessons || !turnLines_[lesson].clip) return 0;
+  return std::max<int>(turnCounts_[lesson], 1);
+}
+
+std::optional<InstructorScript::Spoken>
+InstructorScript::turnLine(int lesson, int n) const {
+  if (n < 0 || n >= turnLines(lesson)) return std::nullopt;
+  return spoken(turnLines_, lesson, n);
 }
 
 std::optional<uint16_t> InstructorScript::clipOf(TextLine line) const {

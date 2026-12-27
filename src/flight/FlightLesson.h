@@ -34,6 +34,7 @@ public:
     // The instructor flying it (DEMO.nn), as recorded; null without one.
     std::shared_ptr<const Recording> demo;
     bool demoSeen = false;     // since the program started
+    bool tried = false;        // likewise, or its demo was seen
     bool hasBriefing = false;  // a whiteboard to read before it
     bool briefingSeen = false; // since the program started
     // What it is flown in: the instructor's airplane, else the Decathlon.
@@ -105,9 +106,21 @@ public:
   // the instructor's demo (the states are then the recording's). Throws if it
   // can't.
   using Flyer = fuinstructor::LessonSetup::Flyer;
+  // What the instructor says before the student's try, as in the game; the
+  // lesson's first step waits for it. Nothing where the lesson has no words.
+  enum class Opening {
+    None,
+    Welcome,  // the introduction (a "welcome back" once the lesson was tried),
+              // then a tip or, if it is due, the demo
+    YourTurn, // after the demo
+  };
   // `altimeterOffset`: feet it shows less than the height over z = 0.
   void start(Aircraft aircraft, float highestGround, float altimeterOffset,
-             Flyer flyer = Flyer::Student);
+             Flyer flyer = Flyer::Student, Opening opening = Opening::None);
+  // Whether the selected lesson has an introduction.
+  bool hasWelcome() const;
+  // The introduction is over and the demo is next, since the last call.
+  bool takeDemo() { return std::exchange(demoNow_, false); }
   // The lesson being flown from its first step again, if there is one.
   void restart();
   void stop();
@@ -126,9 +139,15 @@ public:
     return follower_.following() && !crashed_ && !break_.on();
   }
   bool crashed() const { return crashed_; }
+  // The student's try is over, graded or not, and no other follows by itself.
+  bool over() const {
+    return active() && !demonstrating() && !following() && !break_.on();
+  }
   // Between two tries (None: it isn't).
   using Break = fuinstructor::LessonBreak;
   Break::Phase pause() const { return break_.phase(); }
+  // The instructor's words before the first try.
+  bool opening() const { return opening_ != Opening::None; }
   // The instructor breaks off what is being said, since the last call.
   bool takeHush() { return std::exchange(hush_, false); }
   // It started, or started over, or was stopped, since the last call.
@@ -163,6 +182,8 @@ public:
   // What the game's notepad shows: the instructor's last words, or the level
   // game's targets, until something else is written there.
   const std::string &notepad() const { return notepad_; }
+  // Ours, under them once a try is graded: how to go on. Else empty.
+  std::string restartHint() const;
   // Each frame: the clip being spoken, 0 for none. The words go on the notepad
   // as they are spoken, or at once if they aren't.
   void write(uint16_t speaking);
@@ -183,7 +204,9 @@ private:
   void clear();
   void noteEvents();
   void noteTargets();
+  void open(double time); // says the opening's first words
   void tip();
+  void sayDemoLine();
   void again(); // the next try, keeping the log
   void note(const fuinstructor::LessonEvent &e);
   void add(Line::Kind kind, double time, std::string text);
@@ -212,6 +235,12 @@ private:
   std::vector<std::pair<uint16_t, std::string>> unwritten_; // by clip
   bool greeted_ = false; // since the program started
   bool greet_ = false;   // with the next state
+  Opening opening_ = Opening::None;
+  bool opened_ = false;   // its first words were said
+  bool demoNext_ = false; // it leads to the demo
+  bool demoNow_ = false;  // it is over, the demo is next
+  bool placeholders_ = false;
+  uint32_t pick_ = 0; // the try's, to vary what is said
   std::vector<Step> steps_;
 };
 

@@ -314,6 +314,7 @@ std::shared_ptr<const Recording> FlightLesson::loadDemo(const GameFiles &files,
 }
 
 void FlightLesson::loadPlaceholders() {
+  placeholders_ = true;
   LessonScript level;
   level.minAltitude = 300;
   level.segments = {segment(4), segment(2), segment(7, 0, 5, 0, 1),
@@ -375,8 +376,17 @@ bool FlightLesson::demoSaid() const {
          (log_.empty() || now_ - log_.back().time >= kShown);
 }
 
+bool FlightLesson::hasWelcome() const {
+  if (selected < 0 || selected >= static_cast<int>(lessons.size()))
+    return false;
+  const Choice &c = lessons[selected];
+  if (!c.flyable) return false;
+  return placeholders_ ? c.demo != nullptr
+                       : script_ && script_->welcome(c.number, 0).has_value();
+}
+
 void FlightLesson::start(Aircraft aircraft, float highestGround,
-                         float altimeterOffset, Flyer flyer) {
+                         float altimeterOffset, Flyer flyer, Opening opening) {
   if (selected < 0 || selected >= static_cast<int>(lessons.size()))
     throw std::runtime_error("no such lesson");
   Choice &c = lessons[selected];
@@ -391,7 +401,7 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
   setup.aircraft = aircraft;
   setup.highestGround = highestGround;
   setup.altimeterOffset = altimeterOffset;
-  setup.seed = seed++;
+  setup.seed = pick_ = seed++;
   setup.flyer = flyer;
   follower_.start(analyzers.create(analyzer), setup);
   // The same lesson goes on: what is on the notepad stays.
@@ -403,6 +413,8 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
     greeted_ = greet_ = true;
   if (demo) c.demoSeen = true;
   clear();
+  if (!demo && hasWelcome()) opening_ = opening;
+  demoNext_ = opening_ == Opening::Welcome && demoDue();
 }
 
 void FlightLesson::restart() {
@@ -420,6 +432,8 @@ void FlightLesson::clear() {
   crashed_ = false;
   break_.clear();
   hush_ = warned_ = false;
+  opening_ = Opening::None;
+  opened_ = demoNext_ = demoNow_ = false;
   fresh_ = true;
   noted_ = 0;
   notedTargets_ = {};
@@ -445,6 +459,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
           g->spoken.clip);
     }
   }
+  if (opening() && !opened_ && !flown.empty()) open(flown.front().state.time);
   follower_.setVoiceBusy(voiceBusy);
   const float ground = follower_.setup().highestGround;
   // The landing demo goes down to the runway; no demo is flown too low.
@@ -452,6 +467,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
   for (const fuengine::FlownStep &s : flown) {
     if (s.state.crashed) {
       crashed_ = true;
+      opening_ = Opening::None;
       add(Line::Kind::Bad, s.state.time, "Crashed.");
       notepad_.clear(); // 0x2F56E
       break_.clear();
@@ -464,6 +480,7 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       if (retrying && Break::tooLow(z, ground)) {
         break_.sink();
       } else {
+        lessons[flying_].tried = true;
         follower_.add(s.state, s.controls);
         noteTargets();
         if (follower_.following()) continue;
@@ -478,9 +495,18 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       const auto before = break_.phase();
       switch (break_.update(now, z, ground, voiceBusy || !clips_.empty())) {
       case Break::Next::Tip:
-        tip();
+        if (demoNext_)
+          sayDemoLine();
+        else
+          tip();
         break;
       case Break::Next::Again:
+        opening_ = Opening::None;
+        if (demoNext_) {
+          demoNext_ = false;
+          demoNow_ = true;
+          return; // the rest is the instructor's
+        }
         again();
         break;
       case Break::Next::Wait:
@@ -527,13 +553,50 @@ void FlightLesson::noteTargets() {
   log_.back().written = true;
 }
 
+// The first words, and the script waits. The game goes by the score in the
+// logbook, or the demo, for whether the lesson is new; there is no logbook
+// here, so by what was flown since the program started.
+void FlightLesson::open(double time) {
+  opened_ = true;
+  if (opening_ == Opening::Welcome)
+    break_.welcome();
+  else
+    break_.tell();
+  if (placeholders_) {
+    say(time, opening_ == Opening::YourTurn ? "Now it's your turn."
+              : lesson().tried ? "Welcome back to this placeholder of a lesson."
+                               : "Welcome to this placeholder of a lesson.");
+    return;
+  }
+  const Choice &c = lesson();
+  const auto one = [this](int count) {
+    return static_cast<int>(pick_ % static_cast<unsigned>(std::max(count, 1)));
+  };
+  const auto line =
+      opening_ == Opening::YourTurn
+          ? script_->turnLine(c.number, one(script_->turnLines(c.number)))
+          : script_->welcome(c.number,
+                             c.tried ? 1 + one(InstructorScript::kWelcomes - 1)
+                                     : 0);
+  if (line) say(time, text(line->text), line->clip);
+}
+
+void FlightLesson::sayDemoLine() {
+  if (placeholders_) {
+    say(now_, "I'll show you first.");
+    return;
+  }
+  if (const auto line = script_->demoLine(lesson().number))
+    say(now_, text(line->text), line->clip);
+}
+
 // How to do it, from the lesson's tips for the student's run of lines. The
 // game takes one at random, or none; in turn does as well.
 void FlightLesson::tip() {
   if (!script_) return;
   const int run = follower_.setup().run;
   const int count = script_->tips(lesson().number, run);
-  const auto n = static_cast<int>(tipsTaken_++ %
+  const auto n = static_cast<int>((pick_ + tipsTaken_++) %
                                   static_cast<unsigned>(std::max(count, 4)));
   const auto t = script_->tip(lesson().number, n, run);
   if (!t) return;
@@ -692,6 +755,11 @@ std::vector<FlightLesson::Correction> FlightLesson::corrections() const {
                       : line(t->tooFast, t->airspeedHeld, 8, 9,
                              "speed up %d mph", "slow down %d mph"),
   };
+}
+
+std::string FlightLesson::restartHint() const {
+  if (!over() || crashed_ || !follower_.grade()) return "";
+  return "Press T to restart lesson";
 }
 
 std::string FlightLesson::stepName(int step) const {

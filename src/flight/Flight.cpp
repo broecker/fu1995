@@ -502,8 +502,10 @@ void Flight::load() {
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
-  for (FlightLesson::Choice &c : lesson.lessons)
+  for (FlightLesson::Choice &c : lesson.lessons) {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
+    c.tried = args.lessonsTried.count(c.number) > 0;
+  }
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -578,10 +580,16 @@ void Flight::startLesson() {
       std::fprintf(stderr, "fu_flight: %s\n", e.what()); // without, then
     }
   }
-  if (!skip && lesson.demoDue())
+  // The introduction for a new lesson, or a "welcome back" after a try; in the
+  // middle of one, or of the introduction, it goes on at once.
+  using Opening = FlightLesson::Opening;
+  const bool again =
+      lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
+  const bool welcome = (!again || lesson.over()) && lesson.hasWelcome();
+  if (!skip && !welcome && lesson.demoDue())
     startDemo();
   else
-    startTry(true);
+    startTry(true, welcome ? Opening::Welcome : Opening::None);
 }
 
 void Flight::showBriefing() {
@@ -599,11 +607,12 @@ void Flight::flyFromBriefing() {
     startLesson();
 }
 
-void Flight::startTry(bool hush) {
+void Flight::startTry(bool hush, FlightLesson::Opening opening) {
   if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
-  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f);
+  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f,
+               FlightLesson::Flyer::Student, opening);
   if (lesson.atAltitude)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
   else if (now.crashed)
@@ -765,7 +774,10 @@ void Flight::update(float dt) {
   place(dt);
   updateSound();
   updateVoice();
-  if (demonstrating()) handOver();
+  if (demonstrating())
+    handOver();
+  else if (lesson.takeDemo())
+    goOn([this] { startDemo(); });
 }
 
 void Flight::handOver() {
@@ -778,11 +790,15 @@ void Flight::handOver() {
     stopLesson();
     return;
   }
-  // The lesson flown, whatever is picked for the next.
+  // The instructor may finish the sentence.
+  goOn([this] { startTry(false, FlightLesson::Opening::YourTurn); });
+}
+
+void Flight::goOn(const std::function<void()> &start) {
   const int picked = lesson.selected;
   lesson.selected = static_cast<int>(&lesson.lesson() - lesson.lessons.data());
   try {
-    startTry(false); // the instructor may finish the sentence
+    start();
   } catch (const std::exception &e) {
     std::fprintf(stderr, "fu_flight: %s\n", e.what());
     stopLesson();
