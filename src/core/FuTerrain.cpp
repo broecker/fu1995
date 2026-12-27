@@ -473,6 +473,18 @@ std::optional<float> TerrainArea::heightAtMirrored(float x, float z) const {
                   mirrorCoordinate(z + d * 0.5f, d) - d * 0.5f);
 }
 
+float TerrainArea::sampleSpacing() const { return tileSize / (kSamples - 1); }
+
+glm::vec3 TerrainArea::normalAt(float x, float z, float spacing) const {
+  const auto west = heightAtMirrored(x - spacing, z),
+             east = heightAtMirrored(x + spacing, z),
+             north = heightAtMirrored(x, z - spacing),
+             south = heightAtMirrored(x, z + spacing);
+  if (spacing <= 0 || !west || !east || !north || !south) return {0, 1, 0};
+  return glm::normalize(
+      glm::vec3(*west - *east, 2.f * spacing, *north - *south));
+}
+
 int selectLod(const Bounds &b, const glm::vec3 &eye, float distance,
               int lodCount) {
   if (lodCount <= 1 || distance <= 0) return 0;

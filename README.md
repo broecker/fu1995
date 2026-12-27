@@ -37,6 +37,8 @@ Status:
       doubles.
     - Tiles outside the view are culled with gfx1993's frustum test, and triangles
       facing away from the eye by their winding (counter-clockwise is the front).
+    - The ground is lit smoothly (Gouraud shading: the light at each vertex, blended
+      across the triangles), or flat, one shade per triangle.
     - Skirts hide cracks between neighbours drawn at different levels.
     - Optionally, as in the game, the area continues mirrored beyond its edges.
       A window of cells around the orbit point (by default 10 on each side)
@@ -198,7 +200,7 @@ The window has a control panel (Dear ImGui; F1 hides it):
   where the pilot looks, the field of view, head motion and head roll. Reset view,
   screenshot.
 - **Terrain:**
-  - frustum and backface culling, level tint and the full-detail distance, which apply immediately;
+  - frustum and backface culling, smooth or flat shading, level tint and the full-detail distance, which apply immediately;
   - *mirror beyond edges* (M): endless mirrored terrain, with the window size,
     a tint for the mirrored copies and haze; the Performance section then
     shows the window's centre cell and how often it was refilled;
@@ -315,7 +317,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
 - **Performance** and **Graphics**, as in the viewer: render time, triangles and tiles;
-  lighting, textures, wireframe, sky, culling, detail distance and mirrored terrain, which
+  lighting, textures, wireframe, sky, culling, smooth terrain, detail distance and mirrored terrain, which
   is on (the ground goes on, as in the game) and the setting that costs the most.
 
 A crash is announced over the picture; R starts again.

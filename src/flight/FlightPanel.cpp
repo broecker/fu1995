@@ -1111,6 +1111,9 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("backface culling", &r.backfaceCulling);
   ImGui::SameLine();
   ImGui::Checkbox("tint levels", &r.showLods);
+  ImGui::BeginDisabled(!r.lighting);
+  ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
+  ImGui::EndDisabled();
   ImGui::SetNextItemWidth(310);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                      "full detail within %.2f tiles",

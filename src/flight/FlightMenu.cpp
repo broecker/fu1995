@@ -207,6 +207,10 @@ bool graphicsSettings(MenuContext &c) {
                      "full up to %.2f tiles", ImGuiSliderFlags_Logarithmic);
   ImGui::SetItemTooltip("Each time the distance doubles, the ground gets one "
                         "step coarser.");
+  ImGui::BeginDisabled(!r.lighting);
+  ImGui::Checkbox("smooth shading", &r.smoothTerrain);
+  ImGui::SetItemTooltip("Of the lit ground. Off: one shade per triangle.");
+  ImGui::EndDisabled();
   ImGui::Checkbox("the ground goes on beyond the area", &r.mirror);
   ImGui::SetItemTooltip("Reflected at its edges, as in the game.");
   ImGui::BeginDisabled(!r.mirror);
@@ -217,9 +221,9 @@ bool graphicsSettings(MenuContext &c) {
   const RenderOptions &b = before.render;
   return s.width != before.width || s.height != before.height ||
          r.textures != b.textures || r.lighting != b.lighting ||
-         r.smokePuffs != b.smokePuffs || r.lodDistance != b.lodDistance ||
-         r.mirror != b.mirror || r.mirrorRadius != b.mirrorRadius ||
-         r.haze != b.haze;
+         r.smoothTerrain != b.smoothTerrain || r.smokePuffs != b.smokePuffs ||
+         r.lodDistance != b.lodDistance || r.mirror != b.mirror ||
+         r.mirrorRadius != b.mirrorRadius || r.haze != b.haze;
 }
 
 // The settings with `preview` beside them, or below in a narrow window.

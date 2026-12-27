@@ -38,6 +38,9 @@ struct RenderOptions {
   // the front, as in OpenGL), so the ground can't be seen from below. Other
   // meshes are always drawn two-sided.
   bool backfaceCulling = true;
+  // Light the terrain smoothly (Gouraud): the light at each vertex, blended
+  // across the triangles. Off: flat, one shade per triangle.
+  bool smoothTerrain = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -69,7 +72,8 @@ struct SunView {
 };
 
 // Surface colour (the texel if a texture is set, else the vertex colour),
-// optionally lit by flat Lambert shading from the triangle's surface normal.
+// optionally lit by Lambert shading: flat, from the triangle's surface normal,
+// or smooth, from its vertices' normals.
 // Two-sided, because decoded game meshes may not have consistent winding.
 // Textures use nearest-texel lookup, as in 1995.
 class SurfaceShader : public gfx1993::FragmentShader {
@@ -80,6 +84,7 @@ public:
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
   bool lighting = true;
+  bool smooth = false; // needs vertex normals
   glm::vec3 lightDirection{0, 1, 0};
   float ambient = 0.42f;
   glm::vec3 tint{1.f};

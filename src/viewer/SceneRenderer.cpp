@@ -45,7 +45,10 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
   base *= glm::vec4(tint, 1.f);
   glm::vec3 c(base);
   if (lighting) {
-    const float diffuse = std::abs(glm::dot(in.surfaceNormal, lightDirection));
+    // The blended normal isn't made unit length again, so its product with the
+    // light is the vertices' blended: Gouraud shading.
+    const glm::vec3 &normal = smooth ? in.normal : in.surfaceNormal;
+    const float diffuse = std::abs(glm::dot(normal, lightDirection));
     c = glm::clamp(c * (ambient + (1.f - ambient) * diffuse), 0.f, 1.f);
   }
   if (hazeEnd > 0.f) {
@@ -128,9 +131,13 @@ void SceneRenderer::setTerrain(std::shared_ptr<const TerrainArea> area) {
           mesh.materials.empty() ? nullptr : &mesh.materials.front();
       const Rgba c = material ? material->color : Rgba{};
       level.vertices.reserve(mesh.positions.size());
+      // Normals over this level's own spacing, or the coarse levels would pick
+      // up bumps they don't have. A skirt has those of the edge it hangs from.
+      const float spacing = terrain_->sampleSpacing() *
+                            static_cast<float>(1 << (&mesh - tile.lods.data()));
       for (const glm::vec3 &p : mesh.positions)
         level.vertices.emplace_back(
-            glm::vec4(p, 1.f), glm::vec3(0.f),
+            glm::vec4(p, 1.f), terrain_->normalAt(p.x, p.z, spacing),
             glm::vec4(c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f),
             glm::vec2(0.f));
       std::set<std::pair<uint32_t, uint32_t>> seen;
@@ -420,6 +427,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
     stats_.windowFills = windowFills_;
   }
   config_.cullBackFaces = options.backfaceCulling;
+  surface_->smooth = options.smoothTerrain;
   for (const TerrainInstance &in : *instances) {
     if (options.culling &&
         frustum.testIntersection(in.box) == gfx1993::Frustum::OUTSIDE) {
@@ -459,6 +467,7 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   config_.cullBackFaces = false;
   transform_->modelMatrix = glm::mat4(1.f);
   surface_->hazeEnd = 0.f;
+  surface_->smooth = false;
 }
 
 void SceneRenderer::drawMesh(const MeshBuffers &m,

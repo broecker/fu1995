@@ -1,5 +1,6 @@
 // Tests for the terrain renderer (SceneRenderer) on a made-up area.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -21,7 +22,7 @@ int failures = 0;
 
 // 2 x 2 tiles of gentle hills, wound as Scenery::area() winds its tiles.
 std::shared_ptr<TerrainArea> hills() {
-  constexpr int n = 17;
+  constexpr int n = 65; // as the game's: TerrainArea::heightAt() needs it
   constexpr float tile = 100.f, step = tile / (n - 1);
   auto a = std::make_shared<TerrainArea>();
   a->columns = a->rows = 2;
@@ -149,6 +150,61 @@ void testSun() {
   }
 }
 
+// Smooth shading: the normals, and the picture they make.
+void testSmoothTerrain() {
+  const auto area = hills();
+  const float s = area->sampleSpacing();
+  // Against the hills' own slope, inside a tile and on the edge of two.
+  for (const glm::vec2 p : {glm::vec2(-50, 25), glm::vec2(0, 25)}) {
+    const float c = 4.f * std::cos(p.x / 15.f + p.y / 40.f);
+    const glm::vec3 want = glm::normalize(glm::vec3(-c / 15.f, 1, -c / 40.f));
+    CHECK(glm::distance(area->normalAt(p.x, p.y, s), want) < 0.01f);
+  }
+  // Where the area meets its reflection the ground is level across the edge.
+  CHECK(std::abs(area->normalAt(100, 25, s).x) < 1e-3f);
+  CHECK(std::abs(area->normalAt(25, -100, s).z) < 1e-3f);
+  CHECK(TerrainArea{}.normalAt(0, 0, 1) == glm::vec3(0, 1, 0));
+
+  constexpr int w = 160, h = 120;
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(area);
+  RenderOptions options;
+  options.sky = options.haze = false;
+  options.mirror = true;
+  options.mirrorRadius = 2;
+  // The greatest step in brightness between pixels side by side, close up.
+  const auto steps = [&](const glm::vec3 &target, bool smooth) {
+    OrbitCamera camera;
+    camera.target = target;
+    camera.distance = 12.f;
+    camera.sceneRadius = 100.f;
+    camera.pitch = 80.f;
+    options.smoothTerrain = smooth;
+    renderer.render(camera, options);
+    const Image image = renderer.image();
+    int most = 0;
+    for (int y = 2; y < h - 2; ++y)
+      for (int x = 2; x < w - 3; ++x)
+        most = std::max(most, std::abs(int(image.pixel(x, y)[1]) -
+                                       int(image.pixel(x + 1, y)[1])));
+    return most;
+  };
+  // In a tile, where four meet, and across the area's edges.
+  for (const glm::vec3 target : {glm::vec3(-50, 0, 25), glm::vec3(0, 0, 0),
+                                 glm::vec3(100, 0, 25), glm::vec3(25, 0, 100)})
+    CHECK(steps(target, true) <= 1);
+  CHECK(steps({-50, 0, 25}, false) > 1);
+
+  // Without light there is nothing to smooth.
+  options.lighting = false;
+  options.smoothTerrain = true;
+  renderer.render(OrbitCamera{}, options);
+  const Image unlit = renderer.image();
+  options.smoothTerrain = false;
+  renderer.render(OrbitCamera{}, options);
+  CHECK(differing(unlit, renderer.image()) == 0);
+}
+
 } // namespace
 } // namespace fu
 
@@ -156,6 +212,7 @@ int main() {
   using namespace fu;
   testBackfaceCulling();
   testSun();
+  testSmoothTerrain();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;
