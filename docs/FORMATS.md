@@ -1409,7 +1409,7 @@ and under the same names, with these differences:
   plane's path (`TOWPLANE.6` to `.10`).
 - The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
 - The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
-- No `GENPILE/SUPER.0` to `.4`.
+- No `GENPILE/SUPER.0` to `.4`; the DOS CD of November 1996 lacks them too.
 - `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
   resources: no German speech. (Seen in one image of the CD, whose checksum was right.)
 - `FLIGHT.ICO`, the program's icon, and an installer.
@@ -1420,7 +1420,13 @@ and under the same names, with these differences:
 
 ## FLIGHT.EXE
 
-Addresses here and in the code are the DOS edition's, unless they say otherwise.
+Addresses here and in the code are the first DOS edition's, unless they say otherwise.
+
+- **Builds known:** 2,358,231 bytes (DOS); 1,699,645 bytes (DOS, dated 1996-01-30, on a CD
+  mastered in November 1996, volume `dosflt`); 2,107,270 bytes
+  ([Windows 95](#the-windows-95-edition)). The newer DOS one has the lesson tables byte for byte,
+  `0x9c4` further on (the debriefs `0x9d0`), and its flight model's code is the same. The
+  programs tell the builds apart by their size.
 
 - Built with Watcom C and bound to the DOS/4GW extender.
 - The LE header is at file offset `0x37b5c`. The LE data-pages offset is relative to the

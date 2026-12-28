@@ -1593,6 +1593,18 @@ void testFu1995SetUp() {
   CHECK_THROWS(runWindows({0x8B, 0x04, 0x24}), FormatError); // never put there
   CHECK_THROWS(runWindows({0x77, 0x00}), FormatError);       // nothing compared
 
+  // The DOS edition of 1996 has its own addresses too.
+  const fu::Bytes store{0xB8, 0x01, 0x00, 0x00, 0x00,  // mov eax, 1
+                        0xA3, 0x14, 0xF8, 0x19, 0x00,  // mov [0x19F814], eax
+                        0xC3};                         // ret
+  fu1995::Globals later;
+  fu1995::follow({[&](uint32_t address, size_t size) {
+                    return fu::subspan(store, address - 0x10000, size);
+                  },
+                  0, fu1995::Edition::Dos1996},
+                 0x10000, 0, later);
+  CHECK(later.size() == 1 && later.at(0x19D63C) == 1);
+
   // Damaged files are refused.
   fu::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,
                  0,   0,   0,   0,   2,   0,   0,   0,   9, 9, 9, 9};

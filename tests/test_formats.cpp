@@ -1594,7 +1594,7 @@ void testGameData() {
       // SUPER.DMO
     }
   }
-  CHECK(supers == (windows ? 0 : 5));
+  CHECK(supers == 0 || (supers == 5 && !windows)); // the first DOS CD's
   CHECK(listed == kept + 1 + 48 + supers); // with SUPER.DMO
   for (int s = 0; s < sceneries; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);

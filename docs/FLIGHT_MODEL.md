@@ -235,6 +235,10 @@ its globals lie in the DOS edition. The parameters it gives are the same to the 
 five aircraft, so that edition flies alike as far as they go; its flight model's code has
 not been compared.
 
+A later pressing of the DOS CD has a newer build (see [FORMATS.md](FORMATS.md#flightexe)).
+There the set-up and the whole flight model, as listed in the status table, are the same
+instruction for instruction, only moved: `0x42D70` is its `0x42CC0`.
+
 The tables, for each surface (six strips, each a horseshoe vortex):
 
 - `0x40B90` (group 1), `0x4099C` (groups 2, 4 and 5) and `0x40D38` (group 3) lay out
