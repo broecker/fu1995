@@ -623,10 +623,13 @@ std::vector<Material> ModelLibrary::textureMaterials(uint16_t modelId) const {
   const ResEntry *list =
       res_.find(static_cast<uint16_t>(kTextureLists + (modelId - kFirstModel)));
   if (!list) return out;
-  const auto items = res_.items(*list);
-  ByteView ids = items.at(0);
-  for (size_t off = 0; off + 4 <= ids.size(); off += 4) {
-    const uint32_t id = readU32(ids, off);
+  // Most lists are one item; three hangar tables (0x1aae, 0x1ac0, 0x1ac1) go
+  // on in further ones. The zero at the end closes the whole list.
+  std::vector<uint32_t> ids;
+  for (const ByteView item : res_.items(*list))
+    for (size_t off = 0; off + 4 <= item.size(); off += 4)
+      ids.push_back(readU32(item, off));
+  for (const uint32_t id : ids) {
     if (id == 0) break;
     char name[16];
     std::snprintf(name, sizeof name, "tex%04x", id);

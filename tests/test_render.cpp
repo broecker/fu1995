@@ -444,6 +444,92 @@ void testFarFromTheMiddle() {
   }
 }
 
+// The FBO's room: holes in the mesh's picture, and models beside it that are
+// placed, brightened and taken away with it.
+void testModels() {
+  constexpr int w = 90, h = 60;
+  SceneRenderer renderer(w, h);
+  auto picture = std::make_shared<Image>(2, 1); // the left half is a hole
+  const uint8_t texels[8] = {9, 9, 9, 0, 0, 0, 200, 255};
+  std::copy(std::begin(texels), std::end(texels), picture->rgba.begin());
+  Mesh wall;
+  wall.materials.push_back({"pane", {}, picture});
+  for (const glm::vec3 &p :
+       {glm::vec3(-9, 9, -5), {9, 9, -5}, {9, -9, -5}, {-9, -9, -5}})
+    wall.addVertex(p);
+  const Uv uv[] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+  for (const std::array<uint32_t, 3> &t :
+       {std::array{0u, 1u, 2u}, {0u, 2u, 3u}})
+    wall.triangles.push_back({t, {}, 0, {uv[t[0]], uv[t[1]], uv[t[2]]}});
+  Mesh box;
+  for (const glm::vec3 &p :
+       {glm::vec3(-1, 1, 0), {1, 1, 0}, {1, -1, 0}, {-1, -1, 0}})
+    box.addVertex(p);
+  box.addQuad(0, 1, 2, 3, {100, 0, 0});
+
+  OrbitCamera camera;
+  camera.pose = OrbitCamera::Pose{};
+  RenderOptions options;
+  options.sky = options.lighting = false;
+  const auto at = [&](int x) {
+    const Image img = renderer.image();
+    const uint8_t *p = img.pixel(x, h / 2);
+    return Rgba{p[0], p[1], p[2]};
+  };
+  for (const bool tiled : {false, true}) {
+    options.tiled = tiled;
+    renderer.setMesh(wall);
+    options.cutout = false;
+    renderer.render(camera, options);
+    CHECK((at(20) == Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
+    options.cutout = true;
+    renderer.render(camera, options);
+    const Rgba background = at(20);
+    CHECK((background != Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
+    // One behind the hole, one in front of the rest.
+    renderer.addModel(box);
+    renderer.addModel(box);
+    renderer.placeModel(0, glm::translate(glm::mat4(1.f), {-5, 0, -8}));
+    renderer.placeModel(1, glm::translate(glm::mat4(1.f), {2, 0, -4}), 1.5f);
+    renderer.render(camera, options);
+    CHECK((at(w / 2 - 26) == Rgba{100, 0, 0}));
+    CHECK((at(w / 2 + 21) == Rgba{150, 0, 0}));
+    // Moved in its own coordinates.
+    std::vector<glm::vec3> moved = box.positions;
+    for (glm::vec3 &p : moved) p.x -= 100;
+    renderer.setModelPositions(1, moved);
+    renderer.render(camera, options);
+    CHECK((at(w / 2 + 21) == Rgba{0, 0, 200}));
+    renderer.setMesh(wall);
+    renderer.render(camera, options);
+    CHECK(at(w / 2 - 26) == background);
+
+    // A shadow from the light above, on a level face but not on an upright one.
+    Mesh top, sheet;
+    for (const glm::vec3 &p :
+         {glm::vec3(-9, -2, -9), {9, -2, -9}, {9, -2, 0}, {-9, -2, 0}})
+      top.addVertex(p);
+    top.addQuad(0, 1, 2, 3, {200, 200, 200});
+    for (const glm::vec3 &p :
+         {glm::vec3(-1, 5, -9), {1, 5, -9}, {1, 5, 0}, {-1, 5, 0}})
+      sheet.addVertex(p);
+    sheet.addQuad(0, 1, 2, 3, {9, 9, 9});
+    options.lightDirection = {0, 1, 0};
+    options.cutout = false;
+    const auto low = [&](int x) {
+      const Image img = renderer.image();
+      return int(img.pixel(x, h - 8)[0]);
+    };
+    for (const bool casts : {false, true}) {
+      renderer.setMesh(Mesh{});
+      renderer.addModel(top);
+      renderer.addModel(sheet, false, casts);
+      renderer.render(camera, options);
+      CHECK(low(4) == 200 && (low(w / 2) < 150) == casts);
+    }
+  }
+}
+
 } // namespace
 } // namespace fu
 
@@ -456,6 +542,7 @@ int main() {
   testShadows();
   testMemory();
   testFarFromTheMiddle();
+  testModels();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

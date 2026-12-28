@@ -71,6 +71,7 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("engine", "--engine", s.engine, 0, 0);
   f("view", "--view", s.view, 0, 0);
   f("custom_content", "", s.customContent, 0, 0);
+  f("fbo", "", s.fbo, 0, 0);
   f("sound", "--silent", s.sound, 0, 0);
   f("volume", "", s.volume, 0, 1);
   f("whiteboard_first", "--no-briefing", s.briefingFirst, 0, 0);

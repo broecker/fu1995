@@ -64,6 +64,9 @@ struct RenderOptions {
   bool haze = true;         // fade mirrored terrain out before the window ends
   // Smoke as fluffy textured puffs; off: plain blended quads, cheaper.
   bool smokePuffs = true;
+  // Leave out the texels of the mesh and its models that have no alpha: the
+  // panes of the FBO's windows.
+  bool cutout = false;
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
   // The sun's disc in the sky (terrain areas only), and its reflections in
@@ -99,6 +102,8 @@ public:
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
+  // Texels without alpha are holes.
+  bool cutout = false;
   bool lighting = true;
   bool smooth = false; // needs vertex normals
   glm::vec3 lightDirection{0, 1, 0};
@@ -108,6 +113,8 @@ public:
   // light are both on is lit. On the ground: shadowOnGround.
   std::array<const ShadowMap *, 2> shadowOnSelf{};
   const ShadowMap *shadowOnGround = nullptr;
+  // Not on what is steeper than 60 degrees: a table's top, not its legs.
+  bool shadowOnLevel = false;
   glm::vec3 eye{0.f};
   glm::vec3 tint{1.f};
   // Haze: towards hazeColor between hazeStart and hazeEnd metres (measured
@@ -159,6 +166,13 @@ public:
 
   void setMesh(const Mesh &mesh);
   void setTerrain(std::shared_ptr<const TerrainArea> area);
+  // More meshes beside setMesh()'s, which removes them: the furniture of a
+  // room. Each is drawn where it was placed, its colours times `brightness`.
+  // `lit`: also where the options have no lighting. Those with `castsShadow`
+  // have one on the level faces of the others, from the light above.
+  void addModel(const Mesh &mesh, bool lit = false, bool castsShadow = false);
+  void placeModel(size_t index, const glm::mat4 &model, float brightness = 1.f);
+  void setModelPositions(size_t index, std::span<const glm::vec3> positions);
   // New positions for the mesh's vertices (same count and order as the Mesh
   // it was set from): animated parts.
   void setMeshPositions(std::span<const glm::vec3> positions);
@@ -184,7 +198,7 @@ public:
   // buffer cleared and the camera's cockpit projection: for a model around a
   // first-person camera (OrbitCamera::pose).
   void setActorInCockpit(bool cockpit) { actorInCockpit_ = cockpit; }
-  // Makes the actor's texture from `image` again after its pixels changed
+  // Makes the actor's and the models' texture from `image` again after its pixels changed
   // (the needles painted into a cockpit panel).
   void refreshTexture(const std::shared_ptr<Image> &image);
   // Static geometry in world space beside the actor (the hoops of a course);
@@ -295,6 +309,8 @@ private:
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
   void drawOverlay(const OrbitCamera &camera, const RenderOptions &options);
   void drawShadowMaps(const OrbitCamera &camera, const RenderOptions &options);
+  // False if no model casts one.
+  bool drawModelShadows(const RenderOptions &options);
   void drawActor(const OrbitCamera &camera, const RenderOptions &options);
   void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
@@ -315,6 +331,14 @@ private:
 
   MeshBuffers mesh_;
   bool hasMesh_ = false;
+  struct PlacedModel {
+    MeshBuffers mesh;
+    glm::mat4 model{1.f};
+    float brightness = 1.f;
+    bool lit = false, castsShadow = false;
+  };
+  std::vector<PlacedModel> models_;
+  ShadowMap modelShadow_;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
   MeshBuffers actor_, props_, smoke_, marker_;

@@ -26,6 +26,7 @@ struct Settings {
   View view;          // the one to start in
   // The rest changes a flight in the air too.
   bool customContent = false; // the menu offers areas that aren't the game's
+  bool fbo = true;            // the menu is the game's room to walk in
   bool sound = true;
   bool headMotion = true;
   bool briefingFirst = true, demoFirst = true; // FlightLesson

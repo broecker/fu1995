@@ -59,7 +59,7 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 | `0x1a95`–`0x1a99` | the aircraft seen from the cockpit (`BODY`, `body`, `boob02`), see below |
 | `0x1a9a`–`0x1a9e` | per aircraft, the pieces it breaks into in a crash, see [below](#pieces-of-a-wreck--known) |
 | `0x1a9f`–`0x1ac2` | wireframe, ghost and detail variants, lower-detail cockpits (`0x1aa9`–`0x1aad`); hangar furniture |
-| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list |
+| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list. For the tables `0x1aae`, `0x1ac0` and `0x1ac1` the list runs on into further items |
 | `0x1b58`… | 134 texture bitmaps (`grs_bitmap`) |
 | texture id + 200 (`0x1c20`…) | the palette for each texture |
 | `0x1ac7` item 0 | the "vcolor" table: `u16` RGB triples terminated by `0xffff`. It has 28 entries: 0 = white, 1 = black, 16 = (12,12,120), 17 = (252,0,0), 19 = (219,0,0), 20 = (239,221,30), … |
@@ -674,7 +674,8 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
   arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.
-- `FBOSOUND.RES` (the hangar) is not yet looked at.
+- `FBOSOUND.RES`: 18 sounds (`0x578`–`0x589`) in the same `MOVI` format, heard from
+  outside in [the FBO](#the-fbo).
 
 ## Instructor's voice: `CDROM/xxxPILE/AUDINSTR.RES` — format known
 
@@ -1400,11 +1401,155 @@ memory dumps. With the real file the screens look right.
 An aircraft on the ground starts at the airfield's record 0 (taxiway) or 1 (runway) of
 scenery resource `0x0807`, facing as the record says (`0x60908`).
 
+## The FBO
+
+The room the player walks around in, the game's main menu. Mostly **known**: the scene
+files parse to the last byte but two, and rooms drawn from them look right. The code was
+read in the Windows 95 edition's `FLIGHT.EXE`; its addresses here are marked W. The code is
+in `fbomain.c`, `fbophys.c` and `fbopipe.c`, C rather than the C++ of the rest.
+`research/fbo.py` lists a scene, `src/core/FuFbo.cpp` reads the rooms, and
+`src/viewer/FboView.cpp` draws them, with a depth buffer and the view outside all around.
+Walking in them (`src/core/FboWalk.cpp`) is our own.
+
+### Files
+
+- `CDROM/GENPILE/FBOnnRES.RES`: one per area, `nn` the area in **octal** (W`0x454761`), so
+  `FBO10RES` to `FBO12RES` are areas 8 to 10. Areas 0 to 5 each have a room of their own.
+  Areas 6 to 10 (Windows 95) reuse Dinan's; only one wall texture (`0x23`, and its small
+  copy `0x54`) differs.
+
+  | Id | Holds |
+  |---|---|
+  | `0x14` | the scene, below |
+  | `0x15`… | 256 × 256 bitmaps for the walls, floors and ceilings, light and shadows painted in |
+  | `0x46`… | the same at 128 × 128 |
+  | `0x9b` | the palette |
+  | `0xa0` | 32768 bytes, likely the palette index for each 15-bit colour |
+
+- The furniture and props are models in `MODELRES.RES`. `0x1a2c + 2 × area` there is loaded
+  with the room (W`0x45485a`), likely a colour table for the room's palette.
+- `TERR4.RES`: the view outside, bitmap `0x283c + 2 × area`, palette at + 1.
+- `HD/GENPILE/FBORECnn.RAW` (`nn` the area in decimal here): a recorded walk, 23 bytes a step: u8, i32 time, fix position[3],
+  u16 angles[3]. Springfield's (`03`) is the guided tour, whose captions are strings `0x25a`;
+  the others are stubs of one to seven steps. The time's unit is unknown.
+
+### Scene (W`0x452d7c`)
+
+```
+fix start[3], u16 angles[3]      where the player stands at first; the last angle is the heading
+u16 cubes, then for each:
+    i32 x, y, z                  its corner, in cubes (z is always 0)
+    u16 walls, then for each:    a side without a wall is open
+        u16 side                 0 north (y + 1), 1 south, 2 east (x + 1), 3 west, 4 ceiling, 5 floor
+        u16 see-through          1: colour 0 shows what is outside
+        u16 texture              resource id
+    u16 objects                  always 0
+fix size[2]                      for objects of kind 1, which no room has
+objects of 31 bytes, up to 20, until a kind of 3:
+    u16 kind                     0 = a model
+    u8  group                    4 the airplanes, 0x28 the table (drawn first in its cube), ...
+    u32 model                    resource id in MODELRES.RES
+    u8  action                   as its place in the list, 255 for none
+    fix position[3]              of the model's origin, which is its middle
+    u16 heading
+    u8  flags[5]                 see below
+    fix scale                    0.025 for the airplanes
+```
+
+- One cube is one unit, z is up, the eye is at 0.6177. A heading of h turns counterclockwise
+  seen from above; 0 looks along +y: ahead is (−sin h, cos h) (W`0x4543c8`). Models are
+  turned by their heading the same way, in their own axes, and not mirrored.
+- Texture u runs left to right and v top to bottom on a wall seen from inside. On the floor
+  u is x and v is 1 − y; on the ceiling u is 1 − x and v is 1 − y.
+- Flags, in the file's order: 0 and 1 choose how it is lit and drawn (`flight_unlimited`
+  lights those with 0, the globe and the airplanes, and leaves the others as painted); 2 an extra turn, only
+  the airplanes; 3 can be clicked; 4 turns while looked at, only the airplanes.
+
+### Drawing
+
+- The cubes of a 5 × 5 grid are drawn from the farthest to the one the player is in, each
+  one's walls and then its objects by distance (W`0x456de8`, `0x455a20`); no depth buffer.
+  The field of view is 70° (W`0x457043`).
+- First comes the view outside, as a flat strip of the panorama, 70° of its 360°, stretched
+  over the picture (W`0x456e24`). The windows' panes are colour 0, so it shows there.
+- What the player looks at is brighter, an airplane turns, and its label shows below the
+  picture.
+
+### Objects
+
+The code goes by an object's **place in the list** (W`0x4552b4`), so every room has the same
+first 13. An object can be picked if the line of sight goes through its box; of several, the
+nearest; of none, one that is within about 4° (W`0x4534d0`). The labels are strings `0x259`.
+
+| Place | Model | What | Label: "Click to…" | Click (W) | Double click (W) |
+|---|---|---|---|---|---|
+| 0 | `0x1abc` | globe | Travel Elsewhere | the map (`0x4762d0`) | the same |
+| 1 | `0x1abd` | metal panel | Fly a Hoop Course | the courses (`0x4637cc`) | straight to the last one, likely |
+| 2 | `0x1abf` | whiteboard | Take a Lesson | the boards, layout `0x438` + 6 × group | straight to the last lesson, likely |
+| 3 | `0x1ab9` | shelf of books | Use your Logbook | layout `0x477` (`0x480280`) | `0x44673c`, not looked at |
+| 4–8 | `0x1aa4`–`0x1aa8` | model airplanes | Fly the Extra, … | the magazine's page (`0x4ac7ec`) | fly it at once |
+| 9 | `0x1abe` | exit sign | Quit | leave the game | the same |
+| 10 | `0x1aba` | fuse box | Change Options | the options (`0x460530`) | the same |
+| 11 | `0x1ab8` | "Choke" vending machine | (none) | opens a can, sound `0x4dd` | the same |
+| 12 | `0x1abb` | arcade cabinet | View Credits | the credits (`0x485274`) | the same |
+| 13 | `0x1abe` | Dinan's second exit sign | Quit | leave, in area 5 only | the same |
+
+The rest is furniture. Some of it is out of place, which `tidyFboScene()` puts right:
+
+- The vending machine can be clicked in areas 0, 1, 4 and up. In Springfield it is sunk into
+  the wall up to its front, in Sedona it stands half outside the room, behind a table, and in
+  neither can it be clicked. `flight_unlimited` pulls the one out and moves the other to the
+  south-east corner.
+- Sugarloaf's airplanes are 0.03 lower than their table's top.
+- Sedona's table, `0x1ac0`, has each of its faces twice, once for each side. Only the ones the
+  game shows have proper texture coordinates (`removeDoubles()`).
+
+The globe is a joint of its model (parameter 0), so it turns in its stand; that it does while
+looked at, and the airplanes' shadows, are ours.
+
+### Sounds
+
+- From outside (W`0x423350`): when the last has ended, 2 to 10 whole seconds and a fraction
+  pass, then one of `FBOSOUND.RES`'s first 16 (`0x578`–`0x587`) plays, at random but none of
+  the last two, at 30 to 100 % of the volume. In some case that hasn't been found out (setting
+  `0x13` is 1), `0x588` or `0x589` comes instead, about every fifth time. By their lengths and
+  a player's memory the first ones are barking dogs (`0x579` is `SOUNDFX`'s `0x4c2`
+  again) and `0x57b`–`0x581`, in stereo, airplanes flying by.
+- The arcade cabinet, when the player is within one cube (W`0x4550b0`): whenever it is silent,
+  each frame has a chance of 3 in 16 to start one of `0x4de`–`0x4e4`, louder the nearer.
+- The vending machine's `0x4dd` is both the can coming out and its opening.
+
+### The arcade cabinet
+
+Two fighters on its screen, texture `0x1bcb` of model `0x1abb`, 64 × 64, painted anew each
+frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
+
+- Pictures: `MODELRES.RES` `0x2711`, six of 27 × 27 in runs, with the header of the screens'
+  bitmaps; 0 to 2 are the left fighter's, 3 to 5 the right one's.
+- Moves: 13 lists in `FLIGHT.EXE`, pointers at W`0x56af8c`, the lists from W`0x56abd0`: 0 to 8,
+  11, 12, 9, 10. A step is 6 bytes: i8 dx (towards the other), i8 dy, u8 picture of the left
+  fighter, u8 of the right one, u8 strike, u8 how open to one; picture 255 ends the list.
+- The rules (W`0x49d318`), every second frame: x is kept within 4 to 33 and y within 8 to 25.
+  After a move, half of the time and always against one in move 8 or higher any move comes
+  next, else one of the first five. If they are closer than 13, each loses the other's strike
+  × its own openness / 4 of its 100 health, and flies back for a quarter of that + 3 steps.
+  Whoever has none left is gone for 50 frames, then starts again; the other goes on.
+- Health is red on white in row 3, columns 3 to 26 and 37 to 60.
+- The left one can be played with keys (W`0x49d750`), which `flight_unlimited` can't yet. The
+  game's frame rate isn't known; ours is 30 a second.
+
+### Walking (W`0x454e2c`)
+
+- The mouse's distance from the middle of the picture steers: sideways turns, up and down
+  walks. With a button held, sideways steps sideways instead, likely.
+- Walls stop the player, and of the objects only the airplanes do, by their boxes with a
+  margin of 1/16, which keeps one off the table (W`0x45613c`, list at W`0x5690e1`).
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
-- `FBO*.RES` — hangar scenes.
+- `FBO*.RES`, `FBOREC*.RAW` — the FBO's rooms, see [The FBO](#the-fbo).
 - `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language: the game's still screens, mostly
   640 × 480 with a palette each, in the format of the notepad's picture. The ids below are
   read from FLIGHT.EXE's code; `0x123`, `0x612`–`0x62a` and `0x1ce9` have not been
@@ -1421,7 +1566,6 @@ scenery resource `0x0807`, facing as the record says (`0x60908`).
   | `0x1d7f`–`0x1d92` | the notepads, see above |
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
-- `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
 ## The Windows 95 edition
 

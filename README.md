@@ -116,6 +116,26 @@ is meant to run on an old distribution: the `release` workflow
 bare container and attaches it to a GitHub release when a tag `v*` is pushed. No game
 data is included.
 
+## The FBO
+
+With the game's data the main menu is the game's own: a room to walk around in, another one
+for each area. Clicking on what is in it opens the rest.
+
+| | |
+|---|---|
+| mouse, or `←` / `→` | look around |
+| `W` `A` `S` `D`, `↑` / `↓` | walk |
+| click, Enter or Space | open what the dot in the middle is on; its label shows below |
+| Esc | from any screen back to the room; in the room, frees the pointer, which then picks what it is on |
+
+On a gamepad the left stick walks, the right one looks around, and A opens.
+
+The airplanes on the table are for free flight (a double click takes off at once), the
+whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
+cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
+they aren't there yet. An area that isn't the game's has Sedona's room. With "walk around in
+the FBO" switched off in the options, the menu is a list instead.
+
 ## Flying
 
 | keys | |

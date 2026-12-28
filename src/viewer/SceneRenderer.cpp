@@ -38,6 +38,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
     } else {
       texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
     }
+    if (cutout && texel.a == 0.f)
+      return gfx1993::Fragment{glm::vec4(0.f), true};
     base = modulate ? texel * in.color : texel;
     // Nothing to blend in (a puff's empty corners): skip the blend.
     if (modulate && base.a < 1.f / 255.f)
@@ -64,7 +66,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
       lit = map->lightOnSelf(in.position, n);
     }
     light = glm::mix(ambient, light, lit);
-  } else if (shadowOnGround) {
+  } else if (shadowOnGround &&
+             (!shadowOnLevel || std::abs(in.surfaceNormal.y) > 0.5f)) {
     light = glm::mix(ambient, light, shadowOnGround->lightOnOther(in.position));
   }
   if (light != 1.f) c = glm::clamp(c * light, 0.f, 1.f);
@@ -126,6 +129,7 @@ SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
 void SceneRenderer::clear() {
   mesh_ = {};
   hasMesh_ = false;
+  models_.clear();
   textures_
       .clear(); // keyed by address: only valid for the current mesh's images
   terrain_.reset();
@@ -151,8 +155,10 @@ RenderMemory SceneRenderer::memory() const {
   for (const auto &[key, g] : grids_)
     out.terrain +=
         bytes(g.uvs) + bytes(g.triangles) + bytes(g.edges) + bytes(g.reversed);
-  for (const MeshBuffers *m :
-       {&mesh_, &actor_, &props_, &smoke_, &marker_, &outside_}) {
+  std::vector<const MeshBuffers *> meshes{&mesh_,  &actor_,  &props_,
+                                          &smoke_, &marker_, &outside_};
+  for (const PlacedModel &m : models_) meshes.push_back(&m.mesh);
+  for (const MeshBuffers *m : meshes) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
                   bytes(m->lineVertices) + bytes(m->lines) + bytes(m->source) +
                   bytes(m->lineSource);
@@ -165,7 +171,7 @@ RenderMemory SceneRenderer::memory() const {
   out.picture = static_cast<size_t>(width_) * height_ *
                     (sizeof(glm::vec4) + sizeof(float) + sizeof(short)) +
                 actorShadow_.memoryBytes() + nearShadow_.memoryBytes() +
-                outsideShadow_.memoryBytes();
+                outsideShadow_.memoryBytes() + modelShadow_.memoryBytes();
   return out;
 }
 
@@ -363,6 +369,24 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   hasMesh_ = true;
 }
 
+void SceneRenderer::addModel(const Mesh &mesh, bool lit, bool castsShadow) {
+  PlacedModel &m = models_.emplace_back();
+  buildMesh(mesh, m.mesh);
+  m.lit = lit;
+  m.castsShadow = castsShadow;
+}
+
+void SceneRenderer::setModelPositions(size_t index,
+                                      std::span<const glm::vec3> positions) {
+  movePositions(models_.at(index).mesh, positions);
+}
+
+void SceneRenderer::placeModel(size_t index, const glm::mat4 &model,
+                               float brightness) {
+  models_.at(index).model = model;
+  models_[index].brightness = brightness;
+}
+
 void SceneRenderer::setActor(const Mesh &mesh) {
   buildMesh(mesh, actor_);
   hasActor_ = true;
@@ -374,6 +398,9 @@ void SceneRenderer::refreshTexture(const std::shared_ptr<Image> &image) {
   const auto texture = toTexture(image);
   for (DrawGroup &g : actor_.groups)
     if (g.image == image.get()) g.texture = texture;
+  for (PlacedModel &m : models_)
+    for (DrawGroup &g : m.mesh.groups)
+      if (g.image == image.get()) g.texture = texture;
 }
 
 void SceneRenderer::setProps(const Mesh &mesh) {
@@ -490,6 +517,25 @@ void SceneRenderer::clearOverlay() {
   dropLine_.reset();
 }
 
+bool SceneRenderer::drawModelShadows(const RenderOptions &options) {
+  constexpr int kSize = 384;
+  Bounds all;
+  for (const PlacedModel &m : models_)
+    if (m.castsShadow)
+      for (const gfx1993::Vertex &v : m.mesh.vertices)
+        all.extend(glm::vec3(scene_ * m.model * v.position));
+  if (!all.valid()) return false;
+  const float radius = all.radius() * 1.02f;
+  modelShadow_.begin(kSize, options.lightDirection, glm::mat4(1.f),
+                     all.center(), radius, radius);
+  for (const PlacedModel &m : models_)
+    if (m.castsShadow)
+      for (const DrawGroup &g : m.mesh.groups)
+        if (!g.indices.empty())
+          modelShadow_.draw(scene_ * m.model, m.mesh.vertices, g.indices);
+  return true;
+}
+
 void SceneRenderer::render(const OrbitCamera &camera,
                            const RenderOptions &options) {
   const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
@@ -551,7 +597,25 @@ void SceneRenderer::render(const OrbitCamera &camera,
     if (options.sun && options.lensFlare) drawLensFlare();
   } else {
     stats_.triangles = mesh_.triangles;
+    surface_->cutout = options.cutout;
     if (hasMesh_) drawMesh(mesh_, options);
+    const bool shadows = drawModelShadows(options);
+    surface_->shadowOnLevel = true;
+    for (const PlacedModel &m : models_) {
+      transform_->modelMatrix = scene_ * m.model;
+      surface_->tint = glm::vec3(m.brightness);
+      surface_->lighting = options.lighting || m.lit;
+      surface_->shadowOnGround =
+          shadows && !m.castsShadow ? &modelShadow_ : nullptr;
+      drawMesh(m.mesh, options);
+      stats_.triangles += m.mesh.triangles;
+    }
+    transform_->modelMatrix = scene_;
+    surface_->shadowOnGround = nullptr;
+    surface_->shadowOnLevel = false;
+    surface_->tint = glm::vec3(1.f);
+    surface_->lighting = options.lighting;
+    surface_->cutout = false;
     rasterizer_->flush();
   }
 }

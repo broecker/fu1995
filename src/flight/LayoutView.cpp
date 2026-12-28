@@ -193,8 +193,8 @@ void LayoutView::build(float bar) {
     }
     if (!note.beside.empty()) { // on the right, if there is room
       const float size = 20 * scale, gap = 3 * scale;
-      const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f,
-                                                          note.beside.c_str());
+      const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(
+          size, FLT_MAX, 0.f, note.beside.c_str());
       const float y = (a.y + z.y - text.y) / 2,
                   x = z.x + gap + text.x < place_.x + place_.w
                           ? z.x + gap

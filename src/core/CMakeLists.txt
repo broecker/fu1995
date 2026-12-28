@@ -31,6 +31,9 @@ add_library(fuview_core STATIC
     FuLayout.cpp
     FuMovie.cpp
     FuBriefing.cpp
+    FuArcade.cpp
+    FuFbo.cpp
+    FboWalk.cpp
     FuSmoke.cpp
 )
 # The version, looked up at every build.
