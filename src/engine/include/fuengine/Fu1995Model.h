@@ -4,8 +4,9 @@
 // undercarriage (0x662CC). See docs/FLIGHT_MODEL.md. Built with Fixed16 it does the game's arithmetic to
 // the bit (research/oracle checks it against the game's own code).
 //
-// Not ported yet: the game's wind and thermals (0x17038, 0x171A4), the
-// keyboard's control filter, the glider's tow.
+// The wind and the thermals (0x17038, 0x171A4) are the weather's
+// (src/weather). Not ported yet: the keyboard's control filter, the glider's
+// tow.
 //
 // Addresses are those of the DOS executable's file image (see
 // docs/FORMATS.md); each member names the global it replaces. The hooks
@@ -67,7 +68,10 @@ template <fufixed::Scalar S> struct Model {
   S omegaDot[3]{}; // 0x1AC69D, 0x1AC6A1, 0x1AC6A5
   S propTorque{};  // 0x1ACD38
 
-  S wind[3]{}; // m/s, world axes: the air's velocity (0x17038, simplified)
+  S wind[3]{}; // m/s, world axes: the air's velocity at `eval`
+  // Sets `wind` for each evaluation, as the game asks its wind (0x17038) and
+  // its thermals (0x171A4). Empty: `wind` stays as it is.
+  std::function<void(Model &)> weather;
 
   // --- the ground (0x662CC) ---
   // Its height at (x, y), as 0x602A4 gives it. Empty: there is none.
@@ -329,12 +333,9 @@ template <fufixed::Scalar S> struct Model {
     }
     if (omega[0] > raw(0x50000)) omega[0] = raw(0x30000);
 
-    // The airflow: wind (0x17038) and thermals (0x171A4) less the velocity.
-    // The game's wind (0x17038) eases off within 500 m of the ground and
-    // follows the slopes, and thermals (0x171A4) lift; here the wind is
-    // even and there are no thermals. With no wind both are zero.
-    const S rising[3]{};
-    for (int i = 0; i < 3; ++i) a.air[i] = (-eval.v[i]) + wind[i] + rising[i];
+    // The airflow: the wind and the thermals less the velocity.
+    if (weather) weather(*this);
+    for (int i = 0; i < 3; ++i) a.air[i] = (-eval.v[i]) + wind[i];
     toBody(a.air);
     if (abs(a.air[0]) < raw(0x41)) a.air[0] = raw(0x41);
     const S *air = a.air;

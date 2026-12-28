@@ -171,7 +171,6 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   if (!isGlider(setup.aircraft))
     b.s[11].v = fixed(std::max(0.f, start.rpm) / kRpmPerRadPerSecond);
   m.engineSpeed = b.s[11].v;
-  for (int i = 0; i < 3; ++i) m.wind[i] = fixed(world_->wind[i]);
   m.atmosphere(b.s[2].x);
   m.controls(0, 0, 0, 0);
   m.limitAlongNose = world_->anyRunwayDirection;
@@ -179,7 +178,8 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   closedLever_ = -1;
   parked_ = start.onGround && !start.crashed &&
             glm::length(start.velocity) < kStanding;
-  if (parked_) settle();
+  if (parked_) settle(); // in still air (0x616F1)
+  m.weather = [this](fu1995::Model<S> &model) { feelAir(model); };
   publish();
 }
 
@@ -207,6 +207,16 @@ void Fu1995Engine::followAircraft() {
     m.lastGood.s[i].x -= fixed(moved);
   }
   if (origin != origin_) setOrigin(origin);
+}
+
+void Fu1995Engine::feelAir(fu1995::Model<S> &m) const {
+  const glm::dvec3 at(origin_.x + m.eval.x[0].value(),
+                      origin_.y + m.eval.x[1].value(), m.eval.x[2].value());
+  const glm::vec3 air = airAt(*world_, at);
+  for (int i = 0; i < 3; ++i) m.wind[i] = fixed(air[i]);
+  // Looking for thermals, the game works the air's density out again, for this
+  // height, where 0x39274 took the height the step began at.
+  if (weather() && at.z > weather()->liftFrom()) m.atmosphere(m.eval.x[2]);
 }
 
 // The game puts the aircraft just above the ground, its propeller standing,

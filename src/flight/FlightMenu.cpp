@@ -338,6 +338,8 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
   ImGui::SeparatorText("Airplane");
   breakupControls(s.breakups);
+  ImGui::SeparatorText("Weather");
+  weatherControls(c.weathers, s.weather, s.conditions);
   ImGui::SeparatorText("Windows in flight");
   ImGui::Checkbox("panel (F1)", &s.panel);
   ImGui::Checkbox("lesson (F2)", &s.lessonWindow);
@@ -385,8 +387,8 @@ Image bullseye(const Image &picture) {
                 img.pixel(left, top + y));
   for (int y = 0; y < img.height; ++y)
     for (int x = 0; x < img.width; ++x) {
-      const float r = std::hypot(x + 0.5f - img.width * 0.5f,
-                                 y + 0.5f - img.height * 0.5f);
+      const float r =
+          std::hypot(x + 0.5f - img.width * 0.5f, y + 0.5f - img.height * 0.5f);
       if (r > kSize / 2) continue;
       const bool white = int(r / (kSize / 2) * 5) % 2 == 1;
       fill(img, x, y, x + 1, y + 1,
@@ -882,8 +884,7 @@ void FlightMenu::customAreaNote() {
     ImGui::Text(", %s", when.c_str());
   }
   ImGui::SameLine();
-  const std::string credit =
-      a->credit.empty() ? "source not named" : a->credit;
+  const std::string credit = a->credit.empty() ? "source not named" : a->credit;
   ImGui::TextDisabled("%s", credit.c_str()); // the window cuts it off
   if (ImGui::BeginItemTooltip()) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
@@ -1657,7 +1658,8 @@ void FlightMenu::credits() {
       ImGui::Indent();
       if (a.credit.empty()) ImGui::TextDisabled("source not named");
       for (size_t from = 0; from < a.credit.size();) { // a line per source
-        const size_t end = std::min(a.credit.find(" | ", from), a.credit.size());
+        const size_t end =
+            std::min(a.credit.find(" | ", from), a.credit.size());
         ImGui::TextWrapped("%s", a.credit.substr(from, end - from).c_str());
         from = end + 3;
       }

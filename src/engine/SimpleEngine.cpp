@@ -516,7 +516,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   }
 
   // The air, seen from the aircraft.
-  const glm::vec3 air = glm::transpose(R) * (s.velocity - w.wind);
+  const glm::vec3 air = glm::transpose(R) * (s.velocity - airAt(w, s.position));
   const float airspeed = glm::length(air);
   alpha_ = airspeed > 0.5f ? std::atan2(-air.z, air.y) : 0.f;
   beta_ = airspeed > 0.5f ? std::asin(std::clamp(air.x / airspeed, -1.f, 1.f))
@@ -615,7 +615,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     s.rpm = 0.f;
   else
     s.rpm = scale.idleRpm + (scale.fullRpm - scale.idleRpm) * engineSpeed_;
-  s.airspeed = glm::dot(s.velocity - w.wind, s.axes[1]);
+  s.airspeed = glm::dot(s.velocity - airAt(w, s.position), s.axes[1]);
   s.time += dt;
 }
 

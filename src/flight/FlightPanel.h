@@ -19,6 +19,7 @@
 #include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
+#include "fuweather/WeatherRegistry.h"
 
 namespace fu {
 
@@ -26,6 +27,9 @@ struct Flight;
 
 // What wrecks the aircraft: the options page and the panel have it.
 void breakupControls(fuengine::Breakups &b);
+// The same for the weather and its conditions; whether one was changed.
+bool weatherControls(const fuweather::WeatherRegistry &weathers,
+                     std::string &id, fuweather::Conditions &c);
 
 class FlightPanel {
 public:
@@ -81,6 +85,7 @@ private:
   void physics(Flight &f);
   void camera(Flight &f);
   void human(Flight &f);
+  void weather(Flight &f);
   void performance(Flight &f, const FrameTimes &times);
   void stages(const FrameTimes &times);
   void memory();

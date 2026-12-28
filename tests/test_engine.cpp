@@ -1796,6 +1796,52 @@ void testWreckage() {
   CHECK(w.empty());
 }
 
+// Lift for one kilometre east of the origin.
+class Lift : public fuweather::Weather {
+public:
+  const fuweather::WeatherInfo &info() const override {
+    static const fuweather::WeatherInfo info{"lift", "", ""};
+    return info;
+  }
+  void reset(const fuweather::Place &, const fuweather::Conditions &) override {
+  }
+  glm::vec3 air(const glm::dvec3 &p) const override {
+    return {0.f, 0.f, p.x >= 0 && p.x < 1000 ? 5.f : 0.f};
+  }
+  std::vector<fuweather::Thermal> thermals(const glm::dvec2 &) const override {
+    return {};
+  }
+};
+
+void testWeather() {
+  // The glider climbs in the lift and sinks without it, whether the weather
+  // comes before the flight or in it, and through a change of engines.
+  EngineRegistry engines;
+  registerBuiltinEngines(engines);
+  Controls closed;
+  closed.throttle = 1;
+  const auto climbed = [&](Simulation &sim, int seconds) {
+    const double before = sim.state().position.z;
+    for (int i = 0; i < seconds * 60; ++i) sim.advance(closed, 1 / 60.0);
+    return sim.state().position.z - before;
+  };
+  Simulation sim(engines, {Aircraft::Grob, nullptr});
+  AircraftState start = levelFlight(28.f);
+  start.position.x = 500;
+  sim.start(SimpleEngine::kId, start);
+  CHECK(climbed(sim, 30) < -10);
+  sim.setWeather(std::make_shared<Lift>());
+  CHECK(climbed(sim, 30) > 80);
+  sim.switchEngine(SimpleEngine::kId);
+  CHECK(climbed(sim, 30) > 80);
+  sim.setWeather(nullptr);
+  climbed(sim, 10); // it settles
+  CHECK(climbed(sim, 30) < -10);
+  sim.setWeather(std::make_shared<Lift>());
+  sim.start(SimpleEngine::kId, start);
+  CHECK(climbed(sim, 30) > 80);
+}
+
 } // namespace
 } // namespace fuengine
 
@@ -1821,6 +1867,7 @@ int main() {
   testWreckage();
   testHead();
   testTrim();
+  testWeather();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

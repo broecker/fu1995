@@ -45,10 +45,12 @@ namespace fu {
 struct MenuContext {
   explicit MenuContext(const FlightArgs &a) : settings(a) {
     fuhuman::registerBuiltinHumanFactors(humans);
+    fuweather::registerBuiltinWeather(weathers);
   }
 
   Settings settings;
   fuhuman::HumanFactorsRegistry humans; // to pick from
+  fuweather::WeatherRegistry weathers;
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound
@@ -99,7 +101,7 @@ private:
   void loadFbo(const GameFiles &files);
   bool enterFbo(); // the room of the area; false if there is none
   void fbo(float dt);
-  void walkFbo(float dt); // as the keys and sticks are held
+  void walkFbo(float dt);        // as the keys and sticks are held
   void aimFbo(float x, float y); // at a place in the window
   void clickFbo();
   bool againFbo(const SDL_Event &e); // the second click of a double click
@@ -131,13 +133,13 @@ private:
   // Looks for custom areas, or forgets them, as the options say.
   void updateAreas();
   void customAreaCombo();
-  void addCustomAreas(Selection &s); // to the map that shows
-  void customAreaNote();             // about the one picked, on the map
+  void addCustomAreas(Selection &s);        // to the map that shows
+  void customAreaNote();                    // about the one picked, on the map
   std::optional<int> customAreaMap() const; // the map it is on
-  bool mapDue() const;               // there is something to pick on it
-  int lessonIndex(int number) const; // -1: not there
-  void press(int button);            // of the layout that shows
-  void quiet();                      // the start's sound
+  bool mapDue() const;                      // there is something to pick on it
+  int lessonIndex(int number) const;        // -1: not there
+  void press(int button);                   // of the layout that shows
+  void quiet();                             // the start's sound
   void openLesson(int index);
   void act(BoardView::Action action);
   void launch(int lesson, StartAt at = StartAt::Air); // -1: a free flight
@@ -185,11 +187,11 @@ private:
   Mixer::VoiceId fboArcadeVoice_ = Mixer::kNoVoice;
   Mixer::VoiceId fboOutsideVoice_ = Mixer::kNoVoice;
   float fboArcadeIn_ = 0, fboOutsideIn_ = 4;
-  std::array<uint16_t, 2> fboHeard_{}; // the last from outside
-  int fboClicked_ = -1;      // the object, for a double click
-  Uint32 fboClickedAt_ = 0;  // SDL's ms
+  std::array<uint16_t, 2> fboHeard_{};         // the last from outside
+  int fboClicked_ = -1;                        // the object, for a double click
+  Uint32 fboClickedAt_ = 0;                    // SDL's ms
   bool mouseHeld_ = false, mouseFree_ = false; // free: asked for with Esc
-  bool fresh_ = true; // the menu was just opened
+  bool fresh_ = true;                          // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;
   int launchShown_ = 0; // frames

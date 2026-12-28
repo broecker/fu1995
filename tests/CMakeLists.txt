@@ -44,6 +44,12 @@ target_link_libraries(fuview_human_tests PRIVATE fuview_human)
 target_compile_options(fuview_human_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_human COMMAND fuview_human_tests)
 
+# The weather: the registry, the game's thermals and wind over made-up ground.
+add_executable(fuview_weather_tests test_weather.cpp)
+target_link_libraries(fuview_weather_tests PRIVATE fuview_weather)
+target_compile_options(fuview_weather_tests PRIVATE -Wall -Wextra)
+add_test(NAME fuview_weather COMMAND fuview_weather_tests)
+
 # The renderer on a made-up area: backface culling, mirrored tiles and the sun.
 add_executable(fuview_render_tests test_render.cpp)
 target_link_libraries(fuview_render_tests PRIVATE fuview_render)

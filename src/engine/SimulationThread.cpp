@@ -71,6 +71,12 @@ void SimulationThread::setBreakups(const Breakups &breakups) {
   sim_.setBreakups(breakups);
 }
 
+void SimulationThread::setWeather(
+    std::shared_ptr<const fuweather::Weather> weather) {
+  const std::lock_guard lock(mutex_);
+  sim_.setWeather(std::move(weather));
+}
+
 bool SimulationThread::running() const {
   const std::lock_guard lock(mutex_);
   return sim_.running();

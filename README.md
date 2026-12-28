@@ -184,6 +184,12 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
   *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
+- **Weather:** how the air moves. `fu1995` is the game's own: thermals, on or off (the glider
+  always has them), and a wind with a direction and a strength, which blows up and down the
+  slopes near the ground. `none` is still air. Below it says how the air moves where you
+  are and how far and in which direction the thermals are. It can be changed in flight, and is
+  in the options too; also `--weather`, `--thermals` and `--wind strong,east` (where it blows
+  to). Custom areas have wind but no thermals yet. See [WEATHER.md](docs/WEATHER.md).
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
   frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the

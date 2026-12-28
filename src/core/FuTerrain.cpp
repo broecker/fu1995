@@ -464,6 +464,16 @@ std::optional<AirfieldInfo> Scenery::airfield() const {
     p.headingX = readI32(d, r + 16) / 65536.f;
     p.headingY = readI32(d, r + 20) / 65536.f;
   }
+  for (size_t i = 0; i < AirfieldInfo::kThermals; ++i) {
+    const size_t r = 24 * (AirfieldInfo::kStarts + i);
+    const int column = readI32(d, r), row = readI32(d, r + 4);
+    // The game's check (0x7F5F7).
+    if (column < 0 || column > columns_ || row < 0 || row > rows_) continue;
+    info.thermals.push_back({column * tile + readI32(d, r + 8) * texel,
+                             -(row * tile + readI32(d, r + 12) * texel),
+                             readI32(d, r + 16) / 65536.f,
+                             readI32(d, r + 20) / 65536.f});
+  }
   info.elevationFeet = readI32(d, 0x124);
   return info;
 }

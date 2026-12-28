@@ -17,10 +17,12 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "fuengine/AircraftState.h"
 #include "fuengine/Breakups.h"
 #include "fuengine/Controls.h"
+#include "fuweather/Weather.h"
 
 namespace fuengine {
 
@@ -37,7 +39,7 @@ struct EngineInfo {
 
 struct AircraftSetup {
   Aircraft aircraft = Aircraft::Extra;
-  // Empty: a flat world at height 0 with no wind.
+  // Empty: a flat world at height 0 with no wind of its own.
   std::shared_ptr<const World> world;
 };
 
@@ -60,8 +62,25 @@ public:
   // without limits in the air heeds what it can.
   virtual void setBreakups(const Breakups &) {}
 
+  // The weather from now on, resets included; null for still air. It must not
+  // be reset while an engine has it.
+  void setWeather(std::shared_ptr<const fuweather::Weather> weather) {
+    weather_ = std::move(weather);
+  }
+
   // The state after the last reset() or step().
   virtual const AircraftState &state() const = 0;
+
+protected:
+  // The air's velocity over the ground at a place: the world's even wind and
+  // the weather.
+  glm::vec3 airAt(const World &world, const glm::dvec3 &position) const {
+    return weather_ ? world.wind + weather_->air(position) : world.wind;
+  }
+  const fuweather::Weather *weather() const { return weather_.get(); }
+
+private:
+  std::shared_ptr<const fuweather::Weather> weather_;
 };
 
 // The world of a setup, never null.

@@ -6,6 +6,7 @@
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
 //             [--breaks LIMITS] [--no-ground-crash]
+//             [--weather ID] [--thermals] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
@@ -54,6 +55,7 @@ void usage() {
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
       "                 [--breaks LIMITS] [--no-ground-crash]\n"
+      "                 [--weather ID] [--thermals] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
@@ -106,6 +108,13 @@ void usage() {
       "                 strict (default, 1.5 times its limits), normal (1.8\n"
       "                 times, as the game starts) or never\n"
       "  --no-ground-crash  hitting the ground doesn't break it\n"
+      "  --weather ID   how the air moves: fu1995 (default, the game's own "
+      "thermals\n"
+      "                 and wind) or none\n"
+      "  --thermals     with thermals (the glider has them in any case)\n"
+      "  --wind S[,TO]  calm (default), breeze, moderate, strong or full, and "
+      "where\n"
+      "                 it blows to: north (default), northeast, east, ...\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
       "                 without the game, 0 (level), 2 (the level game) or 6 "
@@ -206,7 +215,18 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.breakups.air = parseStrength(next());
     else if (s == "--no-ground-crash")
       a.breakups.ground = false;
-    else if (s == "--no-flare")
+    else if (s == "--weather")
+      a.weather = next();
+    else if (s == "--thermals")
+      a.conditions.thermals = true;
+    else if (s == "--wind") {
+      const std::string wind = next();
+      const size_t comma = wind.find(',');
+      a.conditions.wind = fuweather::parseWindStrength(wind.substr(0, comma));
+      if (comma != std::string::npos)
+        a.conditions.windTo =
+            fuweather::parseWindDirection(wind.substr(comma + 1));
+    } else if (s == "--no-flare")
       a.lensFlare = false;
     else if (s == "--lesson") {
       const float n = number();
@@ -303,6 +323,9 @@ int runHeadless(Flight &f) {
               r.airspeed, r.heading, r.pitch, r.bank, r.load,
               f.now.crashed ? ", " : "",
               f.now.crashed ? fuengine::crashText(f.now.cause) : "");
+  if (r.wind != glm::vec3(0.f))
+    std::printf("the air moves %+.1f m/s east, %+.1f north, %+.1f up\n",
+                r.wind.x, r.wind.y, r.wind.z);
   if (f.lesson.active()) printLesson(f.lesson);
   return 0;
 }

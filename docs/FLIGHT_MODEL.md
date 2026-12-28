@@ -324,7 +324,7 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | load and airspeed limits | 0x377F7 | yes, both strengths | same verdict in 2,000 random checks |
 | the turn as it breaks | 0x7DA34, 0x7D71C | yes | bit-exact, 200 random ones |
 | the wreck | 0x30AD8, 0x2FBAC | yes | bit-exact, 100 wrecks, 24,100 steps |
-| wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
+| wind, thermals | 0x17038, 0x171A4 | yes, see [WEATHER.md](WEATHER.md) | bit-exact, 150,000 and 50,000 points |
 | keyboard filter | 0x36BB4 | not yet | |
 
 Still to do: run `validate()` (`fuengine/Validation.h`, `fu_engine_cli validate`) over all
