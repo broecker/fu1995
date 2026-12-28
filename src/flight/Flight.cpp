@@ -206,6 +206,20 @@ const char *viewName(View v) {
   return "cockpit";
 }
 
+const char *strengthName(fuengine::Breakups::Air a) {
+  using Air = fuengine::Breakups::Air;
+  return a == Air::Strict ? "strict" : a == Air::Normal ? "normal" : "never";
+}
+
+fuengine::Breakups::Air parseStrength(const std::string &arg) {
+  using Air = fuengine::Breakups::Air;
+  for (const Air a : {Air::Strict, Air::Normal, Air::Never})
+    if (arg == strengthName(a)) return a;
+  throw std::runtime_error("the limits in the air: strict, normal or never, "
+                           "not " +
+                           arg);
+}
+
 Physics::Physics(const fuengine::EngineRegistry &engines,
                  fuengine::AircraftSetup setup)
     : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {
@@ -236,11 +250,18 @@ void Physics::setThreaded(bool on) {
     thread_->setPaused(paused);
     thread_->setTimeScale(timeScale);
     thread_->keepSteps(true);
+    thread_->setBreakups(sim_.breakups());
     thread_->start(id, s);
   } else {
     thread_.reset();
     sim_.start(id, s);
   }
+}
+
+void Physics::setBreakups(const fuengine::Breakups &b) {
+  if (b == sim_.breakups()) return;
+  sim_.setBreakups(b);
+  if (thread_) thread_->setBreakups(b);
 }
 
 int Physics::update(const fuengine::Controls &controls, double seconds) {
@@ -274,6 +295,7 @@ Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
   render = flightRendering();
   render.lensFlare = args.lensFlare;
+  breakups = args.breakups;
   fuengine::registerBuiltinEngines(engines);
   fuhuman::registerBuiltinHumanFactors(humans);
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
@@ -797,6 +819,7 @@ void Flight::update(float dt) {
     return;
   }
   controls = input.update(dt);
+  physics->setBreakups(breakups);
   steps = physics->update(controls, dt);
   now = physics->state();
   std::vector<fuengine::FlownStep> flown = physics->takeSteps();

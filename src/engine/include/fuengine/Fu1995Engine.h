@@ -58,6 +58,7 @@ public:
   void reset(const AircraftSetup &setup, const AircraftState &start) override;
   void step(const Controls &controls, float dt) override;
   const AircraftState &state() const override { return state_; }
+  void setBreakups(const Breakups &breakups) override;
 
   const std::string &parametersError() const { return error_; }
   // Its x and y count from origin().
@@ -82,6 +83,7 @@ private:
       std::make_unique<fu1995::Model<fufixed::Fixed16>>();
   std::shared_ptr<const World> world_;
   AircraftState state_;
+  Breakups breakups_;
   glm::dvec2 origin_{0.0}; // game metres
   std::string error_;
   bool ready_ = false;

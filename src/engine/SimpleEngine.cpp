@@ -555,7 +555,8 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     if (depth <= 0) continue;
     s.onGround = true;
     const glm::vec3 vp = s.velocity + R * glm::cross(omega, contact.at);
-    if (contact.wheel ? vp.z < -kHardLanding : glm::length(vp) > kScrapeSpeed)
+    if (breakups_.ground &&
+        (contact.wheel ? vp.z < -kHardLanding : glm::length(vp) > kScrapeSpeed))
       s.crashed = true;
     // A spring that carries its share of the weight at its sag, damped.
     const float k = contact.share * weight / contact.sag;

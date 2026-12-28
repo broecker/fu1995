@@ -1012,6 +1012,38 @@ void FlightPanel::camera(Flight &f) {
   if (ImGui::Button("screenshot")) status_ = "wrote " + f.screenshot();
 }
 
+void breakupControls(fuengine::Breakups &b) {
+  using Air = fuengine::Breakups::Air;
+  struct Choice {
+    Air air;
+    const char *name, *what;
+  };
+  static constexpr Choice kChoices[] = {
+      {Air::Strict, "strict (1.5 x)",
+       "The game's stricter setting: 1.5 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.3), and it takes less on the ground too."},
+      {Air::Normal, "normal (1.8 x)",
+       "What the game starts with: 1.8 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.6)."},
+      {Air::Never, "never breaks",
+       "No load and no speed breaks it, and it doesn't creak."},
+  };
+  const char *name = "";
+  for (const Choice &c : kChoices)
+    if (c.air == b.air) name = c.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("plane strength", name)) {
+    for (const Choice &c : kChoices) {
+      if (ImGui::Selectable(c.name, c.air == b.air)) b.air = c.air;
+      ImGui::SetItemTooltip("%s", c.what);
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("How much load and speed the airplane takes in the "
+                        "air (engine fu1995)");
+  ImGui::Checkbox("breaks when it hits the ground", &b.ground);
+}
+
 void FlightPanel::human(Flight &f) {
   if (!ImGui::CollapsingHeader("Pilot")) return;
   const std::string id = f.human->info().id;
@@ -1031,6 +1063,7 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("gray %.0f %%  out %.0f %%  glare %.0f %%",
                       v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
+  breakupControls(f.breakups);
 }
 
 // Where the frame's time goes: a bar of the stages, one after the other, and

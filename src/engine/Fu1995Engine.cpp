@@ -140,6 +140,7 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   }
   error_.clear();
   m.aircraft = setup.aircraft;
+  setBreakups(breakups_);
 
   // The game's body axes: x aft, y right, z up.
   const glm::mat3 &a = start.axes;
@@ -176,6 +177,11 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
             glm::length(start.velocity) < kStanding;
   if (parked_) settle();
   publish();
+}
+
+void Fu1995Engine::setBreakups(const Breakups &breakups) {
+  breakups_ = breakups;
+  model_->strict = breakups.air != Breakups::Air::Normal;
 }
 
 void Fu1995Engine::setOrigin(glm::dvec2 origin) {
@@ -229,6 +235,15 @@ void Fu1995Engine::step(const Controls &c, float) {
   publish();
   if (m.noseStruck) closedLever_ = set;
   CrashCause cause = m.crashed ? CrashCause::Spin : m.failure();
+  const bool inAir = breakups_.air != Breakups::Air::Never;
+  const bool byGround =
+      cause == CrashCause::Ground || (cause == CrashCause::Spin && m.touching);
+  if (cause != CrashCause::None && !(byGround ? breakups_.ground : inAir)) {
+    // It holds. One that spun too fast flies on from its last sound attitude.
+    cause = CrashCause::None;
+    m.crashed = 0;
+  }
+  if (!inAir) state_.loadShare = state_.speedShare = 0.f; // nor does it creak
   if (cause == CrashCause::None) return;
   if (cause != CrashCause::Spin && m.overstressed()) m.tumble();
   publish();

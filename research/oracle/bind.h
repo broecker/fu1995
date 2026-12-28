@@ -156,6 +156,7 @@ inline void fromMemory(M &m) {
     m.eval.v[j] = fx(kEval + 12 * j + 4);
   }
   m.crashed = i32(0x1AF108);
+  m.strict = *reinterpret_cast<const int32_t *>(mem(0x1895F0)) == 0;
   m.invulnerable = *mem(0x138EF0) != 0;
   m.aircraft = fu::aircraftFromIndex(i32(0x19D5FC)).value();
   m.throttle = fx(0x18A194);

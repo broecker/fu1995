@@ -54,7 +54,8 @@ struct FlightArgs {
   std::string view = "cockpit"; // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
-  bool menu = true; // the window opens with it, not with a flight
+  fuengine::Breakups breakups; // what wrecks the aircraft
+  bool menu = true;            // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "flight_unlimited.png";
@@ -76,6 +77,9 @@ enum class View {
   Orbit,   // around the aircraft, turned with the mouse
   Cockpit, // from the pilot's eye, in the cockpit model
 };
+// "strict", "normal" or "never"; parse throws, naming them.
+const char *strengthName(fuengine::Breakups::Air a);
+fuengine::Breakups::Air parseStrength(const std::string &arg);
 const char *viewName(View v);
 View parseView(const std::string &arg); // throws, naming those there are
 // 0..4, or a word of the aircraft's name ("pitts", "sukhoi"). Throws.
@@ -101,6 +105,7 @@ public:
   // Throws std::out_of_range for an unknown engine (the flight goes on).
   void switchEngine(const std::string &engine);
   void setThreaded(bool on);
+  void setBreakups(const fuengine::Breakups &b);
   bool threaded() const { return thread_ != nullptr; }
   // Hands over the controls and, unless the flight runs on its own thread
   // or is paused, advances it by seconds * timeScale. Returns the engine
@@ -184,6 +189,8 @@ struct Flight {
   // After a crash the aircraft falls in pieces, whatever engine flew it: `now`
   // goes on with the piece the pilot sits in.
   fuengine::Wreckage wreck;
+  // What wrecks the aircraft, from the next frame on.
+  fuengine::Breakups breakups;
 
   // What the g and the sun do to the pilot's sight, in every view, as in the
   // game. Never null.

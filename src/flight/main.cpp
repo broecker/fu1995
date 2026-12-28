@@ -5,6 +5,7 @@
 //   flight_unlimited [--data DATA] [--area AREA] [--aircraft AIRCRAFT]
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
+//             [--breaks LIMITS] [--no-ground-crash]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
@@ -52,6 +53,7 @@ void usage() {
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
+      "                 [--breaks LIMITS] [--no-ground-crash]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
@@ -100,6 +102,10 @@ void usage() {
       "(default,\n"
       "                 the game's own) or none\n"
       "  --no-flare     no lens flare\n"
+      "  --breaks L     what breaks the airplane in the air (engine fu1995):\n"
+      "                 strict (default, 1.5 times its limits), normal (1.8\n"
+      "                 times, as the game starts) or never\n"
+      "  --no-ground-crash  hitting the ground doesn't break it\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
       "                 without the game, 0 (level), 2 (the level game) or 6 "
@@ -196,6 +202,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.view = next();
     else if (s == "--human")
       a.human = next();
+    else if (s == "--breaks")
+      a.breakups.air = parseStrength(next());
+    else if (s == "--no-ground-crash")
+      a.breakups.ground = false;
     else if (s == "--no-flare")
       a.lensFlare = false;
     else if (s == "--lesson") {

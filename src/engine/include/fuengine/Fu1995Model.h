@@ -57,7 +57,8 @@ template <fufixed::Scalar S> struct Model {
   // --- inputs ---
   fu::Aircraft aircraft = fu::Aircraft::Extra; // 0x19D5FC
   S throttle{};                                // 0x18A194, lever 0..127
-  bool torqueEffects = true;                   // byte 0x138F98
+  bool strict = false; // 0x1895F0 is 0: it breaks sooner ("Plane Strength")
+  bool torqueEffects = true; // byte 0x138F98
   Parameters<S> params;
 
   // --- outputs of the aerodynamics (0x6F5A0) ---
@@ -597,8 +598,9 @@ template <fufixed::Scalar S> struct Model {
       if (!(at[2] < surface)) continue;
       touching |= 1u << k;
       S depth = surface - at[2];
-      // 20 in the setting the game starts with, 10 in the other (0x73A24).
-      if (raw(0x140000) * p.contactHeight < depth) tooDeep = true;
+      // 20 in the setting the game starts with, 10 in the strict one (0x73A24).
+      if (raw(strict ? 0xA0000 : 0x140000) * p.contactHeight < depth)
+        tooDeep = true;
       if (const S most = raw(0xA0000) * p.contactHeight; most < depth)
         depth = most;
 
@@ -667,9 +669,12 @@ template <fufixed::Scalar S> struct Model {
 
   // --- what breaks the aircraft (the frame's checks, 0x3773C to 0x3795C) ---
   // The game allows more than the aircraft's limits: 1.8 times them in the
-  // setting it starts with, the Sukhoi's 1.6 times.
+  // setting it starts with, the Sukhoi's 1.6 times; in the strict one 1.5 and
+  // 1.3 times.
   S margin() const {
-    return raw(aircraft == fu::Aircraft::Sukhoi ? 0x19999 : 0x1CCCC);
+    const bool sukhoi = aircraft == fu::Aircraft::Sukhoi;
+    if (strict) return raw(sukhoi ? 0x14CCC : 0x18000);
+    return raw(sukhoi ? 0x19999 : 0x1CCCC);
   }
   // The load and the airspeed as shares of what breaks the aircraft (over 1);
   // 0 without limits. A load against the limit's sign gives a negative share,

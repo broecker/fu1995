@@ -54,8 +54,9 @@ int main(int argc, char **argv) {
   long broke = 0, checked = 0;
   for (int run = 0; run < 20 * runs; ++run) {
     aircraft(run % 5);
-    oracle::stub(0x30E14); // the wreck, below
-    oracle::stub(0x1D704); // the warning sounds
+    i32(0x1895F0) = run / 5 % 2; // both strengths
+    oracle::stub(0x30E14);       // the wreck, below
+    oracle::stub(0x1D704);       // the warning sounds
     for (int k = 0; k < 8; ++k) i32(kMarks + 16 * k) = 0;
     put(kBody + 24, S::from(3000));
     put(0x1ACA95, S::from(250 * part(random)));

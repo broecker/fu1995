@@ -147,7 +147,7 @@ left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing
 0). The Grob's two wheels are on its centreline. A point touches once it is less than *h* =
 0.15 m (body + 0x64) above the ground, *d* being how much less:
 
-- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* in another setting: 0x73A35)
+- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* at the lower "Plane Strength": 0x73A35)
   sets the flag "too deep" (0x1AA2FC);
 - the point's velocity is ω × r + v, each part limited to ±20 m/s;
 - up: 800 d − 80 v<sub>z</sub>; drag: −15 v, turned into body axes;
@@ -203,9 +203,12 @@ The limits are at 0x19D600 + 12 i, the margin is 1.8, the Sukhoi's 1.6:
 | Sukhoi | 12, −12, 237.84 | 19.2 g, −19.2 g, 147 m/s |
 | Grob | 6.5, −5.3, 135 | 11.7 g, −9.5 g, 94 m/s |
 
-That is with the setting at 0x1895F0 as the game starts, and as all our dumps have it. With
-it off the margins are 1.5 and 1.3, and a contact point may go down half as deep. Which menu
-entry that is was not looked up, and the port doesn't have it.
+That is with "Plane Strength" (Options menu, 0x1895F0, set by `0x73A24`) at 1, as the game
+starts and as all our dumps have it. At 0 the margins are 1.5 and 1.3, and a contact point
+may go down half as deep. The port has both. `flight_unlimited` starts with the stricter one,
+which was asked for, and can also turn off break-ups in the air and on the ground
+(`Breakups`), which the game can't: an aircraft that spins too fast then flies on from its last
+sound attitude.
 
 An aircraft that breaks this way turns by at least 0.5 rad/s in pitch and 0.1 in yaw
 (`0x7DA34`). One that rolls faster than 20 rad/s (the glider 10) breaks too, back in its last
@@ -309,8 +312,8 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
 | undercarriage | 0x662CC | yes, but the tow | bit-exact, 361,000 random calls, 292,000 of them on the ground |
 | ground height | 0x602A4 | yes | within 0.3 mm at 100,000 points |
-| crash on the ground | 0x3773C | yes, in the game's first setting | read, not compared |
-| load and airspeed limits | 0x377F7 | yes, in the game's first setting | same verdict in 2,000 random checks |
+| crash on the ground | 0x3773C | yes, both strengths | read, not compared |
+| load and airspeed limits | 0x377F7 | yes, both strengths | same verdict in 2,000 random checks |
 | the turn as it breaks | 0x7DA34, 0x7D71C | yes | bit-exact, 200 random ones |
 | the wreck | 0x30AD8, 0x2FBAC | yes | bit-exact, 100 wrecks, 24,100 steps |
 | wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |

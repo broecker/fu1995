@@ -163,6 +163,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
+  *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
   frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the
@@ -177,9 +178,13 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 
 A crash is announced over the picture; R starts again. With the game's data the airplane
 breaks into the game's own pieces, which fall and bounce as they do there. It also breaks
-in the air, from too much load or speed, at the game's limits (`fu1995` engine): about
-18 g or 160 m/s for the Extra, 11.7 g or 94 m/s for the glider. From 70 % of the load it
-creaks and from 85 % of the speed it rattles; the panel shows both shares.
+in the air, from too much load or speed, at the game's limits (`fu1995` engine). *Plane
+strength*, in the options, is the game's setting for that. Here it starts as *strict*, 1.5
+times what each airplane is built for: 15 g or 133 m/s for the Extra, 9.75 g or 78 m/s for
+the glider. *Normal* is what the game starts with, 1.8 times: 18 g or 160 m/s, and 11.7 g or
+94 m/s. From 70 % of the load it creaks and from 85 % of the speed it rattles; the panel
+shows both shares. Break-ups in the air and those on the ground can each be turned off
+(`--breaks never`, `--no-ground-crash`).
 
 ### Lessons
 

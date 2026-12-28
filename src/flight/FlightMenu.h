@@ -73,7 +73,16 @@ public:
   std::set<int> demosSeen, lessonsTried;
 
 private:
-  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options, Credits };
+  enum class Screen {
+    Logo,
+    Top,
+    Aircraft,
+    Lessons,
+    Map,
+    Board,
+    Options,
+    Credits
+  };
 
   void go(Screen s);
   void back(); // one screen up
@@ -100,13 +109,13 @@ private:
   // Looks for custom areas, or forgets them, as the options say.
   void updateAreas();
   void customAreaCombo();
-  void addCustomAreas(Selection &s); // to the map that shows
-  void customAreaNote();             // about the one picked, on the map
+  void addCustomAreas(Selection &s);        // to the map that shows
+  void customAreaNote();                    // about the one picked, on the map
   std::optional<int> customAreaMap() const; // the map it is on
-  bool mapDue() const;               // there is something to pick on it
-  int lessonIndex(int number) const; // -1: not there
-  void press(int button);            // of the layout that shows
-  void quiet();                      // the start's sound
+  bool mapDue() const;                      // there is something to pick on it
+  int lessonIndex(int number) const;        // -1: not there
+  void press(int button);                   // of the layout that shows
+  void quiet();                             // the start's sound
   void openLesson(int index);
   void act(BoardView::Action action);
   void launch(int lesson, StartAt at = StartAt::Air); // -1: a free flight

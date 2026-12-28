@@ -127,6 +127,7 @@ public:
   void reset(const AircraftSetup &setup, const AircraftState &start) override;
   void step(const Controls &controls, float dt) override;
   const AircraftState &state() const override { return state_; }
+  void setBreakups(const Breakups &b) override { breakups_ = b; }
 
   // The control offsets, in units of full travel (elevator, aileron,
   // rudder), that hold the aircraft straight and level, hands off, at its
@@ -156,6 +157,7 @@ private:
   void findTrim();
 
   AircraftSetup setup_;
+  Breakups breakups_; // only the ground's
   std::shared_ptr<const World> world_;
   const SimpleAircraft *aircraft_ = nullptr;
   std::vector<SimpleSurface> surfaces_;

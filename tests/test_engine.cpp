@@ -948,6 +948,18 @@ void testGround() {
   CHECK(e.state().rpm == 0);
   CHECK(e.state().position.z > -0.5 && e.state().position.z < 3);
   CHECK(glm::length(e.state().velocity) < 1.f);
+  // Unless that is turned off, through the simulation and in flight too.
+  EngineRegistry engines;
+  registerBuiltinEngines(engines);
+  Simulation sim(engines, {Aircraft::Extra, nullptr});
+  sim.setBreakups({Breakups::Air::Never, false});
+  sim.start(SimpleEngine::kId, dive);
+  for (int i = 0; i < 30 * 60; ++i) sim.advance(full, 1 / 60.0);
+  CHECK(!sim.state().crashed && sound(sim.state()));
+  sim.setBreakups({});
+  sim.start(SimpleEngine::kId, dive);
+  for (int i = 0; i < 30 * 60; ++i) sim.advance(full, 1 / 60.0);
+  CHECK(sim.state().crashed);
   // It stays wrecked, also for the engine that takes it over; a fresh
   // state flies again.
   run(e, full, 5.f);
@@ -1401,6 +1413,15 @@ void testFu1995() {
   CHECK(broken(-8.8, 60) == CrashCause::None);
   CHECK(broken(-9.2, 60) == CrashCause::Load);
   CHECK(broken(1, 140) == CrashCause::Airspeed);
+  high->strict = true; // 1.5 times
+  CHECK(broken(14.8, 60) == CrashCause::None);
+  CHECK(broken(15.2, 60) == CrashCause::Load);
+  CHECK(broken(1, 117) == CrashCause::Airspeed);
+  high->aircraft = Aircraft::Sukhoi; // 1.3 times
+  CHECK(broken(12.8, 60) == CrashCause::None);
+  CHECK(broken(13.2, 60) == CrashCause::Load);
+  high->aircraft = Aircraft::Extra;
+  high->strict = false;
   // It then turns at least a little, and keeps turning as it did.
   high->setBodyRates({Fixed16::from(1.0), Fixed16::from(-0.1), Fixed16{}});
   high->tumble();
@@ -1528,10 +1549,13 @@ void testFu1995Ground() {
   };
   // In the air too much g or speed breaks it, in the game's order: the Grob
   // takes least of both. Below that it only complains.
-  const auto dash = [&](Aircraft a, float speed, float pitch) {
+  using Air = Breakups::Air;
+  const auto dash = [&](Aircraft a, float speed, float pitch,
+                        Air air = Air::Normal) {
     AircraftState s = levelFlight(speed);
     s.position.z = 1500;
     Fu1995Engine e;
+    e.setBreakups({air, true});
     e.reset({a, nullptr}, s);
     Controls c;
     c.throttle = 1;
@@ -1555,7 +1579,43 @@ void testFu1995Ground() {
   CHECK(dash(Aircraft::Extra, 170, 0).cause == CrashCause::Airspeed);
   const AircraftState torn = dash(Aircraft::Decathlon, 115, 1);
   CHECK(torn.cause == CrashCause::Load && torn.position.z > 1000);
+  CHECK(dash(Aircraft::Extra, 145, 0, Air::Strict).cause ==
+        CrashCause::Airspeed);
+  CHECK(!dash(Aircraft::Extra, 145, 0).crashed);
+  CHECK(!dash(Aircraft::Extra, 170, 0, Air::Never).crashed);
+  CHECK(!dash(Aircraft::Decathlon, 115, 1, Air::Never).crashed);
   CHECK(torn.rpm == 0 && torn.airspeed == 0 && torn.loadShare == 0);
+
+  // With break-ups turned off nothing wrecks it, however it hits the ground,
+  // and it stays there in one piece. In the air it still breaks.
+  for (const Aircraft a : fu::kAllAircraft)
+    for (const float down : {10.f, 45.f, 90.f}) {
+      AircraftState s = levelFlight(70.f);
+      s.position.z = 60;
+      s.axes = glm::mat3_cast(
+          glm::angleAxis(glm::radians(-down), glm::vec3(1, 0, 0)) *
+          glm::angleAxis(glm::radians(down), glm::vec3(0, 1, 0)));
+      s.velocity = s.axes[1] * 70.f;
+      Fu1995Engine e;
+      e.setBreakups({Air::Never, false});
+      e.reset({a, nullptr}, s);
+      bool sound = true;
+      double lowest = 1e9, fastest = 0, farthest = 0;
+      for (int i = 0; i < int(40 / kStep); ++i) {
+        e.step({}, kStep);
+        const AircraftState &now = e.state();
+        sound = sound && !now.crashed &&
+                std::abs(glm::determinant(now.axes) - 1) < 0.01f;
+        lowest = std::min(lowest, now.position.z);
+        fastest = std::max(fastest, double(glm::length(now.velocity)));
+        farthest = std::max(farthest, glm::length(now.position));
+      }
+      std::printf("%s into the ground at %.0f deg: down to %.1f m, up to "
+                  "%.0f m/s, %.0f m away, then %.1f m/s at %.1f m\n",
+                  fu::aircraftName(a), down, lowest, fastest, farthest,
+                  glm::length(e.state().velocity), e.state().position.z);
+      CHECK(sound && lowest > -3 && fastest < 200 && farthest < 3000);
+    }
 
   const AircraftState freely = land(0.5f, false), braked = land(0.5f, true);
   CHECK(!freely.crashed && !braked.crashed);
