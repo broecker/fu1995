@@ -59,7 +59,7 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 | `0x1a95`–`0x1a99` | the aircraft seen from the cockpit (`BODY`, `body`, `boob02`), see below |
 | `0x1a9a`–`0x1a9e` | per aircraft, a different layout: a count (19 for the Extra), a table of offsets, then named parts (`a0lflap`, …): perhaps the flight model's surfaces — **unknown** |
 | `0x1a9f`–`0x1ac2` | wireframe, ghost and detail variants, lower-detail cockpits (`0x1aa9`–`0x1aad`); hangar furniture |
-| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list. For the tables `0x1ac0` and `0x1ac1` the list runs on into a second item |
+| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list. For the tables `0x1aae`, `0x1ac0` and `0x1ac1` the list runs on into further items |
 | `0x1b58`… | 134 texture bitmaps (`grs_bitmap`) |
 | texture id + 200 (`0x1c20`…) | the palette for each texture |
 | `0x1ac7` item 0 | the "vcolor" table: `u16` RGB triples terminated by `0xffff`. It has 28 entries: 0 = white, 1 = black, 16 = (12,12,120), 17 = (252,0,0), 19 = (219,0,0), 20 = (239,221,30), … |
