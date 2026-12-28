@@ -1,5 +1,6 @@
 #include "FlightMenu.h"
 #include "FlightPanel.h"
+#include "MapLabel.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -847,11 +848,12 @@ void FlightMenu::addCustomAreas(Selection &s) {
       std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     }
     LayoutButton b;
-    b.up = picture ? *picture : mapPin();
+    const Image icon = picture ? *picture : mapPin();
+    b.up = raisedIcon(icon);
     // The middle of a picture is on the place, but the point of a pin.
     float x = place->x + a.mapOffset.x, y = place->y + a.mapOffset.y;
-    if (!picture) y -= b.up.height * 0.5f;
-    b.down = b.up;
+    if (!picture) y -= icon.height * 0.5f;
+    b.down = pressedIcon(icon);
     b.chosen = bullseye(b.up);
     const Image &shown = &a == customArea() ? b.chosen : b.up;
     b.left = std::clamp(int(std::lround(x - shown.width * 0.5f)), 0,
@@ -863,7 +865,7 @@ void FlightMenu::addCustomAreas(Selection &s) {
     b.action = {LayoutAction::Kind::Area, kSceneryCount + int(i)};
     s.layout.buttons.push_back(std::move(b));
     LayoutView::Note note;
-    note.beside = a.name;
+    note.beside = mapLabel(a.name, map_ == 0 ? 15.f : 21.f); // as the game's
     note.tip = a.airport;
     note.chosen = &a == customArea();
     s.notes.push_back(std::move(note));
@@ -1643,6 +1645,10 @@ void FlightMenu::credits() {
                            ", and stb_image by Sean Barrett"
 #endif
                            ".");
+#ifdef FUVIEW_HAS_AREAS
+    ImGui::TextUnformatted("The names of your areas on the map are in "
+                           "Devonshire by Astigmatic, SIL Open Font License.");
+#endif
     if (!args_.data.empty()) {
       heading("Flight Unlimited");
       ImGui::TextUnformatted(
