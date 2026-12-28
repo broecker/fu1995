@@ -23,6 +23,7 @@
 #include "fu/FuNotepad.h"
 #include "fu/FuSmoke.h"
 #include "fu/FuTerrain.h"
+#include "fu/FuWheels.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
@@ -149,6 +150,7 @@ struct Flight {
   Mesh exterior;
   std::shared_ptr<const ModelRig> rig;
   std::vector<glm::vec3> exteriorRest;
+  DrawnWheels wheels; // in `exterior`
   // The cockpit model (0x1a95 + aircraft), its eye and instrument panel.
   Mesh cockpit;
   std::shared_ptr<const ModelRig> cockpitRig;
@@ -279,6 +281,8 @@ struct Flight {
   void stopSound();
 
   void updateSmoke(float dt);
+  // `now`, with the drawn wheels on the ground, not in it.
+  fuengine::AircraftState drawn() const;
 
   void setView(View v);
   // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms

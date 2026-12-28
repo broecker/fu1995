@@ -178,6 +178,14 @@ south-west corner. `fu::TerrainArea::heightAt` does the same (interpolating the
 four corners would be up to 2.7 m off in Springfield). The drawn terrain is split along the
 other diagonal, so off the flat airfields a wheel can stand a little above or in it.
 
+**The drawn wheels.** The springs give a lot: standing, the contact points are up to 0.3 m
+in the ground. The game draws the model at the body's own position (`0x1950C`), so with
+the dumps' models the Decathlon's main wheels stand 0.35 m in the runway and its tail wheel
+0.15 m; the Pitts's just touch it, its tail 0.24 m above. The game presumably paints the
+airplane over the ground, which hides it. fuview's renderer has a depth buffer, so
+flight_unlimited lifts and tilts the drawn airplane, not the flight model's, until no wheel
+is under the ground (`fu::DrawnWheels`).
+
 **Wrecks.** The frame crashes the aircraft (`0x30E14`) if a point that isn't a wheel touches
 while one is too deep (`0x3773C`), or if on the ground the load passes a limit of the
 aircraft (0x19D600) × 1.8, the Sukhoi's × 1.6 (`0x377F7`; that is the setting the game
