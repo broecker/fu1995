@@ -7,6 +7,7 @@ detail, and kept in the cache.
 
 import concurrent.futures
 import dataclasses
+import functools
 import json
 import math
 import os
@@ -224,6 +225,77 @@ def usgs_heights(bounds, resolution):
     return pieces, USGS_CREDIT
 
 
+# --- LINZ, New Zealand -------------------------------------------------------
+
+LINZ = "https://{}.s3.ap-southeast-2.amazonaws.com/{}/2193/"  # bucket, survey
+NZTM = "EPSG:2193"
+# The rows of the Topo50 map sheets, from the north: AS, AT ... CK, without I and O.
+SHEET_ROWS = [a + b for a in "ABC" for b in "ABCDEFGHJKLMNPQRSTUVWXYZ"]
+# How many files there are across and down a sheet, by the scale in their names.
+SHEET_PARTS = {"10000": 5, "5000": 10, "2000": 25, "1000": 50, "500": 100}
+
+
+def sheet_bounds(name):
+    """What a file covers, in metres of NZTM: west, south, east, north. CA13 is
+    a whole sheet, CA13_5000_0502 the piece in its 5th row and 2nd column."""
+    sheet, *part = name.split("_")
+    width, height = 24000.0, 36000.0
+    west = 988000 + width * int(sheet[2:])
+    north = 6234000 - height * (SHEET_ROWS.index(sheet[:2]) - SHEET_ROWS.index("AS"))
+    if part:
+        scale, place = part
+        width /= SHEET_PARTS[scale]
+        height /= SHEET_PARTS[scale]
+        half = len(place) // 2
+        west += width * (int(place[half:]) - 1)
+        north -= height * (int(place[:half]) - 1)
+    return west, north - height, west + width, north
+
+
+def linz(bucket, survey, bounds, resolution, bands):
+    """The files of a survey that touch the bounds, and what it says of itself."""
+    folder = LINZ.format(bucket, survey)
+    about = read_json(folder + "collection.json")
+    names = [l["href"].removeprefix("./").removesuffix(".json") for l in about["links"] if l["rel"] == "item"]
+    west, south, east, north = rasterio.warp.transform_bounds("EPSG:4326", NZTM, *bounds)
+    pieces = []
+    for name in sorted(names):
+        w, s, e, n = sheet_bounds(name)
+        if w < east and e > west and s < north and n > south:
+            id = f"{survey.replace('/', '_')}_{name}"
+            pieces.append(Piece(f"{folder}{name}.tiff", id, resolution, bounds, bands))
+    if not pieces:
+        raise SourceError(f"LINZ's {survey} has nothing here")
+    return pieces, about
+
+
+def linz_credit(about):
+    """The licence asks for the owner's name, and to say that it was changed."""
+    owners = dict.fromkeys(p["name"] for role in ("licensor", "producer") for p in about["providers"] if role in p["roles"])
+    return f"{about['title']}: {', '.join(owners)}; from the LINZ Data Service, CC BY 4.0, modified"
+
+
+def linz_photo(survey, bounds, resolution, year):
+    """`survey` is a folder of the nz-imagery bucket: otago/otago_2017-2019_0.3m"""
+    if not survey:
+        raise SourceError('say which survey: photo = "linz:otago/otago_2017-2019_0.3m"')
+    pieces, about = linz("nz-imagery", f"{survey}/rgb", bounds, resolution, 3)
+    # Only the first and last day of the whole survey are published.
+    return pieces, [t[:10] for t in about["extent"]["temporal"]["interval"][0]], linz_credit(about)
+
+
+def linz_lidar(bounds, resolution):
+    """All laser scans in one, 1 m; with holes, as they don't cover the country."""
+    pieces, about = linz("nz-elevation", "new-zealand/new-zealand/dem_1m", bounds, resolution, 1)
+    return pieces, linz_credit(about)
+
+
+def linz_contours(bounds, resolution):
+    """8 m, from the maps' 20 m contours; without holes."""
+    pieces, about = linz("nz-elevation", "new-zealand/new-zealand-contour/dem_8m", bounds, resolution, 1)
+    return pieces, linz_credit(about)
+
+
 # --- Copernicus --------------------------------------------------------------
 
 
@@ -260,5 +332,19 @@ def copernicus_lakes(bounds):
     return list(copernicus(bounds, "WBM")), COPERNICUS_CREDIT
 
 
-PHOTOS = {"swisstopo": swisstopo_photo, "naip": naip_photo}
-HEIGHTS = {"swisstopo": swisstopo_heights, "usgs": usgs_heights, "copernicus": copernicus_heights}
+PHOTOS = {"swisstopo": swisstopo_photo, "naip": naip_photo, "linz": linz_photo}
+HEIGHTS = {
+    "swisstopo": swisstopo_heights,
+    "usgs": usgs_heights,
+    "linz-lidar": linz_lidar,
+    "linz-contours": linz_contours,
+    "copernicus": copernicus_heights,
+}
+
+
+def photo_source(name):
+    """The function for a recipe's `photo`: "naip", or "linz:" and a survey."""
+    name, _, survey = name.partition(":")
+    if name not in PHOTOS:
+        raise SourceError(f'no photo source "{name}"; there are: {", ".join(PHOTOS)}')
+    return functools.partial(PHOTOS[name], survey) if name == "linz" else PHOTOS[name]
