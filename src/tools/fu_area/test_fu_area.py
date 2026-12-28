@@ -135,11 +135,11 @@ class Build(unittest.TestCase):
             area.build_photo(self.grid, [self.folder / "a.tif", self.folder / "b.tif"], 64)
         self.heights[50, 50] = np.nan
         self.write()
-        area.build_heights(self.grid, [self.folder / "h.tif"])  # one is nothing
+        area.build_heights(self.grid, [[self.folder / "h.tif"]])  # one is nothing
         self.heights[:100] = np.nan
         self.write()
         with self.assertRaisesRegex(area.AreaError, "heights cover only"):
-            area.build_heights(self.grid, [self.folder / "h.tif"])
+            area.build_heights(self.grid, [[self.folder / "h.tif"]])
 
     def test_lakes(self):
         # A lake a kilometre across, in 30 m pixels, on ground that slopes.
@@ -151,7 +151,7 @@ class Build(unittest.TestCase):
         lakes = area.build_lakes(self.grid, [self.folder / "w.tif"])
         self.assertEqual(lakes.shape, (256, 384))
         self.assertAlmostEqual(lakes.sum() * 36, 900 * 900, delta=20000)
-        heights = area.build_heights(self.grid, [self.folder / "h.tif"])
+        heights = area.build_heights(self.grid, [[self.folder / "h.tif"]])
         before = heights.copy()
         (level,) = area.level_lakes(heights, lakes)
         rows, columns = np.nonzero(lakes)
@@ -236,6 +236,52 @@ class Build(unittest.TestCase):
         self.assertEqual(names(2022), ["ca2022"])
         pieces, _ = sources.usgs_heights((-120.1, 39.2, -119.9, 39.3), 4)
         self.assertEqual([p.id for p in pieces], ["USGS_13_n40w121", "USGS_13_n40w120"])
+
+    def test_new_zealand(self):
+        # As the files say themselves.
+        self.assertEqual(sources.sheet_bounds("CA13"), (1300000, 5046000, 1324000, 5082000))
+        self.assertEqual(sources.sheet_bounds("AS21"), (1492000, 6198000, 1516000, 6234000))
+        self.assertEqual(sources.sheet_bounds("CA11_5000_0203"), (1256800, 5074800, 1259200, 5078400))
+        with self.assertRaisesRegex(sources.SourceError, "no photo source"):
+            sources.photo_source("nobody")
+        with self.assertRaisesRegex(sources.SourceError, "which survey"):
+            sources.photo_source("linz")((169, -45, 169.1, -44.9), 2, 0)
+        self.assertEqual(area.readable("Wānaka, Graubünden ©"), "Wanaka, Graubünden ©")
+
+    def test_two_heights(self):
+        # The better source covers the west, 20 m above the other one.
+        y, x = np.mgrid[0:100, 0:200]
+        other = (500 + 0.5 * x + 0.2 * y).astype(np.float32)
+        best = np.where(x < 80, other + 20, np.nan).astype(np.float32)
+        joined = area.filled(best, other, 12)
+        self.assertTrue((joined[:, :80] == best[:, :80]).all())
+        off = joined - other
+        self.assertLess(np.abs(np.diff(off, axis=1)).max(), 1.5)
+        far = 80 + int(area.JOIN / 12) + 1
+        np.testing.assert_allclose(off[:, far:], 0, atol=1e-3)
+        self.assertTrue((area.filled(np.full_like(other, np.nan), other, 12) == other).all())
+
+    def test_other_suns(self):
+        # Everything is as bright as the slope to the east; only the outline, the
+        # area's west tile, has another sun.
+        corners = [[46.52, 9.88], [46.52, 9.9], [46.48, 9.9], [46.48, 9.88]]
+        self.recipe.sun, self.recipe.remove_sunlight = (90, 40), True
+        self.recipe.other_suns = [{"sun": (270, 40), "outline": corners}]
+        self.recipe.check()
+        mask = area.inside(self.grid, corners)
+        self.assertEqual(mask.shape, (256, 384))
+        self.assertTrue(mask[:, :127].all() and not mask[:, 129:].any())
+        x = np.arange(384) * 6
+        heights = np.tile(1000 + 0.3 * x, (256, 1)).astype(np.float32)
+        photo = np.full((512, 768, 3), 100, np.uint8)
+        done = list(area.remove_sunlight(photo, heights, self.recipe, self.grid, None))
+        self.assertEqual([sun for sun, _ in done], [(90, 40), (270, 40)])
+        # The ground rises to the east: it faces the western sun, and got more of it.
+        self.assertLess(photo[256, 100, 1], 100)
+        self.assertGreater(photo[256, 500, 1], 100)
+        self.recipe.other_suns = [{"sun": (270, 40)}]
+        with self.assertRaisesRegex(area.AreaError, "outline"):
+            self.recipe.check()
 
     def test_recipes(self):
         for path in (HERE / "recipes").glob("*.toml"):

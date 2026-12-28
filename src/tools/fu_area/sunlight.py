@@ -132,16 +132,17 @@ def shadow_skylight(light, direct, sky, lit, usable, size, open_sky):
     return float(np.exp(np.median(np.log((light[dark] + 0.001) / sky[dark])) - own))
 
 
-def remove(photo, heights, sun, metres, lakes=None):
+def remove(photo, heights, sun, metres, leave=None):
     """Changes the photo, `metres` wide. `heights` stand on pixels of any size
-    that cover the same ground, and `lakes` too, which stay as they are. Returns how
-    much of the ground lay in shadows."""
+    that cover the same ground. So does `leave`: True where the photo stays as it is,
+    on lakes and where the sun was elsewhere. Returns how much of the other ground
+    lay in shadows."""
     shape = heights.shape
     size = metres / shape[1]
     small = np.stack([resized(to_linear(photo[..., c]), shape, how=Image.BOX) for c in range(3)], -1)
     usable = np.ones(shape, bool)
-    if lakes is not None:
-        usable = resized(ndimage.binary_dilation(lakes).astype(np.uint8) * 255, shape) < 1
+    if leave is not None:
+        usable = resized(ndimage.binary_dilation(leave).astype(np.uint8) * 255, shape) < 1
     facing, sky = slopes(heights, size, sun)
     lit = in_sun(heights, size, sun)
     lit = snapped(lit, small.mean(-1), size)
@@ -183,4 +184,4 @@ def remove(photo, heights, sun, metres, lakes=None):
             part = resized(gain, (bottom - top, photo.shape[1]), (0, top / per, shape[1], bottom / per))
             bright = from_linear(to_linear(photo[top:bottom, :, c]) * part)
             photo[top:bottom, :, c] = np.round(bright * 255).astype(np.uint8)
-    return 1 - float(lit.mean())
+    return 1 - float(lit[usable].mean()) if usable.any() else 0.0

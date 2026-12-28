@@ -8,13 +8,14 @@ import os
 import pathlib
 import re
 import tomllib
+import unicodedata
 import zipfile
 
 import numpy as np
 import rasterio
 import rasterio.merge
 import rasterio.warp
-from PIL import Image
+from PIL import Image, ImageDraw
 from rasterio.enums import Resampling
 from scipy import ndimage
 
@@ -27,6 +28,7 @@ STEP = TILE / SQUARES
 WATER_PIXELS = 128  # per tile
 HEIGHT_STEP = 0.1  # metres
 JPEG_QUALITY = 90
+JOIN = 400.0  # metres over which one source of heights turns into the next
 SMALLEST_LAKE = 5000.0  # square metres
 LARGE_LAKE = 1e6
 
@@ -59,12 +61,13 @@ class Recipe:
     photo: str = ""
     photo_year: int = 0  # 0: the latest
     photo_date: str = ""
-    heights: str = ""
+    heights: str | list = ""  # or several, the best first
     season: str = ""
     sun: tuple = ()  # in the photo: degrees clockwise from north, degrees up
     credit: str = ""
     lakes: bool = True
     remove_sunlight: bool = False  # and shadows from the photo; needs `sun`
+    other_suns: list = dataclasses.field(default_factory=list)  # parts photographed on other days
     even_lakes: bool = False  # one colour for large lakes, off the shore
     map_picture: str = ""  # a file beside the recipe, up to 64 x 64 pixels
     map_offset: tuple = (0, 0)  # of its picture on the game's map, in pixels
@@ -96,8 +99,12 @@ class Recipe:
             raise AreaError("an area has 1 to 4096 tiles")
         if self.photo_pixels not in (64, 128, 256, 512, 1024, 2048):
             raise AreaError("photo_pixels must be a power of two from 64 to 2048")
-        if self.sun and not (len(self.sun) == 2 and 0 <= self.sun[0] <= 360 and 0 < self.sun[1] <= 90):
-            raise AreaError("sun is two numbers: degrees from north, and degrees up")
+        for part in self.other_suns:
+            if set(part) != {"sun", "outline"} or len(part["outline"]) < 3:
+                raise AreaError("each of other_suns has a sun, and an outline of three places or more")
+        for sun in filter(len, [self.sun, *(part["sun"] for part in self.other_suns)]):
+            if not (len(sun) == 2 and 0 <= sun[0] <= 360 and 0 < sun[1] <= 90):
+                raise AreaError("sun is two numbers: degrees from north, and degrees up")
         if self.remove_sunlight and not self.sun:
             raise AreaError("remove_sunlight needs to know where the sun was: sun = [155, 45]")
         if not self.runways:
@@ -154,6 +161,31 @@ class Grid:
             self.west + self.columns * TILE + spare,
             self.north + spare,
         )
+
+
+def inside(grid, outline):
+    """True within an outline of places, WATER_PIXELS per tile."""
+    _, (rows, columns) = grid.pixels(WATER_PIXELS)
+    corners = [grid.metres(*place) for place in outline]
+    size = TILE / WATER_PIXELS
+    mask = Image.new("L", (columns, rows))
+    ImageDraw.Draw(mask).polygon([(x / size, -y / size) for x, y in corners], fill=1)
+    return np.asarray(mask) > 0
+
+
+def remove_sunlight(photo, heights, recipe, grid, lakes):
+    """Takes each sun out of the part of the photo that was taken under it.
+    Yields the suns, and how much of their ground lay in mountains' shadows."""
+    rest = np.ones(grid.pixels(WATER_PIXELS)[1], bool)
+    parts = []
+    for other in recipe.other_suns:
+        part = inside(grid, other["outline"]) & rest
+        rest &= ~part
+        parts.append((other["sun"], part))
+    for sun, part in [(recipe.sun, rest), *parts]:
+        leave = ~part if lakes is None else ~part | lakes
+        if not leave.all():
+            yield sun, sunlight.remove(photo, heights, sun, recipe.columns * TILE, leave)
 
 
 def missing(mask, what):
@@ -236,14 +268,49 @@ def on_grid(files, transform, shape, crs, resampling, only=None):
     return out
 
 
-def build_heights(grid, files):
-    transform, shape = grid.samples()
-    with rasterio.open(files[0]) as file:
-        metres = file.res[1] * (111320 if file.crs.is_geographic else 1)
-    resampling = Resampling.average if metres < STEP / 2 else Resampling.bilinear
-    heights = on_grid(files, transform, shape, grid.crs, resampling)
-    missing(np.isnan(heights), "the heights")
-    return heights
+def filled(best, rest, size):
+    """The best heights, and the rest where there are none. Two sources differ by
+    some metres: next to the best ones the rest are moved by as much as they are
+    off there, less and less over JOIN metres, so that there is no step."""
+    holes = np.isnan(best)
+    if holes.all():
+        return rest
+    known = ~holes & ~np.isnan(rest)
+    if not known.any():
+        return np.where(holes, rest, best)
+    distance, (row, column) = ndimage.distance_transform_edt(~known, return_indices=True)
+    off = np.where(known, best - rest, 0)
+    # At the edge, what the nearest one is off; farther away, what those around
+    # it are, or every bump on the edge would draw a line across the ground.
+    around = ndimage.gaussian_filter(off, 60 / size)
+    around /= np.maximum(ndimage.gaussian_filter(known.astype(np.float32), 60 / size), 1e-3)
+    away = np.clip(distance * size / JOIN, 0, 1)
+    near = np.clip(1 - distance * size / 80, 0, 1)
+    move = off[row, column] * near + around[row, column] * (1 - near)
+    return np.where(holes, rest + move * (1 - away * away * (3 - 2 * away)), best).astype(np.float32)
+
+
+def ground(grid, layers, transform, shape):
+    """The heights on a grid, from one or more sources' files, the best first."""
+    out = None
+    for files in layers:
+        if out is not None and not np.isnan(out).any():
+            break
+        if not files:
+            continue
+        with rasterio.open(files[0]) as file:
+            metres = file.res[1] * (111320 if file.crs.is_geographic else 1)
+        resampling = Resampling.average if metres < transform.a / 2 else Resampling.bilinear
+        layer = on_grid(files, transform, shape, grid.crs, resampling)
+        out = layer if out is None else filled(out, layer, transform.a)
+    if out is None:
+        raise AreaError("there are no heights here")
+    missing(np.isnan(out), "the heights")
+    return out
+
+
+def build_heights(grid, layers):
+    return ground(grid, layers, *grid.samples())
 
 
 def build_lakes(grid, files):
@@ -385,7 +452,13 @@ def conf(recipe, base, credit, date):
     if any(recipe.map_offset):
         lines.append(("map.offset", "{} {}".format(*recipe.map_offset)))
     lines.append(("credit", credit))
-    return "".join(f"{key} = {value}\n" for key, value in lines if value != "")
+    return readable("".join(f"{key} = {value}\n" for key, value in lines if value != ""))
+
+
+def readable(text):
+    """The simulator's font ends at U+00FF: it has the ü, but not the ā of Wānaka.
+    Such letters lose what is above or below them."""
+    return "".join(c if c <= "\u00ff" else unicodedata.normalize("NFD", c)[0] for c in text)
 
 
 def encoded(array, form, **options):
@@ -497,23 +570,25 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
     if photo_files:
         date = recipe.photo_date
     else:
-        if recipe.photo not in sources.PHOTOS:
-            raise AreaError(f'no photo source "{recipe.photo}"; there are: {", ".join(sources.PHOTOS)}')
+        source = sources.photo_source(recipe.photo)
         say(f"photos from {recipe.photo}")
-        pieces, dates, credit = sources.PHOTOS[recipe.photo](
+        pieces, dates, credit = source(
             bounds, TILE / recipe.photo_pixels / 1.5, recipe.photo_year
         )
         photo_files = sources.fetch_all(pieces, say)
         credits.append(credit)
         say("  taken " + (dates[0] if len(dates) == 1 else f"{dates[0]} to {dates[-1]}"))
         date = recipe.photo_date or dates[-1]
+    layers = [height_files]
     if not height_files:
-        if recipe.heights not in sources.HEIGHTS:
-            raise AreaError(f'no height source "{recipe.heights}"; there are: {", ".join(sources.HEIGHTS)}')
-        say(f"heights from {recipe.heights}")
-        pieces, credit = sources.HEIGHTS[recipe.heights](bounds, STEP / 3)
-        height_files = sources.fetch_all(pieces, say)
-        credits.append(credit)
+        layers = []
+        for source in [recipe.heights] if isinstance(recipe.heights, str) else recipe.heights:
+            if source not in sources.HEIGHTS:
+                raise AreaError(f'no height source "{source}"; there are: {", ".join(sources.HEIGHTS)}')
+            say(f"heights from {source}")
+            pieces, credit = sources.HEIGHTS[source](bounds, STEP / 3)
+            layers.append(sources.fetch_all(pieces, say))
+            credits.append(credit)
     lake_files = []
     if recipe.lakes:
         say("lakes from copernicus")
@@ -524,7 +599,7 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
         raise AreaError("the recipe needs a credit: say whose photos and heights these are")
 
     say("putting them on the grid")
-    heights = build_heights(grid, height_files)
+    heights = build_heights(grid, layers)
     lakes = None
     if lake_files:
         lakes = build_lakes(grid, lake_files)
@@ -536,10 +611,9 @@ def build(recipe, out, photo_files=(), height_files=(), say=print):
     if recipe.remove_sunlight:
         # Finer than the area's own heights, and as they were on the day.
         transform, shape = grid.pixels(recipe.photo_pixels // 2)
-        ground = on_grid(height_files, transform, shape, grid.crs, Resampling.bilinear)
-        missing(np.isnan(ground), "the heights")
-        shaded = sunlight.remove(photo, ground, recipe.sun, recipe.columns * TILE, lakes)
-        say(f"  sunlight removed; {100 * shaded:.1f}% lay in mountains' shadows")
+        fine = ground(grid, layers, transform, shape)
+        for (azimuth, up), shaded in remove_sunlight(photo, fine, recipe, grid, lakes):
+            say(f"  sunlight removed, from {azimuth}°, {up}° up; {100 * shaded:.1f}% lay in mountains' shadows")
     if recipe.even_lakes and lakes is not None:
         say(f"  {even_lakes(photo, lakes)} large lakes in one colour")
     pack(out, recipe, photo, heights, lakes, " | ".join(dict.fromkeys(credits)), date)

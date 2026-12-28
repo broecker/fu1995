@@ -26,6 +26,7 @@ keeps them in `~/.cache/fu1995`. It then
 | `samedan` | 12 x 12 | SWISSIMAGE, 1.5 m a pixel | swissALTI3D |
 | `boulder` | 39 x 18 | NAIP, 3 m a pixel | 3DEP, 10 m |
 | `truckee` | 28 x 35 | NAIP, 3 m a pixel | 3DEP, 10 m |
+| `wanaka` | 46 x 27 | LINZ, 3 m a pixel | laser scans of LINZ around the airfield, contours elsewhere |
 
 A recipe is a short TOML file; [`recipes/samedan.toml`](recipes/samedan.toml) shows what
 goes into it. Its file name becomes the area's name for `--area`. Places are latitude and
@@ -53,6 +54,16 @@ brightness they would have on flat ground, and the shadows of mountains are brig
 simulator lights the ground itself, from the same sun, also where the area is mirrored
 beyond its edges. Shadows of trees and houses stay, and faint edges of the mountains'.
 
+Where a survey took several days, `[[other_suns]]` gives a part of the area, an `outline` of
+places, a `sun` of its own ([`recipes/wanaka.toml`](recipes/wanaka.toml) has three). Where
+two outlines overlap, the first counts. The simulator's sun stays `sun`.
+
+`heights` may be a list, the best source first: the next one fills its holes, and is moved
+to its height along the edges, over 400 m.
+
+`photo = "linz:otago/otago_2017-2019_0.3m"` names one of the
+[surveys of New Zealand](https://github.com/linz/imagery), by its folder in the bucket.
+
 `credit = "..."` adds a line for your own sources, `lakes = false` leaves the lakes out, and
 `photo_year = 2019` takes photos no newer than that. `even_lakes = true` gives lakes of a
 square kilometre and more one colour, the photo's own middle one, from 300 m off the shore
@@ -66,7 +77,9 @@ Tahoe).
 | swisstopo | photos and heights of Switzerland | [any use](https://www.swisstopo.admin.ch/ogd-conditions), naming the source |
 | NAIP, from Microsoft's Planetary Computer | photos of the United States, mostly the lower 48 | public domain |
 | USGS 3DEP | heights of the United States, 1/3 arc-second | no restrictions |
+| LINZ | photos (`linz:` and a survey) and heights of New Zealand: `linz-lidar`, 1 m but not everywhere, and `linz-contours`, 8 m | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), naming the owners |
 | Copernicus GLO-30 | lakes; heights elsewhere (`heights = "copernicus"`, 30 m) | free, with a fixed notice |
 
-The tool writes what each source asks for into the area's `credit`. No photos or heights
+The tool writes what each source asks for into the area's `credit`. The simulator's font ends at
+U+00FF, so letters after it, such as ā, are written without what is above them. No photos or heights
 belong in this repository.
