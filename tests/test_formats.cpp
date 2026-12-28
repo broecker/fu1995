@@ -420,6 +420,44 @@ void testModel() {
   }
 }
 
+// An aircraft's pieces: models without their first ten bytes.
+void testParts() {
+  Bytes model = buildModel();
+  Writer box;
+  box.vec(1.5, 0.5, 0.25);
+  std::copy(box.b.begin(), box.b.end(), model.begin() + 0x12);
+  Writer center;
+  center.vec(2, -3, 0.5);
+  std::copy(center.b.begin(), center.b.end(), model.begin() + 0x36);
+  const Bytes cut(model.begin() + 10, model.end());
+  Writer list;
+  const uint32_t first = 2 + 3 * 4, size = static_cast<uint32_t>(cut.size());
+  list.u16(2);
+  for (uint32_t i = 0; i < 3; ++i) list.u32(first + i * size);
+  list.append(cut);
+  list.append(cut);
+  const auto library = [](const Bytes &parts) {
+    ResBuilder rb;
+    rb.add(ModelLibrary::kFirstParts + 2, 0, parts);
+    return ModelLibrary(ResFile::fromBytes(rb.build()));
+  };
+  const auto parts = library(list.b).parts(Aircraft::Pitts);
+  CHECK(parts.size() == 2);
+  for (const ModelPart &p : parts) {
+    CHECK(p.name == "testobj" && p.mesh.triangles.size() == 3);
+    CHECK(near(p.halfSize, {1.5f, 0.5f, 0.25f}) &&
+          near(p.center, {2, -3, 0.5f}));
+  }
+  CHECK(throwsFormatError([&] { library(list.b).parts(Aircraft::Extra); }));
+  for (size_t n = 0; n < list.b.size(); n += 7) { // cut short
+    const Bytes some(list.b.begin(), list.b.begin() + n);
+    CHECK(throwsFormatError([&] { library(some).parts(Aircraft::Pitts); }));
+  }
+  Bytes bad = list.b;
+  bad[6 + 3] = 0xff; // a piece far outside
+  CHECK(throwsFormatError([&] { library(bad).parts(Aircraft::Pitts); }));
+}
+
 // Heights are i + 2j + tile, or with `continuous` a ramp over the whole area so
 // that neighbouring tiles share their edges as in the game.
 Bytes scenery(int columns, int rows, bool continuous = false,
@@ -1328,6 +1366,21 @@ void testVoc() {
   CHECK(soundName(0x4af).empty() && soundName(0x4e7).empty());
 
   // The engine loops' cross-fade. Extra: across 715..1885 RPM.
+  // The airframe creaks from 70 % of the load, once each time, and rattles
+  // from 85 % of the speed.
+  StressMix stress;
+  stress.update(Aircraft::Extra, 0.69f, 0.84f, 0.02f);
+  CHECK(stress.load == 0 && stress.speed == 0 && !stress.creak);
+  stress.update(Aircraft::Extra, 0.75f, 0.9f, 0.02f);
+  CHECK(stress.creak && near(stress.load, 0.7f * 1.13f, 1e-3f) &&
+        near(stress.speed, 0.6f, 1e-3f));
+  stress.update(Aircraft::Extra, 0.8f, 1.2f, 0.02f);
+  CHECK(!stress.creak && stress.speed == 1);
+  stress.update(Aircraft::Extra, 0.f, 0.f, 0.02f);
+  CHECK(stress.load > 0.8f && stress.speed > 0.9f && stress.speed < 1);
+  for (int i = 0; i < 600; ++i) stress.update(Aircraft::Extra, 0, 0, 0.02f);
+  CHECK(stress.load == 0 && stress.speed == 0);
+
   EngineMix e = engineMix(Aircraft::Extra, 400);
   CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
   CHECK(near(e.lowGain, 50 / 127.f) && e.highGain == 0);
@@ -1383,6 +1436,23 @@ void testGameData() {
   for (Aircraft a : kAllAircraft)
     CHECK(lib.load(aircraftModel(a)).triangles.size() ==
           size_t(expected[aircraftIndex(a)]));
+  // The pieces they break into make up the whole.
+  const size_t pieces[5] = {19, 19, 18, 19, 13};
+  for (Aircraft a : kAllAircraft) {
+    const auto parts = lib.parts(a);
+    CHECK(parts.size() == pieces[aircraftIndex(a)]);
+    glm::vec3 low(1e9f), high(-1e9f);
+    for (const ModelPart &p : parts) {
+      CHECK(!p.name.empty() && !p.mesh.triangles.empty());
+      low = glm::min(low, p.center - p.halfSize);
+      high = glm::max(high, p.center + p.halfSize);
+      for (const Triangle &t : p.mesh.triangles)
+        CHECK((t.color != Rgba{255, 0, 255}));
+    }
+    const Bounds whole = lib.load(aircraftModel(a)).bounds();
+    CHECK(near(high.y - low.y, whole.max.x - whole.min.x, 0.3f));
+    CHECK(near(high.x - low.x, whole.max.z - whole.min.z, 1.f));
+  }
   // The Windows 95 edition's CD has everything the DOS one's has, and five more
   // sceneries.
   const bool windows = files.find(sceneryFileName("6")).has_value();
@@ -2211,6 +2281,7 @@ int main() {
   using namespace fu;
   testBitmap();
   testModel();
+  testParts();
   testScenery();
   testArea();
   testAreaFromHeights();

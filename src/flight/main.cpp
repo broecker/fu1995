@@ -288,10 +288,11 @@ int runHeadless(Flight &f) {
               f.renderer.height(), f.renderer.stats().triangles, ms);
   const Readout r = f.readout();
   std::printf("after %.1f s, %s: %.0f m above the ground, %.1f m/s, "
-              "heading %03.0f, pitch %+.0f, bank %+.0f, %.2f g%s\n",
+              "heading %03.0f, pitch %+.0f, bank %+.0f, %.2f g%s%s\n",
               f.now.time, f.physics->engine().name.c_str(), r.aboveGround,
               r.airspeed, r.heading, r.pitch, r.bank, r.load,
-              f.now.crashed ? ", crashed" : "");
+              f.now.crashed ? ", " : "",
+              f.now.crashed ? fuengine::crashText(f.now.cause) : "");
   if (f.lesson.active()) printLesson(f.lesson);
   return 0;
 }

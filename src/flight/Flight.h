@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuengine/Wreckage.h"
 #include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
 
@@ -163,6 +165,10 @@ struct Flight {
   // that trails in the air passing it.
   std::optional<YawString> yawString;
   StringFlow stringFlow;
+  // The pieces the aircraft breaks into in a crash (0x1a9a + aircraft), and all
+  // of them in one mesh; empty without the game's data: then it stays whole.
+  std::vector<ModelPart> parts;
+  Mesh pieces;
 
   // The flight.
   fuengine::EngineRegistry engines;
@@ -175,6 +181,9 @@ struct Flight {
   fuengine::AircraftState now;    // the state shown this frame
   int steps = 0;                  // engine steps taken for this frame
   float loadMin = 1, loadMax = 1; // g since the start
+  // After a crash the aircraft falls in pieces, whatever engine flew it: `now`
+  // goes on with the piece the pilot sits in.
+  fuengine::Wreckage wreck;
 
   // What the g and the sun do to the pilot's sight, in every view, as in the
   // game. Never null.
@@ -223,6 +232,7 @@ struct Flight {
   bool sound = true;
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
+  StressMix stress;      // the airframe near its limits
   // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
   // without the file.
   std::unique_ptr<SoundLibrary> instructor;
@@ -302,7 +312,16 @@ struct Flight {
 
 private:
   void place(float dt);
-  void rest(); // the pilot, for a flight that starts at `now`
+  // The pieces of a crash, dt real seconds on.
+  void updateWreck(float dt);
+  bool wrecked() const { return !wreck.empty() && !demonstrating(); }
+  // `view`, but the cockpit's soon gives way to one from outside in a crash.
+  View seenFrom() const;
+  // The renderer gets the model this view shows now, if it has another or
+  // `again`: the airplane, its cockpit or its pieces.
+  void showModel(bool again = false);
+  void placeWreck(float k); // the pieces in the renderer
+  void rest();              // the pilot, for a flight that starts at `now`
   // The aircraft's models and panel, from the game's data. Throws, with the
   // models as they were, if the exterior isn't there.
   void loadAircraft(const GameFiles &files, Aircraft which);
@@ -331,17 +350,24 @@ private:
   bool briefingStarts_ = false; // `briefing` is on the way into a lesson
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
-                 wind_ = Mixer::kNoVoice;
+                 wind_ = Mixer::kNoVoice, creak_ = Mixer::kNoVoice,
+                 rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice;
+  std::array<Mixer::VoiceId, 3> knocks_{}; // of the pieces on the ground
+  std::minstd_rand chance_;                // which knock, and its pitch
+  bool crashHeard_ = false;                // this crash was
+  int knocked_ = 0;                        // hard ones since the last sounds
+  float stressed_ = 0; // simulated seconds since the last sounds
   // The view to go back to after the preview.
   struct Orbit {
     View view;
     float yaw, pitch, distance;
   };
   std::optional<Orbit> previewed_;
-  double feltTime_ = 0;       // the flight's time the pilot has felt so far
-  float unseen_ = 0;          // real seconds since the last picture
-  bool snap_ = true;          // the chase camera jumps behind next frame
-  bool cockpitShown_ = false; // which model the renderer has
+  double feltTime_ = 0; // the flight's time the pilot has felt so far
+  float unseen_ = 0;    // real seconds since the last picture
+  bool snap_ = true;    // the chase camera jumps behind next frame
+  enum class Shown { Exterior, Cockpit, Pieces };
+  Shown shown_ = Shown::Exterior; // which model the renderer has
 };
 
 } // namespace fu

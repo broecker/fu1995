@@ -18,6 +18,7 @@
 #include "fu/FuRecording.h"
 #include "fu/FuTerrain.h"
 #include "fuengine/Controls.h"
+#include "fuengine/CrashCause.h"
 
 namespace fuengine {
 
@@ -53,10 +54,15 @@ struct AircraftState {
   // leave it at zero.
   glm::vec3 head{0.f};
   bool onGround = false; // something of it touches the ground
-  // It hit the ground other than on its wheels, or too hard. An engine
-  // keeps simulating the wreck; what happens next is the program's call
-  // (a reset() with a fresh state flies again).
+  // It is wrecked, and `cause` says by what (None from an engine that doesn't
+  // know). An engine may keep simulating the wreck or stop it where it is;
+  // what happens next is the program's call (a reset() with a fresh state
+  // flies again, fuengine::Wreckage lets the pieces fall).
   bool crashed = false;
+  CrashCause cause = CrashCause::None;
+  // The load and the airspeed as shares of those that break the aircraft:
+  // over 1 it does. 0 from an engine without such limits.
+  float loadShare = 0, speedShare = 0;
 };
 
 // The game's control values for a pilot's input and back, per aircraft.

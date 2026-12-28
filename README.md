@@ -146,7 +146,7 @@ With the game's data and a sound device it sounds as the game does (and as the v
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
 cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
 the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
-is silent.
+is silent, but its pieces are heard hitting the ground.
 
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
@@ -175,7 +175,11 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   comparison) and mirrored terrain, which is on (the ground goes on, as in the game) and
   the setting that costs the most.
 
-A crash is announced over the picture; R starts again.
+A crash is announced over the picture; R starts again. With the game's data the airplane
+breaks into the game's own pieces, which fall and bounce as they do there. It also breaks
+in the air, from too much load or speed, at the game's limits (`fu1995` engine): about
+18 g or 160 m/s for the Extra, 11.7 g or 94 m/s for the glider. From 70 % of the load it
+creaks and from 85 % of the speed it rattles; the panel shows both shares.
 
 ### Lessons
 

@@ -28,6 +28,7 @@
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
 #include "fuengine/Validation.h"
+#include "fuengine/Wreckage.h"
 #include "fufixed/Fixed16.h"
 
 namespace fuengine {
@@ -65,6 +66,10 @@ int failures = 0;
       ++failures;                                                              \
     }                                                                          \
   } while (0)
+
+bool about(float a, float b, float tolerance) {
+  return std::abs(a - b) < tolerance;
+}
 
 // Level at 1000 m, heading north at `speed`.
 AircraftState levelFlight(float speed = 70.f) {
@@ -1323,7 +1328,8 @@ void testFu1995() {
   };
   auto still = standing(1.2, 0);
   for (int i = 0; i < 400; ++i) still->step(dt);
-  CHECK(still->touching == 7 && !still->sliding && !still->wrecked());
+  CHECK(still->touching == 7 && !still->sliding &&
+        still->failure() == CrashCause::None);
   CHECK(std::abs(still->body.s[2].v.value()) < 0.01);
   CHECK(still->body.s[2].x.value() > 100.3 && still->body.s[2].x.value() < 101);
   // Upright: the wheels are all as far down under its middle.
@@ -1370,12 +1376,38 @@ void testFu1995() {
   bool wrecked = false;
   for (int i = 0; i < 10 && !wrecked; ++i) {
     dive->step(dt);
-    wrecked = dive->wrecked();
+    wrecked = dive->failure() == CrashCause::Ground;
   }
   CHECK(wrecked);
   auto high = standing(9, 0);
   high->step(dt);
-  CHECK(!high->touching && !high->wrecked());
+  CHECK(!high->touching && high->failure() == CrashCause::None);
+
+  // In the air the load and the airspeed break it, past the margin the game
+  // gives its limits: 1.8 times 10 g or -5 g, and 0.86 x 1.8 x 200 mph.
+  high->params.limits[0] = Fixed16::from(10.0);
+  high->params.limits[1] = Fixed16::from(-5.0);
+  high->params.limits[2] = Fixed16::from(200.0);
+  const auto broken = [&](double load, double speed) {
+    high->aero.load = Fixed16::from(load * 9.8);
+    high->aero.air[0] = Fixed16::from(speed);
+    return high->failure();
+  };
+  CHECK(broken(17.8, 138) == CrashCause::None);
+  CHECK(about(float(high->loadShare().value()), 17.8f / 18, 0.01f));
+  CHECK(
+      about(float(high->speedShare().value()), 138 * 2.2306f / 309.6f, 0.01f));
+  CHECK(broken(18.2, 60) == CrashCause::Load);
+  CHECK(broken(-8.8, 60) == CrashCause::None);
+  CHECK(broken(-9.2, 60) == CrashCause::Load);
+  CHECK(broken(1, 140) == CrashCause::Airspeed);
+  // It then turns at least a little, and keeps turning as it did.
+  high->setBodyRates({Fixed16::from(1.0), Fixed16::from(-0.1), Fixed16{}});
+  high->tumble();
+  const auto turning = high->bodyRates();
+  CHECK(about(float(turning[0].value()), 1.f, 0.01f) &&
+        about(float(turning[1].value()), -0.5f, 0.01f) &&
+        about(float(turning[2].value()), 0.1f, 0.01f));
 
   // Without a parameters file the engine says so and does not fly.
   fuengine::Fu1995Engine::setParametersFile("/nonexistent/fu1995.params");
@@ -1494,6 +1526,37 @@ void testFu1995Ground() {
                 glm::length(e.state().velocity), e.state().position.y);
     return e.state();
   };
+  // In the air too much g or speed breaks it, in the game's order: the Grob
+  // takes least of both. Below that it only complains.
+  const auto dash = [&](Aircraft a, float speed, float pitch) {
+    AircraftState s = levelFlight(speed);
+    s.position.z = 1500;
+    Fu1995Engine e;
+    e.reset({a, nullptr}, s);
+    Controls c;
+    c.throttle = 1;
+    c.pitch = pitch;
+    float load = 0, fast = 0;
+    for (int i = 0; i < 60 && !e.state().crashed; ++i) {
+      e.step(c, kStep);
+      load = std::max(load, e.state().loadShare);
+      fast = std::max(fast, e.state().speedShare);
+    }
+    std::printf("%s at %.0f m/s, stick %.1f: %s; load %.2f, speed %.2f\n",
+                fu::aircraftName(a), speed, pitch,
+                e.state().crashed ? fuengine::crashText(e.state().cause)
+                                  : "whole",
+                load, fast);
+    return e.state();
+  };
+  CHECK(!dash(Aircraft::Grob, 45, 0).crashed);
+  CHECK(dash(Aircraft::Grob, 100, 0).cause == CrashCause::Airspeed);
+  CHECK(!dash(Aircraft::Extra, 100, 0).crashed);
+  CHECK(dash(Aircraft::Extra, 170, 0).cause == CrashCause::Airspeed);
+  const AircraftState torn = dash(Aircraft::Decathlon, 115, 1);
+  CHECK(torn.cause == CrashCause::Load && torn.position.z > 1000);
+  CHECK(torn.rpm == 0 && torn.airspeed == 0 && torn.loadShare == 0);
+
   const AircraftState freely = land(0.5f, false), braked = land(0.5f, true);
   CHECK(!freely.crashed && !braked.crashed);
   CHECK(braked.position.y < freely.position.y);
@@ -1632,6 +1695,47 @@ void testFu1995SetUp() {
   CHECK(!engine.state().crashed && engine.parametersError().empty());
 }
 
+// The pieces of a wrecked aircraft: they start where they were in it, part, and
+// come to rest on the ground.
+void testWreckage() {
+  AircraftState s = levelFlight(40.f); // north
+  s.position = {40000.25, -50000.5, 150};
+  s.angularVelocity = {0.5f, 0.f, 0.1f};
+  s.crashed = true;
+  auto world = std::make_shared<World>();
+  world->groundHeight = [](double x, double) {
+    return x > 39000 ? 100.f : 0.f;
+  };
+  // Aft, right, up: a wing on each side and the tail.
+  const std::vector<Wreckage::Part> parts = {{{0.6f, 2.f, 0.1f}, {0, 2, 0}},
+                                             {{0.6f, 2.f, 0.1f}, {0, -2, 0}},
+                                             {{1.f, 0.4f, 0.8f}, {4, 0, 0.5f}}};
+  Wreckage w;
+  CHECK(w.empty() && w.advance(1) == 0);
+  w.start(parts, s, world);
+  CHECK(w.pieces().size() == 3 && w.time() == 0);
+  const auto apart = [&](int i) { return w.pieces()[i].position - s.position; };
+  CHECK(glm::length(apart(0) - glm::dvec3(2, 0, 0)) < 0.01);
+  CHECK(glm::length(apart(1) - glm::dvec3(-2, 0, 0)) < 0.01);
+  CHECK(glm::length(apart(2) - glm::dvec3(0, -4, 0.5)) < 0.01);
+  CHECK(glm::length(w.pilots().position - s.position) < 0.01);
+  CHECK(glm::length(w.pieces()[0].axes[1] - s.axes[1]) < 0.01f);
+  const float together = w.spread();
+  w.advance(1);
+  CHECK(about(float(w.time()), 1.f, 1e-4f) && w.spread() > together);
+  CHECK(w.middle().y > s.position.y + 30 && w.middle().z < 149);
+  int knocks = 0;
+  for (int i = 0; i < 60 * 40; ++i) knocks += w.advance(1 / 60.0);
+  CHECK(knocks > 0);
+  const glm::dvec3 rest = w.middle();
+  for (const Wreckage::Piece &p : w.pieces())
+    CHECK(p.position.z > 99.5 && p.position.z < 104);
+  w.advance(5);
+  CHECK(glm::length(w.middle() - rest) < 0.5);
+  w.clear();
+  CHECK(w.empty());
+}
+
 } // namespace
 } // namespace fuengine
 
@@ -1654,6 +1758,7 @@ int main() {
   testFu1995();
   testFu1995SetUp();
   testFu1995Ground();
+  testWreckage();
   testHead();
   testTrim();
   if (failures) {

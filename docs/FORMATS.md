@@ -57,7 +57,7 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 |---|---|
 | `0x1a90`–`0x1a94` | the five aircraft: `EXTRAsi`, `decathl`, `pitts`, `sukhoi`, `grob` |
 | `0x1a95`–`0x1a99` | the aircraft seen from the cockpit (`BODY`, `body`, `boob02`), see below |
-| `0x1a9a`–`0x1a9e` | per aircraft, a different layout: a count (19 for the Extra), a table of offsets, then named parts (`a0lflap`, …): perhaps the flight model's surfaces — **unknown** |
+| `0x1a9a`–`0x1a9e` | per aircraft, the pieces it breaks into in a crash, see [below](#pieces-of-a-wreck--known) |
 | `0x1a9f`–`0x1ac2` | wireframe, ghost and detail variants, lower-detail cockpits (`0x1aa9`–`0x1aad`); hangar furniture |
 | `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list |
 | `0x1b58`… | 134 texture bitmaps (`grs_bitmap`) |
@@ -140,6 +140,26 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 50 | lit normal | 28 | |
 
 - UVs are 16.16 fixed values normalised to 0..1, with v = 0 on the bitmap's top row.
+### Pieces of a wreck — known
+
+`0x1a9a` + aircraft: u16 count, (count + 1) × u32 offsets from the start of the resource
+(the last is its end), then the pieces: 19 for the Extra, Decathlon and Sukhoi, 18 for the
+Pitts, 13 for the Grob. Each is a model without the first ten bytes of its header, so it
+starts with its name (`a0lflap`); add 10 to these offsets for a whole model's:
+
+| offset | content |
+|---|---|
+| `0x00` | name, 8 characters |
+| `0x08` | fix[3], the box around it, upper corner: half its size |
+| `0x14` | fix[3], lower corner |
+| `0x2c` | fix[3], the middle of the piece in the aircraft (x aft, y right, z up) |
+| `0x38` | radius |
+| `0x5e` | vectors and program, as in a whole model |
+
+The points are measured from the middle of the piece. The textures are listed at `0x1afe` +
+aircraft. The crash (`0x2F4A0`) loads them; how they fall is in
+[FLIGHT_MODEL.md](FLIGHT_MODEL.md#the-wreck). `ModelLibrary::parts()` reads them.
+
 ### Cockpit models — mostly known
 
 `0x1a95` + aircraft is the aircraft as seen from its cockpit, and `0x1aa9` + aircraft a
@@ -642,12 +662,17 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   - `0x86920(x0, x1, y0, y1, x)` is a general ease: y0 below x0, y1 above x1, and
     y1 + (y0 − y1) · ((x1 − x) / (x1 − x0))² between. `0x8696c` calls it with x mirrored
     (x0 + x1 − x).
-- Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4c8` a
-  crash, `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
+- **The airframe** (`0x1D704`): `0x4e5` when the load passes 70 % of what breaks it, once each
+  time, at a volume of (share − 0.7) · 2 + 0.6; `0x4e6`, looped, when the airspeed passes
+  85 %, at (share − 0.85) · 4 + 0.4. Gains 1.13 and 1, the glider's 0.9 and 0.7. Afterwards
+  they fade, by 70 % and 95 % a second. See `StressMix`.
+- **A crash** plays `0x4c8` (`0x2F4A0`). A piece that hits the ground hard plays one of ten
+  (`0x2F73C`, table at `0x138EFC`), up to 45 % faster at random, three at once at most.
+- Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
   and `0x4d8` high RPM?, `0x4da` taxiing (tires rolling?), `0x4db` the stall horn, `0x4dc`
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
-  arcade cabinet, `0x4e5` the glider's wing bending, `0x4e6` high load?. Unknown:
+  arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.
 - `FBOSOUND.RES` (the hangar) is not yet looked at.
 

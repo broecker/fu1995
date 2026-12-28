@@ -574,7 +574,7 @@ ModelLibrary::ModelLibrary(ResFile res) : res_(std::move(res)) {
       models_.push_back(
           {static_cast<uint16_t>(id), h.name, h.polygons, h.points});
     } catch (const FormatError &) {
-      // 0x1a9a..0x1a9e use a different, not yet understood layout
+      // 0x1a9a..0x1a9e are lists of models: parts()
     }
   }
 }
@@ -653,6 +653,38 @@ RiggedModel ModelLibrary::loadRigged(uint16_t id) const {
   const Bytes data = res_.load(*e);
   const auto materials = textureMaterials(id);
   return decodeRiggedModel(data, vcolors_, materials);
+}
+
+std::vector<ModelPart> ModelLibrary::parts(Aircraft aircraft) const {
+  // Models without the first ten bytes of their headers, behind a count and
+  // where each starts and the last ends.
+  constexpr size_t kCut = 0x0a, kBoxMax = 0x12, kCenter = 0x36;
+  const auto id = static_cast<uint16_t>(kFirstParts + aircraftIndex(aircraft));
+  const ResEntry *e = res_.find(id);
+  if (!e) throw FormatError("no resource " + std::to_string(id));
+  const Bytes data = res_.load(*e);
+  const ByteView all(data);
+  const auto materials = textureMaterials(id);
+  const size_t count = readU16(all, 0);
+  std::vector<ModelPart> out;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t from = readU32(all, 2 + 4 * i), to = readU32(all, 6 + 4 * i);
+    if (from > to || to > all.size())
+      throw FormatError("part " + std::to_string(i) + " outside its resource");
+    Bytes model(kCut, 0);
+    model[0] = 1; // an interpreter model
+    model[2] = 10;
+    model.insert(model.end(), data.begin() + from, data.begin() + to);
+    ModelPart part;
+    part.name = parseModelHeader(model).name;
+    for (int k = 0; k < 3; ++k) {
+      part.halfSize[k] = static_cast<float>(fix(model, kBoxMax + 4 * k));
+      part.center[k] = static_cast<float>(fix(model, kCenter + 4 * k));
+    }
+    part.mesh = decodeModel(model, vcolors_, materials);
+    out.push_back(std::move(part));
+  }
+  return out;
 }
 
 } // namespace fu

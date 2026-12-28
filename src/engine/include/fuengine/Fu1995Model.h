@@ -17,6 +17,7 @@
 #include <functional>
 
 #include "fu/Aircraft.h"
+#include "fuengine/CrashCause.h"
 #include "fuengine/Fu1995Aero.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/Scalar.h"
@@ -664,20 +665,84 @@ template <fufixed::Scalar S> struct Model {
     }
   }
 
-  // What wrecks the aircraft on the ground, by the frame's checks (0x3773C and
-  // 0x377F7): anything but a wheel touching when a point went too deep, or a
-  // load past the aircraft's limits, which get some margin.
-  bool wrecked() const {
-    if (!touching) return false;
-    if (tooDeep && (touching & ~7u)) return true;
-    // The margin in the setting the game starts with: 1.8, the Sukhoi's 1.6.
-    const S margin = raw(aircraft == fu::Aircraft::Sukhoi ? 0x19999 : 0x1CCCC);
-    const S load = raw(0x1A1F) * aero.load; // in g
-    const S one = raw(0x10000);
+  // --- what breaks the aircraft (the frame's checks, 0x3773C to 0x3795C) ---
+  // The game allows more than the aircraft's limits: 1.8 times them in the
+  // setting it starts with, the Sukhoi's 1.6 times.
+  S margin() const {
+    return raw(aircraft == fu::Aircraft::Sukhoi ? 0x19999 : 0x1CCCC);
+  }
+  // The load and the airspeed as shares of what breaks the aircraft (over 1);
+  // 0 without limits. A load against the limit's sign gives a negative share,
+  // so the larger one counts.
+  S loadShare() const {
     const S *limits = params.limits;
-    if (limits[0] == S{} || limits[1] == S{}) return false;
-    return one < load / (margin * limits[0]) ||
-           one < load / (margin * limits[1]);
+    if (limits[0] == S{} || limits[1] == S{}) return S{};
+    const S load = raw(0x1A1F) * aero.load; // in g (0x4FC60)
+    const S pull = load / (margin() * limits[0]),
+            push = load / (margin() * limits[1]);
+    return push > pull ? push : pull;
+  }
+  S speedShare() const {
+    if (params.limits[2] == S{}) return S{};
+    const S speed = raw(0x23B64) * aero.air[0]; // the gauges' (0x4FC44)
+    return speed / (raw(0xDC28) * margin() * params.limits[2]); // 0.86
+  }
+  // Checked after each step; the game does it before the next. Anything but a
+  // wheel touching when a point went too deep, then the load, on the ground
+  // or in the air, then the airspeed.
+  CrashCause failure() const {
+    if (tooDeep && (touching & ~7u)) return CrashCause::Ground;
+    if (!overstressed()) return CrashCause::None;
+    if (loadShare() > raw(0x10000))
+      return touching ? CrashCause::Ground : CrashCause::Load;
+    return CrashCause::Airspeed;
+  }
+  bool overstressed() const {
+    return loadShare() > raw(0x10000) || speedShare() > raw(0x10000);
+  }
+
+  // The body's rates about (aft, right, up): 2 q* q'.
+  std::array<S, 3> bodyRates() const {
+    const Body<S> &b = body;
+    const S q0 = b.q(0).x, q1 = b.q(1).x, q2 = b.q(2).x, q3 = b.q(3).x;
+    const S d0 = b.q(0).v, d1 = b.q(1).v, d2 = b.q(2).v, d3 = b.q(3).v;
+    const S two = raw(0x20000);
+    return {two * (q0 * d1 + q3 * d2 - q2 * d3 - q1 * d0),
+            two * (q0 * d2 + (-q3) * d1 + q1 * d3 - q2 * d0),
+            two * (q0 * d3 + q2 * d1 - q1 * d2 - q3 * d0)};
+  }
+  void setBodyRates(const std::array<S, 3> &w) {
+    Body<S> &b = body;
+    const S q0 = b.q(0).x, q1 = b.q(1).x, q2 = b.q(2).x, q3 = b.q(3).x;
+    const S half = raw(0x8000);
+    b.q(0).v = -half * (q1 * w[0] + q2 * w[1] + q3 * w[2]);
+    b.q(1).v = half * (q0 * w[0] + q2 * w[2] - q3 * w[1]);
+    b.q(2).v = half * (q0 * w[1] + q3 * w[0] - q1 * w[2]);
+    b.q(3).v = half * (q0 * w[2] + q1 * w[1] - q2 * w[0]);
+    omega[0] = w[1]; // kept about (right, aft, up)
+    omega[1] = w[0];
+    omega[2] = w[2];
+  }
+  // 0x7DA34: an aircraft that breaks from its load or speed turns at least a
+  // little, for its parts to come apart.
+  void tumble() {
+    auto w = bodyRates();
+    const auto atLeast = [](S &v, S least) {
+      if (abs(v) < least) v = v < S{} ? -least : least;
+    };
+    atLeast(w[1], raw(0x8000));
+    atLeast(w[2], raw(0x1999));
+    setBodyRates(w);
+  }
+  // 0x7D71C: one that spun itself apart, back in the last sound attitude and
+  // turning at 5 rad/s at most about each axis.
+  void spinApart() {
+    crashed = 100;
+    for (int i = 0; i < 4; ++i) body.q(i) = lastGood.q(i);
+    auto w = bodyRates();
+    const S most = raw(0x50000);
+    for (S &v : w) v = v > most ? most : v < -most ? -most : v;
+    setBodyRates(w);
   }
 
   // --- the frame (0x36BB4) ---
@@ -767,14 +832,14 @@ template <fufixed::Scalar S> struct Model {
                                    q1 * b.q(3).v - q2 * b.q(0).v);
     const S limit = raw(isGlider(aircraft) ? 0xA0000 : 0x140000);
     if (abs(rate) > limit) {
-      crashed = 100; // 0x7D71C
+      spinApart();
       return;
     }
     S error = one - norm();
     if (abs(error) < raw(0x28F)) lastGood = b;
     for (int n = 0; abs(error) > raw(0xCCC); ++n) {
       if (n > 100 && !invulnerable) {
-        crashed = 100;
+        spinApart();
         return;
       }
       const S k = raw(0xA0000) * error;

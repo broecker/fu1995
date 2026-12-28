@@ -228,7 +228,16 @@ void Fu1995Engine::step(const Controls &c, float) {
   state_.time += kStepRaw / 65536.0;
   publish();
   if (m.noseStruck) closedLever_ = set;
-  if (m.crashed || m.wrecked()) state_.crashed = true;
+  CrashCause cause = m.crashed ? CrashCause::Spin : m.failure();
+  if (cause == CrashCause::None) return;
+  if (cause != CrashCause::Spin && m.overstressed()) m.tumble();
+  publish();
+  state_.crashed = true;
+  state_.cause = cause;
+  // As the game leaves them: no load, no speed through the air, no engine.
+  state_.load = state_.airspeed = 0.f;
+  state_.loadShare = state_.speedShare = 0.f;
+  if (!isGlider(m.aircraft)) state_.rpm = 0.f;
 }
 
 void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
@@ -257,6 +266,8 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
                   : float(b.s[11].v.value() * kRpmPerRadPerSecond);
   state.load = float(m.aero.load.value());
   state.airspeed = float(m.aero.air[0].value());
+  state.loadShare = float(m.loadShare().value());
+  state.speedShare = float(m.speedShare().value());
   // The eye takes half of each spring (0x38144): slot 7 to the right, slot 8
   // up.
   state.head = glm::vec3(float((S::fromRaw(0x8000) * b.s[7].x).value()), 0.f,

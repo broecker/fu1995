@@ -222,6 +222,31 @@ WindMix windMix(Aircraft aircraft, float speed) {
   return w;
 }
 
+void StressMix::update(Aircraft aircraft, float loadShare, float speedShare,
+                       float dt) {
+  const bool glider = isGlider(aircraft);
+  const auto fade = [dt](float gain, float perSecond) {
+    gain -= gain * std::min(dt * perSecond, 1.f);
+    return gain < 0.05f ? 0.f : gain;
+  };
+  creak = false;
+  const bool strained = loadShare > 0.7f;
+  if (strained) {
+    const float gain = std::clamp(
+        ((loadShare - 0.7f) * 2 + 0.6f) * (glider ? 0.9f : 1.13f), 0.f, 1.f);
+    creak = !strained_ && gain > load;
+    load = gain;
+  } else {
+    load = fade(load, 0.7f);
+  }
+  strained_ = strained;
+  if (speedShare > 0.85f)
+    speed = std::clamp(
+        ((speedShare - 0.85f) * 4 + 0.4f) * (glider ? 0.7f : 1.f), 0.f, 1.f);
+  else
+    speed = fade(speed, 0.95f);
+}
+
 std::string soundName(uint16_t id) {
   static const char *const kEngine[] = {"engine start", "engine, low loop",
                                         "engine, high loop", "engine catching"};
@@ -238,7 +263,7 @@ std::string soundName(uint16_t id) {
   case 0x4c3:
   case 0x4c7:
     return "click";
-  case 0x4c8:
+  case kCrashSound:
     return "crash";
   case 0x4c6:
   case 0x4c9:
@@ -250,7 +275,7 @@ std::string soundName(uint16_t id) {
   case 0x4cf:
   case 0x4d0:
   case 0x4d1:
-    return "one of ten played at random (creaks?)";
+    return "a piece of the wreck hitting the ground (one of ten)";
   case 0x4d2:
     return "aircraft flying by";
   case 0x4d3:
@@ -282,10 +307,10 @@ std::string soundName(uint16_t id) {
   case 0x4e3:
   case 0x4e4:
     return "FBO arcade cabinet";
-  case 0x4e5:
-    return "glider wing bend";
-  case 0x4e6:
-    return "high load?";
+  case kLoadSound:
+    return "airframe creaking under load";
+  case kSpeedSound:
+    return "airframe rattling, too fast";
   default:
     return "";
   }
