@@ -84,6 +84,10 @@ Bytes GameFiles::read(const std::string &path) const {
   return readFile(path);
 }
 
+std::string GameFiles::where(const std::string &path) const {
+  return iso_ ? path + " in " + source_ : path;
+}
+
 std::vector<std::string> GameFiles::list(const std::string &folder) const {
   const std::string want = upper(folder);
   std::vector<std::string> out;

@@ -44,7 +44,11 @@ void Fu1995Engine::setParametersFile(std::string path) {
 void Fu1995Engine::setGame(const fu::GameFiles &game) {
   const auto exe = game.find("FLIGHT.EXE");
   if (!exe) throw std::runtime_error("no FLIGHT.EXE in " + game.source());
-  gameParameters() = fu1995::parametersFile(game.read(*exe));
+  try {
+    gameParameters() = fu1995::parametersFile(game.read(*exe));
+  } catch (const std::exception &e) {
+    throw std::runtime_error(std::string(e.what()) + ": " + game.where(*exe));
+  }
 }
 
 bool Fu1995Engine::findParameters(Aircraft aircraft,
