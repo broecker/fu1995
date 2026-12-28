@@ -48,6 +48,10 @@ public:
   // state with it.
   void setSetup(AircraftSetup setup);
 
+  // What may wreck the aircraft, whichever engine flies it; also in flight.
+  void setBreakups(const Breakups &breakups);
+  const Breakups &breakups() const { return breakups_; }
+
   bool running() const { return engine_ != nullptr; }
   // The current engine's info; throws std::logic_error if none.
   const EngineInfo &engine() const;
@@ -81,6 +85,7 @@ private:
 
   const EngineRegistry &registry_;
   AircraftSetup setup_;
+  Breakups breakups_;
   std::unique_ptr<FlightEngine> engine_;
   double pending_ = 0; // seconds asked for and not yet simulated
   bool keep_ = false;

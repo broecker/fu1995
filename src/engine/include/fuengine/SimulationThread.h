@@ -45,6 +45,7 @@ public:
   void start(const std::string &engineId, const AircraftState &state);
   void switchEngine(const std::string &engineId);
   void setSetup(AircraftSetup setup);
+  void setBreakups(const Breakups &breakups);
   bool running() const;
   EngineInfo engine() const; // throws std::logic_error if no flight
   // The state after the newest step; throws std::logic_error if no flight.

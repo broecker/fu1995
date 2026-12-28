@@ -7,6 +7,7 @@
 // The input is untrusted: block lengths are checked against the data and
 // anything this reader can't decode throws FormatError.
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -117,6 +118,26 @@ struct WindMix {
 };
 // speed: along the nose, in m/s (the airspeed indicator's input).
 WindMix windMix(Aircraft aircraft, float speed);
+
+// The airframe's complaints before it breaks, as FLIGHT.EXE plays them
+// (0x1d704): a creak from 70 % of the load that breaks it, once each time the
+// load comes back, and a looped rattle from 85 % of the airspeed.
+constexpr uint16_t kLoadSound = 0x4e5, kSpeedSound = 0x4e6;
+constexpr uint16_t kCrashSound = 0x4c8;
+// One of these for a piece of the wreck that hits the ground hard.
+constexpr std::array<uint16_t, 10> kKnockSounds = {
+    0x4c6, 0x4c9, 0x4ca, 0x4cc, 0x4cd, 0x4cb, 0x4ce, 0x4cf, 0x4d0, 0x4d1};
+struct StressMix {
+  float load = 0, speed = 0; // gains, 0..1
+  bool creak = false;        // the load's sound starts (again)
+
+  // The shares of what breaks the aircraft (1: it does), dt seconds after the
+  // last ones. The sounds fade once the stress is gone.
+  void update(Aircraft aircraft, float loadShare, float speedShare, float dt);
+
+private:
+  bool strained_ = false; // in the last update
+};
 
 // What a sound is, as far as known (from FLIGHT.EXE or by ear); empty if
 // not known.

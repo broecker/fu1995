@@ -66,6 +66,11 @@ void SimulationThread::setSetup(AircraftSetup setup) {
   sim_.setSetup(std::move(setup));
 }
 
+void SimulationThread::setBreakups(const Breakups &breakups) {
+  const std::lock_guard lock(mutex_);
+  sim_.setBreakups(breakups);
+}
+
 bool SimulationThread::running() const {
   const std::lock_guard lock(mutex_);
   return sim_.running();

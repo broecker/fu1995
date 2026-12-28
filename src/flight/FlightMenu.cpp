@@ -1,4 +1,5 @@
 #include "FlightMenu.h"
+#include "FlightPanel.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -335,6 +336,8 @@ void settingsPage(MenuContext &c) {
   ImGui::SetItemTooltip("What the g and the sun do to your sight");
   ImGui::Checkbox("lens flare", &s.render.lensFlare);
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
+  ImGui::SeparatorText("Airplane");
+  breakupControls(s.breakups);
   ImGui::SeparatorText("Windows in flight");
   ImGui::Checkbox("panel (F1)", &s.panel);
   ImGui::Checkbox("lesson (F2)", &s.lessonWindow);

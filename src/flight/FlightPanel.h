@@ -24,6 +24,9 @@ namespace fu {
 
 struct Flight;
 
+// What wrecks the aircraft: the options page and the panel have it.
+void breakupControls(fuengine::Breakups &b);
+
 class FlightPanel {
 public:
   // `settings` must outlive this.

@@ -147,7 +147,7 @@ left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing
 0). The Grob's two wheels are on its centreline. A point touches once it is less than *h* =
 0.15 m (body + 0x64) above the ground, *d* being how much less:
 
-- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* in another setting: 0x73A35)
+- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* at the lower "Plane Strength": 0x73A35)
   sets the flag "too deep" (0x1AA2FC);
 - the point's velocity is ω × r + v, each part limited to ±20 m/s;
 - up: 800 d − 80 v<sub>z</sub>; drag: −15 v, turned into body axes;
@@ -187,13 +187,63 @@ flight_unlimited lifts and tilts the drawn airplane, not the flight model's, unt
 is under the ground (`fu::DrawnWheels`).
 
 **Wrecks.** The frame crashes the aircraft (`0x30E14`) if a point that isn't a wheel touches
-while one is too deep (`0x3773C`), or if on the ground the load passes a limit of the
-aircraft (0x19D600) × 1.8, the Sukhoi's × 1.6 (`0x377F7`; that is the setting the game
-starts with).
+while one is too deep (`0x3773C`), or from the load, see the next section.
 
 **Starting on the ground.** The world's set-up (`0x616F5`) puts the aircraft just above the
 ground and runs one frame of 10 s, in which it settles on its wheels. While the engine is
 off (0x1396A4) both brakes are on. The port keeps them on until the throttle opens.
+
+## What breaks the aircraft
+
+Each frame checks, on the ground and in the air (`0x377F7` to `0x3795C`):
+
+- the load over a limit × margin, for pulling and for pushing;
+- if that does not break it, the gauge's airspeed (2.2306 × m/s along the nose) over the airspeed limit ×
+  0.86 × margin.
+
+The limits are at 0x19D600 + 12 i, the margin is 1.8, the Sukhoi's 1.6:
+
+| | limits: g, g, airspeed | breaks at |
+|---|---|---|
+| Extra | 10, −10, 230 | 18 g, −18 g, 160 m/s |
+| Decathlon | 6, −5, 180 | 10.8 g, −9 g, 125 m/s |
+| Pitts | 6, −4, 210 | 10.8 g, −7.2 g, 146 m/s |
+| Sukhoi | 12, −12, 237.84 | 19.2 g, −19.2 g, 147 m/s |
+| Grob | 6.5, −5.3, 135 | 11.7 g, −9.5 g, 94 m/s |
+
+That is with "Plane Strength" (Options menu, 0x1895F0, set by `0x73A24`) at 1, as the game
+starts and as all our dumps have it. At 0 the margins are 1.5 and 1.3, and a contact point
+may go down half as deep. The port has both. `flight_unlimited` starts with the stricter one,
+which was asked for, and can also turn off break-ups in the air and on the ground
+(`Breakups`), which the game can't: an aircraft that spins too fast then flies on from its last
+sound attitude.
+
+An aircraft that breaks this way turns by at least 0.5 rad/s in pitch and 0.1 in yaw
+(`0x7DA34`). One that rolls faster than 20 rad/s (the glider 10) breaks too, back in its last
+sound attitude and turning by 5 rad/s at most (`0x7D71C`). The game has no damage short of
+this: no bent wing, no flap or gear torn off, no engine that fails from overspeed.
+
+`Fu1995Engine` reports the cause (`CrashCause`) and how close it is (`loadShare`,
+`speedShare`). `SimpleEngine` crashes only on the ground.
+
+## The wreck
+
+The aircraft becomes the pieces of its resource `0x1a9a` + index
+([FORMATS.md](FORMATS.md#pieces-of-a-wreck--known)), each where it was and moving as it did
+there (`0x30AD8`). Each is a box of at least 0.3 m half size, a mass of 80 and an inverse
+inertia of 0.02 whatever its size (`0x2FBAC`), integrated as the aircraft (`0x7CCFC`):
+
+- it falls at 7 m/s², with drags of 0.1 v and 0.05 ω;
+- each corner under the ground (from 0.15 m over it) is pushed up by 800 × depth − 80 × speed,
+  and rubs with 15 × speed, 75 along the ground. The depth counts up to 1.35 m, and deeper
+  than that is the knock that is heard.
+
+From the cockpit the pilot rides on the first piece for half a second (0x138EF4, 0x138EF8),
+then the view goes outside, to all of the wreck. Nothing starts by itself afterwards.
+
+`Fu1995Wreck.h` is the port, to the bit; `Wreckage` runs it for a flight, whichever engine
+flew. Ours: the camera's distance and angle, and that the smoke stops. Not ported: collisions
+with objects (`0x78F58`), as there are none yet.
 
 ## The frame's controls (`0x36BB4`)
 
@@ -207,9 +257,8 @@ The joystick: roll, pitch and rudder positions −127..127 (0x13969C, 0x139698,
 each limited to ±|127 × its gain|. The keyboard instead drives second-order filters
 (0x189610–0x189624) whose values are added; the port leaves that to the host. The
 aerodynamics get sin and cos of −rudder (0x18A178), −elevator (0x18A180) and
-aileron (0x18A188). The frame also checks the structural limits (0x19D600 + 12 i:
-load in g and airspeed, warnings from 70 % and 85 %), drives the gray-out and black-out
-(0x18A168, see [HUMAN_FACTORS.md](HUMAN_FACTORS.md)) and starts the crash (`0x30E14`); the port reports only the crash.
+aileron (0x18A188). The frame also checks the structural limits (above), drives the gray-out and black-out
+(0x18A168, see [HUMAN_FACTORS.md](HUMAN_FACTORS.md)) and starts the crash (`0x30E14`).
 
 ## The parameters
 
@@ -271,9 +320,12 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
 | undercarriage | 0x662CC | yes, but the tow | bit-exact, 361,000 random calls, 292,000 of them on the ground |
 | ground height | 0x602A4 | yes | within 0.3 mm at 100,000 points |
-| crash on the ground | 0x3773C, 0x377F7 | yes, in the game's first setting | read, not compared |
+| crash on the ground | 0x3773C | yes, both strengths | read, not compared |
+| load and airspeed limits | 0x377F7 | yes, both strengths | same verdict in 2,000 random checks |
+| the turn as it breaks | 0x7DA34, 0x7D71C | yes | bit-exact, 200 random ones |
+| the wreck | 0x30AD8, 0x2FBAC | yes | bit-exact, 100 wrecks, 24,100 steps |
 | wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
-| keyboard filter, limits in flight | 0x36BB4 | not yet | |
+| keyboard filter | 0x36BB4 | not yet | |
 
 Still to do: run `validate()` (`fuengine/Validation.h`, `fu_engine_cli validate`) over all
 the game's recordings for `fu1995`, `simple` and `ballistic`. `fu1995` should follow them

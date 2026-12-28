@@ -18,6 +18,7 @@ add_library(fuview_engine STATIC
     Fu1995Engine.cpp
     Fu1995SetUp.cpp
     Validation.cpp
+    Wreckage.cpp
 )
 target_include_directories(fuview_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(fuview_engine PUBLIC fuview_core fuview_fixed Threads::Threads)

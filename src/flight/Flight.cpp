@@ -36,6 +36,7 @@ constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr float kEyeHeight = 0.35f; // without a cockpit model
+constexpr double kInWreck = 0.5;    // s the pilot sees a crash from inside
 constexpr int kStringSegments = 5;  // of the glider's yaw string
 
 #ifdef FUVIEW_HAS_FIXES
@@ -205,6 +206,20 @@ const char *viewName(View v) {
   return "cockpit";
 }
 
+const char *strengthName(fuengine::Breakups::Air a) {
+  using Air = fuengine::Breakups::Air;
+  return a == Air::Strict ? "strict" : a == Air::Normal ? "normal" : "never";
+}
+
+fuengine::Breakups::Air parseStrength(const std::string &arg) {
+  using Air = fuengine::Breakups::Air;
+  for (const Air a : {Air::Strict, Air::Normal, Air::Never})
+    if (arg == strengthName(a)) return a;
+  throw std::runtime_error("the limits in the air: strict, normal or never, "
+                           "not " +
+                           arg);
+}
+
 Physics::Physics(const fuengine::EngineRegistry &engines,
                  fuengine::AircraftSetup setup)
     : engines_(engines), setup_(setup), sim_(engines, std::move(setup)) {
@@ -235,11 +250,18 @@ void Physics::setThreaded(bool on) {
     thread_->setPaused(paused);
     thread_->setTimeScale(timeScale);
     thread_->keepSteps(true);
+    thread_->setBreakups(sim_.breakups());
     thread_->start(id, s);
   } else {
     thread_.reset();
     sim_.start(id, s);
   }
+}
+
+void Physics::setBreakups(const fuengine::Breakups &b) {
+  if (b == sim_.breakups()) return;
+  sim_.setBreakups(b);
+  if (thread_) thread_->setBreakups(b);
 }
 
 int Physics::update(const fuengine::Controls &controls, double seconds) {
@@ -273,6 +295,7 @@ Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
   render = flightRendering();
   render.lensFlare = args.lensFlare;
+  breakups = args.breakups;
   fuengine::registerBuiltinEngines(engines);
   fuhuman::registerBuiltinHumanFactors(humans);
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
@@ -332,6 +355,15 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
   exteriorRest = exterior.positions;
   wheels = DrawnWheels(exteriorRest);
   rig = std::make_shared<const ModelRig>(std::move(outside.rig));
+  parts.clear();
+  pieces = {};
+  try {
+    parts = models.parts(which);
+    for (const ModelPart &p : parts) appendMesh(pieces, p.mesh);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no pieces for a crash: %s\n", e.what());
+    parts.clear();
+  }
   eyeOffset = glm::vec3(0.f);
   eyeHeight = kEyeHeight;
   try {
@@ -378,9 +410,21 @@ void Flight::showAircraft(Aircraft which) {
     return;
   }
   // The renderer has the old ones.
-  const bool inside = cockpitShown_;
-  renderer.setActor(inside && !cockpit.positions.empty() ? cockpit : exterior);
+  showModel(true);
   renderer.setOutside(exterior);
+}
+
+void Flight::showModel(bool again) {
+  const Shown want = wrecked()               ? Shown::Pieces
+                     : view == View::Cockpit ? Shown::Cockpit
+                                             : Shown::Exterior;
+  if (want == shown_ && !again) return;
+  shown_ = want;
+  renderer.setActor(want == Shown::Pieces ? pieces
+                    : want == Shown::Cockpit && !cockpit.positions.empty()
+                        ? cockpit
+                        : exterior);
+  renderer.setActorInCockpit(want == Shown::Cockpit);
 }
 
 void Flight::load() {
@@ -530,7 +574,7 @@ void Flight::load() {
   renderer.setActor(exterior);
   renderer.setOutside(exterior);
   renderer.setMarker(lessonArrow());
-  cockpitShown_ = false;
+  shown_ = Shown::Exterior;
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
   setView(startView);
   restart();
@@ -755,6 +799,9 @@ void Flight::startOver(float above, bool hush) {
   input.set(ControlAxis::Throttle, startThrottle);
   controls = input.update(0.f);
   now = physics->state();
+  wreck.clear();
+  crashHeard_ = false;
+  stress = {};
   steps = 0;
   loadMin = loadMax = 1;
   rest();
@@ -774,6 +821,7 @@ void Flight::update(float dt) {
     return;
   }
   controls = input.update(dt);
+  physics->setBreakups(breakups);
   steps = physics->update(controls, dt);
   now = physics->state();
   std::vector<fuengine::FlownStep> flown = physics->takeSteps();
@@ -795,6 +843,7 @@ void Flight::update(float dt) {
     human->feel(s.state.load, static_cast<float>(s.state.time - feltTime_));
     feltTime_ = s.state.time;
   }
+  updateWreck(dt);
   unseen_ += dt;
   // Real time, also while paused: it helps to look around.
   trailTurn = std::fmod(trailTurn + dt, glm::two_pi<float>());
@@ -816,6 +865,20 @@ void Flight::update(float dt) {
     handOver();
   else if (lesson.takeDemo())
     goOn([this] { startDemo(); });
+}
+
+void Flight::updateWreck(float dt) {
+  const double seconds = physics->paused ? 0.0 : dt * physics->timeScale;
+  stressed_ += static_cast<float>(seconds);
+  // One that never flew, for want of parameters, isn't there to break.
+  if (!now.crashed || demonstrating() || !engineError.empty()) return;
+  if (!wreck.empty()) {
+    knocked_ += wreck.advance(seconds);
+    return;
+  }
+  std::vector<fuengine::Wreckage::Part> boxes;
+  for (const ModelPart &p : parts) boxes.push_back({p.halfSize, p.center});
+  wreck.start(boxes, now, world);
 }
 
 void Flight::handOver() {
@@ -891,6 +954,44 @@ void Flight::updateSound() {
   }
   wind = windMix(aircraft, now.airspeed); // along the nose
   drive(wind_, kWindSound, wind.rate, wind.gain);
+
+  // Heard once, over the time compression too.
+  auto once = [&](Mixer::VoiceId &voice, uint16_t id, float rate, float gain) {
+    mixer->stop(voice);
+    try {
+      voice = mixer->play(sounds->sound(id), {rate, gain, 0.f, false});
+    } catch (const std::exception &) {
+      voice = Mixer::kNoVoice;
+    }
+  };
+  const float passed = std::exchange(stressed_, 0.f);
+  if (now.crashed)
+    stress = {};
+  else
+    stress.update(aircraft, now.loadShare, now.speedShare, passed);
+  if (stress.creak)
+    once(creak_, kLoadSound, 1.f, stress.load);
+  else if (stress.load > 0)
+    mixer->set(creak_, {1.f, stress.load, 0.f, false});
+  else
+    mixer->stop(creak_);
+  if (stress.speed > 0) {
+    drive(rattle_, kSpeedSound, 1.f, stress.speed);
+  } else {
+    mixer->stop(rattle_);
+    rattle_ = Mixer::kNoVoice;
+  }
+  const bool crashed = now.crashed && engineError.empty() && !demonstrating();
+  if (crashed && !crashHeard_) once(crash_, kCrashSound, 1.f, 1.f);
+  crashHeard_ = crashed;
+  // The game's ten, each a little higher now and then (0x2f73c).
+  for (int hard = std::exchange(knocked_, 0); hard > 0; --hard)
+    for (Mixer::VoiceId &voice : knocks_) {
+      if (mixer->playing(voice)) continue;
+      const uint16_t id = kKnockSounds[chance_() % kKnockSounds.size()];
+      once(voice, id, 1.f + 0.05f * static_cast<float>(chance_() % 10), 1.f);
+      break;
+    }
 }
 
 void Flight::stopSound() {
@@ -898,8 +999,14 @@ void Flight::stopSound() {
     mixer->stop(engineLow_);
     mixer->stop(engineHigh_);
     mixer->stop(wind_);
+    mixer->stop(creak_);
+    mixer->stop(rattle_);
+    mixer->stop(crash_);
+    for (const Mixer::VoiceId voice : knocks_) mixer->stop(voice);
   }
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
+  creak_ = rattle_ = crash_ = Mixer::kNoVoice;
+  knocks_.fill(Mixer::kNoVoice);
 }
 
 fuengine::AircraftState Flight::drawn() const {
@@ -924,10 +1031,35 @@ void Flight::updateSmoke(float dt) {
   // In simulated time: frozen while paused, faster under time compression.
   const float simDt =
       physics->paused ? 0.f : dt * static_cast<float>(physics->timeScale);
-  smoke.update(simDt, emitters, emitSmoke, power);
+  smoke.update(simDt, emitters, emitSmoke && !wrecked(), power);
+}
+
+void Flight::placeWreck(float k) {
+  std::vector<glm::vec3> positions;
+  positions.reserve(pieces.positions.size());
+  for (size_t i = 0; i < parts.size() && i < wreck.pieces().size(); ++i) {
+    const fuengine::Wreckage::Piece &piece = wreck.pieces()[i];
+    const glm::vec3 p(gameToAreaPrecise(*area, piece.position) -
+                      glm::dvec3(camera.origin));
+    const glm::mat4 m = aircraftMatrix(p, piece.axes, k);
+    for (const glm::vec3 &v : parts[i].mesh.positions)
+      positions.push_back(glm::vec3(m * glm::vec4(v, 1.f)));
+  }
+  positions.resize(pieces.positions.size());
+  renderer.setActorTransform(glm::mat4(1.f), true);
+  renderer.setActorPositions(positions);
 }
 
 void Flight::place(float dt) {
+  if (wrecked()) { // as the game does (0x138EF4)
+    const fuengine::Wreckage::Piece pilots = wreck.pilots();
+    now.position = pilots.position;
+    now.axes = pilots.axes;
+    now.velocity = now.angularVelocity = glm::vec3(0.f);
+    now.load = now.airspeed = now.rpm = 0.f;
+    if (isGlider(aircraft)) now.rpm = fuengine::ControlScaling::kLeverMax;
+  }
+  showModel();
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
   // Everything around the airplane is placed from the whole metre next to it:
   // far out in a large area a float is too coarse, and the cockpit shook.
@@ -939,7 +1071,7 @@ void Flight::place(float dt) {
   const glm::mat4 m = aircraftMatrix(p, shown.axes, k);
   // The control surfaces as the game draws them for these values.
   const std::array<float, 3> surfaces{now.elevator, now.aileron, now.rudder};
-  const std::vector<float> parts = aircraftParameters(
+  const std::vector<float> moved = aircraftParameters(
       aircraft, std::span<const float, 3>(surfaces), now.rpm, now.load);
   // Mirrored terrain reaches past the area: keep the window in view.
   camera.viewRange =
@@ -970,13 +1102,15 @@ void Flight::place(float dt) {
     renderer.setSmoke(std::nullopt);
   }
 
-  if (view == View::Cockpit) {
-    const bool model = !cockpit.positions.empty();
-    renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
-                               model);
-    if (render.shadowOnGround)
+  if (wrecked()) placeWreck(k);
+  if (seenFrom() == View::Cockpit) {
+    const bool model = !cockpit.positions.empty() && !wrecked();
+    if (!wrecked())
+      renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
+                                 model);
+    if (render.shadowOnGround && !wrecked())
       renderer.setOutsideTransform(m, rig && !rig->empty()
-                                          ? rig->posed(exteriorRest, parts)
+                                          ? rig->posed(exteriorRest, moved)
                                           : exteriorRest);
     // The head as the engine swings it, in the model's axes (right, up, back).
     const glm::vec3 sway = headMotion
@@ -986,7 +1120,7 @@ void Flight::place(float dt) {
     if (model) {
       std::vector<glm::vec3> positions =
           cockpitRig && !cockpitRig->empty()
-              ? cockpitRig->posed(cockpitRest, parts)
+              ? cockpitRig->posed(cockpitRest, moved)
               : cockpitRest;
       if (yawString) {
         // From the aircraft's axes (right, forward, up) to the model's.
@@ -1046,16 +1180,23 @@ void Flight::place(float dt) {
     return;
   }
 
-  renderer.setActorTransform(m, true);
-  if (rig && !rig->empty())
-    renderer.setActorPositions(rig->posed(exteriorRest, parts));
+  if (!wrecked()) renderer.setActorTransform(m, true);
+  if (rig && !rig->empty() && !wrecked())
+    renderer.setActorPositions(rig->posed(exteriorRest, moved));
   camera.pose.reset();
   camera.target = p;
-  if (view == View::Chase) {
+  // All the pieces in the picture, from wherever it was seen last.
+  float clear = 0.f;
+  if (wrecked()) {
+    camera.target = glm::vec3(gameToAreaPrecise(*area, wreck.middle()) -
+                              glm::dvec3(camera.origin));
+    clear = std::max(5.f, 2.5f * wreck.spread());
+  }
+  if (view != View::Orbit) {
     // Behind the aircraft: along its heading, eased (kept while it points
     // straight up or down).
     const glm::vec3 f = gameDirection(now.axes[1]);
-    if (f.x * f.x + f.z * f.z > 1e-4f) {
+    if ((!wrecked() || snap_) && f.x * f.x + f.z * f.z > 1e-4f) {
       const float want = glm::degrees(std::atan2(-f.x, -f.z));
       const float diff = std::fmod(want - chaseYaw + 540.f, 360.f) - 180.f;
       chaseYaw += snap_ || dt <= 0 ? diff : diff * std::min(1.f, dt * 3.f);
@@ -1063,11 +1204,20 @@ void Flight::place(float dt) {
     }
     camera.yaw = chaseYaw + chaseLook - keyYaw;
     camera.pitch = std::clamp(chasePitch - keyPitch, -89.f, 89.f);
-    camera.distance = chaseDistance * k;
+    camera.distance = std::max(chaseDistance, clear) * k;
   } else {
     camera.yaw = orbitYaw - keyYaw;
     camera.pitch = std::clamp(orbitPitch - keyPitch, -89.f, 89.f);
-    camera.distance = orbitDistance * k;
+    camera.distance = std::max(orbitDistance, clear) * k;
+  }
+  if (wrecked()) { // it ends low: over the hills around, not under them
+    const glm::dvec3 middle = wreck.middle();
+    const auto buried = [&] { // the area's z runs south
+      const glm::vec3 from = (camera.eye() - camera.target) / k;
+      const double x = middle.x + from.x, y = middle.y - from.z;
+      return middle.z + from.y < world->ground(x, y) + 2.0;
+    };
+    while (camera.pitch < 85.f && buried()) camera.pitch += 2.f;
   }
   snap_ = false;
 }
@@ -1075,12 +1225,7 @@ void Flight::place(float dt) {
 void Flight::setView(View v) {
   view = v;
   const bool inside = v == View::Cockpit;
-  if (inside != cockpitShown_) {
-    renderer.setActor(inside && !cockpit.positions.empty() ? cockpit
-                                                           : exterior);
-    cockpitShown_ = inside;
-  }
-  renderer.setActorInCockpit(inside);
+  showModel();
   if (!inside) camera.pose.reset();
   snap_ = true;
 }
@@ -1101,8 +1246,14 @@ void Flight::setPreview(bool on) {
   previewed_.reset();
 }
 
+View Flight::seenFrom() const {
+  return view == View::Cockpit && wrecked() && wreck.time() >= kInWreck
+             ? View::Chase
+             : view;
+}
+
 void Flight::turn(float dx, float dy) {
-  switch (view) {
+  switch (seenFrom()) {
   case View::Cockpit: // drag right: look right; down: look down
     lookYaw = std::clamp(lookYaw + dx * 0.3f, -180.f, 180.f);
     lookPitch = std::clamp(lookPitch - dy * 0.3f, -90.f, 90.f);
@@ -1119,7 +1270,7 @@ void Flight::turn(float dx, float dy) {
 }
 
 void Flight::zoom(float factor) {
-  switch (view) {
+  switch (seenFrom()) {
   case View::Cockpit:
     fov = std::clamp(fov * factor, 20.f, 110.f);
     break;

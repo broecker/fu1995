@@ -19,6 +19,7 @@
 #include <string>
 
 #include "fuengine/AircraftState.h"
+#include "fuengine/Breakups.h"
 #include "fuengine/Controls.h"
 
 namespace fuengine {
@@ -54,6 +55,10 @@ public:
 
   // Advances the flight by dt seconds (> 0) under these controls.
   virtual void step(const Controls &controls, float dt) = 0;
+
+  // What may wreck the aircraft from now on, resets included. An engine
+  // without limits in the air heeds what it can.
+  virtual void setBreakups(const Breakups &) {}
 
   // The state after the last reset() or step().
   virtual const AircraftState &state() const = 0;

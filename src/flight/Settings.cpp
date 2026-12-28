@@ -15,14 +15,16 @@ namespace fu {
 
 Settings::Settings(const FlightArgs &a)
     : engine(a.engine), view(parseView(a.view)), sound(a.sound),
-      briefingFirst(a.briefing), demoFirst(a.demo), human(a.human),
-      render(flightRendering()), width(a.resolution_w), height(a.resolution_h) {
+      briefingFirst(a.briefing), demoFirst(a.demo), breakups(a.breakups),
+      human(a.human), render(flightRendering()), width(a.resolution_w),
+      height(a.resolution_h) {
   render.lensFlare = a.lensFlare;
 }
 
 void Settings::take(const Flight &f) {
   sound = f.sound;
   headMotion = f.headMotion;
+  breakups = f.breakups;
   briefingFirst = f.lesson.briefingFirst;
   demoFirst = f.lesson.demoFirst;
   voice = f.lesson.voice;
@@ -38,6 +40,7 @@ void Settings::take(const Flight &f) {
 void Settings::apply(Flight &f) const {
   f.sound = sound;
   f.headMotion = headMotion;
+  f.breakups = breakups;
   f.lesson.briefingFirst = briefingFirst;
   f.lesson.demoFirst = demoFirst;
   f.lesson.voice = voice;
@@ -56,6 +59,7 @@ void Settings::apply(FlightArgs &a) const {
   a.briefing = briefingFirst;
   a.demo = demoFirst;
   a.human = human;
+  a.breakups = breakups;
   a.lensFlare = render.lensFlare;
   a.resolution_w = width;
   a.resolution_h = height;
@@ -78,6 +82,8 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("try_again", "", s.retry, 0, 0);
   f("human_factors", "--human", s.human, 0, 0);
   f("head_motion", "", s.headMotion, 0, 0);
+  f("breaks_in_air", "--breaks", s.breakups.air, 0, 0);
+  f("breaks_on_ground", "--no-ground-crash", s.breakups.ground, 0, 0);
   f("lens_flare", "--no-flare", s.render.lensFlare, 0, 0);
   f("picture_width", "--resolution", s.width, 64, 7680);
   f("picture_height", "--resolution", s.height, 40, 4320);
@@ -108,6 +114,8 @@ ConfigValues Settings::values() const {
       out[name] = value;
     } else if constexpr (std::is_same_v<T, View>) {
       out[name] = viewName(value);
+    } else if constexpr (std::is_same_v<T, fuengine::Breakups::Air>) {
+      out[name] = strengthName(value);
     } else if constexpr (std::is_same_v<T, bool>) {
       out[name] = value ? "yes" : "no";
     } else { // the same in every locale
@@ -146,6 +154,12 @@ void Settings::read(const ConfigValues &values,
     } else if constexpr (std::is_same_v<T, View>) {
       try {
         value = parseView(text);
+      } catch (const std::exception &) {
+        good = false;
+      }
+    } else if constexpr (std::is_same_v<T, fuengine::Breakups::Air>) {
+      try {
+        value = parseStrength(text);
       } catch (const std::exception &) {
         good = false;
       }

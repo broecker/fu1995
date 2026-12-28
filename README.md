@@ -166,7 +166,7 @@ With the game's data and a sound device it sounds as the game does (and as the v
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
 cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
 the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
-is silent.
+is silent, but its pieces are heard hitting the ground.
 
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
@@ -183,6 +183,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
+  *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
   frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the
@@ -195,7 +196,15 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   comparison) and mirrored terrain, which is on (the ground goes on, as in the game) and
   the setting that costs the most.
 
-A crash is announced over the picture; R starts again.
+A crash is announced over the picture; R starts again. With the game's data the airplane
+breaks into the game's own pieces, which fall and bounce as they do there. It also breaks
+in the air, from too much load or speed, at the game's limits (`fu1995` engine). *Plane
+strength*, in the options, is the game's setting for that. Here it starts as *strict*, 1.5
+times what each airplane is built for: 15 g or 133 m/s for the Extra, 9.75 g or 78 m/s for
+the glider. *Normal* is what the game starts with, 1.8 times: 18 g or 160 m/s, and 11.7 g or
+94 m/s. From 70 % of the load it creaks and from 85 % of the speed it rattles; the panel
+shows both shares. Break-ups in the air and those on the ground can each be turned off
+(`--breaks never`, `--no-ground-crash`).
 
 ### Lessons
 

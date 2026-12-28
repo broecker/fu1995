@@ -10,6 +10,7 @@
 
 #include "SceneRenderer.h"
 #include "fu/ConfigFile.h"
+#include "fuengine/Breakups.h"
 
 namespace fu {
 
@@ -30,10 +31,11 @@ struct Settings {
   bool headMotion = true;
   bool briefingFirst = true, demoFirst = true; // FlightLesson
   bool voice = true, captions = true, guide = true, retry = true;
-  std::string human;    // the human factors' id
-  RenderOptions render; // and the lens flare
-  int width, height;    // of the picture, in pixels
-  float volume = 1;     // 0 ... 1
+  fuengine::Breakups breakups; // what wrecks the aircraft
+  std::string human;           // the human factors' id
+  RenderOptions render;        // and the lens flare
+  int width, height;           // of the picture, in pixels
+  float volume = 1;            // 0 ... 1
   // The flight's windows (FlightPanel).
   bool panel = false, lessonWindow = false;
   bool trailInLesson = true, trailInFlight = false, notepad = true;

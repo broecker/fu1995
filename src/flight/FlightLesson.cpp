@@ -468,7 +468,10 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
     if (s.state.crashed) {
       crashed_ = true;
       opening_ = Opening::None;
-      add(Line::Kind::Bad, s.state.time, "Crashed.");
+      std::string what = fuengine::crashText(s.state.cause);
+      what[0] =
+          static_cast<char>(std::toupper(static_cast<unsigned char>(what[0])));
+      add(Line::Kind::Bad, s.state.time, what + ".");
       notepad_.clear(); // 0x2F56E
       break_.clear();
       breakOff(InstructorScript::kCrashClip);

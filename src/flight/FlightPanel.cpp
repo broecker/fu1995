@@ -187,8 +187,12 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
   board_.reset(); // it was read; the next may have another size
 
   // Over the picture, panel or not.
+  std::string crash = fuengine::crashText(f.now.cause);
+  for (char &c : crash)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  crash += "  (R restarts)";
   const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
-                       : f.now.crashed        ? "CRASHED  (R restarts)"
+                       : f.now.crashed        ? crash.c_str()
                        : f.physics->paused    ? "PAUSED  (P)"
                                               : nullptr;
   if (banner) {
@@ -851,8 +855,7 @@ void FlightPanel::sound(Flight &f) {
 }
 
 void FlightPanel::physics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Physics"))
-    return;
+  if (!ImGui::CollapsingHeader("Physics")) return;
 
   const fuengine::EngineInfo engine = f.physics->engine();
   ImGui::BeginDisabled(f.demonstrating()); // nothing to switch: a replay
@@ -885,7 +888,7 @@ void FlightPanel::physics(Flight &f) {
   const fuengine::AircraftState &s = f.now;
   const Readout r = f.readout();
   ImGui::Text("t %.1f s, %s", s.time,
-              s.crashed    ? "crashed"
+              s.crashed    ? fuengine::crashText(s.cause)
               : s.onGround ? "on the ground"
                            : "flying");
   if (r.altimeterFeet)
@@ -897,6 +900,9 @@ void FlightPanel::physics(Flight &f) {
               r.airspeed, r.airspeed * 1.9438f, r.groundSpeed, r.climb);
   ImGui::Text("heading %03.0f°, pitch %+.0f°, bank %+.0f°", r.heading, r.pitch,
               r.bank);
+  if (s.loadShare > 0 || s.speedShare > 0)
+    ImGui::Text("of what breaks it: load %.0f %%, airspeed %.0f %%",
+                s.loadShare * 100, s.speedShare * 100);
   ImGui::Text("angle of attack %+.1f°, sideslip %+.1f°", r.alpha, r.beta);
   ImGui::SetItemTooltip("Sideslip > 0: the air comes from the right.");
   ImGui::Text("turning: pitch %+.0f, roll %+.0f, yaw %+.0f °/s", r.rates.x,
@@ -1006,6 +1012,38 @@ void FlightPanel::camera(Flight &f) {
   if (ImGui::Button("screenshot")) status_ = "wrote " + f.screenshot();
 }
 
+void breakupControls(fuengine::Breakups &b) {
+  using Air = fuengine::Breakups::Air;
+  struct Choice {
+    Air air;
+    const char *name, *what;
+  };
+  static constexpr Choice kChoices[] = {
+      {Air::Strict, "strict (1.5 x)",
+       "The game's stricter setting: 1.5 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.3), and it takes less on the ground too."},
+      {Air::Normal, "normal (1.8 x)",
+       "What the game starts with: 1.8 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.6)."},
+      {Air::Never, "never breaks",
+       "No load and no speed breaks it, and it doesn't creak."},
+  };
+  const char *name = "";
+  for (const Choice &c : kChoices)
+    if (c.air == b.air) name = c.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("plane strength", name)) {
+    for (const Choice &c : kChoices) {
+      if (ImGui::Selectable(c.name, c.air == b.air)) b.air = c.air;
+      ImGui::SetItemTooltip("%s", c.what);
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("How much load and speed the airplane takes in the "
+                        "air (engine fu1995)");
+  ImGui::Checkbox("breaks when it hits the ground", &b.ground);
+}
+
 void FlightPanel::human(Flight &f) {
   if (!ImGui::CollapsingHeader("Pilot")) return;
   const std::string id = f.human->info().id;
@@ -1025,6 +1063,7 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("gray %.0f %%  out %.0f %%  glare %.0f %%",
                       v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
+  breakupControls(f.breakups);
 }
 
 // Where the frame's time goes: a bar of the stages, one after the other, and
@@ -1068,8 +1107,8 @@ void FlightPanel::stages(const FrameTimes &times) {
 }
 
 void FlightPanel::performance(Flight &f, const FrameTimes &times) {
-  if (!ImGui::CollapsingHeader("Performance",
-    ImGuiTreeNodeFlags_DefaultOpen)) return;
+  if (!ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   const FrameStats &st = f.renderer.stats();
   ImGui::Text("%dx%d: render %.1f ms, frame %.1f ms (%.0f fps)",
               f.renderer.width(), f.renderer.height(), times.render(),
@@ -1250,8 +1289,8 @@ void FlightPanel::memory() {
 }
 
 void FlightPanel::graphics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Graphics",
-    ImGuiTreeNodeFlags_DefaultOpen)) return;
+  if (!ImGui::CollapsingHeader("Graphics", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   RenderOptions &r = f.render;
   ImGui::Checkbox("lighting", &r.lighting);
   ImGui::SameLine();
