@@ -1,8 +1,10 @@
 #pragma once
-// flight_unlimited's screens outside the flight: the menu it starts with, until
-// the game's hangar (its FBO) takes over that job, and the pause screen.
+// flight_unlimited's screens outside the flight: the menu it starts with, and
+// the pause screen.
 //
 //   logo    for a moment, at the program's start
+//   FBO     the game's room to walk around in: what is in it opens the screens
+//           below. Esc, or no game data: the menu as a list instead
 //   menu    free flight   the magazine's page about an aircraft, a flight
 //           lessons       the boards with the lessons, the lesson's own
 //                         whiteboard, the lesson
@@ -24,10 +26,13 @@
 
 #include "BoardView.h"
 #include "ControlsPage.h"
+#include "FboView.h"
 #include "Flight.h"
 #include "GraphicsPreview.h"
 #include "LayoutView.h"
 #include "Settings.h"
+#include "fu/FuSound.h"
+#include "fu/GameData.h"
 #include "fu/ResFile.h"
 #ifdef FUVIEW_HAS_AREAS
 #include "fu/CustomAreas.h"
@@ -64,6 +69,7 @@ public:
   void build(float dt); // seconds since the last
 
   // Back at the top, e.g. after a flight; `problem` says why one didn't start.
+  // That is the FBO, or the list if it was used last or there is no FBO.
   void open(const std::string &problem = "");
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
@@ -73,11 +79,31 @@ public:
   std::set<int> demosSeen, lessonsTried;
 
 private:
-  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options, Credits };
+  enum class Screen {
+    Logo,
+    Fbo,
+    Top, // the list
+    Aircraft,
+    Lessons,
+    Map,
+    Board,
+    Options,
+    Credits
+  };
 
   void go(Screen s);
   void back(); // one screen up
   void top();
+  void loadFbo(const GameFiles &files);
+  bool enterFbo(); // the room of the area; false if there is none
+  void fbo(float dt);
+  void walkFbo(float dt); // as the keys and sticks are held
+  void clickFbo();
+  bool againFbo(const SDL_Event &e); // the second click of a double click
+  void fboSounds(float dt);
+  std::string fboLabel(int place) const;
+  void playEffect(uint16_t sound, float gain = 1);
+  void holdMouse(bool hold); // hidden, and it turns the head
   void layoutScreen(float bar);
   template <class Theirs, class Ours>
   Selection select(Theirs theirs, Ours ours);
@@ -140,6 +166,20 @@ private:
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;
+  Screen home_ = Screen::Top;    // the FBO or the list, whichever was used last
+  std::unique_ptr<FboView> fbo_; // null: only the list
+  std::unique_ptr<GameFiles> fboFiles_;
+  std::unique_ptr<SoundLibrary> effects_; // null: none
+  std::vector<std::string> fboLabels_;
+  Image fboImage_;
+  PictureTexture fboPicture_;
+  std::string fboMessage_;   // about what can't be opened
+  float fboMessageLeft_ = 0; // s
+  float fboHelpLeft_ = 12;   // s; the keys are shown
+  float fboNoiseIn_ = 5;     // s; the arcade cabinet's next
+  int fboClicked_ = -1;      // the object, for a double click
+  Uint32 fboClickedAt_ = 0;  // SDL's ms
+  bool mouseHeld_ = false;
   bool fresh_ = true; // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;

@@ -17,8 +17,10 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include "fu/FboWalk.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuCockpit.h"
+#include "fu/FuFbo.h"
 #include "fu/FuHoops.h"
 #include "fu/FuInstructor.h"
 #include "fu/FuLayout.h"
@@ -1357,6 +1359,125 @@ void testVoc() {
         near(windMix(Aircraft::Grob, 0).rate, 0.8f));
 }
 
+// Two cubes side by side, open to each other: walls all around, a window in
+// the west, a box to click on in the second one's east half and one behind the
+// east wall.
+Bytes fboScene() {
+  Writer w;
+  w.vec(0.5, 0.5, 0.625);
+  w.u16(0);
+  w.u16(0);
+  w.u16(0xc000); // to the east
+  w.u16(2);
+  for (uint32_t x : {0u, 1u}) {
+    w.u32(x);
+    w.u32(0);
+    w.u32(0);
+    w.u16(5);
+    for (uint16_t side : {0, 1, x == 0 ? 3 : 2, 4, 5}) {
+      w.u16(side);
+      w.u16(side == 3);
+      w.u16(0x15 + side);
+    }
+    w.u16(0);
+  }
+  w.fix(1);
+  w.fix(1);
+  for (double x : {1.75, 2.5}) {
+    w.u16(0);
+    w.u8(4);
+    w.u32(0x1aa4);
+    w.u8(0);
+    w.vec(x, 0.5, 0.5);
+    w.u16(0x4000);
+    for (uint8_t flag : {1, 0, 0, 1, 1}) w.u8(flag);
+    w.fix(0.5);
+  }
+  w.u16(3);
+  return w.b;
+}
+
+void testFbo() {
+  CHECK(fboFileName(2) == "FBO02RES.RES");
+  CHECK(fboFileName(8) == "FBO10RES.RES");
+  const Bytes data = fboScene();
+  const FboScene s = parseFboScene(data);
+  CHECK(near(s.start, {0.5f, 0.5f, 0.625f}) && near(s.heading, 4.712389f));
+  CHECK(s.cubes.size() == 2 && s.cubes[1].x == 1);
+  CHECK(s.cubes[0].walls.size() == 5);
+  CHECK(s.cubes[0].walls[2].side == FboWall::West &&
+        s.cubes[0].walls[2].seeThrough && s.cubes[0].walls[2].texture == 0x18);
+  CHECK(!s.cubes[0].walls[0].seeThrough);
+  CHECK(s.objects.size() == 2);
+  const FboObject &o = s.objects[0];
+  CHECK(o.group == 4 && o.model == 0x1aa4 && o.lit && o.clickable && o.turns);
+  CHECK(near(o.position, {1.75f, 0.5f, 0.5f}) && near(o.scale, 0.5f) &&
+        near(o.heading, 1.570796f));
+  // Cut short anywhere, and with a side that there isn't.
+  for (size_t n = 0; n < data.size(); ++n)
+    CHECK(throwsFormatError([&] { parseFboScene(ByteView(data).first(n)); }));
+  Bytes bad = data;
+  bad[34] = 6;
+  CHECK(throwsFormatError([&] { parseFboScene(bad); }));
+
+  // The model's own axes, turned a quarter: its x, the viewer's z, is where
+  // the scene's y was.
+  const glm::vec3 p(fboObjectMatrix(o) * glm::vec4(0, 0, 1, 1));
+  CHECK(near(p, fboToViewer({1.75f, 1.f, 0.5f})));
+
+  // The room's mesh: ten sides, their pictures the right way up and round.
+  FboRoom room;
+  room.scene = s;
+  for (const FboCube &c : s.cubes)
+    for (const FboWall &w : c.walls)
+      room.textures[w.texture] = std::make_shared<Image>(2, 2);
+  const Mesh mesh = fboRoomMesh(room);
+  CHECK(mesh.triangles.size() == 20);
+  const Triangle &north = mesh.triangles[0];
+  CHECK(north.uv[0] == Uv(0, 0) && north.uv[1] == Uv(1, 0) &&
+        north.uv[2] == Uv(1, 1));
+  CHECK(near(mesh.positions[north.v[0]], fboToViewer({0, 1, 1})) &&
+        near(mesh.positions[north.v[2]], fboToViewer({1, 1, 0})));
+
+  // Walking: to the box and not through it, nor through the walls.
+  Bounds box;
+  box.extend({-0.2f, -1.f, -0.2f});
+  box.extend({0.2f, 1.f, 0.2f});
+  const std::vector<Bounds> bounds(2, box);
+  // It is place 0, the globe; the one outside is place 1.
+  FboWalk walk(s, bounds);
+  CHECK(near(walk.direction(), {1, 0, 0}));
+  CHECK(walk.lookedAt() == 0);
+  for (int i = 0; i < 300; ++i) walk.walk(1, 0, 0.02f);
+  CHECK(walk.eye().x > 1.4f && walk.eye().x < 1.65f); // the box's side
+  FboWalk away(s, bounds);
+  away.look(3.14159f, 0); // to the west
+  CHECK(away.lookedAt() == -1);
+  for (int i = 0; i < 50; ++i) away.walk(1, 1, 0.1f); // into the corner
+  CHECK(away.eye().x > 0.1f && away.eye().x < 0.2f && away.eye().y > 0.8f &&
+        away.eye().y < 0.9f);
+  // Even in one long frame.
+  FboWalk far(s, bounds);
+  far.look(1.5708f, 0);
+  far.walk(1, 0, 10.f);
+  CHECK(far.eye().y > 0.5f && far.eye().y < 0.9f);
+  // What the wall hides can't be clicked.
+  FboScene hidden = s;
+  hidden.objects[0].clickable = false;
+  CHECK(FboWalk(hidden, bounds).lookedAt() == -1);
+  // A near miss counts, up to 4 degrees.
+  Bounds small;
+  small.extend(glm::vec3(-0.01f));
+  small.extend(glm::vec3(0.01f));
+  FboWalk miss(s, std::vector<Bounds>(2, small));
+  miss.look(0, -0.1f); // the box is 0.0997 down
+  CHECK(miss.lookedAt() == 0);
+  miss.look(0.05f, 0);
+  CHECK(miss.lookedAt() == 0);
+  miss.look(0.05f, 0);
+  CHECK(miss.lookedAt() == -1);
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -2107,6 +2228,39 @@ void testGameData() {
     }
   }
 
+  // The FBO's rooms: whatever can be clicked in the list's first places is
+  // what the menu takes it for, and the player starts inside.
+  {
+    const ModelLibrary models(files.openRes("MODELRES.RES"));
+    for (int area = 0; area < sceneries; ++area) {
+      const FboRoom room = loadFboRoom(files, area);
+      const auto &objects = room.scene.objects;
+      CHECK(room.outside && room.outside->width == 800);
+      CHECK(objects.size() >= 14 && !room.textures.empty());
+      if (objects.size() < 14) continue;
+      constexpr uint16_t kFirst[] = {0x1abc, 0x1abd, 0x1abf, 0x1ab9, 0x1aa4,
+                                     0x1aa5, 0x1aa6, 0x1aa7, 0x1aa8, 0x1abe,
+                                     0x1aba, 0x1ab8, 0x1abb};
+      for (size_t i = 0; i < std::size(kFirst); ++i)
+        CHECK(objects[i].model == kFirst[i]);
+      for (size_t i = 0; i < objects.size(); ++i) {
+        CHECK(!objects[i].clickable ||
+              fboAction(i).kind != FboAction::Kind::None);
+        CHECK(!models.load(objects[i].model).triangles.empty());
+      }
+      const glm::vec3 at = room.scene.start;
+      CHECK(std::any_of(room.scene.cubes.begin(), room.scene.cubes.end(),
+                        [&](const FboCube &c) {
+                          return at.x > c.x && at.x < c.x + 1 && at.y > c.y &&
+                                 at.y < c.y + 1;
+                        }));
+    }
+    const auto path = files.find("ENGPILE", StringLibrary::kFile);
+    CHECK(path && StringLibrary(ResFile::fromBytes(files.read(*path)))
+                          .get(kFboLabels, 0) == "Click to Travel Elsewhere");
+    std::printf("  FBO: %d rooms\n", sceneries);
+  }
+
   // The selection screens (PANEL4.RES).
   {
     using Kind = LayoutAction::Kind;
@@ -2216,6 +2370,7 @@ int main() {
   testAreaFromHeights();
   testAirfield();
   testHoops();
+  testFbo();
   testCockpitPanels();
   testYawString();
   testRecording();

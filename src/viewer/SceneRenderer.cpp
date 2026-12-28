@@ -38,6 +38,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
     } else {
       texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
     }
+    if (cutout && texel.a == 0.f)
+      return gfx1993::Fragment{glm::vec4(0.f), true};
     base = modulate ? texel * in.color : texel;
     // Nothing to blend in (a puff's empty corners): skip the blend.
     if (modulate && base.a < 1.f / 255.f)
@@ -126,6 +128,7 @@ SceneRenderer::toTexture(const std::shared_ptr<Image> &image) {
 void SceneRenderer::clear() {
   mesh_ = {};
   hasMesh_ = false;
+  models_.clear();
   textures_
       .clear(); // keyed by address: only valid for the current mesh's images
   terrain_.reset();
@@ -151,8 +154,10 @@ RenderMemory SceneRenderer::memory() const {
   for (const auto &[key, g] : grids_)
     out.terrain +=
         bytes(g.uvs) + bytes(g.triangles) + bytes(g.edges) + bytes(g.reversed);
-  for (const MeshBuffers *m :
-       {&mesh_, &actor_, &props_, &smoke_, &marker_, &outside_}) {
+  std::vector<const MeshBuffers *> meshes{&mesh_,  &actor_,  &props_,
+                                          &smoke_, &marker_, &outside_};
+  for (const PlacedModel &m : models_) meshes.push_back(&m.mesh);
+  for (const MeshBuffers *m : meshes) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
                   bytes(m->lineVertices) + bytes(m->lines) + bytes(m->source) +
                   bytes(m->lineSource);
@@ -363,6 +368,18 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   hasMesh_ = true;
 }
 
+void SceneRenderer::addModel(const Mesh &mesh, bool lit) {
+  PlacedModel &m = models_.emplace_back();
+  buildMesh(mesh, m.mesh);
+  m.lit = lit;
+}
+
+void SceneRenderer::placeModel(size_t index, const glm::mat4 &model,
+                               float brightness) {
+  models_.at(index).model = model;
+  models_[index].brightness = brightness;
+}
+
 void SceneRenderer::setActor(const Mesh &mesh) {
   buildMesh(mesh, actor_);
   hasActor_ = true;
@@ -551,7 +568,19 @@ void SceneRenderer::render(const OrbitCamera &camera,
     if (options.sun && options.lensFlare) drawLensFlare();
   } else {
     stats_.triangles = mesh_.triangles;
+    surface_->cutout = options.cutout;
     if (hasMesh_) drawMesh(mesh_, options);
+    for (const PlacedModel &m : models_) {
+      transform_->modelMatrix = scene_ * m.model;
+      surface_->tint = glm::vec3(m.brightness);
+      surface_->lighting = options.lighting || m.lit;
+      drawMesh(m.mesh, options);
+      stats_.triangles += m.mesh.triangles;
+    }
+    transform_->modelMatrix = scene_;
+    surface_->tint = glm::vec3(1.f);
+    surface_->lighting = options.lighting;
+    surface_->cutout = false;
     rasterizer_->flush();
   }
 }

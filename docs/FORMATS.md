@@ -1382,7 +1382,9 @@ The room the player walks around in, the game's main menu. Mostly **known**: the
 files parse to the last byte but two, and rooms drawn from them look right. The code was
 read in the Windows 95 edition's `FLIGHT.EXE`; its addresses here are marked W. The code is
 in `fbomain.c`, `fbophys.c` and `fbopipe.c`, C rather than the C++ of the rest.
-`research/fbo.py` lists a scene.
+`research/fbo.py` lists a scene, `src/core/FuFbo.cpp` reads the rooms, and
+`src/viewer/FboView.cpp` draws them, with a depth buffer and the view outside all around.
+Walking in them (`src/core/FboWalk.cpp`) is our own.
 
 ### Files
 
@@ -1434,7 +1436,8 @@ objects of 31 bytes, up to 20, until a kind of 3:
   turned by their heading the same way, in their own axes, and not mirrored.
 - Texture u runs left to right and v top to bottom on a wall seen from inside. On the floor
   u is x and v is 1 − y; on the ceiling u is 1 − x and v is 1 − y.
-- Flags, in the file's order: 0 and 1 choose how it is lit and drawn; 2 an extra turn, only
+- Flags, in the file's order: 0 and 1 choose how it is lit and drawn (`flight_unlimited`
+  lights those with 0, the globe and the airplanes, and leaves the others as painted); 2 an extra turn, only
   the airplanes; 3 can be clicked; 4 turns while looked at, only the airplanes.
 
 ### Drawing
