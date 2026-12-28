@@ -258,13 +258,15 @@ void FlightLesson::load(const GameFiles &files) {
   } catch (const std::exception &e) {
     std::fprintf(stderr, "no text for the lessons: %s\n", e.what());
   }
+  const auto exe = files.find(InstructorScript::kFile);
   try {
-    if (const auto path = files.find(InstructorScript::kFile))
+    if (exe)
       script_ = std::make_unique<InstructorScript>(
-          InstructorScript::fromExe(files.read(*path)));
+          InstructorScript::fromExe(files.read(*exe)));
   } catch (const std::exception &e) {
     // Another build of the game: the lessons work, without the lines.
-    std::fprintf(stderr, "no instructor's lines: %s\n", e.what());
+    std::fprintf(stderr, "no instructor's lines: %s: %s\n", e.what(),
+                 files.where(*exe).c_str());
   }
   try {
     if (const auto path = files.find(folder, BriefingLibrary::kFile))

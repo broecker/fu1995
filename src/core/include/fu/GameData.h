@@ -36,6 +36,9 @@ public:
   // Every file of that name.
   std::vector<std::string> findAll(const std::string &name) const;
   Bytes read(const std::string &path) const;
+  // Where that file is, for messages: a path of find()'s, and the image if it
+  // is in one.
+  std::string where(const std::string &path) const;
   // Paths of the files directly inside folders called `folder` (case-
   // insensitive, e.g. "RECORD"), sorted by file name.
   std::vector<std::string> list(const std::string &folder) const;
