@@ -37,7 +37,9 @@ public:
   // The place in the scene's list of the object that a click takes, or -1: the
   // nearest whose box the line of sight goes through, else the one it misses
   // the least, by 4 degrees at most. Not through walls.
-  int lookedAt() const;
+  int lookedAt() const { return lookedAt(direction()); }
+  // The same along another line from the eye, of unit length.
+  int lookedAt(const glm::vec3 &ray) const;
 
 private:
   struct Edge { // of a wall, on the floor

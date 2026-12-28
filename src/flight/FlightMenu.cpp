@@ -630,7 +630,6 @@ void FlightMenu::go(Screen s) {
   if (s == Screen::Fbo && !enterFbo()) s = Screen::Top;
   screen_ = s;
   fresh_ = true;
-  mouseFree_ = false;
   problem_.clear();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
@@ -1033,16 +1032,21 @@ void FlightMenu::event(const SDL_Event &e) {
                       -kMouseTurn * float(e.motion.yrel));
     else if (escape(e))
       mouseFree_ = !mouseFree_;
-    else if (mouseFree_ && e.type == SDL_MOUSEBUTTONDOWN)
-      mouseFree_ = false; // only that
-    else if ((e.type == SDL_MOUSEBUTTONDOWN && mouseHeld_ &&
-              e.button.button == SDL_BUTTON_LEFT) ||
-             (e.type == SDL_KEYDOWN && !e.key.repeat &&
-              (e.key.keysym.sym == SDLK_RETURN ||
-               e.key.keysym.sym == SDLK_KP_ENTER ||
-               e.key.keysym.sym == SDLK_SPACE)) ||
-             (e.type == SDL_CONTROLLERBUTTONDOWN &&
-              e.cbutton.button == SDL_CONTROLLER_BUTTON_A))
+    else if (mouseFree_ && e.type == SDL_MOUSEBUTTONDOWN) {
+      if (e.button.button != SDL_BUTTON_LEFT) return;
+      aimFbo(float(e.button.x), float(e.button.y));
+      if (fbo_->pointedAt() >= 0)
+        clickFbo();
+      else
+        mouseFree_ = false;
+    } else if ((e.type == SDL_MOUSEBUTTONDOWN && mouseHeld_ &&
+                e.button.button == SDL_BUTTON_LEFT) ||
+               (e.type == SDL_KEYDOWN && !e.key.repeat &&
+                (e.key.keysym.sym == SDLK_RETURN ||
+                 e.key.keysym.sym == SDLK_KP_ENTER ||
+                 e.key.keysym.sym == SDLK_SPACE)) ||
+               (e.type == SDL_CONTROLLERBUTTONDOWN &&
+                e.cbutton.button == SDL_CONTROLLER_BUTTON_A))
       clickFbo();
     return;
   }
@@ -1306,8 +1310,17 @@ std::string FlightMenu::fboLabel(int place) const {
   return size_t(place) < fboLabels_.size() ? fboLabels_[size_t(place)] : "";
 }
 
+void FlightMenu::aimFbo(float x, float y) {
+  // As backdrop() fits the picture in.
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float w = float(c_.settings.width), h = float(c_.settings.height);
+  const float half = std::min(display.x / w, display.y / h) * h / 2;
+  if (half > 0)
+    fbo_->aim(glm::vec2(x - display.x / 2, display.y / 2 - y) / half);
+}
+
 void FlightMenu::clickFbo() {
-  const int place = fbo_->walk.lookedAt();
+  const int place = fbo_->pointedAt();
   if (place < 0) return;
   fboClicked_ = place;
   fboClickedAt_ = SDL_GetTicks();
@@ -1369,6 +1382,10 @@ void FlightMenu::fbo(float dt) {
     walkFbo(dt);
     fboSounds(dt);
   }
+  if (!mouseFree_)
+    fbo_->aim(std::nullopt);
+  else if (ImGui::IsMousePosValid())
+    aimFbo(ImGui::GetMousePos().x, ImGui::GetMousePos().y);
   fbo_->update(dt);
   fbo_->draw(c_.settings.width, c_.settings.height, c_.settings.render.tiled);
   fbo_->picture(fboImage_);
@@ -1378,11 +1395,15 @@ void FlightMenu::fbo(float dt) {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
   const int target = fbo_->target();
-  const ImVec2 middle(display.x * 0.5f, display.y * 0.5f);
-  draw->AddCircleFilled(middle, 4.f, IM_COL32(0, 0, 0, 160));
-  draw->AddCircleFilled(middle, 2.5f,
-                        target >= 0 ? IM_COL32(255, 224, 120, 255)
-                                    : IM_COL32(255, 255, 255, 200));
+  if (mouseFree_) {
+    if (target >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  } else {
+    const ImVec2 middle(display.x * 0.5f, display.y * 0.5f);
+    draw->AddCircleFilled(middle, 4.f, IM_COL32(0, 0, 0, 160));
+    draw->AddCircleFilled(middle, 2.5f,
+                          target >= 0 ? IM_COL32(255, 224, 120, 255)
+                                      : IM_COL32(255, 255, 255, 200));
+  }
   // Centred on a dark strip, `up` lines from the bottom.
   const auto write = [&](const std::string &text, float up, float size,
                          ImU32 color) {
@@ -1405,7 +1426,7 @@ void FlightMenu::fbo(float dt) {
     write("The flight didn't start: " + problem_, 4.f, kText,
           ImGui::GetColorU32(kProblem));
   else if (mouseFree_)
-    write("Click or Esc: look around again", 4.f, kText,
+    write("Click on something: open it    Esc: look around again", 4.f, kText,
           IM_COL32(255, 255, 255, 220));
   else if (fboHelpLeft_ > 0) {
     fboHelpLeft_ -= dt;

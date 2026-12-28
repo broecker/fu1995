@@ -126,7 +126,7 @@ for each area. Clicking on what is in it opens the rest.
 | mouse, or `←` / `→` | look around |
 | `W` `A` `S` `D`, `↑` / `↓` | walk |
 | click, Enter or Space | open what the dot in the middle is on; its label shows below |
-| Esc | from any screen back to the room; in the room, frees the pointer |
+| Esc | from any screen back to the room; in the room, frees the pointer, which then picks what it is on |
 
 On a gamepad the left stick walks, the right one looks around, and A opens.
 

@@ -191,9 +191,8 @@ float FboWalk::toWall(const glm::vec3 &ray) const {
   return nearest;
 }
 
-int FboWalk::lookedAt() const {
+int FboWalk::lookedAt(const glm::vec3 &ray) const {
   constexpr float kInWall = 0.05f; // what hangs there may be partly in it
-  const glm::vec3 ray = direction();
   int found = -1;
   float nearest = toWall(ray) + kInWall;
   for (const Box &b : clickable_) {

@@ -1535,7 +1535,7 @@ void testFbo() {
   CHECK(walk.eye().x > 1.4f && walk.eye().x < 1.65f); // the box's side
   FboWalk away(s, bounds);
   away.look(3.14159f, 0); // to the west
-  CHECK(away.lookedAt() == -1);
+  CHECK(away.lookedAt() == -1 && away.lookedAt({1, 0, 0}) == 0);
   for (int i = 0; i < 50; ++i) away.walk(1, 1, 0.1f); // into the corner
   CHECK(away.eye().x > 0.1f && away.eye().x < 0.2f && away.eye().y > 0.8f &&
         away.eye().y < 0.9f);

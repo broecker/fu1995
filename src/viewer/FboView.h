@@ -5,6 +5,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "SceneRenderer.h"
@@ -28,7 +29,12 @@ public:
   const FboRoom &room() const { return room_; }
 
   FboWalk walk; // to be moved
-  // What is looked at, or -1: its place in the scene's list. As of update().
+  // Instead of the middle of the picture, what is at this place in it counts as
+  // looked at: right and up from the middle, in halves of the picture's height.
+  void aim(std::optional<glm::vec2> at) { aim_ = at; }
+  // What is looked at now, or -1: its place in the scene's list.
+  int pointedAt() const;
+  // The same as of update().
   int target() const { return target_; }
   // After walking: what is looked at, and an airplane or the globe there turns.
   // The arcade cabinet's fight goes on.
@@ -50,6 +56,7 @@ private:
   std::shared_ptr<Image> arcadeScreen_;
   float arcadeStepIn_ = 0; // s
   int target_ = -1;
+  std::optional<glm::vec2> aim_;
   SceneRenderer renderer_{1, 1};
 };
 

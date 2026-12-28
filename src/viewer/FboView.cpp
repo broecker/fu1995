@@ -73,8 +73,17 @@ void FboView::enter(const GameFiles &files, int area) {
   }
 }
 
+int FboView::pointedAt() const {
+  if (!aim_) return walk.lookedAt();
+  const glm::vec3 ahead = walk.direction(),
+                  right = glm::normalize(glm::cross(ahead, glm::vec3(0, 0, 1))),
+                  up = glm::cross(right, ahead);
+  const glm::vec2 at = *aim_ * std::tan(glm::radians(kFovY) / 2);
+  return walk.lookedAt(glm::normalize(ahead + right * at.x + up * at.y));
+}
+
 void FboView::update(float dt) {
-  target_ = walk.lookedAt();
+  target_ = pointedAt();
   if (arcade_) {
     // Not all it missed, after a long frame.
     arcadeStepIn_ = std::max(arcadeStepIn_ - dt, -4 * kArcadeStep);

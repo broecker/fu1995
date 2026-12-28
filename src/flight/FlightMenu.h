@@ -100,6 +100,7 @@ private:
   bool enterFbo(); // the room of the area; false if there is none
   void fbo(float dt);
   void walkFbo(float dt); // as the keys and sticks are held
+  void aimFbo(float x, float y); // at a place in the window
   void clickFbo();
   bool againFbo(const SDL_Event &e); // the second click of a double click
   void fboSounds(float dt);
