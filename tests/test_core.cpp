@@ -25,6 +25,7 @@
 #include "fu/FuLessons.h"
 #include "fu/FuScreens.h"
 #include "fu/FuSmoke.h"
+#include "fu/FuWheels.h"
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
@@ -296,6 +297,46 @@ void testGrade() {
 }
 
 // The arrow points against the errors: where to go, not where it is.
+// The drawn wheels are lifted out of the ground, by as much as each is in it.
+void testDrawnWheels() {
+  // Viewer axes: x right, y up, z towards the tail. The first two are the
+  // propeller's, lower than the wheels.
+  const std::vector<glm::vec3> model{
+      {0.5f, -1.9f, -2.4f}, {-0.5f, -1.9f, -2.4f}, {0, 0, 0},
+      {1.2f, -1.7f, -0.4f}, {-1.2f, -1.7f, -0.4f}, {0, -0.8f, 5.4f},
+      {4.9f, 0.5f, 0},      {-4.9f, 0.5f, 0}};
+  const DrawnWheels wheels{model};
+  const auto ground = [](double, double) { return 100.f; };
+  const auto height = [&](size_t i, const glm::dvec3 &p, const glm::mat3 &a) {
+    const glm::vec3 &v = model[i];
+    return p.z + (a * glm::vec3(v.x, -v.z, v.y)).z - 100;
+  };
+  // Nose up as it stands, heading west, all three wheels in the ground.
+  const float up = 0.12f, c = std::cos(up), s = std::sin(up);
+  const glm::mat3 stands(glm::vec3(0, 1, 0), glm::vec3(-c, 0, s),
+                         glm::vec3(s, 0, c));
+  glm::dvec3 p(1000, 2000, 101.33);
+  glm::mat3 a = stands;
+  CHECK(height(3, p, a) < -0.25 && height(5, p, a) < -0.05);
+  wheels.stand(p, a, ground);
+  for (const size_t i : {3, 4, 5}) CHECK(std::abs(height(i, p, a)) < 0.02);
+  CHECK(p.x == 1000 && p.y == 2000);
+  CHECK(std::abs(glm::determinant(a) - 1) < 1e-4f);
+  // One wheel in: that one is lifted.
+  p.z = 101.7, a = stands;
+  a[0] = glm::normalize(glm::vec3(0, 1, -0.2f)), a[2] = glm::cross(a[0], a[1]);
+  CHECK(height(3, p, a) < -0.1 && height(4, p, a) > 0.1);
+  wheels.stand(p, a, ground);
+  CHECK(std::abs(height(3, p, a)) < 0.03);
+  // Above the ground nothing moves; without wheels neither.
+  p.z = 102.5, a = stands;
+  wheels.stand(p, a, ground);
+  CHECK(p.z == 102.5 && a == stands);
+  p.z = 100;
+  DrawnWheels().stand(p, a, ground);
+  CHECK(p.z == 100 && a == stands);
+}
+
 void testFlightTrail() {
   FlightTrail trail;
   CHECK(trail.crumbs().empty());
@@ -1013,6 +1054,7 @@ int main() {
   testSmoke();
   testGrade();
   testFlightTrail();
+  testDrawnWheels();
   testLessonArrow();
   testStickPictures();
   testScreenPicture();

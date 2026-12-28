@@ -330,6 +330,7 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
   RiggedModel outside = models.loadRigged(aircraftModel(which));
   exterior = std::move(outside.mesh);
   exteriorRest = exterior.positions;
+  wheels = DrawnWheels(exteriorRest);
   rig = std::make_shared<const ModelRig>(std::move(outside.rig));
   eyeOffset = glm::vec3(0.f);
   eyeHeight = kEyeHeight;
@@ -476,6 +477,7 @@ void Flight::load() {
     }
   }
   exteriorRest = exterior.positions;
+  wheels = DrawnWheels(exteriorRest);
 #ifdef FUVIEW_HAS_FIXES
   altimeter = fixes::altimeter(*area);
 #else
@@ -900,10 +902,19 @@ void Flight::stopSound() {
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
 }
 
+fuengine::AircraftState Flight::drawn() const {
+  fuengine::AircraftState s = now;
+  if (!s.crashed && world)
+    wheels.stand(s.position, s.axes,
+                 [this](double x, double y) { return world->ground(x, y); });
+  return s;
+}
+
 void Flight::updateSmoke(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
-  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
-  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+  const fuengine::AircraftState shown = drawn();
+  const glm::vec3 p = gameToArea(*area, glm::vec3(shown.position));
+  const glm::mat4 m = aircraftMatrix(p, shown.axes, k);
 
   std::vector<glm::vec3> emitters;
   if (rig && !rig->empty())
@@ -921,10 +932,11 @@ void Flight::place(float dt) {
   // Everything around the airplane is placed from the whole metre next to it:
   // far out in a large area a float is too coarse, and the cockpit shook.
   const glm::vec3 lastEye = camera.origin + camera.eye(); // in the area
-  const glm::dvec3 at = gameToAreaPrecise(*area, now.position);
+  const fuengine::AircraftState shown = drawn();
+  const glm::dvec3 at = gameToAreaPrecise(*area, shown.position);
   camera.origin = glm::vec3(glm::round(at));
   const glm::vec3 p(at - glm::dvec3(camera.origin));
-  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+  const glm::mat4 m = aircraftMatrix(p, shown.axes, k);
   // The control surfaces as the game draws them for these values.
   const std::array<float, 3> surfaces{now.elevator, now.aileron, now.rudder};
   const std::vector<float> parts = aircraftParameters(
