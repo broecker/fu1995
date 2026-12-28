@@ -649,8 +649,8 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
   arcade cabinet, `0x4e5` the glider's wing bending, `0x4e6` high load?. Unknown:
   `0x4c4`, `0x4c5`.
-- `FBOSOUND.RES`: 18 sounds (`0x578`–`0x589`) in the same `MOVI` format; what plays when is
-  not yet looked at.
+- `FBOSOUND.RES`: 18 sounds (`0x578`–`0x589`) in the same `MOVI` format, heard from
+  outside in [the FBO](#the-fbo).
 
 ## Instructor's voice: `CDROM/xxxPILE/AUDINSTR.RES` — format known
 
@@ -1469,9 +1469,49 @@ nearest; of none, one that is within about 4° (W`0x4534d0`). The labels are str
 | 12 | `0x1abb` | arcade cabinet | View Credits | the credits (`0x485274`) | the same |
 | 13 | `0x1abe` | Dinan's second exit sign | Quit | leave, in area 5 only | the same |
 
-The rest is furniture. The vending machine can be clicked in areas 0, 1, 4 and up; in
-Springfield it can't, and in Sedona it stands outside the room's wall. The arcade cabinet makes one of its noises (`0x4de`–`0x4e4`) now and
-then when the player is within one cube, louder the nearer (W`0x4550b0`).
+The rest is furniture. Some of it is out of place, which `tidyFboScene()` puts right:
+
+- The vending machine can be clicked in areas 0, 1, 4 and up. In Springfield it is sunk into
+  the wall up to its front, in Sedona it stands half outside the room, behind a table, and in
+  neither can it be clicked. `flight_unlimited` pulls the one out and moves the other to the
+  south-east corner.
+- Sugarloaf's airplanes are 0.03 lower than their table's top.
+- Sedona's table, `0x1ac0`, has each of its faces twice, once for each side. Only the ones the
+  game shows have proper texture coordinates (`removeDoubles()`).
+
+The globe is a joint of its model (parameter 0), so it turns in its stand; that it does while
+looked at, and the airplanes' shadows, are ours.
+
+### Sounds
+
+- From outside (W`0x423350`): when the last has ended, 2 to 10 whole seconds and a fraction
+  pass, then one of `FBOSOUND.RES`'s first 16 (`0x578`–`0x587`) plays, at random but none of
+  the last two, at 30 to 100 % of the volume. In some case that hasn't been found out (setting
+  `0x13` is 1), `0x588` or `0x589` comes instead, about every fifth time. By their lengths and
+  a player's memory the first ones are barking dogs (`0x579` is `SOUNDFX`'s `0x4c2`
+  again) and `0x57b`–`0x581`, in stereo, airplanes flying by.
+- The arcade cabinet, when the player is within one cube (W`0x4550b0`): whenever it is silent,
+  each frame has a chance of 3 in 16 to start one of `0x4de`–`0x4e4`, louder the nearer.
+- The vending machine's `0x4dd` is both the can coming out and its opening.
+
+### The arcade cabinet
+
+Two fighters on its screen, texture `0x1bcb` of model `0x1abb`, 64 × 64, painted anew each
+frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
+
+- Pictures: `MODELRES.RES` `0x2711`, six of 27 × 27 in runs, with the header of the screens'
+  bitmaps; 0 to 2 are the left fighter's, 3 to 5 the right one's.
+- Moves: 13 lists in `FLIGHT.EXE`, pointers at W`0x56af8c`, the lists from W`0x56abd0`: 0 to 8,
+  11, 12, 9, 10. A step is 6 bytes: i8 dx (towards the other), i8 dy, u8 picture of the left
+  fighter, u8 of the right one, u8 strike, u8 how open to one; picture 255 ends the list.
+- The rules (W`0x49d318`), every second frame: x is kept within 4 to 33 and y within 8 to 25.
+  After a move, half of the time and always against one in move 8 or higher any move comes
+  next, else one of the first five. If they are closer than 13, each loses the other's strike
+  × its own openness / 4 of its 100 health, and flies back for a quarter of that + 3 steps.
+  Whoever has none left is gone for 50 frames, then starts again; the other goes on.
+- Health is red on white in row 3, columns 3 to 26 and 37 to 60.
+- The left one can be played with keys (W`0x49d750`), which `flight_unlimited` can't yet. The
+  game's frame rate isn't known; ours is 30 a second.
 
 ### Walking (W`0x454e2c`)
 

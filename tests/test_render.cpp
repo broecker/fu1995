@@ -494,9 +494,39 @@ void testModels() {
     renderer.render(camera, options);
     CHECK((at(w / 2 - 26) == Rgba{100, 0, 0}));
     CHECK((at(w / 2 + 21) == Rgba{150, 0, 0}));
+    // Moved in its own coordinates.
+    std::vector<glm::vec3> moved = box.positions;
+    for (glm::vec3 &p : moved) p.x -= 100;
+    renderer.setModelPositions(1, moved);
+    renderer.render(camera, options);
+    CHECK((at(w / 2 + 21) == Rgba{0, 0, 200}));
     renderer.setMesh(wall);
     renderer.render(camera, options);
     CHECK(at(w / 2 - 26) == background);
+
+    // A shadow from the light above, on a level face but not on an upright one.
+    Mesh top, sheet;
+    for (const glm::vec3 &p :
+         {glm::vec3(-9, -2, -9), {9, -2, -9}, {9, -2, 0}, {-9, -2, 0}})
+      top.addVertex(p);
+    top.addQuad(0, 1, 2, 3, {200, 200, 200});
+    for (const glm::vec3 &p :
+         {glm::vec3(-1, 5, -9), {1, 5, -9}, {1, 5, 0}, {-1, 5, 0}})
+      sheet.addVertex(p);
+    sheet.addQuad(0, 1, 2, 3, {9, 9, 9});
+    options.lightDirection = {0, 1, 0};
+    options.cutout = false;
+    const auto low = [&](int x) {
+      const Image img = renderer.image();
+      return int(img.pixel(x, h - 8)[0]);
+    };
+    for (const bool casts : {false, true}) {
+      renderer.setMesh(Mesh{});
+      renderer.addModel(top);
+      renderer.addModel(sheet, false, casts);
+      renderer.render(camera, options);
+      CHECK(low(4) == 200 && (low(w / 2) < 150) == casts);
+    }
   }
 }
 

@@ -126,15 +126,15 @@ for each area. Clicking on what is in it opens the rest.
 | mouse, or `←` / `→` | look around |
 | `W` `A` `S` `D`, `↑` / `↓` | walk |
 | click, Enter or Space | open what the dot in the middle is on; its label shows below |
-| Esc | the same menu as a list, and back |
+| Esc | from any screen back to the room; in the room, frees the pointer |
 
 On a gamepad the left stick walks, the right one looks around, and A opens.
 
 The airplanes on the table are for free flight (a double click takes off at once), the
 whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
-cabinet for the credits, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. An area that isn't the game's has Sedona's room. With "start in the
-FBO" switched off in the options, the list comes first.
+cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
+they aren't there yet. An area that isn't the game's has Sedona's room. With "walk around in
+the FBO" switched off in the options, the menu is a list instead.
 
 ## Flying
 

@@ -26,6 +26,14 @@ constexpr const char *kUsualArea = "sedona"; // as FlightArgs has it
 constexpr float kMouseTurn = 0.0025f;        // radians per pixel
 constexpr float kKeyTurn = 1.8f, kPadTurn = 2.4f; // radians per second
 constexpr Uint32 kDoubleClick = 400;              // ms
+// The game's "Quit to DOS", for where this runs.
+#if defined(_WIN32)
+constexpr const char *kExit = "Exit to Windows";
+#elif defined(__linux__)
+constexpr const char *kExit = "Exit to Linux";
+#else
+constexpr const char *kExit = "Exit to DOS";
+#endif
 constexpr ImVec4 kProblem{1.f, 0.55f, 0.45f, 1.f};
 
 // The menu's look: larger than the flight's windows.
@@ -295,9 +303,8 @@ void settingsPage(MenuContext &c) {
     ImGui::TextDisabled("no sound device, or no game data");
   }
   ImGui::SeparatorText("Menu");
-  ImGui::Checkbox("start in the FBO", &s.fbo);
-  ImGui::SetItemTooltip("The game's room to walk around in, instead of a "
-                        "list. Esc goes from one\nto the other.");
+  ImGui::Checkbox("walk around in the FBO", &s.fbo);
+  ImGui::SetItemTooltip("The game's room as the main menu. Off: a list.");
   ImGui::SeparatorText("Lessons");
   ImGui::Checkbox("whiteboard first", &s.briefingFirst);
   ImGui::Checkbox("demo first", &s.demoFirst);
@@ -590,7 +597,6 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
   });
   if (logo_) logoLeft_ = kLogoSeconds;
   attempt([&] { loadFbo(files); });
-  if (fbo_ && c_.settings.fbo) home_ = Screen::Fbo;
   if (args.menu && c_.mixer && c_.settings.sound)
     attempt([&] {
       const SoundLibrary sounds(files.openRes(SoundLibrary::kFile));
@@ -622,9 +628,9 @@ SDL_Texture *FlightMenu::texture(const Image &img) {
 
 void FlightMenu::go(Screen s) {
   if (s == Screen::Fbo && !enterFbo()) s = Screen::Top;
-  if (s == Screen::Fbo || s == Screen::Top) home_ = s;
   screen_ = s;
   fresh_ = true;
+  mouseFree_ = false;
   problem_.clear();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
@@ -638,7 +644,7 @@ void FlightMenu::open(const std::string &problem) {
   board_.reset();
   launch_.reset();
   updateAreas();
-  go(logoLeft_ > 0 ? Screen::Logo : home_);
+  go(logoLeft_ > 0 ? Screen::Logo : home());
   problem_ = problem;
 }
 
@@ -649,7 +655,7 @@ void FlightMenu::back() {
   } else if (screen_ == Screen::Map) {
     go(mapFrom_);
   } else {
-    go(home_);
+    go(home());
   }
 }
 
@@ -677,6 +683,9 @@ void FlightMenu::launch(int lesson, StartAt at) {
 std::optional<FlightArgs> FlightMenu::takeLaunch() {
   if (!launch_ || launchShown_ < 2) return std::nullopt;
   quiet(); // the flight has an engine of its own
+  if (c_.mixer)
+    for (Mixer::VoiceId *voice : {&fboArcadeVoice_, &fboOutsideVoice_})
+      c_.mixer->stop(std::exchange(*voice, Mixer::kNoVoice));
   holdMouse(false);
   return std::exchange(launch_, std::nullopt);
 }
@@ -1023,7 +1032,9 @@ void FlightMenu::event(const SDL_Event &e) {
       fbo_->walk.look(-kMouseTurn * float(e.motion.xrel),
                       -kMouseTurn * float(e.motion.yrel));
     else if (escape(e))
-      go(Screen::Top);
+      mouseFree_ = !mouseFree_;
+    else if (mouseFree_ && e.type == SDL_MOUSEBUTTONDOWN)
+      mouseFree_ = false; // only that
     else if ((e.type == SDL_MOUSEBUTTONDOWN && mouseHeld_ &&
               e.button.button == SDL_BUTTON_LEFT) ||
              (e.type == SDL_KEYDOWN && !e.key.repeat &&
@@ -1047,10 +1058,7 @@ void FlightMenu::event(const SDL_Event &e) {
     return;
   }
   if (escape(e)) {
-    if (screen_ != Screen::Top)
-      back();
-    else if (fbo_)
-      go(Screen::Fbo);
+    if (screen_ != Screen::Top) back();
     return;
   }
   if (screen_ != Screen::Aircraft && screen_ != Screen::Lessons &&
@@ -1128,7 +1136,8 @@ void FlightMenu::build(float dt) {
   }
   ImGui::EndDisabled();
   // Not while another window is used.
-  holdMouse(screen_ == Screen::Fbo && !launch_ && SDL_GetKeyboardFocus());
+  holdMouse(screen_ == Screen::Fbo && !launch_ && !mouseFree_ &&
+            SDL_GetKeyboardFocus());
   if (!launch_) return;
   ++launchShown_;
   ImDrawList *draw = ImGui::GetForegroundDrawList();
@@ -1161,7 +1170,11 @@ void FlightMenu::logo(float dt) {
   logoLeft_ -= dt;
   if (logoLeft_ > 0) return;
   logoLeft_ = 0;
-  go(home_);
+  go(home());
+}
+
+FlightMenu::Screen FlightMenu::home() const {
+  return fbo_ && c_.settings.fbo ? Screen::Fbo : Screen::Top;
 }
 
 void FlightMenu::loadFbo(const GameFiles &files) {
@@ -1173,9 +1186,11 @@ void FlightMenu::loadFbo(const GameFiles &files) {
     if (const auto path = files.find("ENGPILE", StringLibrary::kFile))
       fboLabels_ = StringLibrary(ResFile::fromBytes(files.read(*path), *path))
                        .table(kFboLabels);
-    if (c_.mixer)
+    if (c_.mixer) {
       effects_ =
           std::make_unique<SoundLibrary>(files.openRes(SoundLibrary::kFile));
+      outside_ = std::make_unique<SoundLibrary>(files.openRes(kFboSounds));
+    }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
   }
@@ -1200,15 +1215,17 @@ void FlightMenu::holdMouse(bool hold) {
   SDL_SetRelativeMouseMode(hold ? SDL_TRUE : SDL_FALSE);
 }
 
-void FlightMenu::playEffect(uint16_t sound, float gain) {
-  if (!effects_ || !c_.mixer || !c_.settings.sound) return;
+Mixer::VoiceId FlightMenu::play(std::unique_ptr<SoundLibrary> &from,
+                                uint16_t sound, float gain) {
+  if (!from || !c_.mixer || !c_.settings.sound) return Mixer::kNoVoice;
   try {
     VoiceSettings voice;
     voice.gain = gain;
-    c_.mixer->play(effects_->sound(sound), voice);
+    return c_.mixer->play(from->sound(sound), voice);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
-    effects_.reset(); // once is enough
+    from.reset(); // once is enough
+    return Mixer::kNoVoice;
   }
 }
 
@@ -1245,26 +1262,47 @@ void FlightMenu::walkFbo(float dt) {
                   dt);
 }
 
-// The arcade cabinet makes noises now and then, if one is close to it.
+// As the game does it: next to the arcade cabinet one of its noises after the
+// other (W 0x4550b0), and from outside something every few seconds (W 0x423350),
+// none of the last two again.
 void FlightMenu::fboSounds(float dt) {
-  fboNoiseIn_ -= dt;
-  if (fboNoiseIn_ > 0) return;
+  if (!c_.mixer || !c_.settings.sound) return;
   static std::minstd_rand random{std::random_device{}()};
-  fboNoiseIn_ = std::uniform_real_distribution<float>(4, 12)(random);
-  const auto &objects = fbo_->room().scene.objects;
-  for (size_t i = 0; i < objects.size(); ++i) {
-    if (fboAction(i).kind != FboAction::Kind::Credits) continue;
-    const float distance =
-        glm::length(glm::vec2(objects[i].position - fbo_->walk.eye()));
-    if (distance < 1)
-      playEffect(static_cast<uint16_t>(std::uniform_int_distribution<int>(
-                     kFboFirstArcadeSound, kFboLastArcadeSound)(random)),
-                 1 - distance);
+  const auto pick = [&](int from, int to) {
+    return static_cast<uint16_t>(
+        std::uniform_int_distribution<int>(from, to)(random));
+  };
+  const auto between = [&](float from, float to) {
+    return std::uniform_real_distribution<float>(from, to)(random);
+  };
+
+  if (!c_.mixer->playing(fboArcadeVoice_) && (fboArcadeIn_ -= dt) <= 0) {
+    const auto &objects = fbo_->room().scene.objects;
+    for (size_t i = 0; i < objects.size(); ++i) {
+      if (fboAction(i).kind != FboAction::Kind::Credits) continue;
+      const float distance =
+          glm::length(glm::vec2(objects[i].position - fbo_->walk.eye()));
+      if (distance >= 1) continue;
+      fboArcadeVoice_ =
+          play(effects_, pick(kFboFirstArcadeSound, kFboLastArcadeSound),
+               1 - distance);
+      fboArcadeIn_ = between(0.f, 0.4f);
+    }
+  }
+
+  if (!c_.mixer->playing(fboOutsideVoice_) && (fboOutsideIn_ -= dt) <= 0) {
+    uint16_t sound = 0;
+    do sound = pick(kFboFirstSound, kFboLastSound);
+    while (sound == fboHeard_[0] || sound == fboHeard_[1]);
+    fboHeard_ = {fboHeard_[1], sound};
+    fboOutsideVoice_ = play(outside_, sound, between(0.3f, 1.f));
+    fboOutsideIn_ = between(2.f, 11.f);
   }
 }
 
 std::string FlightMenu::fboLabel(int place) const {
   if (place < 0) return {};
+  if (fboAction(size_t(place)).kind == FboAction::Kind::Quit) return kExit;
   return size_t(place) < fboLabels_.size() ? fboLabels_[size_t(place)] : "";
 }
 
@@ -1298,7 +1336,7 @@ void FlightMenu::clickFbo() {
     quit_ = true;
     return;
   case FboAction::Kind::Drink:
-    playEffect(kFboCanSound);
+    play(effects_, kFboCanSound);
     return;
   case FboAction::Kind::Hoops:
     fboMessage_ = "The hoop courses can't be flown here yet.";
@@ -1366,10 +1404,14 @@ void FlightMenu::fbo(float dt) {
   if (!problem_.empty())
     write("The flight didn't start: " + problem_, 4.f, kText,
           ImGui::GetColorU32(kProblem));
+  else if (mouseFree_)
+    write("Click or Esc: look around again", 4.f, kText,
+          IM_COL32(255, 255, 255, 220));
   else if (fboHelpLeft_ > 0) {
     fboHelpLeft_ -= dt;
-    write("Mouse: look    W A S D: walk    click: open    Esc: list", 4.f,
-          kText, IM_COL32(255, 255, 255, 220));
+    write("Mouse: look    W A S D: walk    click: open    Esc: free the "
+          "pointer",
+          4.f, kText, IM_COL32(255, 255, 255, 220));
   }
 }
 
@@ -1392,7 +1434,6 @@ void FlightMenu::top() {
           "placeholders: put the game's CD image (.iso) next to the program");
     const ImVec2 wide(title_ ? 220.f : 330.f, ImGui::GetFontSize() * 2.4f);
     if (now) ImGui::SetKeyboardFocusHere();
-    if (fbo_ && ImGui::Button("Walk around (Esc)", wide)) go(Screen::Fbo);
     if (ImGui::Button("Free flight", wide)) go(Screen::Aircraft);
     if (ImGui::Button("Lessons", wide)) go(Screen::Lessons);
     if (mapDue() && ImGui::Button("Map", wide)) {
@@ -1401,7 +1442,7 @@ void FlightMenu::top() {
     }
     if (ImGui::Button("Options", wide)) go(Screen::Options);
     if (ImGui::Button("Credits", wide)) go(Screen::Credits);
-    if (ImGui::Button("Quit to DOS", wide)) quit_ = true;
+    if (ImGui::Button(kExit, wide)) quit_ = true;
     if (!problem_.empty()) {
       ImGui::PushTextWrapPos(wide.x + 10);
       ImGui::TextColored(kProblem, "The flight didn't start: %s",
@@ -1707,7 +1748,7 @@ PauseScreen::Action PauseScreen::build(Flight &f, MenuContext &c,
     if (ImGui::Button("Resume (Esc)", wide)) action = Action::Resume;
     if (ImGui::Button("Start over", wide)) action = Action::Restart;
     if (fboSign(wide)) action = Action::Menu;
-    if (ImGui::Button("Quit to DOS", wide)) action = Action::Quit;
+    if (ImGui::Button(kExit, wide)) action = Action::Quit;
   }
   ImGui::EndChild();
   if (beginPart("##pages", {side, 0}, {display.x - side, display.y}, 0.6f)) {

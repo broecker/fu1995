@@ -4,8 +4,8 @@
 //
 //   logo    for a moment, at the program's start
 //   FBO     the game's room to walk around in: what is in it opens the screens
-//           below. Esc, or no game data: the menu as a list instead
-//   menu    free flight   the magazine's page about an aircraft, a flight
+//           below. Without the game's data, or switched off: a list instead
+//   list    free flight   the magazine's page about an aircraft, a flight
 //           lessons       the boards with the lessons, the lesson's own
 //                         whiteboard, the lesson
 //           map           the area to fly over
@@ -16,6 +16,7 @@
 // FBO sign on any screen goes back to the top. Both are drawn inside an
 // ImGui frame, over the whole window.
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -69,7 +70,7 @@ public:
   void build(float dt); // seconds since the last
 
   // Back at the top, e.g. after a flight; `problem` says why one didn't start.
-  // That is the FBO, or the list if it was used last or there is no FBO.
+  // That is the FBO, or the list if there is none or it is switched off.
   void open(const std::string &problem = "");
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
@@ -92,7 +93,8 @@ private:
   };
 
   void go(Screen s);
-  void back(); // one screen up
+  void back();         // one screen up
+  Screen home() const; // the FBO or the list
   void top();
   void loadFbo(const GameFiles &files);
   bool enterFbo(); // the room of the area; false if there is none
@@ -102,7 +104,9 @@ private:
   bool againFbo(const SDL_Event &e); // the second click of a double click
   void fboSounds(float dt);
   std::string fboLabel(int place) const;
-  void playEffect(uint16_t sound, float gain = 1);
+  // Drops the library if it can't.
+  Mixer::VoiceId play(std::unique_ptr<SoundLibrary> &from, uint16_t sound,
+                      float gain = 1);
   void holdMouse(bool hold); // hidden, and it turns the head
   void layoutScreen(float bar);
   template <class Theirs, class Ours>
@@ -166,20 +170,24 @@ private:
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;
-  Screen home_ = Screen::Top;    // the FBO or the list, whichever was used last
   std::unique_ptr<FboView> fbo_; // null: only the list
   std::unique_ptr<GameFiles> fboFiles_;
-  std::unique_ptr<SoundLibrary> effects_; // null: none
+  std::unique_ptr<SoundLibrary> effects_, outside_; // null: none
   std::vector<std::string> fboLabels_;
   Image fboImage_;
   PictureTexture fboPicture_;
   std::string fboMessage_;   // about what can't be opened
   float fboMessageLeft_ = 0; // s
   float fboHelpLeft_ = 12;   // s; the keys are shown
-  float fboNoiseIn_ = 5;     // s; the arcade cabinet's next
+  // The arcade cabinet's noise and what is heard from outside, and the seconds
+  // to the next after they end.
+  Mixer::VoiceId fboArcadeVoice_ = Mixer::kNoVoice;
+  Mixer::VoiceId fboOutsideVoice_ = Mixer::kNoVoice;
+  float fboArcadeIn_ = 0, fboOutsideIn_ = 4;
+  std::array<uint16_t, 2> fboHeard_{}; // the last from outside
   int fboClicked_ = -1;      // the object, for a double click
   Uint32 fboClickedAt_ = 0;  // SDL's ms
-  bool mouseHeld_ = false;
+  bool mouseHeld_ = false, mouseFree_ = false; // free: asked for with Esc
   bool fresh_ = true; // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;

@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,9 @@ constexpr uint16_t kFboLabels = 0x259;
 // SOUNDFX.RES: a can is opened, and the arcade cabinet's noises.
 constexpr uint16_t kFboCanSound = 0x4dd;
 constexpr uint16_t kFboFirstArcadeSound = 0x4de, kFboLastArcadeSound = 0x4e4;
+// FBOSOUND.RES: what is heard from outside now and then: dogs, airplanes, ...
+constexpr const char *kFboSounds = "FBOSOUND.RES";
+constexpr uint16_t kFboFirstSound = 0x578, kFboLastSound = 0x587;
 
 struct FboRoom {
   FboScene scene;
@@ -98,6 +102,16 @@ struct FboRoom {
 std::string fboFileName(int area);
 // Throws std::runtime_error or FormatError.
 FboRoom loadFboRoom(const GameFiles &files, int area);
+
+// Puts right what the game's rooms have out of place: Sedona's and Springfield's
+// vending machines, which stand in the wall and can't be clicked, and airplanes
+// that are sunk into their table or float over it. `bounds`: the objects'
+// models', in the same order.
+void tidyFboScene(FboScene &scene, int area, std::span<const Bounds> bounds);
+// Takes away triangles that lie exactly on another one and have a single texel
+// for a picture where the other one has a proper one: a table has each of its
+// faces twice, once for each side.
+void removeDoubles(Mesh &mesh);
 
 // The scene's axes to the viewer's, a rotation.
 constexpr glm::vec3 fboToViewer(const glm::vec3 &p) { return {p.y, p.z, p.x}; }

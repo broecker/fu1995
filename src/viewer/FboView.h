@@ -9,6 +9,7 @@
 
 #include "SceneRenderer.h"
 #include "fu/FboWalk.h"
+#include "fu/FuArcade.h"
 #include "fu/FuFbo.h"
 #include "fu/FuModel.h"
 #include "fu/GameData.h"
@@ -29,7 +30,8 @@ public:
   FboWalk walk; // to be moved
   // What is looked at, or -1: its place in the scene's list. As of update().
   int target() const { return target_; }
-  // After walking: what is looked at, and an airplane there turns.
+  // After walking: what is looked at, and an airplane or the globe there turns.
+  // The arcade cabinet's fight goes on.
   void update(float dt);
 
   void draw(int width, int height, bool tiled);
@@ -42,6 +44,11 @@ private:
   int area_ = -1;
   FboRoom room_;
   std::vector<float> turned_; // each object, radians
+  // The globe turns in its stand: the mesh as it is, and how it moves.
+  std::map<uint16_t, RiggedModel> rigged_;
+  std::unique_ptr<ArcadeFight> arcade_; // null: the picture stands still
+  std::shared_ptr<Image> arcadeScreen_;
+  float arcadeStepIn_ = 0; // s
   int target_ = -1;
   SceneRenderer renderer_{1, 1};
 };

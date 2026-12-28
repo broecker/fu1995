@@ -31,6 +31,7 @@ add_library(fuview_core STATIC
     FuLayout.cpp
     FuMovie.cpp
     FuBriefing.cpp
+    FuArcade.cpp
     FuFbo.cpp
     FboWalk.cpp
     FuSmoke.cpp

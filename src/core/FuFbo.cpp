@@ -1,9 +1,11 @@
 #include "fu/FuFbo.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -256,6 +258,70 @@ Mesh fboRoomMesh(const FboRoom &room) {
   if (room.outside)
     addOutside(m, room.outside, middle / float(room.scene.cubes.size()));
   return m;
+}
+
+void tidyFboScene(FboScene &s, int area, std::span<const Bounds> bounds) {
+  constexpr size_t kMachine = 11;
+  if (s.objects.size() > kMachine &&
+      fboAction(kMachine).kind == FboAction::Kind::Drink) {
+    FboObject &machine = s.objects[kMachine];
+    constexpr float kPi = std::numbers::pi_v<float>;
+    if (area == 2) { // out of the wall behind the table, to the free corner
+      machine.position.x = 2.845f;
+      machine.position.y = 0.31f;
+      machine.heading = kPi / 2;
+    } else if (area == 3) { // its front was level with the wall
+      machine.position.y = 1.845f;
+    }
+    machine.clickable = true;
+  }
+
+  // The airplanes, on what is under them.
+  constexpr float kNear = 0.1f;
+  const size_t count = std::min(s.objects.size(), bounds.size());
+  for (size_t i = 0; i < count; ++i) {
+    if (fboAction(i).kind != FboAction::Kind::Aircraft || !bounds[i].valid())
+      continue;
+    FboObject &plane = s.objects[i];
+    const float bottom = plane.position.z + bounds[i].min.y * plane.scale;
+    for (size_t j = 0; j < count; ++j) {
+      if (fboAction(j).kind == FboAction::Kind::Aircraft || !bounds[j].valid())
+        continue;
+      const FboObject &table = s.objects[j];
+      const float top = table.position.z + bounds[j].max.y * table.scale;
+      const glm::vec3 on(glm::inverse(fboObjectMatrix(table)) *
+                         glm::vec4(fboToViewer(plane.position), 1.f));
+      if (std::abs(top - bottom) > kNear || on.x < bounds[j].min.x ||
+          on.x > bounds[j].max.x || on.z < bounds[j].min.z ||
+          on.z > bounds[j].max.z)
+        continue;
+      plane.position.z += top - bottom;
+      break;
+    }
+  }
+}
+
+void removeDoubles(Mesh &m) {
+  using Corners = std::array<std::array<float, 3>, 3>;
+  const auto corners = [&](const Triangle &t) {
+    Corners c;
+    for (size_t k = 0; k < 3; ++k) {
+      const glm::vec3 &p = m.positions.at(t.v[k]);
+      c[k] = {p.x, p.y, p.z};
+    }
+    std::sort(c.begin(), c.end());
+    return c;
+  };
+  const auto hasPicture = [](const Triangle &t) {
+    const Uv a = t.uv[1] - t.uv[0], b = t.uv[2] - t.uv[0];
+    return t.material >= 0 && std::abs(a.x * b.y - a.y * b.x) > 1e-6f;
+  };
+  std::set<Corners> proper;
+  for (const Triangle &t : m.triangles)
+    if (hasPicture(t)) proper.insert(corners(t));
+  std::erase_if(m.triangles, [&](const Triangle &t) {
+    return t.material >= 0 && !hasPicture(t) && proper.count(corners(t));
+  });
 }
 
 glm::mat4 fboObjectMatrix(const FboObject &o, float turned) {

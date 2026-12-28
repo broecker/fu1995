@@ -18,6 +18,7 @@
 #include <glm/vector_relational.hpp>
 
 #include "fu/FboWalk.h"
+#include "fu/FuArcade.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuCockpit.h"
 #include "fu/FuFbo.h"
@@ -1397,6 +1398,88 @@ Bytes fboScene() {
   return w.b;
 }
 
+void testArcade() {
+  // Standing still, a step to and fro, then moves of one step that all strike
+  // from the ninth on. The tenth is the twelfth in the file.
+  Bytes exe(7, 0x55);
+  const auto add = [&](std::initializer_list<uint8_t> step) {
+    exe.insert(exe.end(), step);
+  };
+  for (int i = 0; i < 13; ++i) {
+    if (i == 1)
+      add({1, 0, 0, 0, 0, 5});
+    else if (i < 9)
+      add({0, 0, 0, 0, 0, 5});
+    else
+      add({uint8_t(i == 11 ? 0xff : 0), 0, 2, 1, 9, 9});
+    add({0, 0, 0xff, 0xff, 0, 0});
+  }
+  const std::vector<ArcadeMove> moves = arcadeMoves(exe);
+  CHECK(moves.size() == 13 && moves[1][0].dx == 1 && moves[9][0].dx == -1);
+  CHECK((moves[12][0].frame == std::array<uint8_t, 2>{2, 1}));
+  for (size_t n = 0; n + 6 < exe.size(); ++n)
+    CHECK(throwsFormatError([&] { arcadeMoves(ByteView(exe).first(n)); }));
+
+  ArcadePictures pictures;
+  pictures.background = Image(64, 64);
+  pictures.fighters.assign(6, Image(27, 27));
+  int seed = 1;
+  const auto dice = [&] { return seed = (seed * 75 + 74) % 65537; };
+  ArcadeFight fight(moves, pictures, dice);
+  CHECK(fight.fighters()[0].x == 8 && fight.fighters()[1].x == 29);
+  int wins = 0;
+  bool over = false;
+  for (int i = 0; i < 5000; ++i) {
+    fight.step();
+    int standing = 0;
+    for (const ArcadeFight::Fighter &f : fight.fighters()) {
+      standing += f.health > 0;
+      CHECK(f.health >= 0 && f.health <= 100 && f.y >= 8 && f.y <= 25);
+    }
+    wins += standing < 2 && !over;
+    over = standing < 2;
+  }
+  CHECK(wins > 2 && wins < 200); // it goes on after each
+  Image screen;
+  fight.draw(screen);
+  CHECK(screen.width == 64 && screen.pixel(3, 3)[0] == 255);
+}
+
+void testFboTidy() {
+  // A table and, sunk into it, an airplane at place 4; a machine at 11.
+  FboScene s;
+  s.objects.resize(13);
+  std::vector<Bounds> bounds(13);
+  bounds[4].extend({-1, -2, -1});
+  bounds[4].extend({1, 1, 1});
+  bounds[12].extend({-2, -1, -1});
+  bounds[12].extend({2, 1, 1});
+  s.objects[4].scale = 0.1f;
+  s.objects[4].position = {1.5f, 0.5f, 1.15f}; // its bottom at 0.95
+  s.objects[12].heading = 1.570796f;           // its long side is now along x
+  s.objects[12].position = {0, 0, 0};
+  FboScene other = s;
+  tidyFboScene(s, 0, bounds);
+  CHECK(near(s.objects[4].position, {1.5f, 0.5f, 1.2f}));
+  CHECK(s.objects[11].clickable && near(s.objects[11].position, {0, 0, 0}));
+  other.objects[4].position = {0.5f, 1.5f, 1.15f}; // beside it
+  tidyFboScene(other, 2, bounds);
+  CHECK(near(other.objects[4].position, {0.5f, 1.5f, 1.15f}));
+  CHECK(other.objects[11].position.x > 2);
+
+  // One face with a picture and one without, both ways round; one alone.
+  Mesh m;
+  for (const glm::vec3 &p :
+       {glm::vec3(0, 0, 0), {1, 0, 0}, {0, 1, 0}, {0, 0, 1}})
+    m.addVertex(p);
+  const Uv at(0.5f, 0.5f);
+  m.triangles.push_back({{0, 1, 2}, {}, 0, {at, at, at}});
+  m.triangles.push_back({{2, 1, 0}, {}, 0, {Uv(0, 0), Uv(1, 0), Uv(1, 1)}});
+  m.triangles.push_back({{0, 1, 3}, {}, 0, {at, at, at}});
+  removeDoubles(m);
+  CHECK(m.triangles.size() == 2 && m.triangles[0].uv[1] == Uv(1, 0));
+}
+
 void testFbo() {
   CHECK(fboFileName(2) == "FBO02RES.RES");
   CHECK(fboFileName(8) == "FBO10RES.RES");
@@ -2259,6 +2342,17 @@ void testGameData() {
     CHECK(path && StringLibrary(ResFile::fromBytes(files.read(*path)))
                           .get(kFboLabels, 0) == "Click to Travel Elsewhere");
     std::printf("  FBO: %d rooms\n", sceneries);
+
+    // Its sounds, and the arcade cabinet's fight.
+    const SoundLibrary outside(files.openRes(kFboSounds));
+    for (int id = kFboFirstSound; id <= kFboLastSound; ++id)
+      CHECK(outside.sound(static_cast<uint16_t>(id))->frames() > 0);
+    ArcadeFight fight(arcadeMoves(files.read(*files.find("FLIGHT.EXE"))),
+                      arcadePictures(files), [] { return 0; });
+    Image screen;
+    fight.step();
+    fight.draw(screen);
+    CHECK(screen.width == 64 && screen.height == 64);
   }
 
   // The selection screens (PANEL4.RES).
@@ -2371,6 +2465,8 @@ int main() {
   testAirfield();
   testHoops();
   testFbo();
+  testFboTidy();
+  testArcade();
   testCockpitPanels();
   testYawString();
   testRecording();
