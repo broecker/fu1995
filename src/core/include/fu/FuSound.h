@@ -139,6 +139,30 @@ private:
   bool strained_ = false; // in the last update
 };
 
+// The tires. FLIGHT.EXE squeals (0x62494) when the tail wheel starts to move
+// over the ground at more than 1 m/s: at a touchdown, but also as a take-off
+// run begins. Its table (0x13a788) holds the squeal for the main wheels too,
+// but the code stops after the first. The rolling sound is on the disc and
+// nothing in FLIGHT.EXE plays it. Here, not as in the game, the main wheels
+// squeal when they touch down, and rolling is heard, faster and louder with
+// the speed over the ground.
+constexpr uint16_t kSquealSound = 0x4d9, kRollSound = 0x4da;
+struct TireMix {
+  // Volumes (0..1) of the squeals that start now, 0 for none: the tail wheel,
+  // the right main wheel, the left.
+  std::array<float, 3> squeal{};
+  float rollRate = 1, rollGain = 0; // of the rolling sound, looped
+
+  // The wheels on the ground and those moving over it at more than 1 m/s, a
+  // bit each in the order above (AircraftState's wheelsDown and wheelsMoving);
+  // the speed over the ground in m/s; dt seconds after the last ones.
+  void update(unsigned down, unsigned moving, float speed, float dt);
+
+private:
+  unsigned moved_ = 0;               // moving in the last update
+  std::array<float, 3> offGround_{}; // s since each was last on the ground
+};
+
 // What a sound is, as far as known (from FLIGHT.EXE or by ear); empty if
 // not known.
 std::string soundName(uint16_t id);

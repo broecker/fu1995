@@ -643,7 +643,8 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fu::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
 | `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
-| `0x4d9` | tire squeal | three times in a table at `0x13a788` |
+| `0x4d9` | tire squeal | once, at its own rate, when the tail wheel starts to move over the ground at more than 1 m/s (`0x62478`–`0x624d9`, once a frame); not while `0x138ef0` is set. See below |
+| `0x4da` | tires rolling | not at all, it seems: nothing found that names it, in either DOS `FLIGHT.EXE` or the Windows 95 one |
 
 - **Engine mix** (`0x1d810`, `fu::engineMix`): both loops play together, the RPM
   clamped to at least 100.
@@ -666,11 +667,20 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   time, at a volume of (share − 0.7) · 2 + 0.6; `0x4e6`, looped, when the airspeed passes
   85 %, at (share − 0.85) · 4 + 0.4. Gains 1.13 and 1, the glider's 0.9 and 0.7. Afterwards
   they fade, by 70 % and 95 % a second. See `StressMix`.
+- **The tires.** The undercarriage marks each of its eight points that moves over the ground at
+  more than 1 m/s (`0x1AA288` + 16 × point, see
+  [the flight model](FLIGHT_MODEL.md#the-undercarriage-0x662cc)). The frame goes through the
+  points; a mark that wasn't there in the last frame (`0x1AA1C0`) plays the point's sound from
+  the table at `0x13a788`: `0x4d9` for the first three, the tail wheel and the two main
+  wheels, and nothing for the rest. But `0x62494` lets only point 0 through, so the main wheels
+  are silent, and the tail wheel squeals at a touchdown and also as a take-off run begins. The
+  1996 DOS build (`0x62724`, table `0x13b170`) and the Windows 95 one do the same. `fu::TireMix` keeps that and
+  adds, for flight_unlimited, the main wheels' squeal at touchdown and the rolling sound.
 - **A crash** plays `0x4c8` (`0x2F4A0`). A piece that hits the ground hard plays one of ten
   (`0x2F73C`, table at `0x138EFC`), up to 45 % faster at random, three at once at most.
 - Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
-  and `0x4d8` high RPM?, `0x4da` taxiing (tires rolling?), `0x4db` the stall horn, `0x4dc`
+  and `0x4d8` high RPM?, `0x4db` the stall horn, `0x4dc`
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
   arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.

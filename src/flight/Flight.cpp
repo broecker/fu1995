@@ -802,6 +802,7 @@ void Flight::startOver(float above, bool hush) {
   wreck.clear();
   crashHeard_ = false;
   stress = {};
+  tires = {};
   steps = 0;
   loadMin = loadMax = 1;
   rest();
@@ -981,6 +982,20 @@ void Flight::updateSound() {
     mixer->stop(rattle_);
     rattle_ = Mixer::kNoVoice;
   }
+  if (now.crashed)
+    tires = {};
+  else
+    tires.update(now.wheelsDown, now.wheelsMoving,
+                 glm::length(glm::vec2(now.velocity)), passed);
+  for (size_t i = 0; i < squeals_.size(); ++i)
+    if (tires.squeal[i] > 0)
+      once(squeals_[i], kSquealSound, 1.f, tires.squeal[i]);
+  if (tires.rollGain > 0) {
+    drive(roll_, kRollSound, tires.rollRate, tires.rollGain);
+  } else {
+    mixer->stop(roll_);
+    roll_ = Mixer::kNoVoice;
+  }
   const bool crashed = now.crashed && engineError.empty() && !demonstrating();
   if (crashed && !crashHeard_) once(crash_, kCrashSound, 1.f, 1.f);
   crashHeard_ = crashed;
@@ -1002,10 +1017,13 @@ void Flight::stopSound() {
     mixer->stop(creak_);
     mixer->stop(rattle_);
     mixer->stop(crash_);
+    mixer->stop(roll_);
+    for (const Mixer::VoiceId voice : squeals_) mixer->stop(voice);
     for (const Mixer::VoiceId voice : knocks_) mixer->stop(voice);
   }
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
-  creak_ = rattle_ = crash_ = Mixer::kNoVoice;
+  creak_ = rattle_ = crash_ = roll_ = Mixer::kNoVoice;
+  squeals_.fill(Mixer::kNoVoice);
   knocks_.fill(Mixer::kNoVoice);
 }
 

@@ -155,7 +155,9 @@ left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing
 - a main wheel's is × 0.2 along and × 4 across; with its brake on (0x1396B8 right,
   0x1396B4 left) × 5 both, if the drag along is under 10;
 - the moments r × F are × 0.9; on tow (0x19D504) the mains' are × 0.1 (not ported);
-- the nose touching stops the engine: lever and engine speed 0.
+- the nose touching stops the engine: lever and engine speed 0;
+- a point that moves at over 1 m/s is marked (0x1AA288 + 16 × point), which the frame turns
+  into the [tires' squeal](FORMATS.md#sound-effects-hdgenpilesoundfxres--known).
 
 The drag goes with the speed, so nothing holds an aircraft quite still: with both brakes on
 and the lever closed, the game's creep at 0.1 to 0.2 m/s, the Sukhoi at 0.6 m/s once its
