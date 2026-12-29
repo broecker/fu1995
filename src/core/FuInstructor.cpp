@@ -9,8 +9,8 @@ namespace fu {
 
 namespace {
 
-// The program came for DOS and for Windows 95. The tables are the same in
-// both, in the same order; the addresses below are the DOS edition's.
+// The program came for DOS, twice, and for Windows 95. The tables are the same
+// in all, in the same order; the addresses below are the first DOS one's.
 struct Build {
   size_t exeSize;
   // Where the file has them: the address + this, for the tables but the last
@@ -32,6 +32,15 @@ constexpr Build kBuilds[] = {
      0x1878a,
      {0x175be, 0x175cd},
      {0x550f1, 0x56a58, 0x57e07},
+     true},
+    // DOS, of January 1996.
+    {1699645,
+     0x52e18,
+     0x52e24,
+     0x67454,
+     0x1882a,
+     {0x1765e, 0x1766d},
+     {0x55371, 0x56cd8, 0x58097},
      true},
     // Windows 95: loaded at 0x400000, its code 0x40FC00 and its data 0x419A00
     // above their places in the file.
