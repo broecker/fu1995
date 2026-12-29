@@ -11,6 +11,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "fu/FuRecording.h"
 #include "fu/LgImage.h"
 
 namespace fu {
@@ -238,7 +239,15 @@ FboRoom loadFboRoom(const GameFiles &files, int area) {
   return room;
 }
 
-Mesh fboRoomMesh(const FboRoom &room) {
+const Mesh *FboRoom::ownModel(size_t place) const {
+  const auto it = anchors.find(place);
+  return it == anchors.end() || it->second.mesh.triangles.empty()
+             ? nullptr
+             : &it->second.mesh;
+}
+
+Mesh fboRoomMesh(const FboRoom &room, bool outside) {
+  if (room.scene.cubes.empty()) return room.painted;
   Mesh m;
   m.name = "FBO";
   std::map<uint16_t, int> materials;
@@ -255,7 +264,7 @@ Mesh fboRoomMesh(const FboRoom &room) {
       addPicture(m, at, it->second);
     }
   }
-  if (room.outside)
+  if (outside && room.outside)
     addOutside(m, room.outside, middle / float(room.scene.cubes.size()));
   return m;
 }
@@ -299,6 +308,183 @@ void tidyFboScene(FboScene &s, int area, std::span<const Bounds> bounds) {
       break;
     }
   }
+}
+
+const char *fboPlaceName(size_t place) {
+  static constexpr const char *kNames[kFboPlaces] = {
+      "map",    "hoops", "lessons", "logbook", "extra", "decathlon", "pitts",
+      "sukhoi", "grob",  "exit",    "options", "drink", "credits"};
+  return place < kFboPlaces ? kNames[place] : "";
+}
+
+namespace {
+
+// From a model's heading to where its front points, as the game's rooms have
+// them along their walls. An airplane's front is its nose.
+float modelFront(size_t place) {
+  constexpr float kQuarter = std::numbers::pi_v<float> / 2;
+  switch (fboAction(place).kind) {
+  case FboAction::Kind::Hoops:
+  case FboAction::Kind::Logbook:
+    return 2 * kQuarter;
+  case FboAction::Kind::Lessons:
+  case FboAction::Kind::Aircraft:
+    return kQuarter;
+  case FboAction::Kind::Quit:
+    return -kQuarter;
+  default:
+    return 0;
+  }
+}
+
+// The others stand.
+bool hangs(size_t place) {
+  switch (fboAction(place).kind) {
+  case FboAction::Kind::Hoops:
+  case FboAction::Kind::Lessons:
+  case FboAction::Kind::Logbook:
+  case FboAction::Kind::Quit:
+  case FboAction::Kind::Options:
+    return true;
+  default:
+    return false;
+  }
+}
+
+glm::vec2 ahead(float heading) {
+  return {-std::sin(heading), std::cos(heading)};
+}
+
+} // namespace
+
+void furnishFbo(FboRoom &room, const FboScene *usual) {
+  room.scene.objects.assign(kFboPlaces, {});
+  for (size_t i = 0; i < kFboPlaces; ++i) {
+    FboObject &o = room.scene.objects[i];
+    const auto it = room.anchors.find(i);
+    const bool own =
+        it != room.anchors.end() && !it->second.mesh.triangles.empty();
+    const bool theirs = usual && i < usual->objects.size();
+    if (it == room.anchors.end() || (!own && !theirs)) {
+      o.missing = true;
+      continue;
+    }
+    if (theirs) o = usual->objects[i];
+    const FboAnchor &a = it->second;
+    o.position = a.position;
+    o.heading = a.heading;
+    if (own) {
+      o.model = 0;
+      o.scale = 1;
+      o.lit = a.lit;
+      o.turns = fboAction(i).kind == FboAction::Kind::Aircraft ||
+                fboAction(i).kind == FboAction::Kind::Map;
+    } else {
+      o.heading -= modelFront(i);
+      o.scale *= a.scale;
+    }
+    o.clickable = true;
+  }
+}
+
+void placeOnAnchors(FboRoom &room, std::span<const Bounds> bounds) {
+  for (const auto &[place, anchor] : room.anchors) {
+    if (place >= room.scene.objects.size() || place >= bounds.size() ||
+        !bounds[place].valid() || !anchor.mesh.triangles.empty())
+      continue;
+    FboObject &o = room.scene.objects[place];
+    if (o.missing) continue;
+    const Bounds &b = bounds[place];
+    if (!hangs(place)) {
+      o.position.z = anchor.position.z - b.min.y * o.scale;
+      continue;
+    }
+    // Its back, just before the wall.
+    constexpr float kGap = 0.002f;
+    const glm::vec2 front = ahead(anchor.heading);
+    const glm::mat4 turned = fboObjectMatrix(o);
+    const glm::vec3 at = fboToViewer(o.position),
+                    out = fboToViewer(glm::vec3(front, 0.f));
+    float back = 0;
+    for (int k = 0; k < 8; ++k) {
+      const glm::vec3 corner(k & 1 ? b.max.x : b.min.x,
+                             k & 2 ? b.max.y : b.min.y,
+                             k & 4 ? b.max.z : b.min.z);
+      back = std::min(
+          back, glm::dot(glm::vec3(turned * glm::vec4(corner, 1.f)) - at, out));
+    }
+    o.position += glm::vec3(front * (kGap - back), 0.f);
+  }
+}
+
+float fboFront(const FboScene &scene) {
+  std::array<int, 4> seen{};
+  for (const FboCube &c : scene.cubes)
+    for (const FboWall &w : c.walls)
+      if (w.seeThrough && w.side <= FboWall::West) ++seen[w.side];
+  constexpr float kPi = std::numbers::pi_v<float>;
+  switch (std::max_element(seen.begin(), seen.end()) - seen.begin()) {
+  case FboWall::South:
+    return kPi;
+  case FboWall::East:
+    return -kPi / 2;
+  case FboWall::West:
+    return kPi / 2;
+  default:
+    return 0;
+  }
+}
+
+FboExtent fboExtent(const FboRoom &room) {
+  Bounds b; // in the scene's axes
+  for (const FboCube &c : room.scene.cubes) {
+    b.extend(glm::vec3(c.x, c.y, c.z));
+    b.extend(glm::vec3(c.x + 1, c.y + 1, c.z + 1));
+  }
+  for (const Mesh *m : {&room.painted, &room.lit})
+    for (const glm::vec3 &p : m->positions) b.extend(glm::vec3(p.z, p.x, p.y));
+  if (!b.valid()) return {};
+  FboExtent e;
+  if (!room.scene.cubes.empty()) // the floor is at 0
+    e.middle = {b.center().x, b.center().y, 0.f};
+  else
+    e.middle.z = room.scene.start.z - kFboEye;
+  e.radius = b.radius();
+  return e;
+}
+
+glm::mat4 fboInArea(const FboRoom &room, const TerrainArea &area,
+                    const FboPlace &place) {
+  const FboExtent extent = fboExtent(room);
+  const float metre = area.tileSize / TerrainOptions::kGameTileSize;
+  // The scene's north and east, so that its front points where it should.
+  const float turn =
+      std::atan2(-place.front.x, place.front.y) - fboFront(room.scene);
+  const glm::vec2 north = ahead(turn), east(north.y, -north.x);
+
+  glm::vec3 at = gameToArea(area, glm::vec3(place.position, 0.f));
+  // Not of a whole field for a large model with its surroundings.
+  constexpr int kSteps = 4;
+  const float reach = std::min(extent.radius * kFboUnit, 15.f) * metre;
+  float ground = 0;
+  bool found = false;
+  for (int j = -kSteps; j <= kSteps; ++j)
+    for (int i = -kSteps; i <= kSteps; ++i)
+      if (const auto h =
+              area.heightAtMirrored(at.x + reach * float(i) / kSteps,
+                                    at.z + reach * float(j) / kSteps)) {
+        ground = found ? std::max(ground, *h) : *h;
+        found = true;
+      }
+  at.y = ground + place.height * metre;
+
+  const float unit = kFboUnit * metre;
+  glm::mat4 m(1.f); // the viewer's axes are north, up and east
+  m[0] = glm::vec4(gameDirection(glm::vec3(north, 0.f)) * unit, 0.f);
+  m[1] = glm::vec4(0.f, unit, 0.f, 0.f);
+  m[2] = glm::vec4(gameDirection(glm::vec3(east, 0.f)) * unit, 0.f);
+  m[3] = glm::vec4(at, 1.f);
+  return m * glm::translate(glm::mat4(1.f), -fboToViewer(extent.middle));
 }
 
 void removeDoubles(Mesh &m) {

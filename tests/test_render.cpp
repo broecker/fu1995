@@ -523,10 +523,62 @@ void testModels() {
     for (const bool casts : {false, true}) {
       renderer.setMesh(Mesh{});
       renderer.addModel(top);
-      renderer.addModel(sheet, false, casts);
+      renderer.addModel(sheet, false,
+                        casts ? SceneRenderer::ModelShadow::Casts
+                              : SceneRenderer::ModelShadow::Receives);
       renderer.render(camera, options);
       CHECK(low(4) == 200 && (low(w / 2) < 150) == casts);
     }
+  }
+}
+
+// Models over an area are a room around the eye: before the terrain however far
+// off they are, with the terrain in their holes; a small picture repeats.
+void testRoomOverTerrain() {
+  constexpr int w = 90, h = 60;
+  auto picture = std::make_shared<Image>(2, 1); // the left half is a hole
+  const uint8_t texels[8] = {9, 9, 9, 0, 0, 0, 200, 255};
+  std::copy(std::begin(texels), std::end(texels), picture->rgba.begin());
+  Mesh wall;
+  wall.materials.push_back({"pane", {}, picture});
+  // Ten copies side by side, 1 up and down from the eye.
+  for (const glm::vec3 &p :
+       {glm::vec3(-9, 4, -5), {9, 4, -5}, {9, 2, -5}, {-9, 2, -5}})
+    wall.addVertex(p);
+  const Uv uv[] = {{0, 0}, {10, 0}, {10, 1}, {0, 1}};
+  for (const std::array<uint32_t, 3> &t :
+       {std::array{0u, 1u, 2u}, {0u, 2u, 3u}})
+    wall.triangles.push_back({t, {}, 0, {uv[t[0]], uv[t[1]], uv[t[2]]}});
+  OrbitCamera camera;
+  camera.pose = OrbitCamera::Pose{};
+  camera.pose->eye = {0, 3, 0}; // in a dip, among the hills
+  RenderOptions options;
+  options.lighting = false;
+  options.cutout = true;
+  SceneRenderer renderer(w, h);
+  renderer.setTerrain(hills());
+  renderer.render(camera, options);
+  const Image outside = renderer.image();
+  for (const bool repeats : {false, true}) {
+    wall.materials[0].repeats = repeats;
+    renderer.setTerrain(hills());
+    renderer.addModel(wall, false, SceneRenderer::ModelShadow::None);
+    renderer.render(camera, options);
+    const Image room = renderer.image();
+    int blue = 0, same = 0, changes = 0;
+    bool last = false;
+    for (int x = 0; x < w; ++x) {
+      const uint8_t *p = room.pixel(x, h / 2), *q = outside.pixel(x, h / 2);
+      const bool wallHere = p[0] == 0 && p[1] == 0 && p[2] == 200;
+      blue += wallHere;
+      same += !wallHere && std::equal(p, p + 3, q);
+      changes += x > 0 && wallHere != last;
+      last = wallHere;
+    }
+    CHECK(blue + same == w && blue > 20);
+    CHECK(repeats ? changes > 5 : changes <= 2);
+    CHECK(std::equal(room.pixel(5, 2), room.pixel(5, 2) + 3,
+                     outside.pixel(5, 2))); // over the wall
   }
 }
 
@@ -543,6 +595,7 @@ int main() {
   testMemory();
   testFarFromTheMiddle();
   testModels();
+  testRoomOverTerrain();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

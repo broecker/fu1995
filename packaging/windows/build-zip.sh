@@ -70,7 +70,7 @@ done
 
 # The licences of what is inside.
 cp "$root/LICENSE" "$stage/licenses/LICENSE"
-for dep in sdl2 imgui glm gfx1993 abseil-cpp; do
+for dep in sdl2 imgui glm gfx1993 abseil-cpp tinygltf; do
   for file in "$build/_deps/$dep-src"/LICENSE* "$build/_deps/$dep-src"/copying*; do
     if [ -f "$file" ]; then cp "$file" "$stage/licenses/LICENSE.$dep"; fi
   done

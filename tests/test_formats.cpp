@@ -1614,6 +1614,106 @@ void testFbo() {
   CHECK(miss.lookedAt() == -1);
 }
 
+void testCustomFbo() {
+  // A floor of 4 x 4 units around the origin with a wall across it at y = 1,
+  // from the floor up, a sill to step over at y = -1, and three anchors: an
+  // airplane on a table, the exit sign at the wall and a globe of its own.
+  constexpr float kQuarter = 1.5707963f;
+  FboRoom room;
+  room.scene.start = {0, 0, kFboEye};
+  const auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
+    room.scene.solid.push_back({a, b, c});
+    room.scene.solid.push_back({a, c, d});
+  };
+  quad({-2, -2, 0}, {2, -2, 0}, {2, 2, 0}, {-2, 2, 0});
+  quad({-2, 1, 0}, {2, 1, 0}, {2, 1, 1}, {-2, 1, 1});
+  quad({-2, -1, 0}, {2, -1, 0}, {2, -1, 0.04f}, {-2, -1, 0.04f});
+  for (const glm::vec3 &p : {glm::vec3(-2, 0, -2), {2, 0, 2}})
+    room.painted.addVertex(p);
+  CHECK(std::string(fboPlaceName(4)) == "extra" && !*fboPlaceName(13));
+  room.anchors[4].position = {1, 0, 0.3f};
+  room.anchors[4].heading = kQuarter; // the nose to the west
+  room.anchors[4].scale = 2;
+  room.anchors[9].position = {0, 1, 0.8f};
+  room.anchors[9].heading = 2 * kQuarter; // to the south
+  room.anchors[0].position = {-1, 0, 0};
+  for (const glm::vec3 &p : {glm::vec3(0), {0, 1, 0}, {1, 0, 0}})
+    room.anchors[0].mesh.addVertex(p);
+  room.anchors[0].mesh.triangles.push_back({{0, 1, 2}, {}, -1, {}});
+
+  // Without the game only the one of its own is there.
+  furnishFbo(room, nullptr);
+  CHECK(room.scene.objects.size() == kFboPlaces);
+  for (size_t i = 0; i < kFboPlaces; ++i)
+    CHECK(room.scene.objects[i].missing == (i != 0));
+
+  FboScene usual;
+  usual.objects.resize(kFboPlaces);
+  usual.objects[4].model = 0x44;
+  usual.objects[4].scale = 0.5f;
+  usual.objects[9].model = 0x99;
+  furnishFbo(room, &usual);
+  const FboObject &plane = room.scene.objects[4], &sign = room.scene.objects[9];
+  CHECK(!plane.missing && plane.model == 0x44 && near(plane.scale, 1.f));
+  CHECK(room.scene.objects[1].missing && room.scene.objects[0].model == 0);
+
+  std::vector<Bounds> bounds(kFboPlaces);
+  bounds[4].extend({-0.1f, -0.2f, -0.1f});
+  bounds[4].extend({0.1f, 0.1f, 0.1f});
+  bounds[9].extend({-0.1f, -0.1f, -0.2f}); // the viewer's axes
+  bounds[9].extend({0.1f, 0.1f, 0.2f});
+  bounds[0] = room.anchors[0].mesh.bounds();
+  placeOnAnchors(room, bounds);
+  CHECK(near(plane.position, {1, 0, 0.5f})); // it stands on the table
+  // The sign's back is just before the wall, its middle at the anchor's height.
+  float back = -9, front = 9;
+  for (const float x : {-0.1f, 0.1f})
+    for (const float z : {-0.2f, 0.2f}) {
+      // The viewer's x is north.
+      const float y = (fboObjectMatrix(sign) * glm::vec4(x, 0, z, 1)).x;
+      back = std::max(back, y);
+      front = std::min(front, y);
+    }
+  CHECK(back < 1.f && back > 0.99f && front < 0.85f);
+  CHECK(near(sign.position.z, 0.8f));
+
+  // One walks up to the wall, over the sill, and sees no further than the wall.
+  FboWalk walk(room.scene, bounds);
+  CHECK(walk.lookedAt({1, 0, 0}) == 4 ||
+        walk.lookedAt(glm::normalize(glm::vec3(1, 0, 0.5f - kFboEye))) == 4);
+  for (int i = 0; i < 300; ++i) walk.walk(1, 0, 0.02f);
+  CHECK(walk.eye().y > 0.8f && walk.eye().y < 0.95f);
+  FboWalk south(room.scene, bounds);
+  south.look(2 * kQuarter, 0);
+  for (int i = 0; i < 100; ++i) south.walk(1, 0, 0.02f);
+  CHECK(south.eye().y < -1.05f);
+  room.scene.objects[4].position = {0, 1.5f, kFboEye}; // behind the wall
+  CHECK(FboWalk(room.scene, bounds).lookedAt() != 4);
+
+  // In an area that is level at 50 m: its floor is 3 m over the ground, and
+  // its north looks to the east.
+  TerrainArea area;
+  area.columns = area.rows = 1;
+  area.tileSize = TerrainOptions::kGameTileSize;
+  TileSource tile;
+  tile.heights.assign(size_t(kTileSamples) * kTileSamples, 50.f);
+  tile.photo = [](int) { return nullptr; };
+  area.addTile(tile, 1, 0.f);
+  const FboPlace place{{300, -200}, {1, 0}, 3.f};
+  const glm::mat4 m = fboInArea(room, area, place);
+  const glm::vec3 middle(m * glm::vec4(fboToViewer({0, 0, 0}), 1));
+  const glm::vec3 want = gameToArea(area, {300, -200, 0});
+  CHECK(near(middle.x, want.x) && near(middle.z, want.z));
+  CHECK(std::abs(middle.y - 53) < 0.01f);
+  const glm::vec3 north(m * glm::vec4(fboToViewer({0, 1, 0}), 0));
+  CHECK(glm::distance(north, gameDirection({kFboUnit, 0, 0})) < 0.001f);
+
+  // One of the game's looks where its windows are.
+  FboScene cubes;
+  cubes.cubes.push_back({0, 0, 0, {{FboWall::East, true, 1}}});
+  CHECK(near(fboFront(cubes), -kQuarter));
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -1869,7 +1969,7 @@ void testGameData() {
     }
   }
   CHECK(supers == 0 || (supers == 5 && !windows)); // the first DOS CD's
-  CHECK(listed == kept + 1 + 48 + supers); // with SUPER.DMO
+  CHECK(listed == kept + 1 + 48 + supers);         // with SUPER.DMO
   for (int s = 0; s < sceneries; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);
@@ -2536,6 +2636,7 @@ int main() {
   testAirfield();
   testHoops();
   testFbo();
+  testCustomFbo();
   testFboTidy();
   testArcade();
   testCockpitPanels();

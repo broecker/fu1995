@@ -45,6 +45,8 @@ struct FlightArgs {
   // A name or 0..10, see sceneryFileName(), or a custom area's id.
   std::string area = "sedona";
   std::string areas; // the custom areas' folder; empty: the usual one
+  // `area` if the menu has loaded it already: what is outside its FBO.
+  std::shared_ptr<const LoadedArea> loaded;
   // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
   std::string aircraft;
   // A flight engine's id; empty: defaultEngine().

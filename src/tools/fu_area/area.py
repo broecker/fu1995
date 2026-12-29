@@ -71,6 +71,8 @@ class Recipe:
     even_lakes: bool = False  # one colour for large lakes, off the shore
     map_picture: str = ""  # a file beside the recipe, up to 64 x 64 pixels
     map_offset: tuple = (0, 0)  # of its picture on the game's map, in pixels
+    fbo: str = ""  # a glTF file beside the recipe, .glb: docs/CUSTOM_FBO.md
+    fbo_height: float = 0.0  # of its floor over the ground, in metres
     blend: float = 150.0  # metres from a level runway to the ground as it is
 
     @staticmethod
@@ -85,6 +87,8 @@ class Recipe:
             recipe = Recipe(id=path.stem.lower(), **values)
             if recipe.map_picture:
                 recipe.map_picture = str(path.parent / recipe.map_picture)
+            if recipe.fbo:
+                recipe.fbo = str(path.parent / recipe.fbo)
         except TypeError as e:
             raise AreaError(f"{path}: {str(e).replace('Recipe.__init__() ', '')}") from e
         recipe.check()
@@ -107,6 +111,10 @@ class Recipe:
                 raise AreaError("sun is two numbers: degrees from north, and degrees up")
         if self.remove_sunlight and not self.sun:
             raise AreaError("remove_sunlight needs to know where the sun was: sun = [155, 45]")
+        if self.fbo_height and "fbo" not in self.start:
+            raise AreaError("fbo_height needs a place for the FBO: fbo in [start]")
+        if not 0 <= self.fbo_height <= 100:
+            raise AreaError("fbo_height must be from 0 to 100 metres")
         if not self.runways:
             raise AreaError("the airfield needs a runway")
         for text in (self.name, self.region, self.airport, self.credit, self.season):
@@ -444,11 +452,15 @@ def conf(recipe, base, credit, date):
         ("airfield", "{:.6f} {:.6f}".format(*recipe.airfield)),
         ("elevation.feet", recipe.elevation_feet),
     ]
-    for place in ("taxiway", "runway"):
+    for place, key in (("taxiway", "start.taxiway"), ("runway", "start.runway"), ("fbo", "fbo")):
+        if place == "fbo" and place not in recipe.start:
+            continue
         lat, lon, heading = recipe.start[place]
         x, y = grid.metres(lat, lon)
         h = math.radians(heading)
-        lines.append((f"start.{place}", f"{x:.1f} {y:.1f} {math.sin(h):.5f} {math.cos(h):.5f}"))
+        lines.append((key, f"{x:.1f} {y:.1f} {math.sin(h):.5f} {math.cos(h):.5f}"))
+    if recipe.fbo_height:
+        lines.append(("fbo.height", f"{recipe.fbo_height:g}"))
     if any(recipe.map_offset):
         lines.append(("map.offset", "{} {}".format(*recipe.map_offset)))
     lines.append(("credit", credit))
@@ -485,6 +497,11 @@ def pack(path, recipe, photo, heights, lakes, credit, date):
         if max(picture.size) > 64:
             raise AreaError(f"{recipe.map_picture} is larger than 64 x 64 pixels")
         files["map.png"] = encoded(np.asarray(picture.convert("RGBA")), "PNG")
+    if recipe.fbo:
+        room = pathlib.Path(recipe.fbo).read_bytes()
+        if room[:4] != b"glTF":
+            raise AreaError(f"{recipe.fbo} is not a binary glTF file (.glb)")
+        files["fbo.glb"] = room
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_name(path.name + ".new")
