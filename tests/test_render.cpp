@@ -159,6 +159,35 @@ void testSun() {
   options.lensFlare = true;
   CHECK(differing(with, draw({0, 0.2f, -1})) > 50);
 
+  // Partly behind the ground: it shows in the sky only, and neither changes the
+  // ground (without haze, whose colour is the sky's).
+  options.lensFlare = options.sun = options.haze = false;
+  const glm::vec3 low(0, -0.22f, -1);
+  const Image ground = draw(low);
+  options.sun = true;
+  const Image half = draw(low);
+  CHECK(renderer.sun().visible > 0.2f && renderer.sun().visible < 0.8f);
+  options.sky = false;
+  options.sun = false;
+  const Image bare = draw(low);
+  options.sky = true;
+  size_t onGround = 0, inSky = 0, skyOnGround = 0;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const auto same = [&](const Image &a, const Image &b) {
+        return std::equal(a.pixel(x, y), a.pixel(x, y) + 3, b.pixel(x, y));
+      };
+      // Without a sky the background is one colour, which no ground has.
+      if (std::equal(bare.pixel(x, y), bare.pixel(x, y) + 3, bare.pixel(0, 0)))
+        inSky += !same(half, ground);
+      else {
+        onGround += !same(half, ground);
+        skyOnGround += !same(ground, bare);
+      }
+    }
+  CHECK(onGround == 0 && inSky > 10 && skyOnGround == 0);
+  options.sun = options.haze = true;
+
   // Behind the ground, behind the camera, and out of the picture: no flare.
   for (const glm::vec3 sun :
        {glm::vec3(0, -0.5f, -1), glm::vec3(0, 0.2f, 1), glm::vec3(0, 1, -1)}) {
