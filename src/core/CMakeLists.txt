@@ -13,6 +13,8 @@ add_library(fuview_core STATIC
     Mesh.cpp
     MeshIO.cpp
     LgImage.cpp
+    LgFont.cpp
+    FuContents.cpp
     GameData.cpp
     FuModel.cpp
     FuTerrain.cpp

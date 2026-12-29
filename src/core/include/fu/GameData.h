@@ -24,6 +24,8 @@ public:
   const std::string &source() const { return source_; }
   bool isIso() const { return iso_ != nullptr; }
   size_t fileCount() const { return byName_.size(); }
+  // Every file, in the order of the CD or the folder.
+  const std::vector<std::string> &paths() const { return paths_; }
 
   // Path of the file called `name` (case-insensitive), if present. When several
   // files share the name, the one with the shortest path wins.
@@ -36,6 +38,8 @@ public:
   // Every file of that name.
   std::vector<std::string> findAll(const std::string &name) const;
   Bytes read(const std::string &path) const;
+  // Its first bytes, at most `count`.
+  Bytes head(const std::string &path, size_t count) const;
   // Where that file is, for messages: a path of find()'s, and the image if it
   // is in one.
   std::string where(const std::string &path) const;

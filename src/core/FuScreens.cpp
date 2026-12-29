@@ -72,7 +72,10 @@ std::vector<int> runs(ByteView in, size_t count) {
 } // namespace
 
 Palette screenPalette(ByteView all) {
-  const size_t palette = readU32(all, pictureAt(all) + 24);
+  return colourTable(all, readU32(all, pictureAt(all) + 24));
+}
+
+Palette colourTable(ByteView all, size_t palette) {
   const int first = readU16(all, palette), count = readU16(all, palette + 2);
   const ByteView colours = subspan(all, palette + 4, size_t(count) * 3);
   Palette out;

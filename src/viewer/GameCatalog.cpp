@@ -152,9 +152,8 @@ SceneItem GameCatalog::area(const std::string &file,
                             const TerrainOptions &o) const {
 #ifdef FUVIEW_HAS_AREAS
   const bool custom =
-      std::any_of(areas_.begin(), areas_.end(), [&](const Area &a) {
-        return a.index < 0 && a.file == file;
-      });
+      std::any_of(areas_.begin(), areas_.end(),
+                  [&](const Area &a) { return a.index < 0 && a.file == file; });
   const auto folder = areas::defaultFolder();
   if (custom && folder) { // built one way only: `o` is for the game's
     const auto info = areas::findArea(*folder, file);
@@ -202,8 +201,8 @@ const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
       recordingList_->push_back(
           {name, r->area, r->aircraft, r->endTime() - r->startTime()});
       recordings_[name] = std::move(r);
-    } catch (const FormatError &) {
-      // SUPER.DMO: another format
+    } catch (const FormatError &e) {
+      std::fprintf(stderr, "%s\n", e.what());
     }
   }
   return *recordingList_;
