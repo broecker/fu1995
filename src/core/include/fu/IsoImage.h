@@ -1,8 +1,12 @@
 #pragma once
-// Read-only ISO9660 image reader (2048-byte sectors, the format of 1990s game
-// CDs), so the tools can read a Flight Unlimited disc image directly. Rock
-// Ridge/Joliet names are not needed for that disc and are ignored; plain
-// ISO9660 names have their ";1" version suffix and trailing dot removed.
+// Read-only ISO9660 image reader (the format of 1990s game CDs), so the tools
+// can read a Flight Unlimited disc image directly. Rock Ridge/Joliet names are
+// not needed for that disc and are ignored; plain ISO9660 names have their ";1"
+// version suffix and trailing dot removed.
+//
+// An image is a file with the disc's data only, 2048 bytes for each sector
+// (.iso), or with all that is in a sector, 2352 bytes (.bin). It is told by its
+// contents. A CUE sheet (.cue) stands for the image it names.
 
 #include <cstdint>
 #include <fstream>
@@ -24,6 +28,7 @@ struct IsoEntry {
 class IsoImage {
 public:
   // True if the file has an ISO9660 primary volume descriptor at sector 16.
+  // Throws if it is a CUE sheet for an image that isn't there.
   static bool looksLikeIso(const std::string &path);
 
   explicit IsoImage(
@@ -45,8 +50,9 @@ private:
   void walk(uint32_t sector, uint32_t size, const std::string &prefix,
             int depth);
 
-  std::string path_;
+  std::string path_; // for messages: what was asked for
   mutable std::ifstream file_;
+  bool raw_ = false; // 2352-byte sectors
   uint64_t fileSize_ = 0;
   std::string volumeId_;
   std::vector<IsoEntry> entries_;

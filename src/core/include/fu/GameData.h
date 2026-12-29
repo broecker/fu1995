@@ -18,7 +18,7 @@ namespace fu {
 
 class GameFiles {
 public:
-  // A directory or an ISO 9660 image; throws std::runtime_error if neither.
+  // A directory or a CD image (IsoImage.h); throws std::runtime_error if neither.
   explicit GameFiles(const std::string &path);
 
   const std::string &source() const { return source_; }

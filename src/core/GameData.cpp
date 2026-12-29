@@ -45,7 +45,8 @@ GameFiles::GameFiles(const std::string &path) : source_(path) {
     for (const auto &e : iso_->entries())
       if (!e.directory) add(e.path);
   } else {
-    throw std::runtime_error(path + ": not a directory or an ISO 9660 image");
+    throw std::runtime_error(
+        path + ": not a folder or a CD image (.iso, .bin or .cue)");
   }
 }
 
