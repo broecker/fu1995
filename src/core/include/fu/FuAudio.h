@@ -8,6 +8,7 @@
 // Thread-safe: mix() runs on the audio thread while the other calls come from
 // the UI; one mutex guards the voices.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -19,11 +20,16 @@
 
 namespace fu {
 
+// What a voice belongs to, each with a volume of its own.
+enum class SoundGroup { Effects, Speech };
+inline constexpr size_t kSoundGroups = 2;
+
 struct VoiceSettings {
   float rate = 1.f; // playback speed: 2 is twice as fast, an octave up
   float gain = 1.f; // linear; changes ramp over one mix() call, without clicks
   float pan = 0.f;  // -1 left .. 1 right: balance, centre leaves both at full
   bool loop = false;
+  SoundGroup group = SoundGroup::Effects;
 };
 
 class Mixer {
@@ -49,6 +55,9 @@ public:
 
   float masterGain() const;
   void setMasterGain(float gain);
+  // On top of that, for the voices of one group.
+  float groupGain(SoundGroup group) const;
+  void setGroupGain(SoundGroup group, float gain);
 
   // Writes `frames` stereo frames (left, right) into `out`, replacing what
   // is there, clamped to -1..1. Voices that run out are removed.
@@ -69,6 +78,7 @@ private:
   std::vector<Voice> voices_;
   VoiceId next_ = 1;
   float master_ = 1.f;
+  std::array<float, kSoundGroups> groups_{1.f, 1.f};
 };
 
 } // namespace fu

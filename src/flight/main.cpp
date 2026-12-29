@@ -379,7 +379,7 @@ void Window::openSound() {
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
     return;
   }
-  mixer->setMasterGain(context_.settings.volume);
+  context_.settings.apply(*mixer);
   context_.mixer = std::move(mixer);
   SDL_PauseAudioDevice(audio_, 0);
 }

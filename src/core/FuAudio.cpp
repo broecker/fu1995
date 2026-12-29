@@ -74,6 +74,16 @@ void Mixer::setMasterGain(float gain) {
   master_ = std::max(gain, 0.f);
 }
 
+float Mixer::groupGain(SoundGroup group) const {
+  std::lock_guard lock(mutex_);
+  return groups_[static_cast<size_t>(group)];
+}
+
+void Mixer::setGroupGain(SoundGroup group, float gain) {
+  std::lock_guard lock(mutex_);
+  groups_[static_cast<size_t>(group)] = std::max(gain, 0.f);
+}
+
 void Mixer::mix(float *out, size_t frames) {
   std::fill(out, out + 2 * frames, 0.f);
   if (frames == 0) return;
@@ -91,6 +101,8 @@ void Mixer::mix(float *out, size_t frames) {
     const float pan = std::clamp(v.settings.pan, -1.f, 1.f);
     const float left = std::min(1.f, 1.f - pan),
                 right = std::min(1.f, 1.f + pan);
+    const float volume =
+        master_ * groups_[static_cast<size_t>(v.settings.group)];
     bool ended = false;
     for (size_t i = 0; i < frames; ++i) {
       if (v.position >= length) {
@@ -109,7 +121,7 @@ void Mixer::mix(float *out, size_t frames) {
       };
       const float l0 = at(a, 0), l1 = at(b, 0);
       const float r0 = at(a, ch - 1), r1 = at(b, ch - 1);
-      const float g = master_ * (from + (target - from) * (i + 1) / frames);
+      const float g = volume * (from + (target - from) * (i + 1) / frames);
       out[2 * i] += (l0 + (l1 - l0) * t) * g * left;
       out[2 * i + 1] += (r0 + (r1 - r0) * t) * g * right;
       v.position += step;
