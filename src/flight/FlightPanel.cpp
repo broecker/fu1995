@@ -1358,8 +1358,8 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("sky", &r.sky);
   ImGui::SameLine();
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
-  ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
-                        "faster.");
+  ImGui::SetItemTooltip("Smoke and thermals as textured cloud puffs; off:\n"
+                        "plain squares, faster, and discs, as the game's.");
   ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
   ImGui::SameLine();
   ImGui::Checkbox("on the ground", &r.shadowOnGround);

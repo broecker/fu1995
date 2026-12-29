@@ -153,29 +153,34 @@ glm::vec3 Fu1995Weather::air(const glm::dvec3 &p) const {
           static_cast<float>(v[2].value())};
 }
 
-std::vector<Thermal> Fu1995Weather::thermals(const glm::dvec2 &from) const {
+std::vector<Thermal> Fu1995Weather::reflections(const glm::dvec2 &from) const {
   std::vector<Thermal> out;
   const glm::dvec2 whole = 2.0 * place_.size;
   const bool repeats = whole.x > 0 && whole.y > 0;
-  const size_t copies = repeats ? 4 : 1;
-  for (size_t i = 0; i < columns_.size(); i += copies) {
-    glm::dvec2 nearest{0.0};
-    double least = -1;
-    for (size_t k = i; k < i + copies; ++k) {
-      glm::dvec2 p = columns_[k].position;
-      if (repeats)
-        p += whole * glm::dvec2(std::round((from.x - p.x) / whole.x),
-                                std::round((from.y - p.y) / whole.y));
-      const double away = std::hypot(p.x - from.x, p.y - from.y);
-      if (least >= 0 && away >= least) continue;
-      least = away;
-      nearest = p;
-    }
-    const Column &c = columns_[i];
-    out.push_back({nearest, static_cast<float>(c.base.value()),
+  for (const Column &c : columns_) {
+    glm::dvec2 p = c.position;
+    if (repeats)
+      p += whole * glm::dvec2(std::round((from.x - p.x) / whole.x),
+                              std::round((from.y - p.y) / whole.y));
+    out.push_back({p, static_cast<float>(c.base.value()),
                    static_cast<float>(5 * c.core.value()),
                    static_cast<float>(c.strength.value())});
   }
+  return out;
+}
+
+std::vector<Thermal> Fu1995Weather::thermals(const glm::dvec2 &from) const {
+  const std::vector<Thermal> all = reflections(from);
+  const auto copies = static_cast<std::ptrdiff_t>(
+      place_.size.x > 0 && place_.size.y > 0 ? 4 : 1);
+  const auto away = [&](const Thermal &t) {
+    return std::hypot(t.position.x - from.x, t.position.y - from.y);
+  };
+  std::vector<Thermal> out;
+  for (auto i = all.begin(); i != all.end(); i += copies)
+    out.push_back(*std::min_element(
+        i, i + copies,
+        [&](const Thermal &a, const Thermal &b) { return away(a) < away(b); }));
   return out;
 }
 

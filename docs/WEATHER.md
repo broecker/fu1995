@@ -58,6 +58,26 @@ ridge lift to soar on. There are no gusts.
 
 An aircraft that starts on the ground settles on its wheels without wind (`0x616F1`).
 
+## What is seen of it
+
+With the thermals on, the game shows each of them, and each reflection, by puffs that shoot up
+from the ground in its middle (`0x7FD20` finds the nearest copy, `0x7FAB8` sends them out and
+moves them, `0x7FB8C` draws them). They are the particles its smoke is made of, too
+(`0x6AD5C` makes an emitter, `0x6B898` sends out, `0x6B008` moves, `0x6C11C` draws):
+
+- An eighth of a second passes for them at every picture (`0x1AFC26`), however long that
+  took, and only while something of the thermal is in view.
+- 0.7 puffs a second, by chance, at most 20 at a time. Each lives for 20.2 to 22.2 s.
+- It starts at 105 m/s upwards, and takes on the air's speed at the ground, by 2 % of the
+  difference a second: after 20 s it is about 1,700 m up. The lift plays no part in it.
+- It is a disc with a radius of 40 × (0.8 + 200 × age / life) / distance pixels, at most 52, in a
+  picture 320 across. That is up to 50 m, which says nothing about the thermal's width.
+- It turns what is behind it a sixteenth towards a dull red (128, 80, 80), all its life
+  (`0x7F5BD`, `0xC3088`).
+
+The airplane's smoke starts at rest and takes on the speed of the air it came out in, wind
+and lift, by 89 % of the difference a second (`0x60BDF`, `0x62ADF`).
+
 ## The port
 
 `Fu1995Weather` is written in the game's own arithmetic. `research/oracle/weathertest` compares
@@ -65,10 +85,16 @@ it with the game's code on a memory dump: the three thermals chosen for 100 seed
 winds in all directions and strengths, and 50,000 lifts are the same to the bit, and so is
 every step of all five aircraft flown through thermals and wind, until they come near the ground.
 
-Not ported:
+The puffs are `fu::ThermalPlumes`, the smoke `fu::SmokeTrail` (`src/core`). Both put their particles
+into one `fu::ParticleSystem`, which moves, sorts and draws them together. `weathertest` follows
+1,300 of the game's puffs with ours: they stay within 3 m of each other over the 1,700 m, and
+there are as many. How the game draws them was read, not compared.
 
-- the particles the game draws rising in the thermals (`0x7FD20`, `0x7FAB8`, `0x7FB8C`);
-- smoke that drifts with the wind and the thermals (`0x6B898`).
+Different from the game:
+
+- an eighth of a second is one here, at any frame rate, and the puffs also move out of view;
+- with "fluffy smoke" on they are cloud puffs, as our smoke; off, they are the game's discs;
+- the smoke itself looks and is spread as before, only its drift is the game's.
 
 Our own: areas that aren't the game's list no places for thermals yet, so they have wind
 only.

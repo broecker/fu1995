@@ -62,7 +62,8 @@ struct RenderOptions {
   int mirrorRadius = 10;
   bool showMirrors = false; // darken the mirrored copies
   bool haze = true;         // fade mirrored terrain out before the window ends
-  // Smoke as fluffy textured puffs; off: plain blended quads, cheaper.
+  // Particles (smoke, thermals) as fluffy textured puffs; off: plain blended
+  // squares and discs, cheaper.
   bool smokePuffs = true;
   // Leave out the texels of the mesh and its models that have no alpha: the
   // panes of the FBO's windows.
@@ -99,7 +100,7 @@ public:
     return std::make_shared<SurfaceShader>(*this);
   }
   std::shared_ptr<gfx1993::Texture> texture;
-  // Smoke: the texel times the vertex colour (instead of the texel alone),
+  // Particles: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
   // Texels without alpha are holes.
@@ -184,7 +185,7 @@ public:
   void setActorTransform(const glm::mat4 &model, bool visible);
   void setActorPositions(std::span<const glm::vec3> positions); // as above
   // Track points in the scene's coordinates, as the area's, the props' and the
-  // smoke's; the first `done` segments are drawn in the "flown" colour, the
+  // particles'; the first `done` segments are drawn in the "flown" colour, the
   // rest in the "to come" colour.
   void setTrack(std::vector<glm::vec3> points);
   void setTrackProgress(size_t done) { trackDone_ = done; }
@@ -192,7 +193,8 @@ public:
   void setDropLine(std::optional<std::pair<glm::vec3, glm::vec3>> line) {
     dropLine_ = line;
   }
-  void setSmoke(std::optional<Mesh> smoke_mesh);
+  // Smoke and other particles (ParticleSystem::mesh()), blended over the rest.
+  void setParticles(const Mesh &particles);
 
   // Draws the actor in its own pass after everything else, with the depth
   // buffer cleared and the camera's cockpit projection: for a model around a
@@ -341,9 +343,9 @@ private:
   ShadowMap modelShadow_;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
-  MeshBuffers actor_, props_, smoke_, marker_;
+  MeshBuffers actor_, props_, particles_, marker_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
-  bool hasSmoke_ = false;
+  bool hasParticles_ = false;
   bool actorInCockpit_ = false;
   bool markerVisible_ = false;
   glm::mat4 actorModel_{1.f}, markerModel_{1.f};

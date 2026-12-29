@@ -490,14 +490,12 @@ void Viewer::updateReplay(float dt) {
   if (r.rig)
     for (const auto &emitter : r.rig->specials)
       emitters.push_back(aircraft * glm::vec4(emitter.position, 1.f));
-  smoke.update(r.playing ? dt * r.speed : 0.f, emitters, r.smoke,
+  const float replayed = r.playing ? dt * r.speed : 0.f;
+  particles.update(replayed);
+  smoke.update(particles, replayed, emitters, r.smoke,
                exhaustPower(r.track.aircraft, r.now.rpm));
-  if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
-                                         settings.render.smokePuffs));
-  } else {
-    renderer.setSmoke(std::nullopt);
-  }
+  renderer.setParticles(particles.mesh(camera.eye(), glm::vec3(0, 1, 0),
+                                       settings.render.smokePuffs));
 }
 
 void Viewer::analyzeLesson(Replay &r) {

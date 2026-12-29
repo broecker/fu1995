@@ -34,7 +34,8 @@ foreach(tool mathtest aerotest steptest groundtest wrecktest trace fu1995_params
 endforeach()
 # The weather, with fuview's build of it.
 add_executable(weathertest weathertest.cpp oracle.cpp)
-target_link_libraries(weathertest ${FUVIEW_BUILD}/lib/libfuview_weather.a)
+target_link_libraries(weathertest ${FUVIEW_BUILD}/lib/libfuview_weather.a
+                      ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(gradetest gradetest.cpp oracle.cpp)
 target_link_libraries(gradetest ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(frametest frametest.cpp oracle.cpp)

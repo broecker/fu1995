@@ -22,8 +22,10 @@
 #include "fu/FuLessonArrow.h"
 #include "fu/FuModel.h"
 #include "fu/FuNotepad.h"
+#include "fu/FuParticles.h"
 #include "fu/FuSmoke.h"
 #include "fu/FuTerrain.h"
+#include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
@@ -262,9 +264,11 @@ struct Flight {
   std::unique_ptr<SoundLibrary> instructor;
   fuinstructor::InstructorVoice instructorVoice;
 
-  // Smoke particle system.
+  // The smoke and what shows the thermals, drawn together.
+  ParticleSystem particles;
   bool emitSmoke = false;
-  SmokeSystem smoke;
+  SmokeTrail smoke;
+  ThermalPlumes plumes;
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
@@ -312,7 +316,8 @@ struct Flight {
   void updateVoice();
   void stopSound();
 
-  void updateSmoke(float dt);
+  void updateParticles(float dt);
+  void clearSmoke();
   // `now`, with the drawn wheels on the ground, not in it.
   fuengine::AircraftState drawn() const;
 

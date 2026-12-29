@@ -98,6 +98,11 @@ public:
   virtual glm::vec3 air(const glm::dvec3 &position) const = 0;
   // Those there are, the nearest copy of each to `from` if the area repeats.
   virtual std::vector<Thermal> thermals(const glm::dvec2 &from) const = 0;
+  // The same with the reflections in the area's mirrored surroundings, each
+  // where it is nearest to `from`: as many, in the same order, at every call.
+  virtual std::vector<Thermal> reflections(const glm::dvec2 &from) const {
+    return thermals(from);
+  }
   // The height over which there may be lift; infinite without thermals.
   virtual float liftFrom() const {
     return std::numeric_limits<float>::infinity();

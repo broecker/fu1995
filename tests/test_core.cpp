@@ -25,6 +25,7 @@
 #include "fu/FuLessons.h"
 #include "fu/FuScreens.h"
 #include "fu/FuSmoke.h"
+#include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
@@ -630,10 +631,10 @@ void testMapPlaces() {
     const auto p = placeOnMap(latitude, longitude);
     return p && p->map == map && std::hypot(p->x - x, p->y - y) < 5;
   };
-  CHECK(near(41.88, -87.63, 0, 414.5f, 133));    // Chicago
-  CHECK(near(29.95, -90.07, 0, 394.5f, 292.5f)); // New Orleans
-  CHECK(near(52.52, 13.4, 1, 458.3f, 166));      // Berlin
-  CHECK(near(45.76, 4.84, 1, 320, 331.7f));      // Lyon
+  CHECK(near(41.88, -87.63, 0, 414.5f, 133));             // Chicago
+  CHECK(near(29.95, -90.07, 0, 394.5f, 292.5f));          // New Orleans
+  CHECK(near(52.52, 13.4, 1, 458.3f, 166));               // Berlin
+  CHECK(near(45.76, 4.84, 1, 320, 331.7f));               // Lyon
   CHECK(!placeOnMap(-33.9, 151.2) && !placeOnMap(90, 0)); // Sydney, the pole
   CHECK(!placeOnMap(63, -151)); // Denali: on Alaska's own map
 }
@@ -671,6 +672,17 @@ void testBriefingPlayer() {
   CHECK(threw);
 }
 
+// A trail with its particles, as a program has them.
+struct Smoke {
+  ParticleSystem particles;
+  SmokeTrail trail;
+  void update(float dt, std::span<const glm::vec3> emitters, bool emitting,
+              float power = 0.f, const glm::vec3 &air = glm::vec3(0.f)) {
+    particles.update(dt);
+    trail.update(particles, dt, emitters, emitting, power, air);
+  }
+};
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(Aircraft::Grob, 2700.f) == 0.f);
@@ -680,9 +692,9 @@ void testSmoke() {
 
   // Two emitters, as on the glider's wing tips: one particle each.
   const glm::vec3 tips[] = {{-5, 0, 0}, {5, 0, 0}};
-  SmokeSystem smoke;
+  Smoke smoke;
   smoke.update(0.05f, tips, true);
-  Mesh m = smoke.getParticles(glm::vec3(0, 0, -50));
+  Mesh m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   CHECK(m.positions.size() == 8 && m.triangles.size() == 4);
   // Each starts near its emitter, not on it exactly.
   for (size_t q = 0; q < 2; ++q) {
@@ -695,12 +707,12 @@ void testSmoke() {
 
   // Paused: nothing ages or is emitted.
   smoke.update(0.f, tips, true);
-  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   CHECK(m.positions.size() == 8);
 
   // Sorted back to front (by centre; a corner is within 3 m of it).
   for (int i = 0; i < 100; ++i) smoke.update(0.02f, tips, true);
-  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   for (size_t t = 2; t < m.triangles.size(); t += 2) {
     const glm::vec3 eye(0, 0, -50);
     CHECK(glm::distance(m.positions[m.triangles[t - 2].v[0]], eye) >=
@@ -709,28 +721,28 @@ void testSmoke() {
 
   // All gone after their lifetime, once emission stops.
   for (int i = 0; i < 100; ++i) smoke.update(0.1f, tips, false);
-  CHECK(!smoke.hasActiveParticles());
+  CHECK(smoke.particles.empty());
 
   // Full power: darker fresh smoke than at idle.
   const glm::vec3 nose[] = {{0, 0, 0}};
-  SmokeSystem idle, full;
+  Smoke idle, full;
   idle.update(0.2f, nose, true, 0.f);
   full.update(0.2f, nose, true, 1.f);
   idle.update(0.2f, nose, false, 0.f);
   full.update(0.2f, nose, false, 1.f);
-  const Rgba a = idle.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
-  const Rgba b = full.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
+  const Rgba a = idle.particles.mesh(glm::vec3(0, 0, -50)).triangles[0].color;
+  const Rgba b = full.particles.mesh(glm::vec3(0, 0, -50)).triangles[0].color;
   CHECK(b.r < a.r && b.g < a.g && b.b < a.b);
   CHECK(b.a > a.a); // and denser
 
   // Spawned along the path, however long the frame: 10 m in one update
   // lays particles all the way, not one at the end.
-  SmokeSystem moving;
+  Smoke moving;
   glm::vec3 at[] = {{0, 0, 0}};
   moving.update(0.01f, at, true);
   at[0].x = 10;
   moving.update(0.1f, at, true);
-  m = moving.getParticles(glm::vec3(5, 0, -50));
+  m = moving.particles.mesh(glm::vec3(5, 0, -50));
   const size_t laid = m.triangles.size() / 2;
   CHECK(laid >= 8 && laid <= 12);
   float minX = 1e9f, maxX = -1e9f;
@@ -742,13 +754,13 @@ void testSmoke() {
   // A jump (a replay looping) lays no trail across it.
   at[0].x = 5000;
   moving.update(0.01f, at, true);
-  CHECK(moving.getParticles(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
+  CHECK(moving.particles.mesh(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
         laid + 1);
 
   // Without puffs: the same particles as plain, smaller, untextured quads.
-  m = moving.getParticles(glm::vec3(5, 0, -50));
+  m = moving.particles.mesh(glm::vec3(5, 0, -50));
   const Mesh plain =
-      moving.getParticles(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
+      moving.particles.mesh(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
   CHECK(plain.materials.empty() &&
         plain.triangles.size() == m.triangles.size());
   CHECK(plain.triangles[0].material == -1);
@@ -757,8 +769,8 @@ void testSmoke() {
 
   // The puffs: textured from the shared atlas, empty at the cell corners,
   // dense in the middle.
-  CHECK(m.materials.size() == 1 && m.materials[0].texture == smokeTexture());
-  const Image &puffs = *smokeTexture();
+  CHECK(m.materials.size() == 1 && m.materials[0].texture == puffTexture());
+  const Image &puffs = *puffTexture();
   CHECK(puffs.width == puffs.height && puffs.width % 2 == 0);
   const int cell = puffs.width / 2;
   for (int k = 0; k < 4; ++k) {
@@ -767,6 +779,68 @@ void testSmoke() {
     CHECK(puffs.pixel(x0 + cell - 1, y0 + cell - 1)[3] == 0);
     CHECK(puffs.pixel(x0 + cell / 2, y0 + cell / 2)[3] > 128);
   }
+
+  // It drifts with the air, once that has taken it along.
+  Smoke drifting;
+  drifting.update(0.01f, nose, true, 0.f, {0, 2, 0});
+  for (int i = 0; i < 100; ++i) drifting.update(0.05f, nose, false);
+  const glm::vec3 gone = drifting.particles.particles()[0].position;
+  CHECK(gone.y > 7.f && gone.y < 10.f && std::abs(gone.x) < 1.f);
+}
+
+void testThermalPlumes() {
+  ParticleSystem system;
+  ThermalPlumes plumes;
+  const ThermalPlumes::Source two[] = {{{0, 100, 0}, {5, 0, 0}},
+                                       {{9000, 0, 0}, {0, 0, 0}}};
+  // Paused: nothing.
+  plumes.update(system, 0.f, two);
+  CHECK(system.empty());
+  size_t most = 0;
+  for (int i = 0; i < 6000; ++i) {
+    system.update(1 / 60.f);
+    plumes.update(system, 1 / 60.f, two);
+    most = std::max(most, system.count(ThermalPlumes::kKind, 0));
+  }
+  // About 0.7 a second for 20 to 22 seconds, and never more than 20.
+  CHECK(most > 10 && most <= ThermalPlumes::kMost);
+  for (const Particle &p : system.particles()) {
+    const float rise = p.position.y - (p.source ? 0.f : 100.f);
+    // 105 m/s, less and less.
+    CHECK(rise <= 105.f * p.age + 0.1f && rise > 85.f * p.age - 0.1f);
+    CHECK(p.age < p.life && p.life >= 20.f && p.life < 22.5f);
+    // The wind takes them along a little.
+    if (!p.source) CHECK(p.position.x >= 0 && p.position.x < 5 * p.age);
+  }
+  // Wide at the top, but never over the whole screen.
+  const Particle *old = &system.particles()[0];
+  for (const Particle &p : system.particles())
+    if (p.age > old->age) old = &p;
+  ParticleSystem one;
+  one.add(*old);
+  const auto width = [&](float away, bool puffs) {
+    const Mesh m = one.mesh(old->position + glm::vec3(away, 0, 0),
+                            glm::vec3(0, 1, 0), puffs);
+    CHECK(m.materials.size() == 1 && m.triangles.size() == 2);
+    CHECK(m.materials[0].texture == (puffs ? puffTexture() : discTexture()));
+    return glm::distance(m.positions[0], m.positions[3]);
+  };
+  CHECK(width(5000, false) > 80 && width(5000, false) < 101);
+  CHECK(width(10, false) < 7);
+  CHECK(width(5000, true) > 80);
+
+  // A reflection changes places, with its puffs.
+  const size_t there = system.count(ThermalPlumes::kKind, 1);
+  ThermalPlumes::Source moved[] = {two[0], two[1]};
+  moved[1].position.x -= 18000;
+  plumes.update(system, 0.f, moved);
+  CHECK(system.count(ThermalPlumes::kKind, 1) == there);
+  for (const Particle &p : system.particles())
+    CHECK((p.source == 1) == (p.position.x < -8000));
+  // Switched off: gone at once; smoke stays.
+  system.add({.kind = &SmokeTrail::kKind});
+  plumes.update(system, 0.f, {});
+  CHECK(system.particles().size() == 1);
 }
 
 // A made-up DOS/4GW program: a bound extender in front (its own MZ header),
@@ -1052,6 +1126,7 @@ int main() {
   testRejectsGarbage();
   testMeshRoundTrip();
   testSmoke();
+  testThermalPlumes();
   testGrade();
   testFlightTrail();
   testDrawnWheels();

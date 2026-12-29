@@ -781,7 +781,7 @@ void Flight::startDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -798,7 +798,7 @@ void Flight::endDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -892,7 +892,7 @@ void Flight::update(float dt) {
     loadMax = std::max(loadMax, g);
   }
   if (previewing()) orbitYaw = std::fmod(orbitYaw + 15.f * dt, 360.f);
-  updateSmoke(dt); // before place(), which hands the particles over
+  updateParticles(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
   updateVoice();
@@ -1052,7 +1052,12 @@ fuengine::AircraftState Flight::drawn() const {
   return s;
 }
 
-void Flight::updateSmoke(float dt) {
+void Flight::clearSmoke() {
+  particles.clear(SmokeTrail::kKind);
+  smoke.restart();
+}
+
+void Flight::updateParticles(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
   const fuengine::AircraftState shown = drawn();
   const glm::vec3 p = gameToArea(*area, glm::vec3(shown.position));
@@ -1066,7 +1071,18 @@ void Flight::updateSmoke(float dt) {
   // In simulated time: frozen while paused, faster under time compression.
   const float simDt =
       physics->paused ? 0.f : dt * static_cast<float>(physics->timeScale);
-  smoke.update(simDt, emitters, emitSmoke && !wrecked(), power);
+  particles.update(simDt);
+  smoke.update(particles, simDt, emitters, emitSmoke && !wrecked(), power,
+               gameDirection(air()));
+
+  std::vector<ThermalPlumes::Source> sources;
+  for (const fuweather::Thermal &t :
+       weather->reflections(glm::dvec2(now.position))) {
+    const glm::dvec3 foot(t.position, t.base);
+    sources.push_back({glm::vec3(gameToAreaPrecise(*area, foot)),
+                       gameDirection(world->wind + weather->air(foot))});
+  }
+  plumes.update(particles, simDt, sources);
 }
 
 void Flight::placeWreck(float k) {
@@ -1130,12 +1146,8 @@ void Flight::place(float dt) {
   }
   renderer.setMarkerTransform(arrow, errors.has_value());
 
-  if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(
-        smoke.getParticles(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
-  } else {
-    renderer.setSmoke(std::nullopt);
-  }
+  renderer.setParticles(
+      particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
 
   if (wrecked()) placeWreck(k);
   if (seenFrom() == View::Cockpit) {

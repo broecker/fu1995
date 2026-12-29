@@ -6,13 +6,17 @@
 // - the air at random points: the wind (0x17038) and the lift (0x171A4), half
 //   of them in and around the thermals;
 // - the whole step (0x7CCFC) of each aircraft flown through a thermal and wind,
-//   until it nears the ground.
+//   until it nears the ground;
+// - the puffs that show the thermals (0x7FAB8): what the game's emitter sends
+//   out over 2,000 s, each followed with ours (ThermalPlumes).
 #include "bind.h"
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <random>
 
+#include "fu/FuThermals.h"
 #include "fuweather/Fu1995Weather.h"
 
 namespace {
@@ -65,6 +69,86 @@ void setWind(int to, int strength) {
   option(12, to);
   option(13, strength);
   call(0x73828);
+}
+
+// The game's emitter for the first thermal, in a strong wind, against ours.
+bool samePuffs() {
+  oracle::reset();
+  setWind(2, 1);
+  using Plumes = fu::ThermalPlumes;
+  Fu1995Weather w;
+  w.reset(place(1), {false, WindDirection::East, WindStrength::Strong});
+  const uint32_t from = kThermals, slot = 0x1AFAF6; // with its emitter
+  const glm::dvec3 foot(fx(from).value(), fx(from + 4).value(),
+                        fx(from + 8).value());
+  const glm::vec3 air = w.air(foot);
+  const auto real = [](uint32_t at) { return int32_t(linear(at)) / 65536.f; };
+  // y is up in fu::Particle.
+  const auto vector = [&](uint32_t at) {
+    return glm::vec3(real(at), real(at + 8), -real(at + 4));
+  };
+  const glm::vec3 start(foot.x, foot.z, -foot.y);
+  Regs r;
+  r.eax = oracle::live(slot);
+  fu::ParticleSystem ours; // for how many there are
+  Plumes plumes;
+  const Plumes::Source source[] = {{start, {air.x, air.z, -air.y}}};
+  std::map<uint32_t, fu::Particle> puffs; // by their address in the game
+  constexpr int kSteps = 16000;
+  int born = 0;
+  int64_t standing = 0, oursStanding = 0;
+  size_t most = 0;
+  float place = 0, speed = 0, shortest = 1e9f, longest = 0;
+  bool same = true;
+  for (int n = 0; n < kSteps; ++n) {
+    *mem(slot + 0x18) = 1; // it was seen in the last frame
+    call(0x7FAB8, r);
+    const uint32_t emitter = linear(oracle::live(slot));
+    const uint32_t first = linear(emitter + 0x44), count = linear(emitter + 4);
+    size_t alive = 0;
+    for (uint32_t at = first; at < first + 0x50 * count; at += 0x50) {
+      if (!(linear(at + 0x4C) >> 16 & 1)) {
+        puffs.erase(at);
+        continue;
+      }
+      ++alive;
+      const float life = real(at + 4), age = real(at);
+      if (age == 0) { // just sent out
+        ++born;
+        shortest = std::min(shortest, life);
+        longest = std::max(longest, life);
+        fu::Particle &p = puffs[at] = {.kind = &Plumes::kKind,
+                                       .position = start,
+                                       .velocity = {0, Plumes::kRise, 0},
+                                       .air = source[0].air,
+                                       .drag = Plumes::kDrag,
+                                       .life = life};
+        same = same && vector(at + 0x18) == p.position &&
+               vector(at + 0x24) == p.velocity && vector(at + 0x3C) == p.air;
+        continue;
+      }
+      fu::Particle &p = puffs.at(at);
+      p.advance(Plumes::kStep);
+      place = std::max(place, glm::distance(vector(at + 0x18), p.position));
+      speed = std::max(speed, glm::distance(vector(at + 0x24), p.velocity));
+      same = same && std::abs(age - p.age) < 0.001f;
+    }
+    most = std::max(most, alive);
+    standing += int64_t(alive);
+    ours.update(Plumes::kStep);
+    plumes.update(ours, Plumes::kStep, source);
+    oursStanding += int64_t(ours.particles().size());
+  }
+  std::printf("puffs: %d sent out, living %.1f to %.1f s, %.1f at a time, at "
+              "most %zu; ours %.1f at a time; at most %.2f m and %.3f m/s "
+              "apart\n",
+              born, shortest, longest, double(standing) / kSteps, most,
+              double(oursStanding) / kSteps, place, speed);
+  return same && born > 1000 && place < 5 && speed < 0.2f &&
+         shortest >= Plumes::kLife - 0.01f &&
+         longest <= Plumes::kLife + Plumes::kLifeMore + 0.01f &&
+         most <= Plumes::kMost &&
+         std::abs(double(standing - oursStanding) / kSteps) < 1;
 }
 
 } // namespace
@@ -218,5 +302,6 @@ int main(int argc, char **argv) {
                 n, same ? "" : ", then they differ", most);
     bad += !same;
   }
+  bad += !samePuffs();
   return bad != 0;
 }

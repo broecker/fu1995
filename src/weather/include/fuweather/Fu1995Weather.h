@@ -30,6 +30,7 @@ public:
   void reset(const Place &place, const Conditions &conditions) override;
   glm::vec3 air(const glm::dvec3 &position) const override;
   std::vector<Thermal> thermals(const glm::dvec2 &from) const override;
+  std::vector<Thermal> reflections(const glm::dvec2 &from) const override;
   float liftFrom() const override { return liftFrom_; }
 
 private:

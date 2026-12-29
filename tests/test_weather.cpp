@@ -7,6 +7,8 @@
 #include <set>
 #include <stdexcept>
 
+#include <glm/geometric.hpp>
+
 #include "fuweather/Fu1995Weather.h"
 #include "fuweather/WeatherRegistry.h"
 
@@ -70,6 +72,26 @@ void testNone() {
   w.reset(place(), {true, WindDirection::East, WindStrength::Full});
   CHECK(w.air({300, -600, 300}) == glm::vec3(0.f));
   CHECK(w.thermals({0, 0}).empty());
+}
+
+void testReflections() {
+  Fu1995Weather w;
+  w.reset(place(), kThermals);
+  // Four of each, in the same order from anywhere, a whole period apart.
+  const auto here = w.reflections({0, 0}), there = w.reflections({9000, 5000});
+  CHECK(here.size() == 12 && there.size() == 12);
+  for (size_t i = 0; i < here.size(); ++i) {
+    const glm::dvec2 periods = (there[i].position - here[i].position) /
+                               glm::dvec2(2 * 3 * 768.0, 2 * 2 * 768.0);
+    CHECK(near(periods.x, std::round(periods.x), 1e-9) &&
+          near(periods.y, std::round(periods.y), 1e-9));
+  }
+  // thermals() has the nearest of the four.
+  const auto nearest = w.thermals({0, 0});
+  for (size_t i = 0; i < here.size(); ++i)
+    CHECK(glm::length(nearest[i / 4].position) <=
+          glm::length(here[i].position));
+  CHECK(NoWeather().reflections({0, 0}).empty());
 }
 
 void testThermals() {
@@ -164,6 +186,7 @@ int main() {
   testNames();
   testNone();
   testThermals();
+  testReflections();
   testWind();
   if (failures) {
     std::fprintf(stderr, "%d checks failed\n", failures);
