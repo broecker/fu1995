@@ -822,12 +822,21 @@ void testThermalPlumes() {
     const Mesh m = one.mesh(old->position + glm::vec3(away, 0, 0),
                             glm::vec3(0, 1, 0), puffs);
     CHECK(m.materials.size() == 1 && m.triangles.size() == 2);
-    CHECK(m.materials[0].texture == (puffs ? puffTexture() : discTexture()));
+    CHECK(m.materials[0].texture == discTexture()); // whatever the smoke
     return glm::distance(m.positions[0], m.positions[3]);
   };
   CHECK(width(5000, false) > 80 && width(5000, false) < 101);
   CHECK(width(10, false) < 7);
-  CHECK(width(5000, true) > 80);
+  CHECK(width(5000, true) == width(5000, false));
+  // Not from far away, and with smoke each has its own texture.
+  CHECK(one.mesh(old->position + glm::vec3(10001, 0, 0)).triangles.empty());
+  one.add({.kind = &SmokeTrail::kKind, .position = old->position, .age = 1});
+  const Mesh both = one.mesh(old->position + glm::vec3(5000, 0, 0));
+  CHECK(both.materials.size() == 2 && both.triangles.size() == 4);
+  for (const Triangle &t : both.triangles)
+    CHECK(both.materials[size_t(t.material)].texture ==
+          (t.uv[2] == Uv(1, 1) || t.uv[1] == Uv(1, 1) ? discTexture()
+                                                      : puffTexture()));
 
   // A reflection changes places, with its puffs.
   const size_t there = system.count(ThermalPlumes::kKind, 1);

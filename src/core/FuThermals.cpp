@@ -18,14 +18,14 @@ constexpr float kFresh = 0.8f, kGrowth = 200.f;
 // one alpha for all three channels comes within half a percent of that.
 constexpr float kAlpha = 0.099f;
 constexpr glm::vec3 kColor{0.317f, 0.198f, 0.198f};
-// The puffs' texture is less than opaque.
-constexpr float kPuffAlpha = 1.6f * kAlpha, kPuffScale = 1.15f;
+// The game's areas are small enough that none of theirs is further away; in a
+// large custom one those beyond would be drawn over the haze.
+constexpr float kFarthest = 10000.f;
 
-ParticleLook thermalLook(const Particle &p, bool puffs) {
-  return {.half = kPerSize * (kFresh + kGrowth * p.age / p.life) *
-                  (puffs ? kPuffScale : 1.f),
+ParticleLook thermalLook(const Particle &p, bool) {
+  return {.half = kPerSize * (kFresh + kGrowth * p.age / p.life),
           .color = kColor,
-          .alpha = puffs ? kPuffAlpha : kAlpha};
+          .alpha = kAlpha};
 }
 
 // A longer pause than this isn't made up for.
@@ -33,8 +33,10 @@ constexpr float kLongest = 60.f;
 
 } // namespace
 
-const ParticleKind ThermalPlumes::kKind{
-    .look = thermalLook, .disc = true, .widest = kWidest};
+const ParticleKind ThermalPlumes::kKind{.look = thermalLook,
+                                        .disc = true,
+                                        .widest = kWidest,
+                                        .farthest = kFarthest};
 
 void ThermalPlumes::update(ParticleSystem &system, float dt,
                            std::span<const Source> sources) {
@@ -63,8 +65,6 @@ void ThermalPlumes::update(ParticleSystem &system, float dt,
                  .air = sources[i].air,
                  .drag = kDrag,
                  .life = kLife + kLifeMore * unit(rng_)};
-      p.angle = unit(rng_) - 0.5f;
-      p.puff = static_cast<int>(rng_() % 4);
       p.source = source;
       p.advance(time_); // it came that long ago
       system.add(p);

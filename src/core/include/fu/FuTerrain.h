@@ -300,6 +300,19 @@ private:
 };
 
 // An area ready to fly over, whatever file it comes from.
+// Where an area has lakes.
+struct WaterMask {
+  int width = 0, height = 0; // cells, the north row first; 0: not known
+  float cell = 0;            // game metres
+  std::vector<bool> water;
+  // At a point in game metres; false outside the area.
+  bool at(double x, double y) const {
+    const double column = x / cell, row = -y / cell;
+    return column >= 0 && row >= 0 && column < width && row < height &&
+           water[size_t(row) * size_t(width) + size_t(column)];
+  }
+};
+
 struct LoadedArea {
   std::shared_ptr<const TerrainArea> terrain;
   std::optional<AirfieldInfo> airfield; // where to start, if it is known
@@ -308,6 +321,7 @@ struct LoadedArea {
   // Towards the sun in the photos, in world space (a unit vector); nothing: the
   // game's sun.
   std::optional<glm::vec3> sunDirection;
+  WaterMask lakes; // custom areas only
 };
 LoadedArea loadArea(const Scenery &scenery);
 

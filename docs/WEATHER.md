@@ -93,11 +93,20 @@ there are as many. How the game draws them was read, not compared.
 Different from the game:
 
 - an eighth of a second is one here, at any frame rate, and the puffs also move out of view;
-- with "fluffy smoke" on they are cloud puffs, as our smoke; off, they are the game's discs;
 - the smoke itself looks and is spread as before, only its drift is the game's.
 
-Our own: areas that aren't the game's list no places for thermals yet, so they have wind
-only.
+## Custom areas
+
+The wind needs only the ground, and is the same there. Places for thermals are not in their
+files, so each flight gets new ones (`fuweather::scatterSites`): one at a random spot in every
+square of 5 × 5 tiles (3.8 km), with a core of 30 to 90 m and 3 to 9 m/s, as most of the game's
+have. All of them stand, instead of three. So their number grows with the area: 4 to 8 over Samedan,
+about 28 over Boulder and Truckee, 50 over Wanaka. (The game's own areas have three on 40 to
+50 tiles, so a little more.) The parts of squares left at the east and south edges get one by that
+chance. None stands on a lake (the area's `water.png`) or within 60 m of one.
+
+Puffs are drawn up to 10 km away, fainter from 8 km. The game's areas are too small for that to
+show.
 
 ## Another weather
 

@@ -52,7 +52,7 @@ void Fu1995Weather::reset(const Place &place, const Conditions &conditions) {
   if (!conditions.thermals && !place.glider) return;
   // 0x7F558: the first two places and one of the others.
   std::vector<ThermalSite> sites = place.sites;
-  if (sites.size() >= kStanding) {
+  if (!place.allSites && sites.size() >= kStanding) {
     uint32_t state = place.seed;
     const int others = static_cast<int>(sites.size() - (kStanding - 1));
     std::swap(sites[kStanding - 1],

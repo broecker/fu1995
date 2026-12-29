@@ -172,11 +172,19 @@ Mesh ParticleSystem::mesh(const glm::vec3 &eyePosition, const glm::vec3 &eyeUp,
                           bool puffs) const {
   Mesh mesh;
   if (particles_.empty()) return mesh;
-  if (puffs)
-    mesh.materials.push_back({.name = "puffs", .texture = puffTexture()});
-  else if (std::any_of(particles_.begin(), particles_.end(),
-                       [](const Particle &p) { return p.kind->disc; }))
+  const auto any = [&](bool disc) {
+    return std::any_of(particles_.begin(), particles_.end(),
+                       [&](const auto &p) { return p.kind->disc == disc; });
+  };
+  int discs = -1, clouds = -1; // their materials
+  if (any(true)) {
+    discs = static_cast<int>(mesh.materials.size());
     mesh.materials.push_back({.name = "disc", .texture = discTexture()});
+  }
+  if (puffs && any(false)) {
+    clouds = static_cast<int>(mesh.materials.size());
+    mesh.materials.push_back({.name = "puffs", .texture = puffTexture()});
+  }
 
   // Back to front: blending needs the far particles drawn first.
   std::vector<float> distance(particles_.size());
@@ -192,6 +200,9 @@ Mesh ParticleSystem::mesh(const glm::vec3 &eyePosition, const glm::vec3 &eyeUp,
   for (size_t i : order) {
     const Particle &p = particles_[i];
     if (distance[i] < 1e-6f) continue; // at the eye: no direction to face
+    const float away = std::sqrt(distance[i]);
+    const float seen = std::min(1.f, 5.f * (1.f - away / p.kind->farthest));
+    if (seen <= 0.f) continue;
     const glm::vec3 z = glm::normalize(p.position - eyePosition);
     glm::vec3 right = glm::cross(eyeUp, z);
     if (glm::dot(right, right) < 1e-6f)
@@ -201,8 +212,7 @@ Mesh ParticleSystem::mesh(const glm::vec3 &eyePosition, const glm::vec3 &eyeUp,
     const ParticleLook look = p.kind->look(p, puffs);
     const float angle = p.angle + p.spin * p.age;
     const float c = std::cos(angle), s = std::sin(angle);
-    const float half =
-        std::min(look.half, p.kind->widest * std::sqrt(distance[i]));
+    const float half = std::min(look.half, p.kind->widest * away);
     const glm::vec3 x = (c * right + s * up) * half;
     const glm::vec3 y = (c * up - s * right) * half;
 
@@ -216,19 +226,20 @@ Mesh ParticleSystem::mesh(const glm::vec3 &eyePosition, const glm::vec3 &eyeUp,
     mesh.addVertex(p.position + x + y + z);
     mesh.addQuad(a, a + 1, a + 2, a + 3,
                  Rgba{toByte(look.color.r), toByte(look.color.g),
-                      toByte(look.color.b), toByte(look.alpha)});
+                      toByte(look.color.b), toByte(look.alpha * seen)});
 
-    if (!puffs && !p.kind->disc) continue;
-    // Its cell of the atlas, or the whole disc: a, b, c, d = the top left,
-    // bottom left, bottom right and top right. addQuad made (a, b, c) and
-    // (a, c, d).
-    const float size = puffs ? 0.5f : 1.f;
-    const Uv o = puffs ? Uv(0.5f * (p.puff % 2), 0.5f * (p.puff / 2)) : Uv(0.f);
+    const bool disc = p.kind->disc;
+    if (!puffs && !disc) continue;
+    // The whole disc, or the puff's cell of the atlas: a, b, c, d = the top
+    // left, bottom left, bottom right and top right. addQuad made (a, b, c)
+    // and (a, c, d).
+    const float size = disc ? 1.f : 0.5f;
+    const Uv o = disc ? Uv(0.f) : Uv(0.5f * (p.puff % 2), 0.5f * (p.puff / 2));
     const Uv ua = o, ub = o + Uv(0, size), uc = o + Uv(size, size),
              ud = o + Uv(size, 0);
     Triangle &t0 = mesh.triangles[mesh.triangles.size() - 2];
     Triangle &t1 = mesh.triangles.back();
-    t0.material = t1.material = 0;
+    t0.material = t1.material = disc ? discs : clouds;
     t0.uv = {ua, ub, uc};
     t1.uv = {ua, uc, ud};
   }

@@ -25,12 +25,14 @@ struct ParticleLook {
 
 // What all the particles of a kind share; static, as particles point to it.
 struct ParticleKind {
-  // puffs: as a textured cloud puff, else as a plain shape.
+  // puffs: whether it is drawn as a cloud puff; discs never are.
   ParticleLook (*look)(const Particle &p, bool puffs);
-  // The plain shape is a disc, else a square (cheaper, for small ones).
+  // A plain disc always, instead of a puff or a plain square.
   bool disc = false;
   // At most this wide on the screen: half its width over its distance.
   float widest = std::numeric_limits<float>::infinity();
+  // Not drawn from here on, in metres, and fainter from 4/5 of that.
+  float farthest = std::numeric_limits<float>::infinity();
 };
 
 struct Particle {
@@ -74,10 +76,11 @@ public:
   const std::vector<Particle> &particles() const { return particles_; }
 
   // The particles as quads facing the eye, sorted back to front for alpha
-  // blending, each turned by its own angle. Vertex colours carry the tint
-  // and transparency. With puffs, each quad shows one of puffTexture()'s
-  // puffs (the renderer multiplies it with the vertex colour); without, the
-  // quads are plain squares, or discs.
+  // blending, each turned by its own angle. Vertex colours carry the tint and
+  // transparency; the renderer multiplies the texture with them. It draws the
+  // materials one after the other: first plain squares, then discs, then
+  // puffs. With puffs, what isn't a disc shows one of puffTexture()'s puffs,
+  // else it is a plain square: cheaper to draw.
   Mesh mesh(const glm::vec3 &eyePosition,
             const glm::vec3 &eyeUp = glm::vec3(0, 1, 0),
             bool puffs = true) const;

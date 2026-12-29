@@ -187,11 +187,12 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Weather:** how the air moves. `fu1995` is the game's own: thermals, on or off (the glider
   always has them), and a wind with a direction and a strength, which blows up and down the
   slopes near the ground. `none` is still air. Below it says how the air moves where you
-  are and how far and in which direction the thermals are. It can be changed in flight, and is
+  are and how far and in which direction the nearest thermals are. It can be changed in flight, and is
   in the options too; also `--weather`, `--thermals` and `--wind strong,east` (where it blows
-  to). Puffs
-  rising from the ground show where the thermals are, as in the game (discs, as there, with
-  "fluffy smoke" off), and the smoke drifts with the air. Custom areas have wind but no thermals yet. See [WEATHER.md](docs/WEATHER.md).
+  to). Faint
+  discs rising from the ground show where the thermals are, as in the game, and the smoke drifts
+  with the air. Custom areas have a thermal at a random spot in every 5 x 5 tiles, new ones for
+  every flight, but none on a lake. See [WEATHER.md](docs/WEATHER.md).
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
   frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
   processor's cores and the program's threads are busy with; and the memory: a graph of the

@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <ranges>
 
 #include <imgui.h>
 #include <imgui_impl_sdl2.h>
@@ -1093,12 +1094,20 @@ void FlightPanel::weather(Flight &f) {
   ImGui::Text("here: %.1f m/s to %03d, rising %+.1f m/s",
               glm::length(glm::vec2(air)), bearing(air.x, air.y), air.z);
   const glm::dvec2 at(f.now.position);
-  for (const fuweather::Thermal &t : f.weather->thermals(at)) {
+  std::vector<fuweather::Thermal> thermals = f.weather->thermals(at);
+  // The nearest first; a large area has dozens.
+  std::ranges::sort(thermals, {}, [&](const fuweather::Thermal &t) {
+    return glm::length(t.position - at);
+  });
+  constexpr size_t kListed = 5;
+  for (const fuweather::Thermal &t : thermals | std::views::take(kListed)) {
     const glm::dvec2 to = t.position - at;
     ImGui::Text("thermal: %4.1f km to %03d, %.0f m wide, up to %.0f m/s",
                 glm::length(to) / 1000, bearing(to.x, to.y), 2 * t.radius,
                 t.strength);
   }
+  if (thermals.size() > kListed)
+    ImGui::TextDisabled("and %zu further away", thermals.size() - kListed);
 }
 
 void FlightPanel::human(Flight &f) {
@@ -1358,8 +1367,8 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("sky", &r.sky);
   ImGui::SameLine();
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
-  ImGui::SetItemTooltip("Smoke and thermals as textured cloud puffs; off:\n"
-                        "plain squares, faster, and discs, as the game's.");
+  ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
+                        "faster.");
   ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
   ImGui::SameLine();
   ImGui::Checkbox("on the ground", &r.shadowOnGround);

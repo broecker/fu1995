@@ -1,5 +1,8 @@
 #include "fuweather/Weather.h"
 
+#include <algorithm>
+#include <random>
+
 #include <array>
 #include <stdexcept>
 
@@ -43,6 +46,37 @@ const WeatherInfo &NoWeather::info() const {
   static const WeatherInfo info{kId, "none",
                                 "Still air: no wind and no thermals."};
   return info;
+}
+
+std::vector<ThermalSite>
+scatterSites(const glm::dvec2 &size, uint32_t seed,
+             const std::function<bool(const glm::dvec2 &)> &suits) {
+  constexpr double kSide = kScatterTiles * 768.0; // a tile in metres
+  // Most of the game's sixty places are within these.
+  constexpr double kCore[] = {30, 90}, kStrength[] = {3, 9};
+  constexpr int kTries = 30;
+  std::mt19937 random(seed);
+  const auto between = [&](double from, double to) {
+    return from + (to - from) * (random() / 4294967296.0);
+  };
+  std::vector<ThermalSite> out;
+  for (double south = 0; south < size.y; south += kSide)
+    for (double east = 0; east < size.x; east += kSide) {
+      const glm::dvec2 part(std::min(kSide, size.x - east),
+                            std::min(kSide, size.y - south));
+      if (between(0, 1) >= part.x * part.y / (kSide * kSide)) continue;
+      ThermalSite site;
+      site.core = static_cast<float>(between(kCore[0], kCore[1]));
+      site.strength = static_cast<float>(between(kStrength[0], kStrength[1]));
+      for (int i = 0; i < kTries; ++i) {
+        site.position = {between(east, east + part.x),
+                         -between(south, south + part.y)};
+        if (suits && !suits(site.position)) continue;
+        out.push_back(site);
+        break;
+      }
+    }
+  return out;
 }
 
 } // namespace fuweather

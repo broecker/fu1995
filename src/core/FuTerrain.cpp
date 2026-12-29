@@ -437,6 +437,7 @@ LoadedArea loadArea(const Scenery &scenery) {
           scenery.airfield(),
           scenery.highestGround(),
           false,
+          {},
           {}};
 }
 

@@ -41,6 +41,9 @@ photo[:, 64:] = (40, 40, 200)
 sign = np.zeros((24, 32, 4), np.uint8)
 sign[4:20, 4:28] = (30, 160, 60, 255)  # clear around it
 
+water = np.zeros((128, 256), np.uint8)
+water[32:64, 128:192] = 255  # a lake of 384 x 192 m
+
 
 def picture(array, form, **options):
     out = io.BytesIO()
@@ -55,6 +58,7 @@ with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         ("heights.png", picture(heights.astype(np.uint16), "PNG")),
         ("photo.jpg", picture(photo, "JPEG", quality=95, subsampling=0)),
         ("map.png", picture(sign, "PNG")),
+        ("water.png", picture(water, "PNG")),
     ]:
         z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED)
 print(path, path.stat().st_size, "bytes")

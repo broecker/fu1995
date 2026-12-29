@@ -1,6 +1,7 @@
 // Tests for the weather (src/weather). research/oracle/weathertest compares it
 // with the game's own code.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -72,6 +73,47 @@ void testNone() {
   w.reset(place(), {true, WindDirection::East, WindStrength::Full});
   CHECK(w.air({300, -600, 300}) == glm::vec3(0.f));
   CHECK(w.thermals({0, 0}).empty());
+}
+
+void testScatter() {
+  // 12 x 7 tiles: 2 x 1 whole squares, and parts by chance.
+  const glm::dvec2 size(12 * 768.0, 7 * 768.0);
+  size_t least = 99, most = 0, sum = 0;
+  for (uint32_t seed = 1; seed <= 200; ++seed) {
+    const auto sites = scatterSites(size, seed);
+    least = std::min(least, sites.size());
+    most = std::max(most, sites.size());
+    sum += sites.size();
+    for (const ThermalSite &s : sites) {
+      CHECK(s.position.x >= 0 && s.position.x <= size.x);
+      CHECK(s.position.y <= 0 && s.position.y >= -size.y);
+      CHECK(s.core >= 30 && s.core <= 90 && s.strength >= 3 && s.strength <= 9);
+    }
+    // One in each whole square.
+    for (int i = 0; i < 2; ++i)
+      CHECK(std::ranges::count_if(sites, [&](const ThermalSite &s) {
+              return s.position.y > -3840 && s.position.x >= 3840 * i &&
+                     s.position.x < 3840 * (i + 1);
+            }) == 1);
+  }
+  CHECK(least >= 2 && most <= 6);
+  CHECK(near(sum / 200.0, 12 * 7 / 25.0, 0.3));
+  // Another day, other places; the same seed, the same ones.
+  CHECK(scatterSites(size, 1)[0].position == scatterSites(size, 1)[0].position);
+  CHECK(scatterSites(size, 1)[0].position != scatterSites(size, 2)[0].position);
+  // Only where they can stand.
+  for (const ThermalSite &s :
+       scatterSites(size, 3, [](const glm::dvec2 &p) { return p.x > 5000; }))
+    CHECK(s.position.x > 5000);
+  CHECK(
+      scatterSites(size, 3, [](const glm::dvec2 &) { return false; }).empty());
+
+  // All of them stand.
+  Place p = place();
+  p.allSites = true;
+  Fu1995Weather w;
+  w.reset(p, kThermals);
+  CHECK(w.thermals({0, 0}).size() == 5 && w.reflections({0, 0}).size() == 20);
 }
 
 void testReflections() {
@@ -187,6 +229,7 @@ int main() {
   testNone();
   testThermals();
   testReflections();
+  testScatter();
   testWind();
   if (failures) {
     std::fprintf(stderr, "%d checks failed\n", failures);

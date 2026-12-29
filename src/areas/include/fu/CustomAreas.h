@@ -7,7 +7,8 @@
 //   heights.png  16-bit grey, 64 samples per tile and one more at the end, the
 //                north row first: height.base + sample * height.step metres
 //   photo.jpg    or photo.png: photo.pixels squared for every tile
-//   water.png    white on lakes; not used yet
+//   water.png    white on lakes, 128 pixels squared for every tile; may be
+//                missing
 //   map.png      a picture for the game's map, up to 64 x 64; may be missing
 //
 // A tile is the game's size, 768 m. North is up, and heights are metres above

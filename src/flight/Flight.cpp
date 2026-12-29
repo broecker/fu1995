@@ -599,6 +599,18 @@ void Flight::load() {
   place_.glider = isGlider(aircraft);
   // The same picture each time without a window; else another day.
   place_.seed = args.headless ? 1 : std::random_device{}();
+  if (loaded.custom && place_.sites.empty()) {
+    // Not in a lake, nor right at its shore.
+    place_.sites = fuweather::scatterSites(
+        place_.size, place_.seed, [&](const glm::dvec2 &p) {
+          constexpr double kShore = 60;
+          const WaterMask &lakes = loaded.lakes;
+          return !lakes.at(p.x, p.y) && !lakes.at(p.x - kShore, p.y) &&
+                 !lakes.at(p.x + kShore, p.y) && !lakes.at(p.x, p.y - kShore) &&
+                 !lakes.at(p.x, p.y + kShore);
+        });
+    place_.allSites = true;
+  }
   setWeather(args.weather, args.conditions); // throws, naming those there are
   physics->start(args.engine, start);        // throws for an unknown engine
   engineError = engineProblem(args.engine);

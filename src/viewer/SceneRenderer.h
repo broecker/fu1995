@@ -62,8 +62,8 @@ struct RenderOptions {
   int mirrorRadius = 10;
   bool showMirrors = false; // darken the mirrored copies
   bool haze = true;         // fade mirrored terrain out before the window ends
-  // Particles (smoke, thermals) as fluffy textured puffs; off: plain blended
-  // squares and discs, cheaper.
+  // Smoke as fluffy textured puffs; off: plain blended
+  // quads, cheaper.
   bool smokePuffs = true;
   // Leave out the texels of the mesh and its models that have no alpha: the
   // panes of the FBO's windows.
