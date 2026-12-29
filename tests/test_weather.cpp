@@ -10,6 +10,7 @@
 
 #include <glm/geometric.hpp>
 
+#include "fuweather/CustomWeather.h"
 #include "fuweather/Fu1995Weather.h"
 #include "fuweather/WeatherRegistry.h"
 
@@ -42,8 +43,8 @@ const Conditions kThermals{true, WindDirection::North, WindStrength::Calm};
 void testRegistry() {
   WeatherRegistry r;
   registerBuiltinWeather(r);
-  CHECK(r.weathers().size() == 2);
-  CHECK(r.contains("none") && r.contains("fu1995"));
+  CHECK(r.weathers().size() == 3);
+  CHECK(r.contains("none") && r.contains("fu1995") && r.contains("custom"));
   CHECK(r.create("fu1995")->info().id == "fu1995");
   bool threw = false;
   try {
@@ -75,23 +76,28 @@ void testNone() {
   CHECK(w.thermals({0, 0}).empty());
 }
 
-void testScatter() {
+void testCustom() {
   // 12 x 7 tiles: 2 x 1 whole squares, and parts by chance.
-  const glm::dvec2 size(12 * 768.0, 7 * 768.0);
+  Place p;
+  p.size = {12 * 768.0, 7 * 768.0};
+  const auto sites = [&p](uint32_t seed) {
+    p.seed = seed;
+    return scatterSites(p);
+  };
   size_t least = 99, most = 0, sum = 0;
   for (uint32_t seed = 1; seed <= 200; ++seed) {
-    const auto sites = scatterSites(size, seed);
-    least = std::min(least, sites.size());
-    most = std::max(most, sites.size());
-    sum += sites.size();
-    for (const ThermalSite &s : sites) {
-      CHECK(s.position.x >= 0 && s.position.x <= size.x);
-      CHECK(s.position.y <= 0 && s.position.y >= -size.y);
+    const auto all = sites(seed);
+    least = std::min(least, all.size());
+    most = std::max(most, all.size());
+    sum += all.size();
+    for (const ThermalSite &s : all) {
+      CHECK(s.position.x >= 0 && s.position.x <= p.size.x);
+      CHECK(s.position.y <= 0 && s.position.y >= -p.size.y);
       CHECK(s.core >= 30 && s.core <= 90 && s.strength >= 3 && s.strength <= 9);
     }
     // One in each whole square.
     for (int i = 0; i < 2; ++i)
-      CHECK(std::ranges::count_if(sites, [&](const ThermalSite &s) {
+      CHECK(std::ranges::count_if(all, [&](const ThermalSite &s) {
               return s.position.y > -3840 && s.position.x >= 3840 * i &&
                      s.position.x < 3840 * (i + 1);
             }) == 1);
@@ -99,21 +105,54 @@ void testScatter() {
   CHECK(least >= 2 && most <= 6);
   CHECK(near(sum / 200.0, 12 * 7 / 25.0, 0.3));
   // Another day, other places; the same seed, the same ones.
-  CHECK(scatterSites(size, 1)[0].position == scatterSites(size, 1)[0].position);
-  CHECK(scatterSites(size, 1)[0].position != scatterSites(size, 2)[0].position);
-  // Only where they can stand.
-  for (const ThermalSite &s :
-       scatterSites(size, 3, [](const glm::dvec2 &p) { return p.x > 5000; }))
-    CHECK(s.position.x > 5000);
-  CHECK(
-      scatterSites(size, 3, [](const glm::dvec2 &) { return false; }).empty());
+  CHECK(sites(1)[0].position == sites(1)[0].position);
+  CHECK(sites(1)[0].position != sites(2)[0].position);
+  // Not in water, nor right beside it.
+  p.water = [](double x, double) { return x < 5000; };
+  for (const ThermalSite &s : sites(3)) CHECK(s.position.x >= 5060);
+  p.water = [](double, double) { return true; };
+  CHECK(sites(3).empty());
+  p.water = {};
 
-  // All of them stand.
-  Place p = place();
-  p.allSites = true;
-  Fu1995Weather w;
+  // Ridges from north to south, 30 degrees steep, and the sun in the east, 45
+  // degrees up: far more on their east sides.
+  const double steep = std::tan(std::acos(-1.0) / 6);
+  p.groundHeight = [&](double x, double) {
+    return steep * std::abs(std::remainder(x, 1000.0));
+  };
+  p.sun = {std::sqrt(0.5), 0, std::sqrt(0.5)};
+  // Falling to the east, then to the west.
+  CHECK(near(sunOn(p, {750, -500}), std::cos(std::acos(-1.0) / 12), 1e-6));
+  CHECK(near(sunOn(p, {250, -500}), std::cos(5 * std::acos(-1.0) / 12), 1e-6));
+  int sunny = 0, all = 0;
+  for (uint32_t seed = 1; seed <= 100; ++seed)
+    for (const ThermalSite &s : sites(seed)) {
+      sunny += std::remainder(s.position.x, 1000.0) < 0;
+      ++all;
+    }
+  CHECK(sunny > 0.9 * all && sunny < all);
+  // All in the shade: thermals all the same.
+  p.sun = {0, 0, -1};
+  CHECK(sites(1).size() >= 2);
+
+  // All of them stand, whatever places the area lists; the game's weather has
+  // none where there are no places.
+  p = place();
+  p.size = {12 * 768.0, 7 * 768.0};
+  p.seed = 1;
+  CustomWeather w;
   w.reset(p, kThermals);
-  CHECK(w.thermals({0, 0}).size() == 5 && w.reflections({0, 0}).size() == 20);
+  const auto standing = w.thermals({0, 0});
+  CHECK(standing.size() == scatterSites(p).size());
+  CHECK(w.reflections({0, 0}).size() == 4 * standing.size());
+  const glm::dvec2 at = standing[0].position;
+  CHECK(near(w.air({at, 200}).z, standing[0].strength, 0.2));
+  w.reset(p, {});
+  CHECK(w.thermals({0, 0}).empty());
+  p.sites.clear();
+  Fu1995Weather game;
+  game.reset(p, kThermals);
+  CHECK(game.thermals({0, 0}).empty());
 }
 
 void testReflections() {
@@ -229,7 +268,7 @@ int main() {
   testNone();
   testThermals();
   testReflections();
-  testScatter();
+  testCustom();
   testWind();
   if (failures) {
     std::fprintf(stderr, "%d checks failed\n", failures);

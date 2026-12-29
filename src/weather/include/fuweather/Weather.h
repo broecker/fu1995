@@ -62,17 +62,6 @@ struct ThermalSite {
   float strength = 0; // m/s, how fast the air rises in the middle at sea level
 };
 
-// Sites for an area that lists none, spread over all of it: one at a random
-// spot in every square of kScatterTiles x kScatterTiles tiles. Where only a
-// part of a square is left at the east or south edge there is one by that
-// chance. Core and strength are random, within what the game's areas have.
-// `suits` says whether a thermal can stand with its middle at a point (not on
-// a lake, say); a square where no such spot turns up stays without.
-inline constexpr int kScatterTiles = 5;
-std::vector<ThermalSite>
-scatterSites(const glm::dvec2 &size, uint32_t seed,
-             const std::function<bool(const glm::dvec2 &)> &suits = {});
-
 // Where the weather is.
 struct Place {
   // Ground height in metres at (x east, y north). Empty: flat, at 0.
@@ -81,8 +70,10 @@ struct Place {
   // area goes on mirrored, and so do its thermals. 0: it doesn't repeat.
   glm::dvec2 size{0.0};
   std::vector<ThermalSite> sites;
-  // A thermal stands on every site, instead of the few the weather picks.
-  bool allSites = false;
+  // Whether there is water at (x east, y north). Empty: not known.
+  std::function<bool(double x, double y)> water;
+  // Towards the sun: x east, y north, z up; a unit vector.
+  glm::dvec3 sun{0, 0, 1};
   bool glider = false; // it is a glider that flies
   uint32_t seed = 1;   // for what the weather leaves to chance
 

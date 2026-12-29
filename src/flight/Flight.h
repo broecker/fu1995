@@ -58,7 +58,8 @@ struct FlightArgs {
   std::string view = "cockpit"; // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
-  std::string weather = "fu1995";   // the weather's id
+  // A weather's id; empty: the game's in its own areas, "custom" in others.
+  std::string weather;
   fuweather::Conditions conditions; // thermals and wind
   fuengine::Breakups breakups;      // what wrecks the aircraft
   bool menu = true; // the window opens with it, not with a flight
@@ -204,9 +205,11 @@ struct Flight {
   // How the air moves. Never null once loaded.
   fuweather::WeatherRegistry weathers;
   std::shared_ptr<const fuweather::Weather> weather;
+  // The id that was asked for; empty: automatic, as FlightArgs::weather.
+  std::string weatherChoice;
   fuweather::Conditions conditions; // what it was made for
-  // Other weather, also in flight; the thermals stay where they stood. Throws
-  // std::out_of_range for an unknown id.
+  // Other weather, also in flight; each has its thermals where they stood
+  // before. Throws std::out_of_range for an unknown id.
   void setWeather(const std::string &id, const fuweather::Conditions &c);
   // The air's velocity where the aircraft is (m/s, over the ground).
   glm::vec3 air() const;
@@ -394,10 +397,11 @@ private:
     float yaw, pitch, distance;
   };
   std::optional<Orbit> previewed_;
-  fuweather::Place place_; // for the weather
-  double feltTime_ = 0;    // the flight's time the pilot has felt so far
-  float unseen_ = 0;       // real seconds since the last picture
-  bool snap_ = true;       // the chase camera jumps behind next frame
+  fuweather::Place place_;  // for the weather
+  bool customArea_ = false; // not one of the game's
+  double feltTime_ = 0;     // the flight's time the pilot has felt so far
+  float unseen_ = 0;        // real seconds since the last picture
+  bool snap_ = true;        // the chase camera jumps behind next frame
   enum class Shown { Exterior, Cockpit, Pieces };
   Shown shown_ = Shown::Exterior; // which model the renderer has
 };

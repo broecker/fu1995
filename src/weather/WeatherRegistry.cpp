@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "fuweather/CustomWeather.h"
 #include "fuweather/Fu1995Weather.h"
 #include "fuweather/Weather.h"
 
@@ -44,6 +45,7 @@ std::unique_ptr<Weather> WeatherRegistry::create(const std::string &id) const {
 void registerBuiltinWeather(WeatherRegistry &registry) {
   registry.add([] { return std::make_unique<NoWeather>(); });
   registry.add([] { return std::make_unique<Fu1995Weather>(); });
+  registry.add([] { return std::make_unique<CustomWeather>(); });
 }
 
 } // namespace fuweather

@@ -21,6 +21,7 @@
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuhuman/NoHumanFactors.h"
+#include "fuweather/CustomWeather.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fu/GameFixes.h"
 #endif
@@ -315,9 +316,13 @@ void Flight::setHuman(const std::string &id) {
 }
 
 void Flight::setWeather(const std::string &id, const fuweather::Conditions &c) {
-  std::unique_ptr<fuweather::Weather> next = weathers.create(id);
+  std::unique_ptr<fuweather::Weather> next =
+      weathers.create(!id.empty()   ? id
+                      : customArea_ ? fuweather::CustomWeather::kId
+                                    : fuweather::Fu1995Weather::kId);
   next->reset(place_, c);
   weather = std::move(next);
+  weatherChoice = id;
   conditions = c;
   // The student's, not the recording of a demo.
   if (Physics *p = demonstrating() ? student_.physics.get() : physics.get())
@@ -599,18 +604,12 @@ void Flight::load() {
   place_.glider = isGlider(aircraft);
   // The same picture each time without a window; else another day.
   place_.seed = args.headless ? 1 : std::random_device{}();
-  if (loaded.custom && place_.sites.empty()) {
-    // Not in a lake, nor right at its shore.
-    place_.sites = fuweather::scatterSites(
-        place_.size, place_.seed, [&](const glm::dvec2 &p) {
-          constexpr double kShore = 60;
-          const WaterMask &lakes = loaded.lakes;
-          return !lakes.at(p.x, p.y) && !lakes.at(p.x - kShore, p.y) &&
-                 !lakes.at(p.x + kShore, p.y) && !lakes.at(p.x, p.y - kShore) &&
-                 !lakes.at(p.x, p.y + kShore);
-        });
-    place_.allSites = true;
-  }
+  if (!loaded.lakes.water.empty())
+    place_.water = [lakes = std::make_shared<const WaterMask>(loaded.lakes)](
+                       double x, double y) { return lakes->at(x, y); };
+  const glm::vec3 sun = photoSun.value_or(flightRendering().sunDirection);
+  place_.sun = {sun.x, -sun.z, sun.y}; // from world space
+  customArea_ = loaded.custom;
   setWeather(args.weather, args.conditions); // throws, naming those there are
   physics->start(args.engine, start);        // throws for an unknown engine
   engineError = engineProblem(args.engine);

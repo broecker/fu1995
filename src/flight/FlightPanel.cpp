@@ -1050,11 +1050,13 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
                      std::string &id, fuweather::Conditions &c) {
   const std::string idBefore = id;
   const fuweather::Conditions before = c;
-  std::string name = id;
+  std::string name = id.empty() ? "automatic" : id;
   for (const auto &info : weathers.weathers())
     if (info.id == id) name = info.name;
   ImGui::SetNextItemWidth(220);
   if (ImGui::BeginCombo("weather", name.c_str())) {
+    if (ImGui::Selectable("automatic", id.empty())) id.clear();
+    ImGui::SetItemTooltip("The game's own in its areas, Custom in yours.");
     for (const auto &info : weathers.weathers()) {
       if (ImGui::Selectable(info.name.c_str(), info.id == id)) id = info.id;
       ImGui::SetItemTooltip("%s", info.description.c_str());
@@ -1063,8 +1065,11 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
   }
   ImGui::BeginDisabled(id == fuweather::NoWeather::kId);
   ImGui::Checkbox("thermals", &c.thermals);
-  ImGui::SetItemTooltip("Three columns of rising air in the game's areas.\n"
-                        "The glider has them in any case, as in the game.");
+  ImGui::SetItemTooltip(
+      "Columns of rising air. The game's own weather has three,\n"
+      "and none in areas that aren't the game's; Custom has\n"
+      "one every few kilometers.\n"
+      "The glider has them in any case, as in the game.");
   const auto choice = [](const char *label, auto &value, int count) {
     ImGui::SetNextItemWidth(220);
     if (!ImGui::BeginCombo(label, fuweather::windName(value))) return;
@@ -1083,9 +1088,11 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
 
 void FlightPanel::weather(Flight &f) {
   if (!ImGui::CollapsingHeader("Weather")) return;
-  std::string id = f.weather->info().id;
+  std::string id = f.weatherChoice;
   fuweather::Conditions c = f.conditions;
   if (weatherControls(f.weathers, id, c)) f.setWeather(id, c);
+  if (f.weatherChoice.empty())
+    ImGui::TextDisabled("now: %s", f.weather->info().name.c_str());
   const auto bearing = [](double x, double y) {
     const double a = glm::degrees(std::atan2(x, y));
     return static_cast<int>(std::lround(a < 0 ? a + 360 : a)) % 360;

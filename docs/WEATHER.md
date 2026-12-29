@@ -95,15 +95,26 @@ Different from the game:
 - an eighth of a second is one here, at any frame rate, and the puffs also move out of view;
 - the smoke itself looks and is spread as before, only its drift is the game's.
 
-## Custom areas
+## The custom weather
 
-The wind needs only the ground, and is the same there. Places for thermals are not in their
-files, so each flight gets new ones (`fuweather::scatterSites`): one at a random spot in every
-square of 5 × 5 tiles (3.8 km), with a core of 30 to 90 m and 3 to 9 m/s, as most of the game's
-have. All of them stand, instead of three. So their number grows with the area: 4 to 8 over Samedan,
-about 28 over Boulder and Truckee, 50 over Wanaka. (The game's own areas have three on 40 to
-50 tiles, so a little more.) The parts of squares left at the east and south edges get one by that
-chance. None stands on a lake (the area's `water.png`) or within 60 m of one.
+`Fu1995Weather` does what the game does and no more. What the game doesn't have goes into
+`CustomWeather` (`custom`), our own. It takes the lift in a thermal and the wind from
+`Fu1995Weather`, and differs in where the thermals are:
+
+- Each flight has new ones, one in every square of 5 × 5 tiles (3.8 km), whether or not the area
+  lists places. All of them stand, instead of three. That makes 4 to 8 over Samedan, about 28 over Boulder
+  and Truckee, 50 over Wanaka. (The game's own areas have three on 40 to 50 tiles, so a little
+  more.) The parts of squares left at the east and south edges get one by that chance.
+- They favour slopes that face the sun of the photos. For each square 30 random spots are looked
+  at, and one is drawn, each with a chance of (n · s)⁴, n being the ground's normal over 100 m and s the
+  direction to the sun. With the sun 45° up, a slope of 30° that faces it has 3.5 times the
+  chance of level ground, and one that faces away a fiftieth. The shadows of mountains don't count.
+- None stands on a lake or within 60 m of one, where the area says where its lakes are
+  (`water.png`). The game's areas don't say it.
+- The core is 30 to 90 m and the strength 3 to 9 m/s, by chance, as most of the game's have.
+
+Unless you choose, a flight has `fu1995` in the game's areas and `custom` in others ("automatic").
+A custom area lists no places for thermals, so with `fu1995` it has none, only the wind.
 
 Puffs are drawn up to 10 km away, fainter from 8 km. The game's areas are too small for that to
 show.
@@ -114,4 +125,4 @@ show.
 engine is: `reset()` gives it an area and the player's conditions, and `air()` says how fast the
 air moves at a point. Register one with `WeatherRegistry` and it is in the options, the
 panel and `--weather`. The flight engines ask it at every step, all three of them, and it can be
-changed in flight. There are two: `fu1995`, and `none`, still air.
+changed in flight. There are three: `fu1995`, `custom`, and `none`, still air.

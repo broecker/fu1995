@@ -34,6 +34,23 @@ const WeatherInfo &Fu1995Weather::info() const {
 }
 
 void Fu1995Weather::reset(const Place &place, const Conditions &conditions) {
+  // 0x7F558: the first two places and one of the others.
+  stand(place, conditions, [&] {
+    std::vector<ThermalSite> sites = place.sites;
+    if (sites.size() >= kStanding) {
+      uint32_t state = place.seed;
+      const int others = static_cast<int>(sites.size() - (kStanding - 1));
+      std::swap(sites[kStanding - 1],
+                sites[kStanding - 1 + (random(state) * others >> 15)]);
+      sites.resize(kStanding);
+    }
+    return sites;
+  });
+}
+
+void Fu1995Weather::stand(
+    const Place &place, const Conditions &conditions,
+    const std::function<std::vector<ThermalSite>()> &sites) {
   place_ = place;
   columns_.clear();
   liftFrom_ = std::numeric_limits<float>::infinity();
@@ -50,17 +67,8 @@ void Fu1995Weather::reset(const Place &place, const Conditions &conditions) {
   windY_ = (d[1] * mph) * raw(0x726E);
 
   if (!conditions.thermals && !place.glider) return;
-  // 0x7F558: the first two places and one of the others.
-  std::vector<ThermalSite> sites = place.sites;
-  if (!place.allSites && sites.size() >= kStanding) {
-    uint32_t state = place.seed;
-    const int others = static_cast<int>(sites.size() - (kStanding - 1));
-    std::swap(sites[kStanding - 1],
-              sites[kStanding - 1 + (random(state) * others >> 15)]);
-    sites.resize(kStanding);
-  }
   const glm::dvec2 whole = 2.0 * place.size;
-  for (const ThermalSite &s : sites) {
+  for (const ThermalSite &s : sites()) {
     const glm::dvec2 p = s.position;
     const S base = S::from(place.ground(p.x, p.y));
     liftFrom_ = std::min(liftFrom_, float(base.value()) + kLiftFrom);

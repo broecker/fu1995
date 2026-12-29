@@ -32,7 +32,7 @@ void Settings::take(const Flight &f) {
   guide = f.lesson.guide;
   retry = f.lesson.retry;
   human = f.human->info().id;
-  weather = f.weather->info().id;
+  weather = f.weatherChoice;
   conditions = f.conditions;
   render = f.render;
   width = f.renderer.width();
@@ -50,7 +50,7 @@ void Settings::apply(Flight &f) const {
   f.lesson.guide = guide;
   f.lesson.retry = retry;
   if (f.human->info().id != human) f.setHuman(human);
-  if (f.weather->info().id != weather || f.conditions != conditions)
+  if (f.weatherChoice != weather || f.conditions != conditions)
     f.setWeather(weather, conditions);
   f.render = render;
   f.setResolution(width, height);
@@ -164,7 +164,7 @@ void Settings::read(const ConfigValues &values,
       if (&value == &engine)
         good = text.empty() || known(engines.engines(), text);
       else if (&value == &weather)
-        good = known(weathers.weathers(), text);
+        good = text.empty() || known(weathers.weathers(), text);
       else
         good = known(humans.models(), text);
       if (good) value = text;

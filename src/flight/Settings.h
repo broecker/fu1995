@@ -34,7 +34,7 @@ struct Settings {
   bool voice = true, captions = true, guide = true, retry = true;
   fuengine::Breakups breakups; // what wrecks the aircraft
   std::string human;           // the human factors' id
-  std::string weather;         // the weather's id
+  std::string weather;         // as FlightArgs::weather
   fuweather::Conditions conditions;
   RenderOptions render; // and the lens flare
   int width, height;    // of the picture, in pixels

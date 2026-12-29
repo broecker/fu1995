@@ -27,7 +27,8 @@ struct Flight;
 
 // What wrecks the aircraft: the options page and the panel have it.
 void breakupControls(fuengine::Breakups &b);
-// The same for the weather and its conditions; whether one was changed.
+// The same for the weather (an empty id: automatic) and its conditions; whether
+// one was changed.
 bool weatherControls(const fuweather::WeatherRegistry &weathers,
                      std::string &id, fuweather::Conditions &c);
 

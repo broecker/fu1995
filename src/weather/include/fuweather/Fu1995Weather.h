@@ -12,6 +12,8 @@
 // Below that it bends more and more to follow the slope of the ground.
 
 #include <array>
+#include <functional>
+#include <vector>
 
 #include "fufixed/Fixed16.h"
 #include "fuweather/Weather.h"
@@ -32,6 +34,12 @@ public:
   std::vector<Thermal> thermals(const glm::dvec2 &from) const override;
   std::vector<Thermal> reflections(const glm::dvec2 &from) const override;
   float liftFrom() const override { return liftFrom_; }
+
+protected:
+  // reset(), with a thermal on every one of `sites`, which is asked only if
+  // there are to be any.
+  void stand(const Place &place, const Conditions &conditions,
+             const std::function<std::vector<ThermalSite>()> &sites);
 
 private:
   using S = fufixed::Fixed16;
