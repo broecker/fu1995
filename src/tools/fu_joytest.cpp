@@ -76,8 +76,12 @@ void openStick(int deviceIndex) {
               "%d balls\n",
               s.id, s.name.c_str(), s.guid.c_str(), SDL_JoystickNumAxes(j),
               SDL_JoystickNumButtons(j), SDL_JoystickNumHats(j), s.balls);
-  if (SDL_IsGameController(deviceIndex)) {
-    const auto defaults = fuengine::gamepadDefaults(deviceIndex, s.id);
+  const auto defaults =
+      SDL_IsGameController(deviceIndex)
+          ? fuengine::gamepadDefaults(deviceIndex, s.id)
+          : fuengine::stickBindings(
+                j, fuengine::stickDefaults(fuengine::stickKind(j), j));
+  if (!defaults.axes.empty() || !defaults.keys.empty()) {
     for (const auto &b : defaults.axes)
       std::printf("        bound axis %d -> %s\n", b.axis,
                   fuengine::controlAxisName(b.control));

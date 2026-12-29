@@ -161,6 +161,13 @@ Esc (or Start on the gamepad) stops the flight and shows the pause screen: resum
 over, the FBO sign, quit, the same settings and graphics, and the controls. Those are drawn from the
 bindings in use, and light up while you press them.
 
+A gamepad works as the controls page draws it. Flight sticks, throttles and pedals work too: the
+stick rolls and pitches, its twist grip is the rudder, the hat looks around and the trigger
+brakes. SDL doesn't tell which axis is which on these, so the program goes by the device's name;
+where that is wrong, the controls page (in the options and on the pause screen) shows every axis
+as it moves, and lets you pick what it does and turn it round, or switch the device off. That is
+kept for the device in `settings.conf`.
+
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the

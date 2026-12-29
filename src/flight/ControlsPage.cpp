@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -506,9 +508,109 @@ void drawGamepad(const PadBindings &pad, float high) {
   label(rs, "right stick", false, 150, p(438, 142));
 }
 
+// What the device is, to set all of its axes at once.
+void stickKindCombo(Pad &pad) {
+  using fuengine::StickKind;
+  constexpr std::pair<StickKind, const char *> kKinds[] = {
+      {StickKind::Stick, "flight stick"},
+      {StickKind::Throttle, "throttle"},
+      {StickKind::Pedals, "rudder pedals"},
+      {StickKind::None, "nothing"}};
+  const char *now = "your own";
+  for (const auto &[kind, name] : kKinds)
+    if (fuengine::stickDefaults(kind, pad.joystick) == pad.axes) now = name;
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Used as");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.f);
+  if (!ImGui::BeginCombo("##used as", now)) return;
+  for (const auto &[kind, name] : kKinds)
+    if (ImGui::Selectable(name, name == now)) {
+      pad.axes = fuengine::stickDefaults(kind, pad.joystick);
+      pad.changed = true;
+    }
+  ImGui::EndCombo();
+}
+
+void stickAxisCombo(Pad &pad, fuengine::StickAxis &axis) {
+  constexpr const char *kNone = "nothing";
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##does",
+                         axis.control ? fuengine::controlAxisName(*axis.control)
+                                      : kNone))
+    return;
+  const auto pick = [&](std::optional<ControlAxis> control, const char *name) {
+    if (!ImGui::Selectable(name, axis.control == control)) return;
+    axis = {control, control && axis.reversed};
+    pad.changed = true;
+  };
+  pick({}, kNone);
+  for (int i = 0; i < fuengine::kControlAxisCount; ++i)
+    pick(ControlAxis(i), fuengine::controlAxisName(ControlAxis(i)));
+  ImGui::EndCombo();
+}
+
+// Where an axis is, from the middle.
+void axisBar(float value, ImU32 color) {
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float wide = ImGui::GetContentRegionAvail().x,
+              high = ImGui::GetFrameHeight(), middle = at.x + wide * 0.5f,
+              end = middle + std::clamp(value, -1.f, 1.f) * wide * 0.5f;
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const float top = at.y + high * 0.3f, bottom = at.y + high * 0.7f;
+  draw->AddRectFilled({at.x, top}, {at.x + wide, bottom},
+                      IM_COL32(48, 50, 56, 255), 3.f);
+  draw->AddRectFilled({std::min(middle, end) - 1.f, top},
+                      {std::max(middle, end) + 1.f, bottom}, color, 3.f);
+  ImGui::Dummy({wide, high});
+}
+
+// A joystick SDL has no layout for: what each axis does, to change.
+void drawStick(Pad &pad) {
+  stickKindCombo(pad);
+  const auto bound = fuengine::stickBindings(pad.joystick, pad.axes);
+  if (!bound.keys.empty()) {
+    bool hat = false, trigger = false;
+    for (const auto &b : bound.keys)
+      (fuengine::keys::keySource(b.key).hat >= 0 ? hat : trigger) = true;
+    ImGui::SameLine(0, ImGui::GetFontSize() * 1.5f);
+    ImGui::TextDisabled("%s", hat && trigger
+                                  ? "The hat looks around, the trigger brakes."
+                              : hat ? "The hat looks around."
+                                    : "The trigger brakes.");
+  }
+  if (!ImGui::BeginTable("##axes", 4, ImGuiTableFlags_SizingStretchProp))
+    return;
+  const float em = ImGui::GetFontSize();
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 4.f);
+  ImGui::TableSetupColumn("");
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 7.f);
+  for (int i = 0; i < int(pad.axes.size()); ++i) {
+    fuengine::StickAxis &axis = pad.axes[i];
+    ImGui::PushID(i);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("axis %d", i + 1);
+    ImGui::TableNextColumn();
+    axisBar(SDL_JoystickGetAxis(pad.joystick, i) / 32767.f,
+            axis.control ? groupColor(groupOf(*axis.control))
+                         : IM_COL32(112, 117, 128, 255));
+    ImGui::TableNextColumn();
+    stickAxisCombo(pad, axis);
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!axis.control);
+    if (ImGui::Checkbox("reversed", &axis.reversed)) pad.changed = true;
+    ImGui::EndDisabled();
+    ImGui::PopID();
+  }
+  ImGui::EndTable();
+}
+
 } // namespace
 
-void controlsPage(const fuengine::ControlMapper &input, const Pads &pads) {
+void controlsPage(const fuengine::ControlMapper &input, Pads &pads) {
   // Both fit in the window at once, unless it is small.
   const float high = std::max(ImGui::GetContentRegionAvail().y, 480.f);
   const float keysHigh = high * 0.4f, padHigh = high * 0.33f;
@@ -529,19 +631,17 @@ void controlsPage(const fuengine::ControlMapper &input, const Pads &pads) {
   ImGui::PopStyleVar();
   ImGui::PopFont();
   bool any = false;
-  for (const auto &[id, pad] : pads) {
+  for (auto &[id, pad] : pads) {
     const char *name = SDL_JoystickName(pad.joystick);
     if (!name) name = "joystick";
     ImGui::PushID(id);
     ImGui::SeparatorText(name);
-    ImGui::PopID();
-    if (pad.controller) {
+    if (pad.controller)
       drawGamepad(PadBindings(input, id, pad.controller), padHigh);
-      any = true;
-    } else {
-      ImGui::TextDisabled("SDL doesn't know this device's layout, so it does "
-                          "nothing yet.");
-    }
+    else
+      drawStick(pad);
+    ImGui::PopID();
+    any = true;
   }
   if (any) return;
   ImGui::SeparatorText("Gamepad (none connected; one would work like this)");

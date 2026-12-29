@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "fuengine/Input.h"
+#include "fuengine/StickSetup.h"
 
 namespace fuengine {
 
@@ -128,6 +129,23 @@ inline void pollJoystick(ControlMapper &input, SDL_Joystick *joystick) {
     setHat(input, id, h, SDL_JoystickGetHat(joystick, h));
 }
 
+// Where a joystick's axes are, for bindings made since they last moved. What a
+// lever works (the throttle, the trim) stays as it is until the lever is moved:
+// a flight starts with a throttle of its own.
+inline void readAxes(ControlMapper &input, SDL_Joystick *joystick) {
+  if (!joystick) return;
+  const float throttle = input.controls().throttle,
+              trim = input.controls().trim;
+  const int axes = SDL_JoystickNumAxes(joystick);
+  for (int a = 0; a < axes; ++a)
+    // Some report nothing before they are touched, and SDL has 0 until then.
+    if (Sint16 at; SDL_JoystickGetAxisInitialState(joystick, a, &at))
+      input.setAxis(SDL_JoystickInstanceID(joystick), a,
+                    SDL_JoystickGetAxis(joystick, a) / 32767.f);
+  input.set(ControlAxis::Throttle, throttle);
+  input.set(ControlAxis::Trim, trim);
+}
+
 // What a gamepad usually flies with: the left stick on roll and pitch, the
 // right on the view, the triggers as a pair of rudder pedals, the d-pad
 // trimming and the shoulder buttons working the throttle.
@@ -190,13 +208,8 @@ inline int gamepadKey(SDL_GameController *gc, SDL_JoystickID id,
 // from SDL's mapping for the pad rather than from fixed numbers, because the
 // raw numbering is the driver's: an Xbox pad reports its left trigger above
 // its right, where SDL's own axis enum has them the other way round.
-struct GamepadBindings {
-  std::vector<AxisBinding> axes;
-  std::vector<KeyBinding> keys;
-};
-
-inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
-  GamepadBindings out;
+inline DeviceBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
+  DeviceBindings out;
   SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
   if (!gc) return out;
   for (const GamepadAxis &a : kGamepadAxes) {
@@ -214,6 +227,37 @@ inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
                           b.value, 0.f});
   SDL_GameControllerClose(gc); // the caller's own joystick handle keeps it open
   return out;
+}
+
+// What a joystick that isn't a gamepad is: SDL knows a few models, the name
+// tells for most others.
+inline StickKind stickKind(SDL_Joystick *joystick) {
+  switch (SDL_JoystickGetType(joystick)) {
+  case SDL_JOYSTICK_TYPE_FLIGHT_STICK:
+    return StickKind::Stick;
+  case SDL_JOYSTICK_TYPE_THROTTLE:
+    return StickKind::Throttle;
+  case SDL_JOYSTICK_TYPE_WHEEL:
+  case SDL_JOYSTICK_TYPE_DANCE_PAD:
+  case SDL_JOYSTICK_TYPE_GUITAR:
+  case SDL_JOYSTICK_TYPE_DRUM_KIT:
+    return StickKind::None;
+  default:
+    break;
+  }
+  const char *name = SDL_JoystickName(joystick);
+  return stickKind(name ? name : "", SDL_JoystickNumAxes(joystick),
+                   SDL_JoystickNumButtons(joystick));
+}
+inline StickAxes stickDefaults(StickKind kind, SDL_Joystick *joystick) {
+  const char *name = SDL_JoystickName(joystick);
+  return stickDefaults(kind, name ? name : "", SDL_JoystickNumAxes(joystick));
+}
+inline DeviceBindings stickBindings(SDL_Joystick *joystick,
+                                    const StickAxes &axes) {
+  return stickBindings(SDL_JoystickInstanceID(joystick), axes,
+                       SDL_JoystickNumButtons(joystick),
+                       SDL_JoystickNumHats(joystick));
 }
 
 } // namespace fuengine

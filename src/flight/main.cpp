@@ -381,6 +381,8 @@ private:
   void saveSettings();
   void openSound();
   void addPad(int deviceIndex);
+  void bindStick(const Pad &pad);
+  void updateSticks();
   void removePad(SDL_JoystickID id);
   void event(const SDL_Event &e);
   void flightEvent(const SDL_Event &e);
@@ -446,14 +448,13 @@ void Window::begin(const FlightArgs &a) {
   // 1/60 s per call as fast as it can, and a thread following the clock
   // instead would make that neither fixed nor repeatable.
   f->setThreaded(true);
-  // The gamepads, as they are held now; the keys' levers as load() set them.
+  // The joysticks, as they are held now; the levers as load() set them.
   for (const fuengine::AxisBinding &b : context_.input.axisBindings())
     f->input.bind(b);
   for (const fuengine::KeyBinding &b : context_.input.keyBindings())
     if (fuengine::keys::keySource(b.key).device >= 0) f->input.bind(b);
   for (const auto &[id, pad] : context_.pads)
-    for (int i = 0; i < SDL_JoystickNumAxes(pad.joystick); ++i)
-      f->input.setAxis(id, i, SDL_JoystickGetAxis(pad.joystick, i) / 32767.f);
+    fuengine::readAxes(f->input, pad.joystick);
   flight_ = std::move(f);
   // The arrows fly now.
   ImGui::GetIO().ConfigFlags &=
@@ -487,7 +488,22 @@ void Window::end() {
   menu_->open();
 }
 
-// A gamepad gets the layout fu_joytest shows (SdlInput.h).
+// The name a joystick's set-up is stored under: its GUID, which is the
+// model's, and a number for the second of the same.
+std::string joystickKey(SDL_Joystick *joystick, const Pads &others) {
+  char guid[33];
+  SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joystick), guid, sizeof guid);
+  std::string key = guid;
+  for (int n = 2;
+       std::any_of(others.begin(), others.end(),
+                   [&](const auto &o) { return o.second.key == key; });
+       ++n)
+    key = std::string(guid) + "_" + std::to_string(n);
+  return key;
+}
+
+// A gamepad gets the layout fu_joytest shows (SdlInput.h), another joystick
+// what the player has picked for it, or what one like it usually does.
 void Window::addPad(int deviceIndex) {
   Pad pad;
   pad.joystick = SDL_JoystickOpen(deviceIndex);
@@ -496,13 +512,41 @@ void Window::addPad(int deviceIndex) {
   if (SDL_IsGameController(deviceIndex)) {
     pad.controller = SDL_GameControllerOpen(deviceIndex);
     const auto defaults = fuengine::gamepadDefaults(deviceIndex, id);
-    for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
-      if (!input) continue;
-      for (const auto &b : defaults.axes) input->bind(b);
-      for (const auto &b : defaults.keys) input->bind(b);
-    }
+    context_.input.bind(defaults);
+    if (flight_) flight_->input.bind(defaults);
+  } else {
+    pad.key = joystickKey(pad.joystick, context_.pads);
+    pad.axes = fuengine::stickDefaults(fuengine::stickKind(pad.joystick),
+                                       pad.joystick);
+    const auto &picked = context_.settings.joysticks;
+    if (const auto it = picked.find(pad.key); it != picked.end())
+      if (auto axes = fuengine::parseStickAxes(it->second)) {
+        axes->resize(pad.axes.size()); // as many as it has
+        pad.axes = std::move(*axes);
+      }
+    bindStick(pad);
   }
   context_.pads[id] = pad;
+}
+
+void Window::bindStick(const Pad &pad) {
+  const auto bindings = fuengine::stickBindings(pad.joystick, pad.axes);
+  for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
+    if (!input) continue;
+    input->unbindDevice(SDL_JoystickInstanceID(pad.joystick));
+    input->bind(bindings);
+    fuengine::readAxes(*input, pad.joystick);
+  }
+}
+
+// Those the controls page has changed.
+void Window::updateSticks() {
+  for (auto &[id, pad] : context_.pads) {
+    if (!pad.changed) continue;
+    pad.changed = false;
+    context_.settings.joysticks[pad.key] = fuengine::stickText(pad.axes);
+    bindStick(pad);
+  }
 }
 
 void Window::removePad(SDL_JoystickID id) {
@@ -797,6 +841,7 @@ int Window::run() {
         drawFlight(dt);
       else
         drawMenu(dt);
+      updateSticks();
       // SDL only collects what to draw until now: apart from the wait.
       SDL_RenderFlush(sdl_);
       times_.add(FrameStage::Panel);
