@@ -92,6 +92,7 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("thermals", "--thermals", s.conditions.thermals, 0, 0);
   f("wind_direction", "--wind", s.conditions.windTo, 0, 0);
   f("wind_strength", "--wind", s.conditions.wind, 0, 0);
+  f("show_wind", "--show-wind", s.conditions.showWind, 0, 0);
   f("breaks_in_air", "--breaks", s.breakups.air, 0, 0);
   f("breaks_on_ground", "--no-ground-crash", s.breakups.ground, 0, 0);
   f("lens_flare", "--no-flare", s.render.lensFlare, 0, 0);

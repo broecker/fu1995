@@ -56,6 +56,7 @@ void usage() {
       "                 [--human ID] [--no-flare]\n"
       "                 [--breaks LIMITS] [--no-ground-crash]\n"
       "                 [--weather ID] [--thermals] [--wind STRENGTH[,TO]]\n"
+      "                 [--show-wind]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
@@ -118,6 +119,7 @@ void usage() {
       "  --wind S[,TO]  calm (default), breeze, moderate, strong or full, and "
       "where\n"
       "                 it blows to: north (default), northeast, east, ...\n"
+      "  --show-wind    the wind as light blue lines (weather custom)\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
       "                 without the game, 0 (level), 2 (the level game) or 6 "
@@ -222,6 +224,8 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.weather = next();
     else if (s == "--thermals")
       a.conditions.thermals = true;
+    else if (s == "--show-wind")
+      a.conditions.showWind = true;
     else if (s == "--wind") {
       const std::string wind = next();
       const size_t comma = wind.find(',');

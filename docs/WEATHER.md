@@ -116,6 +116,11 @@ Different from the game:
 Unless you choose, a flight has `fu1995` in the game's areas and `custom` in others ("automatic").
 A custom area lists no places for thermals, so with `fu1995` it has none, only the wind.
 
+With "show the wind" the wind is drawn as light blue stream lines (`fu::WindLines`) over the tile
+the aircraft is over and the eight around it. They start 40, 150 and 400 m above the ground, 256 m apart
+in each layer, and follow the air for 960 m, so they climb over hills and bend up in a thermal.
+Pulses run along them as fast as the air. They need a wind: thermals alone show none.
+
 Puffs are drawn up to 10 km away, fainter from 8 km. The game's areas are too small for that to
 show.
 

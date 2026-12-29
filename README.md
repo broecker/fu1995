@@ -189,7 +189,8 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   slopes near the ground. `custom` is our own: the same wind, and new thermals for every
   flight, one in every 5 x 5 tiles, more often on slopes that face the sun and none on a lake.
   `none` is still air. Unless you choose, the game's areas have `fu1995` and others `custom`
-  (*automatic*); `fu1995` has no thermals in an area that isn't the game's. Below it says how the air moves where you
+  (*automatic*); `fu1995` has no thermals in an area that isn't the game's. With `custom`,
+  *show the wind* draws it as light blue lines (also `--show-wind`). Below it says how the air moves where you
   are and how far and in which direction the nearest thermals are. It can be changed in flight, and is
   in the options too; also `--weather`, `--thermals` and `--wind strong,east` (where it blows
   to). Faint

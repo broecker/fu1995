@@ -196,6 +196,10 @@ public:
   // Smoke and other particles (ParticleSystem::mesh()), blended over the rest.
   void setParticles(const Mesh &particles);
 
+  // Translucent ribbons without a texture, blended in under the particles; an
+  // empty mesh removes them.
+  void setRibbons(const Mesh &ribbons);
+
   // Draws the actor in its own pass after everything else, with the depth
   // buffer cleared and the camera's cockpit projection: for a model around a
   // first-person camera (OrbitCamera::pose).
@@ -305,7 +309,8 @@ private:
   static void blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
                         const glm::ivec2 &last, const glm::vec2 &center,
                         float inner, float outer, float alpha);
-  void buildMesh(const Mesh &mesh, MeshBuffers &out);
+  // Without `edges` it has none to draw as a wireframe, and is made sooner.
+  void buildMesh(const Mesh &mesh, MeshBuffers &out, bool edges = true);
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
@@ -343,7 +348,7 @@ private:
   ShadowMap modelShadow_;
   std::map<const Image *, std::shared_ptr<gfx1993::Texture>> textures_;
 
-  MeshBuffers actor_, props_, particles_, marker_;
+  MeshBuffers actor_, props_, particles_, ribbons_, marker_;
   bool hasActor_ = false, actorVisible_ = false, hasProps_ = false;
   bool hasParticles_ = false;
   bool actorInCockpit_ = false;

@@ -27,6 +27,7 @@
 #include "fu/FuTerrain.h"
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
+#include "fu/FuWindLines.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
@@ -272,6 +273,7 @@ struct Flight {
   bool emitSmoke = false;
   SmokeTrail smoke;
   ThermalPlumes plumes;
+  WindLines windLines;
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();

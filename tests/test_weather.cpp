@@ -147,10 +147,15 @@ void testCustom() {
   CHECK(w.reflections({0, 0}).size() == 4 * standing.size());
   const glm::dvec2 at = standing[0].position;
   CHECK(near(w.air({at, 200}).z, standing[0].strength, 0.2));
-  w.reset(p, {});
-  CHECK(w.thermals({0, 0}).empty());
+  CHECK(!w.showsWind());
+  Conditions shown;
+  shown.showWind = true;
+  w.reset(p, shown);
+  CHECK(w.thermals({0, 0}).empty() && w.showsWind());
   p.sites.clear();
   Fu1995Weather game;
+  game.reset(p, shown);
+  CHECK(!game.showsWind());
   game.reset(p, kThermals);
   CHECK(game.thermals({0, 0}).empty());
 }

@@ -18,6 +18,10 @@ public:
   static constexpr const char *kId = "custom";
   const WeatherInfo &info() const override;
   void reset(const Place &place, const Conditions &conditions) override;
+  bool showsWind() const override { return showsWind_; }
+
+private:
+  bool showsWind_ = false;
 };
 
 // How much of the sun's light the ground takes up at a point, 0 (it faces away)
