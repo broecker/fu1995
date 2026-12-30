@@ -10,6 +10,8 @@
 //   water.png    white on lakes, 128 pixels squared for every tile; may be
 //                missing
 //   map.png      a picture for the game's map, up to 64 x 64; may be missing
+//   loading.jpg  or loading.png: the picture that shows while the area loads,
+//                "Greetings from ..."; may be missing. See docs/CUSTOM_FBO.md
 //   fbo.glb      the FBO, or fbo.gltf with the files it names; may be missing,
 //                then it is Sedona's. See docs/CUSTOM_FBO.md
 //
@@ -71,6 +73,8 @@ std::optional<AreaInfo> findArea(const std::filesystem::path &folder,
 
 // Its map.png; nothing if there is none. Throws FormatError.
 std::optional<Image> readMapPicture(const AreaInfo &area);
+// Its loading.jpg or loading.png, likewise.
+std::optional<Image> readLoadingPicture(const AreaInfo &area);
 
 // Its FBO, with anchors but not furnished (furnishFbo()); nothing if it has none
 // of its own. Throws FormatError.

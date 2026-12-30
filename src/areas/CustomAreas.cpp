@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <locale>
 #include <memory>
@@ -152,6 +153,40 @@ std::shared_ptr<Image> halved(const Image &img) {
              img.pixel(2 * x + 1, 2 * y + 1)[c] + 2) /
             4);
   return half;
+}
+
+// The first of these files that is there, at most `most` pixels wide and high;
+// nothing if there is none.
+std::optional<Image> readPicture(const AreaInfo &info,
+                                 std::initializer_list<const char *> names,
+                                 int most) {
+  try {
+    const AreaFiles files(info.path);
+    for (const char *name : names) {
+      if (!files.has(name)) continue;
+      const Bytes file = files.read(name);
+      const int size = static_cast<int>(file.size());
+      int width = 0, height = 0, channels = 0;
+      // Its size first: a small file can be a huge picture.
+      if (!stbi_info_from_memory(file.data(), size, &width, &height, &channels))
+        throw FormatError(std::string(name) + ": " + stbi_failure_reason());
+      if (width > most || height > most)
+        throw FormatError(std::string(name) + " is larger than " +
+                          std::to_string(most) + " x " + std::to_string(most));
+      const std::unique_ptr<uint8_t, void (*)(void *)> data(
+          stbi_load_from_memory(file.data(), size, &width, &height, &channels,
+                                4),
+          stbi_image_free);
+      if (!data)
+        throw FormatError(std::string(name) + ": " + stbi_failure_reason());
+      Image out(width, height);
+      std::copy_n(data.get(), out.rgba.size(), out.rgba.begin());
+      return out;
+    }
+    return std::nullopt;
+  } catch (const std::exception &e) {
+    throw FormatError(info.path.string() + ": " + e.what());
+  }
 }
 
 AreaInfo readInfo(const fs::path &path, const std::string &id) {
@@ -319,27 +354,11 @@ std::optional<AreaInfo> findArea(const fs::path &folder,
 }
 
 std::optional<Image> readMapPicture(const AreaInfo &info) {
-  constexpr const char *kName = "map.png";
-  constexpr int kMost = 64;
-  try {
-    const AreaFiles files(info.path);
-    if (!files.has(kName)) return std::nullopt;
-    const Bytes file = files.read(kName);
-    int width = 0, height = 0, channels = 0;
-    const std::unique_ptr<uint8_t, void (*)(void *)> data(
-        stbi_load_from_memory(file.data(), static_cast<int>(file.size()),
-                              &width, &height, &channels, 4),
-        stbi_image_free);
-    if (!data)
-      throw FormatError(std::string(kName) + ": " + stbi_failure_reason());
-    if (width > kMost || height > kMost)
-      throw FormatError(std::string(kName) + " is larger than 64 x 64");
-    Image out(width, height);
-    std::copy_n(data.get(), out.rgba.size(), out.rgba.begin());
-    return out;
-  } catch (const std::exception &e) {
-    throw FormatError(info.path.string() + ": " + e.what());
-  }
+  return readPicture(info, {"map.png"}, 64);
+}
+
+std::optional<Image> readLoadingPicture(const AreaInfo &info) {
+  return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
 }
 
 LoadedArea loadArea(const AreaInfo &info) {

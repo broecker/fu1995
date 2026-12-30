@@ -71,6 +71,7 @@ class Recipe:
     even_lakes: bool = False  # one colour for large lakes, off the shore
     map_picture: str = ""  # a file beside the recipe, up to 64 x 64 pixels
     map_offset: tuple = (0, 0)  # of its picture on the game's map, in pixels
+    loading_picture: str = ""  # a .jpg or .png beside the recipe, shown while the area loads
     fbo: str = ""  # a glTF file beside the recipe, .glb: docs/CUSTOM_FBO.md
     fbo_height: float = 0.0  # of its floor over the ground, in metres
     blend: float = 150.0  # metres from a level runway to the ground as it is
@@ -87,6 +88,8 @@ class Recipe:
             recipe = Recipe(id=path.stem.lower(), **values)
             if recipe.map_picture:
                 recipe.map_picture = str(path.parent / recipe.map_picture)
+            if recipe.loading_picture:
+                recipe.loading_picture = str(path.parent / recipe.loading_picture)
             if recipe.fbo:
                 recipe.fbo = str(path.parent / recipe.fbo)
         except TypeError as e:
@@ -497,6 +500,15 @@ def pack(path, recipe, photo, heights, lakes, credit, date):
         if max(picture.size) > 64:
             raise AreaError(f"{recipe.map_picture} is larger than 64 x 64 pixels")
         files["map.png"] = encoded(np.asarray(picture.convert("RGBA")), "PNG")
+    if recipe.loading_picture:
+        # As it is: the simulator reads both kinds.
+        with Image.open(recipe.loading_picture) as picture:
+            if picture.format not in ("JPEG", "PNG"):
+                raise AreaError(f"{recipe.loading_picture} is not a JPEG or PNG picture")
+            if max(picture.size) > 4096:
+                raise AreaError(f"{recipe.loading_picture} is larger than 4096 x 4096 pixels")
+            name = "loading.jpg" if picture.format == "JPEG" else "loading.png"
+        files[name] = pathlib.Path(recipe.loading_picture).read_bytes()
     if recipe.fbo:
         room = pathlib.Path(recipe.fbo).read_bytes()
         if room[:4] != b"glTF":

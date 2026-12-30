@@ -3,6 +3,7 @@
 // the pause screen.
 //
 //   logo    for a moment, at the program's start
+//   loading "Greetings from ...", before the FBO of another area
 //   FBO     the game's room to walk around in: what is in it opens the screens
 //           below. Without the game's data, or switched off: a list instead
 //   list    free flight   the magazine's page about an aircraft, a flight
@@ -85,6 +86,7 @@ public:
 private:
   enum class Screen {
     Logo,
+    Loading,
     Fbo,
     Top, // the list
     Aircraft,
@@ -100,7 +102,10 @@ private:
   Screen home() const; // the FBO or the list
   void top();
   void loadFbo(const GameFiles &files);
-  bool enterFbo(); // the room of the area; false if there is none
+  bool enterFbo();    // the room of the area; false if there is none
+  void showLoading(); // the picture of the area
+  void loading(float dt);
+  bool outsideLoads() const; // the terrain outside the FBO
   // A custom area's: what is outside is its terrain, which loads meanwhile.
   void enterCustomFbo();
   // Shows what has loaded; `wait`: until the picked one has.
@@ -174,6 +179,8 @@ private:
 #ifdef FUVIEW_HAS_AREAS
   std::vector<areas::AreaInfo> areas_;       // the custom ones
   const areas::AreaInfo *customArea() const; // the one picked; null: another
+  // The same, also one that only the command line named. Throws FormatError.
+  std::optional<areas::AreaInfo> pickedArea() const;
 #endif
   Screen mapFrom_ = Screen::Top; // where the map goes back to
   FlightLesson lessons_;         // the list and the whiteboards; none is flown
@@ -193,6 +200,11 @@ private:
   std::string outsideId_;       // the area that is outside, or loads
   FboPlace outsidePlace_;
 #endif
+  std::string fboArea_; // the area whose FBO was entered last; empty: none
+  PictureTexture loadingPicture_;
+  int loadingShown_ = 0;        // frames
+  bool loadingEntered_ = false; // the room is there
+  float loadingLeft_ = 0;       // s that it shows at least
   Image fboImage_;
   PictureTexture fboPicture_;
   std::string fboMessage_;   // about what can't be opened

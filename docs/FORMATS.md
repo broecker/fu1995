@@ -1603,7 +1603,7 @@ frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
   | Id | Screen |
   |---|---|
   | `0x5e5` + lesson | shown while the lesson loads |
-  | `0x5dd` + area | the area's postcard |
+  | `0x5dd` + area | the area's postcard, "Greetings from ...". `flight_unlimited` shows it while that area's FBO loads. In the Windows 95 CD's French and German files Glacier's (`0x5e4`) is a single byte |
   | `0x609`–`0x610` | general pages shown while something loads |
   | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
   | `0x125`, `0x126` | the welcome to the FBO, for a first start |
@@ -1631,7 +1631,8 @@ and under the same names, with these differences:
   [Scenery](#scenery-cdromcatscatxxlgres-catxxsmres--mostly-known), and each has its tow
   plane's path (`TOWPLANE.6` to `.10`).
 - The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
-- The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
+- The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`, and the photos of the airplanes
+  are 5 further on too (`0x617`, not `0x612`).
 - No `GENPILE/SUPER.0` to `.4`; the DOS CD of November 1996 lacks them too.
 - `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
   resources: no German speech. (Seen in one image of the CD, whose checksum was right.)

@@ -139,7 +139,8 @@ On a gamepad the left stick walks, the right one looks around, and A opens.
 The airplanes on the table are for free flight (a double click takes off at once), the
 whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
 cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
+they aren't there yet. Going into another area's room shows its "Greetings from ..." picture while
+it loads; any key goes on. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
 or Sedona's, with its terrain outside the windows. With "walk around in the FBO" switched off in
 the options, the menu is a list instead.
 
@@ -309,8 +310,8 @@ them only with **custom content** switched on in the options (off by default).
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
 menu.
 
-An area can have its own FBO, a glTF file: [docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to
-make one.
+An area can have its own FBO, a glTF file, and its own loading screen, a picture:
+[docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to make them.
 
 `fu_viewer` shows the areas in that folder too, under Terrain areas, and their rooms under FBOs
 next to the game's. `--areas DIR` names another folder, `--area ID` and `--fbo ID` open one
