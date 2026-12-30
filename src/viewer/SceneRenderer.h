@@ -300,21 +300,25 @@ private:
   void makeVertices(const TerrainTile &tile, int lod, const LevelGrid &grid,
                     gfx1993::VertexList &out) const;
   void dropUnusedVertices();
-  // hazyGround: below the horizon stays the horizon's colour (endless,
-  // hazed terrain) instead of darkening towards the ground.
+  // The sky wherever nothing is drawn yet. hazyGround: below the horizon stays
+  // the horizon's colour (endless, hazed terrain) instead of darkening towards
+  // the ground.
   void drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                bool hazyGround);
-  // The sun over the sky, before anything that can hide it.
+  // The sun over the sky, not over what is drawn already.
   void drawSun(const glm::mat4 &view, const glm::mat4 &projection,
                const glm::vec3 &direction);
   // Drops the points of the sun that something was drawn over.
   void hideSun();
   void drawLensFlare();
   // Blends white into a ring of pixels, `inner` 0 for a disc, as far as they
-  // are between `first` and `last` (both included).
-  static void blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
-                        const glm::ivec2 &last, const glm::vec2 &center,
-                        float inner, float outer, float alpha);
+  // are between `first` and `last` (both included) and, with `behind`, nothing
+  // is drawn there.
+  static void blendRing(gfx1993::Framebuffer &fb,
+                        const gfx1993::Depthbuffer *behind,
+                        const glm::ivec2 &first, const glm::ivec2 &last,
+                        const glm::vec2 &center, float inner, float outer,
+                        float alpha);
   void buildMesh(const Mesh &mesh, MeshBuffers &out);
   static void movePositions(MeshBuffers &m,
                             std::span<const glm::vec3> positions);
