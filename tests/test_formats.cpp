@@ -2041,8 +2041,8 @@ void testGameData() {
     if (info && smallInfo) {
       CHECK(info->thermals.size() >= 3); // the game picks three
       for (const ThermalPlace &t : info->thermals)
-        CHECK(t.core >= 10 && t.core <= 200 && t.strength >= 1 &&
-              t.strength <= 20);
+        CHECK(t.core >= (s < kDosSceneryCount ? 15 : 7) && t.core <= 100 &&
+              t.strength >= 3 && t.strength <= 10);
       CHECK(info->elevationFeet == elevations[s] &&
             smallInfo->elevationFeet == elevations[s]);
       // The SM file's start positions are in its own 3x3 grid, around the
