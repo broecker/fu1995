@@ -54,6 +54,11 @@ With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every j
 (including ones plugged in while it runs), shows its axes, buttons and hats live, and
 prints each input event to the terminal.
 
+`fu_viewer --data GAME.ISO` looks at what is on the CD: aircraft and other models, terrain,
+flight recordings, sounds, lessons and their briefings; its *Files* tab opens every file, down
+to single pictures, fonts, texts and tables. `fu_res check GAME.ISO` reads them all and lists
+what it can't.
+
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
 (glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
 glm (header-only) does the vector maths everywhere, the decoders included; a system copy

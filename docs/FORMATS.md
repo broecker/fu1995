@@ -48,6 +48,35 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 
 - Palettes are 768 bytes: 256 RGB triples with **8 bits** per channel (not 6-bit VGA values).
 - Row 0 is the top row of the image.
+- **Which palette is a picture's** isn't written anywhere in a file. `FuContents.cpp`
+  goes by the order of the ids: as many palettes as pictures right after them belong to
+  them one by one; a picture between palettes uses the one before it, except where the
+  two after a palette are followed by another (`0x124`–`0x127` in `SCRNRES.RES`), when
+  each uses the nearer. The pictures look right with these rules; that is all there is to
+  prove them.
+
+## Fonts: `BMFONT.RES`, `FONTRES.RES` — known
+
+The LG 2D library's `grs_font`, as in System Shock. Implemented in `LgFont.cpp`.
+
+| offset | field |
+|---|---|
+| 0 | u16: 0 = one bit a pixel, `0xcccc` = a byte a pixel (0 = see-through) |
+| 36, 38 | i16 first and last character |
+| 72, 76 | u32 where the characters' columns and the pixels are |
+| 80, 82 | u16 bytes a row, rows |
+
+All characters are side by side in one picture. The columns are a u16 a character and one
+more: character c goes from column c up to column c + 1.
+
+`FONTRES.RES` `0x96` is another kind: 75 letters made of lines, a compound resource of its
+own. Each is u8 points, u8 lines, u8 77, 8 bytes of 0, then the points as two floats
+(0…1, y down) and the lines as two u8, the points they join. What draws them is
+**unknown**.
+
+`fu_res check DATA` reads every file of a CD, says what kinds there are, and lists what
+can't be read; `fu_res pictures DATA FILE OUT` writes a file's pictures and fonts as PNGs.
+The viewer's *Files* tab shows them all.
 
 ## Models: `CDROM/GENPILE/MODELRES.RES`
 
@@ -472,7 +501,7 @@ its area.
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
 | `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
 | `GENPILE/SUPER.0`…`SUPER.4` | 5 | long, low flights (75 s – 5 min, below 1,600 m) over five of the six areas, in all aircraft but the Grob; their use is **unknown** | `superman.cc`? |
-| `RECORD/SUPER.DMO` | 1 | another format (version byte 2, 6424 bytes) — **unknown** | `superman.cc`? |
+| `RECORD/SUPER.DMO` | 1 | 27 s over Denali, in an older layout, see below; its use is **unknown** | `superman.cc`? |
 
 **Layout.** An 18-byte header, then blocks of 4008 bytes:
 
@@ -508,6 +537,11 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
+
+**`SUPER.DMO`** is alike but shorter: the header is u32 version (2) and u32 0, likely the
+area; a slot is 64 bytes, the sample's first 16 values, without the controls and the RPM; so
+a block is 3208 bytes, its two i32 at `+3200`. It has two blocks. The aircraft isn't
+named, nor the terrain's size. The velocities agree with the positions.
 
 **Terrain size and older layouts.** The header's size names the terrain the flight was
 recorded on.
@@ -1571,9 +1605,18 @@ frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
   | `0x5dd` + area | the area's postcard |
   | `0x609`–`0x610` | general pages shown while something loads |
   | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
+  | `0x125`, `0x126` | the welcome to the FBO, for a first start |
+  | `0x186a`–`0x186f` | pictures with the help's callouts |
+  | `0x1da7`… | the credits |
   | `0x1ce9` | the first screen (`0x102ec`), taken to be the company's logo: a plain bitmap, its palette is `0x1ce8`. Sound effect `0x4d4` starts with it (`0x101be`) |
   | `0x123` | the second, taken to be the title: likewise, its palette is `0x122`. It shows while the FBO loads, with sound effect `0x4d2` (`0x3c3d8`) |
   | `0x1d7f`–`0x1d92` | the notepads, see above |
+- `GENPILE/COKRES.RES` — flat pictures of the cockpits, which the game's 3D cockpits seem to
+  have replaced: 20 pictures (`0x2743`–`0x2756`) with their palettes, 20 more (`0x276b`–
+  `0x277e`) likewise, and the gauges with their rectangles (`0x2793`–`0x27a6`).
+- `GENPILE/JELLO.RES` — the developers' hidden credits: rooms, faces and names.
+- `LAYRES.RES` — captions: a u16, then for each two `fix` (x, y) and a text that ends
+  with 0, until an x of −1.
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
 

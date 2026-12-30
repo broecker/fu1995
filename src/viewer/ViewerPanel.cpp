@@ -38,7 +38,6 @@ ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 ViewerPanel::~ViewerPanel() {
-  if (briefingTexture_) SDL_DestroyTexture(briefingTexture_);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -204,6 +203,10 @@ void ViewerPanel::gameData(Viewer &v) {
     briefings(v);
     ImGui::EndTabItem();
   }
+  if (ImGui::BeginTabItem("Files")) {
+    files_.build(cat, v.mixer.get(), renderer_);
+    ImGui::EndTabItem();
+  }
   ImGui::EndTabBar();
 }
 
@@ -327,46 +330,12 @@ void ViewerPanel::briefings(Viewer &v) {
   ImGui::TextDisabled("%d x %d, 256 colours; drawn beside the panel", m.width,
                       m.height);
 
-  // The step's picture, as a texture.
-  if (!briefingTexture_) {
-    briefingTexture_ =
-        SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
-                          SDL_TEXTUREACCESS_STREAMING, m.width, m.height);
-    if (briefingTexture_)
-      SDL_SetTextureScaleMode(briefingTexture_, SDL_ScaleModeLinear);
-    briefingDrawn_ = -1;
-  }
-  if (!briefingTexture_) return;
-  int tw = 0, th = 0;
-  SDL_QueryTexture(briefingTexture_, nullptr, nullptr, &tw, &th);
-  if (tw != m.width || th != m.height) {
-    SDL_DestroyTexture(briefingTexture_);
-    briefingTexture_ = nullptr; // made anew next frame
-    return;
-  }
   if (briefingDrawn_ != briefingStep_) {
-    const Image rgba = toRgba(m.frames[briefingStep_].image, m.palette);
-    SDL_UpdateTexture(briefingTexture_, nullptr, rgba.rgba.data(),
-                      rgba.width * 4);
+    briefingPicture_.set(renderer_,
+                         toRgba(m.frames[briefingStep_].image, m.palette));
     briefingDrawn_ = briefingStep_;
   }
-
-  // Over the scene, in the room beside the panel (or the whole window if
-  // that is too narrow), as large as fits.
-  const ImVec2 view = ImGui::GetMainViewport()->Size;
-  const float margin = 12;
-  float left = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x + margin;
-  if (view.x - left < 240) left = margin;
-  const float w = view.x - left - margin, h = view.y - 2 * margin;
-  if (w <= 0 || h <= 0) return;
-  const float scale = std::min(w / m.width, h / m.height);
-  const ImVec2 size{m.width * scale, m.height * scale};
-  const ImVec2 at{left + (w - size.x) / 2, margin + (h - size.y) / 2};
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  draw->AddRectFilled({0, 0}, view, IM_COL32(0, 0, 0, 190));
-  draw->AddImage(
-      static_cast<ImTextureID>(reinterpret_cast<intptr_t>(briefingTexture_)),
-      at, {at.x + size.x, at.y + size.y});
+  briefingPicture_.drawBesidePanel();
 }
 
 // Every sound effect, to listen to: click one to play it.
@@ -1269,6 +1238,10 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "recorded on the 3x3 tiles around the airfield (the\n"
                        "SM file); beyond them its world differs from this");
+  else if (!r.track.complete)
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "an older kind of recording: it doesn't say which\n"
+                       "aircraft flew, over what, nor how it was steered");
   else if (!r.matchesArea)
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "recorded on a %gx%g-tile layout of this area:\n"
