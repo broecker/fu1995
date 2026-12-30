@@ -298,6 +298,8 @@ void Fu1995Engine::publish() {
   state_.position.x += origin_.x;
   state_.position.y += origin_.y;
   state_.onGround = model_->touching != 0;
+  state_.wheelsDown = model_->touching & 7u; // points 0 to 2
+  state_.wheelsMoving = model_->sliding & 7u;
 }
 
 } // namespace fuengine

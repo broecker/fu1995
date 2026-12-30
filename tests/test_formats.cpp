@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -21,6 +22,7 @@
 #include "fu/FuArcade.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuCockpit.h"
+#include "fu/FuContents.h"
 #include "fu/FuFbo.h"
 #include "fu/FuHoops.h"
 #include "fu/FuInstructor.h"
@@ -33,6 +35,7 @@
 #include "fu/FuStrings.h"
 #include "fu/FuTerrain.h"
 #include "fu/GameData.h"
+#include "fu/LgFont.h"
 #include "fu/LgImage.h"
 #include "fuinstructor/Fu1995Analyzer.h"
 
@@ -1222,8 +1225,10 @@ void testRecording() {
 
   // Not recordings.
   Bytes bad = w.b;
-  bad[0] = 2;
+  bad[0] = 2; // the size is another version's
   CHECK(throwsFormatError([&] { Recording::parse(bad, "SUPER.DMO"); }));
+  bad[0] = 3;
+  CHECK(throwsFormatError([&] { Recording::parse(bad, "new"); }));
   CHECK(throwsFormatError([] { Recording::parse(Bytes(100, 0), "short"); }));
   Bytes counts = w.b;
   counts[18 + 4004] = 60; // last sample slot past the block
@@ -1383,6 +1388,38 @@ void testVoc() {
   CHECK(stress.load > 0.8f && stress.speed > 0.9f && stress.speed < 1);
   for (int i = 0; i < 600; ++i) stress.update(Aircraft::Extra, 0, 0, 0.02f);
   CHECK(stress.load == 0 && stress.speed == 0);
+
+  // The tires. The tail wheel squeals whenever it starts to move, as in the
+  // game; a main wheel only when it comes down from the air.
+  CHECK(soundName(kSquealSound) == "tire squeal" &&
+        soundName(kRollSound) == "tires rolling");
+  const auto squeals = [](const TireMix &t) {
+    return (t.squeal[0] > 0 ? 1 : 0) | (t.squeal[1] > 0 ? 2 : 0) |
+           (t.squeal[2] > 0 ? 4 : 0);
+  };
+  TireMix t;
+  t.update(7, 0, 0.2f, 0.02f); // parked
+  CHECK(squeals(t) == 0 && t.rollGain == 0);
+  t.update(7, 7, 1.5f, 0.02f); // the take-off run begins
+  CHECK(squeals(t) == 1 && t.squeal[0] == 1 && t.rollGain > 0);
+  for (int i = 0; i < 100; ++i) t.update(7, 7, 15, 0.02f);
+  CHECK(squeals(t) == 0 && near(t.rollGain, 0.25f, 1e-3f) &&
+        near(t.rollRate, 0.9f));
+  t.update(0, 0, 30, 0.02f); // a hop
+  CHECK(squeals(t) == 0 && t.rollGain > 0 && t.rollGain < 0.25f);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 0);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 30, 0.02f);
+  CHECK(t.rollGain == 0);
+  t.update(2, 2, 30, 0.02f); // lands on the right wheel, then the left
+  CHECK(squeals(t) == 2);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 4);
+  t.update(7, 7, 20, 0.02f);
+  CHECK(squeals(t) == 1);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 1, 0.02f);
+  t.update(6, 0, 0.5f, 0.02f); // set down without speed
+  CHECK(squeals(t) == 0);
 
   EngineMix e = engineMix(Aircraft::Extra, 400);
   CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
@@ -1714,6 +1751,219 @@ void testCustomFbo() {
   CHECK(near(fboFront(cubes), -kQuarter));
 }
 
+// SUPER.DMO's kind of recording: 64 bytes a slot, no controls.
+void testOldRecording() {
+  Writer w;
+  const auto fix = [&](float v) { w.u32(uint32_t(int32_t(v * 65536))); };
+  w.u32(2);
+  w.u32(3); // the area
+  for (int i = 0; i < 50; ++i) {
+    fix(0.25f * float(i));
+    for (float p : {100.f + float(i), -50.f, 700.f}) fix(p);
+    for (float a : {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f}) fix(a);
+    for (float v : {4.f, 0.f, 0.f}) fix(v);
+  }
+  w.u32(49); // the first status record
+  w.u32(47); // the last sample
+  CHECK(w.b.size() == 8 + 3208);
+  const Recording r = Recording::parse(w.b, "SUPER.DMO");
+  CHECK(!r.complete && r.area == 3 && r.width == 0);
+  CHECK(r.samples.size() == 48 && r.status.size() == 1);
+  CHECK(near(r.samples[2].position, {102, -50, 700}));
+  CHECK(near(r.samples[2].velocity, {4, 0, 0}) && near(r.endTime(), 11.75f));
+  w.b.pop_back();
+  CHECK(throwsFormatError([&] { Recording::parse(w.b, "SUPER.DMO"); }));
+}
+
+// Two letters, 'A' two pixels wide and 'B' three.
+Bytes smallFont(bool coloured) {
+  Writer w;
+  w.u16(coloured ? 0xcccc : 0);
+  w.b.resize(36);
+  w.u16('A');
+  w.u16('B');
+  w.b.resize(72);
+  w.u32(84);
+  w.u32(90);
+  w.u16(coloured ? 5 : 1); // bytes a row
+  w.u16(2);
+  for (int at : {0, 2, 5}) w.u16(uint16_t(at));
+  if (coloured)
+    for (int v : {1, 0, 2, 2, 2, 0, 1, 0, 0, 2}) w.u8(uint8_t(v));
+  else
+    for (int v : {0b10111000, 0b01001000}) w.u8(uint8_t(v));
+  return w.b;
+}
+
+void testFonts() {
+  Palette palette{};
+  palette[1] = {200, 0, 0, 255};
+  palette[2] = {0, 100, 0, 255};
+  for (const bool coloured : {false, true}) {
+    const LgFont f = decodeFont(smallFont(coloured));
+    CHECK(f.first == 'A' && f.last == 'B' && f.height == 2);
+    CHECK(f.width('A') == 2 && f.width('B') == 3 && f.width('C') == 0);
+    const Image sheet = fontSheet(f, palette);
+    CHECK(sheet.pixel(0, 0)[0] == (coloured ? 200 : 255));
+    CHECK(sheet.pixel(1, 0)[3] == 0 && sheet.pixel(1, 1)[3] == 255);
+    // B is in the second cell, each 3 + 2 wide.
+    CHECK(sheet.pixel(5, 0)[1] == (coloured ? 100 : 255));
+    CHECK(sheet.pixel(5, 1)[3] == 0 && sheet.pixel(7, 1)[3] == 255);
+  }
+  Bytes bad = smallFont(true);
+  bad.pop_back();
+  CHECK(throwsFormatError([&] { decodeFont(bad); }));
+  bad = smallFont(true);
+  bad[86] = 200; // B starts outside
+  CHECK(throwsFormatError([&] { decodeFont(bad); }));
+
+  Writer w; // a letter of one line, from corner to corner
+  for (int v : {2, 1, 77}) w.u8(uint8_t(v));
+  w.u32(0);
+  w.u32(0);
+  for (uint32_t v : {0u, 0u, 0x3f800000u, 0x3f800000u}) w.u32(v);
+  w.u8(0);
+  w.u8(1);
+  const auto letters = decodeStrokeFont(w.b);
+  CHECK(letters.size() == 1 && letters[0].lines.size() == 1);
+  CHECK(strokeSheet(letters).pixel(20, 20)[3] == 255);
+  w.b.back() = 2; // no such point
+  CHECK(throwsFormatError([&] { decodeStrokeFont(w.b); }));
+}
+
+// A resource file of plain and compound resources.
+struct TestResource {
+  uint16_t id;
+  uint8_t flags, type;
+  Bytes data;
+};
+Bytes resourceFile(const std::vector<TestResource> &resources) {
+  Writer w;
+  for (const char c : std::string("LG Res File v2\r\n")) w.u8(uint8_t(c));
+  w.b.resize(128);
+  for (const TestResource &r : resources) {
+    w.b.insert(w.b.end(), r.data.begin(), r.data.end());
+    w.b.resize((w.b.size() + 3) / 4 * 4);
+  }
+  const auto dir = uint32_t(w.b.size());
+  for (int i = 0; i < 4; ++i) w.b[size_t(124 + i)] = uint8_t(dir >> (8 * i));
+  w.u16(uint16_t(resources.size()));
+  w.u32(128);
+  for (const TestResource &r : resources) {
+    const auto size = uint32_t(r.data.size());
+    w.u16(r.id);
+    for (int i = 0; i < 3; ++i) w.u8(uint8_t(size >> (8 * i)));
+    w.u8(r.flags);
+    for (int i = 0; i < 3; ++i) w.u8(uint8_t(size >> (8 * i)));
+    w.u8(r.type);
+  }
+  return w.b;
+}
+
+Bytes onePixel(uint8_t index) { // a bitmap of 1 x 1
+  Writer w;
+  w.u32(0);
+  w.u8(2);
+  w.u8(0);
+  for (int v : {0, 1, 1, 1, 0}) w.u16(uint16_t(v));
+  w.u8(index);
+  return w.b;
+}
+
+void testContents() {
+  const auto palette = [](uint8_t red) {
+    Bytes b(768, 0);
+    b[3 * 7] = red; // colour 7
+    return b;
+  };
+  Writer words;
+  words.u16(2);
+  for (uint32_t at : {14u, 17u, 20u}) words.u32(at);
+  for (const char c : {'H', 'i', '\0', 'y', 'o', '\0'}) words.u8(uint8_t(c));
+  const ResourceContents c(ResFile::fromBytes(
+      resourceFile({
+          {0x20, 0, 0, palette(20)}, // one before two pictures, one after
+          {0x21, 0, 0, onePixel(7)},
+          {0x22, 0, 0, onePixel(7)},
+          {0x23, 0, 0, palette(23)},
+          {0x30, 0, 0, onePixel(7)}, // two pictures, then theirs
+          {0x31, 0, 0, onePixel(7)},
+          {0x32, 0, 0, palette(32)},
+          {0x33, 0, 0, palette(33)},
+          {0x40, 2, 1, words.b},
+          {0x41, 0, 0, Bytes{1, 2, 3}},
+          {0x42, 0, 3, Bytes{1, 2, 3}}, // no font
+      }),
+      "TEST.RES"));
+  const auto &all = c.contents();
+  CHECK(all.size() == 11);
+  const auto red = [&](size_t at) { return int(c.picture(at).rgba[0]); };
+  CHECK(red(1) == 20 && red(2) == 23);
+  CHECK(red(4) == 32 && red(5) == 33);
+  CHECK(all[0].kind == ContentKind::Palette && c.picture(0).width == 256);
+  CHECK(all[8].kind == ContentKind::Strings &&
+        c.text(8) == (std::vector<std::string>{"Hi", "yo"}));
+  CHECK(all[9].kind == ContentKind::Unknown && c.text(9).size() == 1);
+  CHECK(all[10].kind == ContentKind::Unknown && !all[10].note.empty());
+  CHECK(throwsFormatError([&] { c.picture(8); }));
+  CHECK(throwsFormatError([&] { c.sound(0); }));
+  CHECK(throwsFormatError([&] { c.picture(99); }));
+
+  const auto info = [](const char *name, const Bytes &head) {
+    return fileInfo(name, head).kind;
+  };
+  CHECK(info("/HD/RECORD/REC3.11", {1, 0, 0}) == FileKind::Recording);
+  CHECK(info("/HD/RECORD/SUPER.DMO", {2, 0, 0}) == FileKind::Recording);
+  CHECK(info("/README.FU", {'H', 'i', '\r', '\n'}) == FileKind::Text);
+  CHECK(info("/A.EXE", {'M', 'Z', 0}) == FileKind::Known);
+  CHECK(info("/A.B", {0, 1, 2}) == FileKind::Unknown);
+  CHECK(textLines(Bytes{'a', '\r', '\n', '\n', 'b', 0x1a, 'c'}) ==
+        (std::vector<std::string>{"a", "", "b"}));
+}
+
+// Everything on the CD is of a known kind and can be read, the pictures and
+// fonts to the last one.
+void testAllContents(const GameFiles &files) {
+  int resources = 0, pictures = 0;
+  for (const std::string &path : files.paths()) {
+    const Bytes head = files.head(path, 512);
+    const FileInfo info = fileInfo(path, head);
+    if (info.kind == FileKind::Unknown) {
+      std::fprintf(stderr, "%s: of no known kind\n", path.c_str());
+      ++failures;
+    }
+    if (info.kind != FileKind::Resources) continue;
+    std::optional<ResourceContents> c;
+    try {
+      c.emplace(ResFile::fromBytes(files.read(path), path));
+    } catch (const FormatError &) {
+      // The German speech on the Windows 95 edition's CD is cut short.
+      CHECK(path.find("GERPILE") != std::string::npos &&
+            path.find("AUDINSTR") != std::string::npos);
+      continue;
+    }
+    for (size_t i = 0; i < c->contents().size(); ++i) {
+      const Content &what = c->contents()[i];
+      ++resources;
+      try {
+        if (what.kind == ContentKind::Unknown) throw FormatError("unknown");
+        const bool picture = what.kind == ContentKind::Picture;
+        if (picture || what.kind == ContentKind::Palette ||
+            what.kind == ContentKind::Font)
+          for (int k = 0; k < (picture ? what.items : 1); ++k, ++pictures)
+            CHECK(!c->picture(i, k).rgba.empty());
+        if (what.kind == ContentKind::Strings ||
+            what.kind == ContentKind::Rectangles)
+          CHECK(!c->text(i).empty());
+      } catch (const FormatError &e) {
+        std::fprintf(stderr, "%s %04x: %s\n", path.c_str(), what.id, e.what());
+        ++failures;
+      }
+    }
+  }
+  std::printf("  %d resources, %d pictures\n", resources, pictures);
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -1722,6 +1972,7 @@ void testGameData() {
     return;
   }
   GameFiles files(data);
+  testAllContents(files);
   ModelLibrary lib(files.openRes("MODELRES.RES"));
   CHECK(lib.models().size() == 46);
   CHECK(lib.colorTable().size() == 28);
@@ -1926,22 +2177,27 @@ void testGameData() {
                 aircraftName(a), eye->x, eye->y, eye->z, height);
   }
 
-  // Recordings: everything in RECORD but SUPER.DMO decodes, and each tow
+  // Recordings: everything in RECORD decodes, and each tow
   // plane starts parked on its area's runway: on the ground of the mesh.
   int recordings = 0;
   for (const std::string &path : files.list("RECORD")) {
     const bool super = path.find("SUPER.DMO") != std::string::npos ||
                        path.find("super.dmo") != std::string::npos;
-    try {
-      const Recording r = Recording::parse(files.read(path), path);
-      CHECK(!super && r.area < sceneries);
-      ++recordings;
-    } catch (const FormatError &) {
-      CHECK(super);
+    const Recording r = Recording::parse(files.read(path), path);
+    CHECK(r.complete == !super && r.area < sceneries);
+    if (super) {
+      CHECK(r.samples.size() == 96 && near(r.endTime(), 27.07f, 0.01f));
+      // The velocities are those of the positions.
+      for (size_t i = 1; i < r.samples.size(); ++i) {
+        const RecordingSample &a = r.samples[i - 1], &b = r.samples[i];
+        CHECK(near((b.position - a.position) / (b.time - a.time),
+                   (a.velocity + b.velocity) / 2.f, 4.f));
+      }
     }
+    ++recordings;
   }
   // 37 demos, 11 saved flights, and PLANE.TOW and one a scenery to tow.
-  const int kept = 37 + 11 + 1 + sceneries;
+  const int kept = 37 + 11 + 1 + sceneries + 1; // and SUPER.DMO
   CHECK(recordings == kept);
   int hoops = 0;
   for (const std::string &path : files.list("GENPILE"))
@@ -1960,16 +2216,13 @@ void testGameData() {
     if (path.find("SUPER.") == std::string::npos &&
         path.find("super.") == std::string::npos)
       continue;
-    try {
-      const Recording r = Recording::parse(files.read(path), path);
-      CHECK(r.area < 6 && !isGlider(r.aircraft) && r.samples.size() > 300);
-      ++supers;
-    } catch (const FormatError &) {
-      // SUPER.DMO
-    }
+    const Recording r = Recording::parse(files.read(path), path);
+    if (!r.complete) continue; // SUPER.DMO
+    CHECK(r.area < 6 && !isGlider(r.aircraft) && r.samples.size() > 300);
+    ++supers;
   }
   CHECK(supers == 0 || (supers == 5 && !windows)); // the first DOS CD's
-  CHECK(listed == kept + 1 + 48 + supers);         // with SUPER.DMO
+  CHECK(listed == kept + 48 + supers);
   for (int s = 0; s < sceneries; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);
@@ -2645,6 +2898,9 @@ int main() {
   testVoc();
   testStrings();
   testMovi();
+  testOldRecording();
+  testFonts();
+  testContents();
   testGameData();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

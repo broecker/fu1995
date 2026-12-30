@@ -44,6 +44,8 @@ public:
   bool hasModels() const { return models_ != nullptr; }
   const std::vector<ModelInfo> &models() const;
   std::optional<uint16_t> lookupModel(const std::string &idOrName) const;
+  // Everything on the CD; null without the game.
+  const GameFiles *gameFiles() const { return files_.get(); }
   // The game's, then the custom ones, if there are any (src/areas).
   const std::vector<Area> &areas() const { return areas_; }
   // By name, number or id; null if there is none.
@@ -62,7 +64,7 @@ public:
                  const TerrainOptions &o) const;
   std::shared_ptr<Scenery> scenery(const std::string &file) const;
 
-  // Every recording in RECORD that decodes (all but SUPER.DMO) and the hoop
+  // Every recording in RECORD that decodes and the hoop
   // ghosts (GENPILE/HOOP*.REC), by name; read on first use. Positions are as
   // stored (wrapped): see Recording::unwrap().
   struct RecordingInfo {

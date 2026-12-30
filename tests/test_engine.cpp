@@ -930,6 +930,7 @@ void testGround() {
   s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.onGround && !s.crashed && sound(s));
   CHECK(glm::length(s.velocity) < 30 && s.position.y > 50);
+  CHECK((s.wheelsDown & 6) == 6 && (s.wheelsMoving & 6) == 6);
   touchdown.velocity.z = -10.f;
   s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.crashed);
@@ -1521,6 +1522,7 @@ void testFu1995Ground() {
                 fu::aircraftName(a), left - 20, up.position.z,
                 up.crashed ? ", crashed" : "");
     CHECK(left > 0 && !up.crashed && !up.onGround && up.position.z > 30);
+    CHECK(up.wheelsDown == 0 && up.wheelsMoving == 0);
   }
 
   // A gentle touchdown rolls out, sooner with the brakes; a hard one, or one
@@ -1619,6 +1621,7 @@ void testFu1995Ground() {
 
   const AircraftState freely = land(0.5f, false), braked = land(0.5f, true);
   CHECK(!freely.crashed && !braked.crashed);
+  CHECK(freely.wheelsDown == 7 && freely.wheelsMoving == 7);
   CHECK(braked.position.y < freely.position.y);
   CHECK(land(20.f, false).crashed);
 }

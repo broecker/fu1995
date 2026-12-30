@@ -548,6 +548,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   };
   const float weight = a.mass * w.gravity;
   s.onGround = false;
+  s.wheelsDown = s.wheelsMoving = 0;
   for (const Contact &contact : contacts) {
     const glm::vec3 arm = R * contact.at;
     const glm::dvec3 p = s.position + glm::dvec3(arm);
@@ -558,6 +559,11 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     if (breakups_.ground &&
         (contact.wheel ? vp.z < -kHardLanding : glm::length(vp) > kScrapeSpeed))
       s.crashed = true;
+    if (contact.wheel) {
+      const unsigned bit = contact.at.y < 0 ? 1u : contact.at.x > 0 ? 2u : 4u;
+      s.wheelsDown |= bit;
+      if (std::hypot(vp.x, vp.y) > 1.f) s.wheelsMoving |= bit;
+    }
     // A spring that carries its share of the weight at its sag, damped.
     const float k = contact.share * weight / contact.sag;
     const float damping = 1.4f * std::sqrt(k * a.mass * contact.share);

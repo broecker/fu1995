@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -226,7 +227,8 @@ int runWindow(Viewer &v) {
   }
   if (!audio) std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
 
-  ViewerPanel panel(window, sdl);
+  std::optional<ViewerPanel> ownPanel(std::in_place, window, sdl);
+  ViewerPanel &panel = *ownPanel;
 
   bool running = true, dragging = false, panning = false;
   int frame = 0;
@@ -424,6 +426,7 @@ int runWindow(Viewer &v) {
               renderMs);
   if (audio) SDL_CloseAudioDevice(audio); // before the mixer goes
   v.mixer.reset();
+  ownPanel.reset(); // its pictures go before the renderer
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(sdl);
   SDL_DestroyWindow(window);

@@ -1,7 +1,7 @@
 #pragma once
 // Dear ImGui control panel for the viewer window: scene selection (objects,
 // terrain areas and flight recordings, one tab each; sounds, the instructor,
-// the lessons' scripts and their briefings), performance and
+// the lessons' scripts and their briefings; every file on the CD), performance and
 // level-of-detail statistics, and the render, camera and terrain settings.
 
 #include <array>
@@ -13,6 +13,7 @@
 
 #include <SDL.h>
 
+#include "FilesTab.h"
 #include "fu/FuAudio.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuInstructor.h"
@@ -96,7 +97,8 @@ private:
   int briefingStep_ = 0, briefingDrawn_ = -1;
   bool briefingPlaying_ = false;
   float briefingTime_ = 0;
-  SDL_Texture *briefingTexture_ = nullptr;
+  PanelPicture briefingPicture_;
+  FilesTab files_;
   // The demo's voice: the replay it follows, up to when its lines were
   // queued, and the clips still to say (one after another, as the game does).
   std::string voiceReplay_;

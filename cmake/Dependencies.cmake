@@ -86,6 +86,9 @@ set(GFX1993_ENABLE_TRACY OFF CACHE BOOL "" FORCE)
 # the top-level project; set here so they can't be switched on by accident.
 set(GFX1993_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# None of our shaders has varyings of its own, and every fragment carries them all: the
+# fewest there can be.
+set(GFX1993_SHADER_VARYING_COUNT 1 CACHE STRING "" FORCE)
 
 # Needs gfx1993 at or after 5086b82:
 # - 3610070 declares the glm dependency, builds with Tracy off, and keeps back faces when
@@ -100,7 +103,8 @@ set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # - 4dc7514 keeps lines inside the screen; they could write past the depth buffer and crash
 #   (wireframe);
 # - 0f67533 adds TiledRasterizer, which draws by tiles of the screen;
-# - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy.
+# - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy;
+# - 4fdd0bb lets us choose the number of varyings (below).
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -109,7 +113,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "9af854d45e524d7e147d2cf503deddf919ac2eb7")
+set(_fuview_gfx1993_tag "4fdd0bbc2a0343c3991f79898a33b5c19ee9f304")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()

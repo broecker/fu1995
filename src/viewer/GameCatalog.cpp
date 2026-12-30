@@ -287,8 +287,8 @@ const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
       recordingList_->push_back(
           {name, r->area, r->aircraft, r->endTime() - r->startTime()});
       recordings_[name] = std::move(r);
-    } catch (const FormatError &) {
-      // SUPER.DMO: another format
+    } catch (const FormatError &e) {
+      std::fprintf(stderr, "%s\n", e.what());
     }
   }
   return *recordingList_;

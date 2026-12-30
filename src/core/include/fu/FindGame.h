@@ -20,10 +20,10 @@ struct GameImage {
   bool windows95 = false; // the Windows 95 edition's CD, else the DOS one's
 };
 
-// The Flight Unlimited CD image (*.iso, in any case) directly in one of these
-// folders, told by its contents, not its name. A link to one will do. The Windows 95 edition's goes first,
-// then the first by folder and name. Files that can't be read or are something else are
-// passed over.
+// The Flight Unlimited CD image (*.iso or *.bin, in any case) directly in one of
+// these folders, told by its contents, not its name. A link to one will do. The
+// Windows 95 edition's goes first, then the first by folder and name. Files that
+// can't be read or are something else are passed over.
 std::optional<GameImage>
 findGameImage(const std::vector<std::filesystem::path> &folders);
 

@@ -8,8 +8,8 @@ Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)**.
 This has been historically difficult, due to the built-in physics engine. Legend has it
 that during the development of Flight Unlimited 2, the team started again from scratch.
 
-> Required: You need the Flight Unlimited CD/ISO, for DOS or for Windows 95, to look at
-> these assets.
+> Required: You need the Flight Unlimited CD or an image of it (.iso, or .bin with or without
+> its .cue), for DOS or for Windows 95, to look at these assets.
 > Nothing is included.
 
 ## Status
@@ -53,6 +53,11 @@ executables end up in `build/bin`.
 With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every joystick
 (including ones plugged in while it runs), shows its axes, buttons and hats live, and
 prints each input event to the terminal.
+
+`fu_viewer --data GAME.ISO` looks at what is on the CD: aircraft and other models, terrain,
+flight recordings, sounds, lessons and their briefings; its *Files* tab opens every file, down
+to single pictures, fonts, texts and tables. `fu_res check GAME.ISO` reads them all and lists
+what it can't.
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
 (glm, abseil, tinygltf, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's
@@ -168,7 +173,10 @@ With the game's data and a sound device it sounds as the game does (and as the v
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
 cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
 the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
-is silent, but its pieces are heard hitting the ground.
+is silent, but its pieces are heard hitting the ground. The tires squeal at touchdown and
+rumble as they roll. The game squeals for the tail wheel alone (also as a take-off run
+begins) and never plays the rolling sound that is on its disc; the main wheels' squeal and
+the rolling are additions.
 
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
