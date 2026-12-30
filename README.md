@@ -194,16 +194,15 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
   The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
   *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
-- **Weather:** how the air moves. `fu1995` is the game's own: thermals, on or off (the glider
-  always has them), and a wind with a direction and a strength, which blows up and down the
+- **Weather:** how the air moves. `fu1995` is the game's own: thermals, which only the glider
+  has, and a wind with a direction and a strength, which blows up and down the
   slopes near the ground. `custom` is our own: the same wind, and new thermals for every
   flight, one in every 5 x 5 tiles, more often on slopes that face the sun and none on a lake.
   `none` is still air. Unless you choose, the game's areas have `fu1995` and others `custom`
   (*automatic*); `fu1995` has no thermals in an area that isn't the game's. Below it says how the air moves where you
   are and how far and in which direction the nearest thermals are. It can be changed in flight, and is
-  in the options too; also `--weather`, `--thermals` and `--wind strong,east` (where it blows
-  to). Faint
-  discs rising from the ground show where the thermals are, as in the game, and the smoke drifts
+  in the options too; also `--weather` and `--wind strong,east` (where it blows
+  to). Faint discs rising from the ground show the glider where the thermals are, as in the game, and the smoke drifts
   with the air. See [WEATHER.md](docs/WEATHER.md).
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
   frame goes, by stage (what is left at the end is the wait for the display); on Linux what the

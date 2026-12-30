@@ -98,7 +98,6 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("human_factors", "--human", s.human, 0, 0);
   f("head_motion", "", s.headMotion, 0, 0);
   f("weather", "--weather", s.weather, 0, 0);
-  f("thermals", "--thermals", s.conditions.thermals, 0, 0);
   f("wind_direction", "--wind", s.conditions.windTo, 0, 0);
   f("wind_strength", "--wind", s.conditions.wind, 0, 0);
   f("breaks_in_air", "--breaks", s.breakups.air, 0, 0);
