@@ -16,6 +16,7 @@ namespace fu {
 
 struct Flight;
 struct FlightArgs;
+class Mixer;
 enum class View;
 
 struct Settings {
@@ -35,7 +36,8 @@ struct Settings {
   std::string human;           // the human factors' id
   RenderOptions render;        // and the lens flare
   int width, height;           // of the picture, in pixels
-  float volume = 1;            // 0 ... 1
+  float volume = 1;            // 0 ... 1, of everything
+  float effectsVolume = 1, speechVolume = 1; // and of each on top of that
   // The flight's windows (FlightPanel).
   bool panel = false, lessonWindow = false;
   bool trailInLesson = true, trailInFlight = false, notepad = true;
@@ -43,6 +45,7 @@ struct Settings {
   // From and to a flight that is loaded.
   void take(const Flight &f);
   void apply(Flight &f) const;
+  void apply(Mixer &m) const; // the volumes
   // To the command line a flight is loaded with.
   void apply(FlightArgs &a) const;
 

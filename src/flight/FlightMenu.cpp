@@ -299,9 +299,14 @@ void settingsPage(MenuContext &c) {
   ImGui::SeparatorText("Sound");
   ImGui::Checkbox("sound", &s.sound);
   if (c.mixer) {
-    ImGui::SetNextItemWidth(220);
-    if (ImGui::SliderFloat("volume", &s.volume, 0.f, 1.f, "%.2f"))
-      c.mixer->setMasterGain(s.volume);
+    const auto slider = [](const char *name, float &volume) {
+      ImGui::SetNextItemWidth(220);
+      ImGui::SliderFloat(name, &volume, 0.f, 1.f, "%.2f");
+    };
+    slider("volume", s.volume);
+    slider("effects", s.effectsVolume);
+    slider("instructor", s.speechVolume);
+    s.apply(*c.mixer);
   } else {
     ImGui::TextDisabled("no sound device, or no game data");
   }

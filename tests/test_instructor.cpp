@@ -1237,6 +1237,16 @@ void testVoice() {
   voice.clear(mixer);
   frame();
   CHECK(!voice.busy() && mixer.voiceCount() == 0 && played.back() == 7);
+
+  // As loud as speech is set to be, whatever the effects are; also after a
+  // pause.
+  mixer.setGroupGain(fu::SoundGroup::Effects, 0.f);
+  voice.say(1);
+  frame();
+  CHECK(out[2] > 0);
+  mixer.setGroupGain(fu::SoundGroup::Speech, 0.f);
+  frame();
+  CHECK(out[2] == 0 && voice.busy());
 }
 
 // While the instructor speaks there are no remarks.
