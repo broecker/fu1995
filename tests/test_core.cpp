@@ -27,6 +27,8 @@
 #include "fu/FuSmoke.h"
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
+#include "fu/GameData.h"
+#include "fu/IsoImage.h"
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
@@ -1020,11 +1022,18 @@ void testConfigFile() {
   fs::remove_all(folder);
 }
 
-// A CD image with these files, each of one sector, in its root folder.
+// How many sectors a file takes on a CD.
+size_t cdSectors(const Bytes &contents) {
+  return (contents.size() + 2047) / 2048;
+}
+
+// A CD image with these files in its root folder.
 void writeIso(const fs::path &file,
               const std::vector<std::pair<std::string, Bytes>> &files) {
   constexpr size_t kSector = 2048, kRoot = 17;
-  Bytes iso((kRoot + 1 + files.size()) * kSector);
+  size_t sectors = kRoot + 1;
+  for (const auto &[name, contents] : files) sectors += cdSectors(contents);
+  Bytes iso(sectors * kSector);
   auto put32 = [&](size_t at, size_t v) {
     for (int i = 0; i < 4; ++i) iso[at + i] = static_cast<uint8_t>(v >> 8 * i);
   };
@@ -1042,12 +1051,97 @@ void writeIso(const fs::path &file,
     put32(record + 10, contents.size());
     iso[record + 32] = static_cast<uint8_t>(name.size());
     std::memcpy(&iso[record + 33], name.data(), name.size());
-    std::copy(contents.begin(), contents.end(),
-              iso.begin() + sector++ * kSector);
+    std::copy(contents.begin(), contents.end(), iso.begin() + sector * kSector);
+    sector += cdSectors(contents);
     record += length;
   }
   std::ofstream(file, std::ios::binary)
       .write(reinterpret_cast<const char *>(iso.data()), iso.size());
+}
+
+// The same with everything that is in a sector, as in a .bin.
+void writeBin(const fs::path &file, const fs::path &iso, uint8_t mode) {
+  const Bytes data = readFile(iso.string());
+  std::ofstream out(file, std::ios::binary);
+  for (size_t at = 0; at < data.size(); at += 2048) {
+    Bytes sector(2352, 0xee); // around the data nothing that should be read
+    std::fill_n(sector.begin(), 12, uint8_t{0xff});
+    sector[0] = sector[11] = 0;
+    sector[15] = mode;
+    std::copy_n(data.begin() + at, 2048,
+                sector.begin() + (mode == 1 ? 16 : 24));
+    out.write(reinterpret_cast<const char *>(sector.data()), sector.size());
+  }
+}
+
+void testRawImages() {
+  const fs::path folder = fs::temp_directory_path() / "fuview_bin_test";
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  // Longer than is read at once, ending inside a sector.
+  Bytes large(150 * 2048 + 77);
+  for (size_t i = 0; i < large.size(); ++i)
+    large[i] = uint8_t(i * 7 + i / 2048);
+  writeIso(folder / "cd.iso",
+           {{"SMALL.TXT;1", Bytes{'h', 'i'}}, {"LARGE.RES;1", large}});
+  const auto same = [&](const fs::path &file) {
+    if (!IsoImage::looksLikeIso(file.string())) return false;
+    const GameFiles files(file.string());
+    return files.fileCount() == 2 &&
+           files.read("/SMALL.TXT") == Bytes{'h', 'i'} &&
+           files.read("/LARGE.RES") == large;
+  };
+  CHECK(same(folder / "cd.iso"));
+  for (const uint8_t mode : {1, 2}) {
+    writeBin(folder / "Cd One.BIN", folder / "cd.iso", mode);
+    CHECK(same(folder / "Cd One.BIN"));
+  }
+
+  // A sheet names it, on Windows and with its folder there; or in other case.
+  const auto cue = [&](const std::string &text) {
+    std::ofstream(folder / "cd.cue", std::ios::binary) << text;
+    return folder / "cd.cue";
+  };
+  CHECK(same(cue("FILE \"Cd One.BIN\" BINARY\n  TRACK 01 MODE1/2352\n")));
+  CHECK(same(cue("\xEF\xBB\xBF"
+                 "file \"C:\\Discs\\cd one.bin\" binary\r\n"
+                 "  track 01 mode2/2352\r\n    INDEX 01 00:00:00\r\n")));
+  CHECK(same(cue("REM first music\nFILE music.wav WAVE\n  TRACK 01 AUDIO\n"
+                 "FILE cd.iso BINARY\n  TRACK 02 MODE1/2048\n")));
+  const auto refused = [](const fs::path &file) {
+    try {
+      const GameFiles files(file.string());
+    } catch (const std::runtime_error &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused(cue("FILE \"gone.bin\" BINARY\n  TRACK 01 MODE1/2352\n")));
+  CHECK(refused(cue("FILE \"cd.iso\" BINARY\n  TRACK 01 AUDIO\n")));
+  CHECK(refused(cue("nothing")));
+
+  // Music where a file should be, and one cut short.
+  const fs::path bin = folder / "Cd One.BIN";
+  {
+    std::fstream f(bin, std::ios::binary | std::ios::in | std::ios::out);
+    f.seekp(100 * 2352);
+    f.write("music, music", 12);
+  }
+  const auto unreadable = [&] {
+    try {
+      const IsoImage image(bin.string());
+      image.read(*image.find("LARGE.RES"));
+    } catch (const FormatError &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(unreadable());
+  writeBin(bin, folder / "cd.iso", 1);
+  CHECK(!unreadable());
+  fs::resize_file(bin, 160 * 2352);
+  CHECK(unreadable());
+  fs::remove_all(folder);
 }
 
 void testFindGame() {
@@ -1093,6 +1187,10 @@ void testFindGame() {
   fs::rename(folder / "z.ISO", folder / "95" / "z.ISO");
   CHECK(found() == "f.iso DOS");
   CHECK(findGameImage({folder, folder / "95"})->windows95);
+  // As a .bin.
+  writeBin(folder / "e.Bin", folder / "95" / "z.ISO", 1);
+  CHECK(found() == "e.Bin 95");
+  fs::remove(folder / "e.Bin");
 #ifndef _WIN32
   // Links to it, one without the ending, and one to nothing.
   fs::create_symlink("nowhere.iso", folder / "a-link.iso");
@@ -1148,6 +1246,7 @@ int main() {
   testMapPlaces();
   testBriefingPlayer();
   testConfigFile();
+  testRawImages();
   testFindGame();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);

@@ -12,7 +12,7 @@ namespace fu {
 void LayoutView::reset() {
   if (picture_) SDL_DestroyTexture(picture_);
   for (const Looks &l : looks_)
-    for (SDL_Texture *t : {l.up, l.down, l.chosen})
+    for (SDL_Texture *t : {l.up, l.down, l.chosen, l.beside})
       if (t) SDL_DestroyTexture(t);
   picture_ = nullptr;
   looks_.clear();
@@ -40,8 +40,11 @@ void LayoutView::show(Layout layout, std::vector<Note> notes, int focus) {
   notes_ = std::move(notes);
   notes_.resize(layout_.buttons.size());
   picture_ = texture(layout_.picture);
-  for (const LayoutButton &b : layout_.buttons)
-    looks_.push_back({texture(b.up), texture(b.down), texture(b.chosen)});
+  for (size_t i = 0; i < layout_.buttons.size(); ++i) {
+    const LayoutButton &b = layout_.buttons[i];
+    looks_.push_back({texture(b.up), texture(b.down), texture(b.chosen),
+                      texture(notes_[i].beside)});
+  }
   focus_ = focus;
 }
 
@@ -191,21 +194,11 @@ void LayoutView::build(float bar) {
                                  : IM_COL32(30, 50, 130, 90),
                     note.label.c_str(), nullptr, across);
     }
-    if (!note.beside.empty()) { // on the right, if there is room
-      const float size = 20 * scale, gap = 3 * scale;
-      const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(
-          size, FLT_MAX, 0.f, note.beside.c_str());
-      const float y = (a.y + z.y - text.y) / 2,
-                  x = z.x + gap + text.x < place_.x + place_.w
-                          ? z.x + gap
-                          : a.x - gap - text.x;
-      const float off = std::max(1.f, scale);
-      for (const ImVec2 d : {ImVec2(-off, 0), ImVec2(off, 0), ImVec2(0, -off),
-                             ImVec2(0, off)}) // the map has names of its own
-        draw->AddText(ImGui::GetFont(), size, {x + d.x, y + d.y},
-                      IM_COL32(245, 240, 215, 150), note.beside.c_str());
-      draw->AddText(ImGui::GetFont(), size, {x, y}, IM_COL32(170, 10, 20, 255),
-                    note.beside.c_str());
+    if (looks.beside) { // on the right, if there is room
+      const int w = note.beside.width, h = note.beside.height;
+      put(looks.beside,
+          b.right + w < layout_.picture.width ? b.right : b.left - w,
+          (b.top + b.bottom - h) / 2);
     }
     if (i == focus_ && !pointer_)
       draw->AddRect({a.x - 3, a.y - 3}, {z.x + 3, z.y + 3},

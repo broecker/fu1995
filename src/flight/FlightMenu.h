@@ -17,6 +17,7 @@
 // ImGui frame, over the whole window.
 
 #include <array>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -100,6 +101,12 @@ private:
   void top();
   void loadFbo(const GameFiles &files);
   bool enterFbo(); // the room of the area; false if there is none
+  // A custom area's: what is outside is its terrain, which loads meanwhile.
+  void enterCustomFbo();
+  // Shows what has loaded; `wait`: until the picked one has.
+  void updateOutside(bool wait = false);
+  // The one picked, if its FBO shows it, for a flight there; else null.
+  std::shared_ptr<const LoadedArea> loadedArea();
   void fbo(float dt);
   void walkFbo(float dt);        // as the keys and sticks are held
   void aimFbo(float x, float y); // at a place in the window
@@ -177,6 +184,15 @@ private:
   std::unique_ptr<GameFiles> fboFiles_;
   std::unique_ptr<SoundLibrary> effects_, outside_; // null: none
   std::vector<std::string> fboLabels_;
+#ifdef FUVIEW_HAS_AREAS
+  struct AreaLoad {
+    std::string id;
+    std::future<std::shared_ptr<const LoadedArea>> area;
+  };
+  std::vector<AreaLoad> loads_; // also of areas picked before, until they end
+  std::string outsideId_;       // the area that is outside, or loads
+  FboPlace outsidePlace_;
+#endif
   Image fboImage_;
   PictureTexture fboPicture_;
   std::string fboMessage_;   // about what can't be opened

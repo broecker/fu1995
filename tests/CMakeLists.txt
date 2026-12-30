@@ -75,6 +75,16 @@ if(FUVIEW_WITH_AREAS)
                      --area madeup --start runway --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/custom_area.png)
     set_tests_properties(fuview_flight_custom_area PROPERTIES
                          PASS_REGULAR_EXPRESSION "nobody; made up.*over Madeup, Nowhere: 2 x 1 tiles; on the runway")
+    # The viewer: that area, and an unpacked one with a room of its own.
+    add_test(NAME fuview_viewer_custom_area
+             COMMAND fu_viewer --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas --area madeup
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/viewer_area.png)
+    set(FU_FBO_AREA ${CMAKE_CURRENT_BINARY_DIR}/areas/withroom)
+    file(ARCHIVE_EXTRACT INPUT ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas/madeup.zip DESTINATION ${FU_FBO_AREA})
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/fixtures/fbo.glb ${FU_FBO_AREA}/fbo.glb COPYONLY)
+    add_test(NAME fuview_viewer_custom_fbo
+             COMMAND fu_viewer --headless --areas ${CMAKE_CURRENT_BINARY_DIR}/areas --fbo withroom
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/viewer_fbo.png)
 endif()
 
 # The tool that makes custom areas, where there is a Python with its packages.

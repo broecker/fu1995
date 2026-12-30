@@ -1,7 +1,8 @@
 // fu_viewer: software-rendered (gfx1993) viewer for Flight Unlimited's
 // models, scenery and flight recordings.
 //
-//   fu_viewer [--data DATA] [--headless [--out FILE]]
+//   fu_viewer [--data DATA] [--areas FOLDER] [--area AREA] [--fbo AREA]
+//             [--headless [--out FILE]]
 //
 // With game data it opens on the five aircraft; everything else is chosen in
 // the window's panel. Without it, it shows placeholder demo content.
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -29,11 +31,19 @@ namespace {
 
 void usage() {
   std::printf(
-      "usage: fu_viewer [--data DATA] [--headless [--out FILE]]\n"
+      "usage: fu_viewer [--data DATA] [--areas FOLDER] [--area AREA]\n"
+      "                 [--fbo AREA] [--headless [--out FILE]]\n"
       "\n"
       "  --data DATA   the game: its CD image or a folder with the CD's "
       "files;\n"
       "                without it, placeholder demo content\n"
+      "  --area AREA   open this area: sedona, 2, or a custom one's name\n"
+      "  --fbo AREA    open the FBO of this area\n"
+#ifdef FUVIEW_HAS_AREAS
+      "  --areas FOLDER  custom areas are here, not where flight_unlimited "
+      "has\n"
+      "                them\n"
+#endif
       "  --headless    render one image without a window\n"
       "  --out FILE    that image (.png or .ppm; default fu_viewer.png)\n"
       "\n"
@@ -50,7 +60,8 @@ void usage() {
       "  Esc/Q = quit\n"
       "  replays: F = first person (cockpit view); then drag, arrows and A/D\n"
       "  look around (straight back, up and down), wheel = field of view,\n"
-      "  double-click or Home = look along the nose\n");
+      "  double-click or Home = look along the nose\n"
+      "  FBOs: Up / Down = walk, Left / Right = turn, drag = look around\n");
 }
 
 bool parse(int argc, char **argv, Args &a) {
@@ -64,6 +75,14 @@ bool parse(int argc, char **argv, Args &a) {
       return false;
     else if (s == "--data")
       a.data = next();
+    else if (s == "--area")
+      a.area = next();
+    else if (s == "--fbo")
+      a.fbo = next();
+#ifdef FUVIEW_HAS_AREAS
+    else if (s == "--areas")
+      a.areas = next();
+#endif
     else if (s == "--headless")
       a.headless = true;
     else if (s == "--out")
@@ -77,24 +96,52 @@ bool parse(int argc, char **argv, Args &a) {
 // The five aircraft from the game data. The catalog stays with the viewer so
 // the panel can load more.
 void loadGameData(Viewer &v) {
-  v.catalog = std::make_shared<GameCatalog>(v.args.data);
+  v.catalog = std::make_shared<GameCatalog>(v.args.data, v.args.areas);
   if (!v.catalog->hasModels())
     throw std::runtime_error("MODELRES.RES not found");
   for (Aircraft a : kAllAircraft)
     v.items.push_back(v.catalog->model(aircraftModel(a)));
 }
 
+// Without the game: the custom areas, if there are any.
+void loadCustomAreas(Viewer &v) {
+  auto catalog = std::make_shared<GameCatalog>("", v.args.areas);
+  if (!catalog->areas().empty()) v.catalog = std::move(catalog);
+}
+
+// What the command line asks for.
+void openWanted(Viewer &v) {
+  const auto find = [&](const std::string &name) {
+    const GameCatalog::Area *a =
+        v.catalog ? v.catalog->lookupArea(name) : nullptr;
+    if (!a) throw std::runtime_error("no area \"" + name + "\"");
+    return a->file;
+  };
+  if (!v.args.area.empty()) {
+    const std::string file = find(v.args.area);
+    v.open(GameCatalog::areaKey(file),
+           [&] { return v.catalog->area(file, v.settings.terrain); });
+  }
+  if (!v.args.fbo.empty()) {
+    const std::string file = find(v.args.fbo);
+    v.open(GameCatalog::fboKey(file), [&] { return v.catalog->fbo(file); });
+  }
+}
+
 int runHeadless(Viewer &v) {
   v.updateReplay(0.f);
+  if (v.fbo()) v.fbo()->update(0.f);
   const auto t0 = std::chrono::steady_clock::now();
   v.render();
   const double ms = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - t0)
                         .count();
-  writeImage(v.renderer.image(), v.args.out);
+  Image picture;
+  v.picture(picture);
+  writeImage(picture, v.args.out);
   std::printf("wrote %s (%s, %s, %dx%d, %.1f ms)\n", v.args.out.c_str(),
-              v.item().name().c_str(), v.statusLine().c_str(),
-              v.renderer.width(), v.renderer.height(), ms);
+              v.item().name().c_str(), v.statusLine().c_str(), picture.width,
+              picture.height, ms);
   if (const auto alt = v.altimeter()) {
     const float z = v.replay
                         ? v.replay->now.position.z
@@ -108,6 +155,26 @@ int runHeadless(Viewer &v) {
 }
 
 #ifdef FUVIEW_HAS_SDL
+constexpr float kDragTurn = 0.004f; // radians per pixel: the room is dragged
+
+bool walkKey(SDL_Keycode key) {
+  return key == SDLK_UP || key == SDLK_DOWN || key == SDLK_LEFT ||
+         key == SDLK_RIGHT;
+}
+
+// The arrows: the letters are the viewer's.
+void walkFbo(FboView &room, float dt, bool keyboard) {
+  constexpr float kTurn = 1.8f; // radians per second
+  const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+  const auto held = [&](SDL_Scancode key) {
+    return keyboard && keys[key] ? 1.f : 0.f;
+  };
+  room.walk.look(
+      kTurn * dt * (held(SDL_SCANCODE_LEFT) - held(SDL_SCANCODE_RIGHT)), 0.f);
+  room.walk.walk(held(SDL_SCANCODE_UP) - held(SDL_SCANCODE_DOWN), 0.f, dt);
+  room.update(dt);
+}
+
 int runWindow(Viewer &v) {
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
     std::fprintf(
@@ -160,7 +227,8 @@ int runWindow(Viewer &v) {
   }
   if (!audio) std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
 
-  ViewerPanel panel(window, sdl);
+  std::optional<ViewerPanel> ownPanel(std::in_place, window, sdl);
+  ViewerPanel &panel = *ownPanel;
 
   bool running = true, dragging = false, panning = false;
   int frame = 0;
@@ -199,7 +267,12 @@ int runWindow(Viewer &v) {
           panning = false;
         break;
       case SDL_MOUSEMOTION:
-        if (dragging && v.inCockpit()) // look: right and up
+        if (dragging && v.fbo())
+          v.fbo()->walk.look(e.motion.xrel * kDragTurn,
+                             e.motion.yrel * kDragTurn);
+        else if (v.fbo())
+          break;
+        else if (dragging && v.inCockpit()) // look: right and up
           v.look(e.motion.xrel * 0.3f, -e.motion.yrel * 0.3f);
         else if (dragging)
           v.camera.rotate(-e.motion.xrel * 0.4f, e.motion.yrel * 0.4f);
@@ -209,6 +282,7 @@ int runWindow(Viewer &v) {
         }
         break;
       case SDL_MOUSEWHEEL:
+        if (v.fbo()) break;
         if (v.inCockpit()) // zoom by the field of view
           v.replay->fov = std::clamp(
               v.replay->fov * (e.wheel.y > 0 ? 0.9f : 1.f / 0.9f), 20.f, 110.f);
@@ -216,6 +290,7 @@ int runWindow(Viewer &v) {
           v.camera.zoom(e.wheel.y > 0 ? 0.9f : 1.f / 0.9f);
         break;
       case SDL_KEYDOWN:
+        if (v.fbo() && walkKey(e.key.keysym.sym)) break; // while it is held
         switch (e.key.keysym.sym) {
         case SDLK_ESCAPE:
         case SDLK_q:
@@ -307,14 +382,16 @@ int runWindow(Viewer &v) {
     }
 
     const auto t0 = std::chrono::steady_clock::now();
-    v.updateReplay(
-        std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count()));
+    const float dt =
+        std::min(0.25f, std::chrono::duration<float>(t0 - lastUpdate).count());
+    v.updateReplay(dt);
+    if (v.fbo()) walkFbo(*v.fbo(), dt, !panel.wantsKeyboard());
     lastUpdate = t0;
     v.render();
     renderMs = 0.9 * renderMs + 0.1 * std::chrono::duration<double, std::milli>(
                                           std::chrono::steady_clock::now() - t0)
                                           .count();
-    v.renderer.image(img);
+    v.picture(img);
     SDL_UpdateTexture(texture, nullptr, img.rgba.data(), img.width * 4);
 
     // The frame keeps its aspect ratio in the window (black bars if needed);
@@ -349,6 +426,7 @@ int runWindow(Viewer &v) {
               renderMs);
   if (audio) SDL_CloseAudioDevice(audio); // before the mixer goes
   v.mixer.reset();
+  ownPanel.reset(); // its pictures go before the renderer
   SDL_DestroyTexture(texture);
   SDL_DestroyRenderer(sdl);
   SDL_DestroyWindow(window);
@@ -377,7 +455,10 @@ int main(int argc, char **argv) {
 
   Viewer viewer(args);
   try {
-    if (!viewer.args.data.empty()) loadGameData(viewer);
+    if (!viewer.args.data.empty())
+      loadGameData(viewer);
+    else
+      loadCustomAreas(viewer);
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
@@ -389,6 +470,7 @@ int main(int argc, char **argv) {
 
   try {
     viewer.select(0);
+    openWanted(viewer);
 #ifdef FUVIEW_HAS_SDL
     if (!viewer.args.headless) return runWindow(viewer);
 #else

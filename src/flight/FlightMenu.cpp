@@ -1,8 +1,10 @@
 #include "FlightMenu.h"
 #include "FlightPanel.h"
+#include "MapLabel.h"
 
 #include <algorithm>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -297,9 +299,14 @@ void settingsPage(MenuContext &c) {
   ImGui::SeparatorText("Sound");
   ImGui::Checkbox("sound", &s.sound);
   if (c.mixer) {
-    ImGui::SetNextItemWidth(220);
-    if (ImGui::SliderFloat("volume", &s.volume, 0.f, 1.f, "%.2f"))
-      c.mixer->setMasterGain(s.volume);
+    const auto slider = [](const char *name, float &volume) {
+      ImGui::SetNextItemWidth(220);
+      ImGui::SliderFloat(name, &volume, 0.f, 1.f, "%.2f");
+    };
+    slider("volume", s.volume);
+    slider("effects", s.effectsVolume);
+    slider("instructor", s.speechVolume);
+    s.apply(*c.mixer);
   } else {
     ImGui::TextDisabled("no sound device, or no game data");
   }
@@ -691,6 +698,7 @@ std::optional<FlightArgs> FlightMenu::takeLaunch() {
     for (Mixer::VoiceId *voice : {&fboArcadeVoice_, &fboOutsideVoice_})
       c_.mixer->stop(std::exchange(*voice, Mixer::kNoVoice));
   holdMouse(false);
+  launch_->loaded = loadedArea();
   return std::exchange(launch_, std::nullopt);
 }
 
@@ -849,11 +857,12 @@ void FlightMenu::addCustomAreas(Selection &s) {
       std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     }
     LayoutButton b;
-    b.up = picture ? *picture : mapPin();
+    const Image icon = picture ? *picture : mapPin();
+    b.up = raisedIcon(icon);
     // The middle of a picture is on the place, but the point of a pin.
     float x = place->x + a.mapOffset.x, y = place->y + a.mapOffset.y;
-    if (!picture) y -= b.up.height * 0.5f;
-    b.down = b.up;
+    if (!picture) y -= icon.height * 0.5f;
+    b.down = pressedIcon(icon);
     b.chosen = bullseye(b.up);
     const Image &shown = &a == customArea() ? b.chosen : b.up;
     b.left = std::clamp(int(std::lround(x - shown.width * 0.5f)), 0,
@@ -865,7 +874,7 @@ void FlightMenu::addCustomAreas(Selection &s) {
     b.action = {LayoutAction::Kind::Area, kSceneryCount + int(i)};
     s.layout.buttons.push_back(std::move(b));
     LayoutView::Note note;
-    note.beside = a.name;
+    note.beside = mapLabel(a.name, map_ == 0 ? 15.f : 21.f); // as the game's
     note.tip = a.airport;
     note.chosen = &a == customArea();
     s.notes.push_back(std::move(note));
@@ -1186,7 +1195,7 @@ FlightMenu::Screen FlightMenu::home() const {
 }
 
 void FlightMenu::loadFbo(const GameFiles &files) {
-  auto view = std::make_unique<FboView>(files);
+  auto view = std::make_unique<FboView>(&files);
   fboFiles_ = std::make_unique<GameFiles>(args_.data);
   fbo_ = std::move(view);
   // Without these it has no words or sounds.
@@ -1207,14 +1216,101 @@ void FlightMenu::loadFbo(const GameFiles &files) {
 bool FlightMenu::enterFbo() {
   if (!fbo_) return false;
   try {
-    // An area that isn't the game's has no room: the usual one's.
-    fbo_->enter(*fboFiles_, area() >= 0 ? area() : gameArea(kUsualArea));
+    if (area() < 0) {
+      enterCustomFbo();
+    } else {
+      fbo_->enter(*fboFiles_, area());
+      fbo_->showPicture();
+#ifdef FUVIEW_HAS_AREAS
+      outsideId_.clear();
+#endif
+    }
     return true;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     fbo_.reset(); // the list does as well
     return false;
   }
+}
+
+// With a room of its own if it has one, else in the usual one.
+void FlightMenu::enterCustomFbo() {
+  const int usual = gameArea(kUsualArea);
+#ifdef FUVIEW_HAS_AREAS
+  // It may come from the command line, with custom content switched off.
+  std::optional<areas::AreaInfo> info;
+  if (const areas::AreaInfo *a = customArea())
+    info = *a;
+  else if (const auto folder =
+               args_.areas.empty()
+                   ? areas::defaultFolder()
+                   : std::optional<std::filesystem::path>(args_.areas))
+    info = areas::findArea(*folder, args_.area);
+  if (info) {
+    if (fbo_->id() != info->id) {
+      std::optional<FboRoom> room;
+      try {
+        room = areas::loadFbo(*info);
+      } catch (const std::exception &e) { // the usual one does
+        std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+      }
+      if (room)
+        fbo_->enter(fboFiles_.get(), info->id, std::move(*room), usual);
+      else
+        fbo_->enter(*fboFiles_, usual);
+    }
+    if (outsideId_ == info->id) return;
+    outsideId_ = info->id;
+    outsidePlace_ = areas::fboPlace(*info);
+    fbo_->showTerrain(nullptr, outsidePlace_);
+    if (std::none_of(loads_.begin(), loads_.end(),
+                     [&](const AreaLoad &l) { return l.id == info->id; })) {
+      std::printf("%s: photos and heights: %s\n", info->name.c_str(),
+                  info->credit.empty() ? "source not named"
+                                       : info->credit.c_str());
+      loads_.push_back(
+          {info->id, std::async(std::launch::async, [area = *info] {
+             return std::make_shared<const LoadedArea>(areas::loadArea(area));
+           })});
+    }
+    return;
+  }
+  outsideId_.clear();
+#endif
+  fbo_->enter(*fboFiles_, usual);
+  fbo_->showPicture();
+}
+
+void FlightMenu::updateOutside(bool wait) {
+#ifdef FUVIEW_HAS_AREAS
+  for (size_t i = 0; i < loads_.size();) {
+    const bool wanted = loads_[i].id == outsideId_;
+    if (!(wait && wanted) && loads_[i].area.wait_for(std::chrono::seconds(0)) !=
+                                 std::future_status::ready) {
+      ++i;
+      continue;
+    }
+    try {
+      auto area = loads_[i].area.get();
+      if (wanted && fbo_) fbo_->showTerrain(std::move(area), outsidePlace_);
+    } catch (const std::exception &e) { // the sky stays
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+    }
+    loads_.erase(loads_.begin() + std::ptrdiff_t(i));
+  }
+#else
+  (void)wait;
+#endif
+}
+
+std::shared_ptr<const LoadedArea> FlightMenu::loadedArea() {
+#ifdef FUVIEW_HAS_AREAS
+  if (!fbo_ || outsideId_ != args_.area) return nullptr;
+  updateOutside(true);
+  return fbo_->outside();
+#else
+  return nullptr;
+#endif
 }
 
 void FlightMenu::holdMouse(bool hold) {
@@ -1391,7 +1487,12 @@ void FlightMenu::fbo(float dt) {
   else if (ImGui::IsMousePosValid())
     aimFbo(ImGui::GetMousePos().x, ImGui::GetMousePos().y);
   fbo_->update(dt);
-  fbo_->draw(c_.settings.width, c_.settings.height, c_.settings.render.tiled);
+  updateOutside();
+  RenderOptions outside = c_.settings.render;
+  // For a look at how a flight is drawn, not for here.
+  outside.wireframe = outside.showLods = outside.showMirrors = false;
+  outside.textures = true;
+  fbo_->draw(c_.settings.width, c_.settings.height, outside);
   fbo_->picture(fboImage_);
   fboPicture_.update(renderer_, fboImage_);
   backdrop(fboPicture_.get());
@@ -1456,7 +1557,8 @@ void FlightMenu::top() {
     }
     if (args_.data.empty())
       ImGui::TextDisabled(
-          "placeholders: put the game's CD image (.iso) next to the program");
+          "placeholders: put the game's CD image (.iso, .bin) next to the "
+          "program");
     const ImVec2 wide(title_ ? 220.f : 330.f, ImGui::GetFontSize() * 2.4f);
     if (now) ImGui::SetKeyboardFocusHere();
     if (ImGui::Button("Free flight", wide)) go(Screen::Aircraft);
@@ -1594,6 +1696,7 @@ void FlightMenu::preview(float dt) {
     previewProblem_.clear();
     previewRate_.restart();
     try {
+      a.loaded = loadedArea();
       preview_ = std::make_unique<Flight>(a);
       preview_->load();
       preview_->physics->paused = true;
@@ -1644,6 +1747,10 @@ void FlightMenu::credits() {
                            ", and stb_image by Sean Barrett"
 #endif
                            ".");
+#ifdef FUVIEW_HAS_AREAS
+    ImGui::TextUnformatted("The names of your areas on the map are in "
+                           "Devonshire by Astigmatic, SIL Open Font License.");
+#endif
     if (!args_.data.empty()) {
       heading("Flight Unlimited");
       ImGui::TextUnformatted(

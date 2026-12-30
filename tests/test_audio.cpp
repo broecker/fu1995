@@ -140,6 +140,32 @@ void testGainPan() {
   CHECK(!m.set(Mixer::kNoVoice, {}));
 }
 
+void testGroups() {
+  auto loud = square(1000, 1000, 1000); // +0.5 for 500 frames
+  Mixer m(1000);
+  const VoiceSettings effect{.pan = -1.f, .loop = true},
+      speech{.pan = 1.f, .loop = true, .group = SoundGroup::Speech};
+  m.play(loud, effect); // on the left
+  m.play(loud, speech); // on the right
+  std::vector<float> out(2 * 4);
+  const auto plays = [&](float left, float right) {
+    m.mix(out.data(), 4);
+    return near(out[6], left) && near(out[7], right);
+  };
+  CHECK(plays(0.5f, 0.5f)); // both in full unless something is set
+  m.setGroupGain(SoundGroup::Effects, 0.5f);
+  CHECK(plays(0.25f, 0.5f));
+  m.setGroupGain(SoundGroup::Speech, 0.f);
+  CHECK(plays(0.25f, 0.f));
+  m.setGroupGain(SoundGroup::Speech, 0.8f);
+  m.setMasterGain(0.5f); // of both
+  CHECK(plays(0.125f, 0.2f));
+  CHECK(m.groupGain(SoundGroup::Effects) == 0.5f &&
+        m.groupGain(SoundGroup::Speech) == 0.8f);
+  m.setGroupGain(SoundGroup::Effects, -1.f);
+  CHECK(m.groupGain(SoundGroup::Effects) == 0.f);
+}
+
 void testStereo() {
   auto s = std::make_shared<Sound>();
   s->rate = 1000;
@@ -171,6 +197,7 @@ int main() {
   testRate();
   testLoop();
   testGainPan();
+  testGroups();
   testStereo();
   testMixing();
   if (failures) {

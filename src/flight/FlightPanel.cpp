@@ -842,7 +842,8 @@ void FlightPanel::sound(Flight &f) {
       "M toggles. As the game plays it: the engine's two loops, each\n"
       "pitched by the RPM it was recorded at and cross-faded around\n"
       "1300 RPM, and the wind, louder with the airspeed (the glider's\n"
-      "also higher). The time scale pitches the engine.");
+      "also higher). The time scale pitches the engine. The tires roll\n"
+      "(on the disc, but unused by the game) and squeal at touchdown.");
   ImGui::SameLine();
   float volume = f.mixer->masterGain();
   ImGui::SetNextItemWidth(150);
@@ -854,6 +855,9 @@ void FlightPanel::sound(Flight &f) {
                 f.engineLoops.lowRate, f.engineLoops.lowGain * 100.f,
                 f.engineLoops.highRate, f.engineLoops.highGain * 100.f);
   ImGui::Text("wind: x %.2f at %.0f%%", f.wind.rate, f.wind.gain * 100.f);
+  if (f.tires.rollGain > 0)
+    ImGui::Text("tires: x %.2f at %.0f%%", f.tires.rollRate,
+                f.tires.rollGain * 100.f);
 }
 
 void FlightPanel::physics(Flight &f) {

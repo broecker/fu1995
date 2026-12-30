@@ -12,7 +12,7 @@ void InstructorVoice::say(uint16_t clip) {
 void InstructorVoice::update(fu::Mixer &mixer, const Clips &clips,
                              bool paused) {
   // At rate 0 a voice stays where it is.
-  fu::VoiceSettings settings;
+  fu::VoiceSettings settings{.group = fu::SoundGroup::Speech};
   if (paused) settings.rate = settings.gain = 0.f;
   speaking_ = mixer.set(voice_, settings);
   while (!paused && !speaking_ && !waiting_.empty()) {

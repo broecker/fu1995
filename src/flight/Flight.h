@@ -48,6 +48,8 @@ struct FlightArgs {
   // A name or 0..10, see sceneryFileName(), or a custom area's id.
   std::string area = "sedona";
   std::string areas; // the custom areas' folder; empty: the usual one
+  // `area` if the menu has loaded it already: what is outside its FBO.
+  std::shared_ptr<const LoadedArea> loaded;
   // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
   std::string aircraft;
   // A flight engine's id; empty: defaultEngine().
@@ -262,6 +264,7 @@ struct Flight {
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
   StressMix stress;      // the airframe near its limits
+  TireMix tires;         // the wheels on the ground
   // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
   // without the file.
   std::unique_ptr<SoundLibrary> instructor;
@@ -385,11 +388,13 @@ private:
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice, creak_ = Mixer::kNoVoice,
-                 rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice;
-  std::array<Mixer::VoiceId, 3> knocks_{}; // of the pieces on the ground
-  std::minstd_rand chance_;                // which knock, and its pitch
-  bool crashHeard_ = false;                // this crash was
-  int knocked_ = 0;                        // hard ones since the last sounds
+                 rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice,
+                 roll_ = Mixer::kNoVoice;
+  std::array<Mixer::VoiceId, 3> squeals_{}; // of each wheel
+  std::array<Mixer::VoiceId, 3> knocks_{};  // of the pieces on the ground
+  std::minstd_rand chance_;                 // which knock, and its pitch
+  bool crashHeard_ = false;                 // this crash was
+  int knocked_ = 0;                         // hard ones since the last sounds
   float stressed_ = 0; // simulated seconds since the last sounds
   // The view to go back to after the preview.
   struct Orbit {

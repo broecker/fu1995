@@ -48,6 +48,35 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 
 - Palettes are 768 bytes: 256 RGB triples with **8 bits** per channel (not 6-bit VGA values).
 - Row 0 is the top row of the image.
+- **Which palette is a picture's** isn't written anywhere in a file. `FuContents.cpp`
+  goes by the order of the ids: as many palettes as pictures right after them belong to
+  them one by one; a picture between palettes uses the one before it, except where the
+  two after a palette are followed by another (`0x124`–`0x127` in `SCRNRES.RES`), when
+  each uses the nearer. The pictures look right with these rules; that is all there is to
+  prove them.
+
+## Fonts: `BMFONT.RES`, `FONTRES.RES` — known
+
+The LG 2D library's `grs_font`, as in System Shock. Implemented in `LgFont.cpp`.
+
+| offset | field |
+|---|---|
+| 0 | u16: 0 = one bit a pixel, `0xcccc` = a byte a pixel (0 = see-through) |
+| 36, 38 | i16 first and last character |
+| 72, 76 | u32 where the characters' columns and the pixels are |
+| 80, 82 | u16 bytes a row, rows |
+
+All characters are side by side in one picture. The columns are a u16 a character and one
+more: character c goes from column c up to column c + 1.
+
+`FONTRES.RES` `0x96` is another kind: 75 letters made of lines, a compound resource of its
+own. Each is u8 points, u8 lines, u8 77, 8 bytes of 0, then the points as two floats
+(0…1, y down) and the lines as two u8, the points they join. What draws them is
+**unknown**.
+
+`fu_res check DATA` reads every file of a CD, says what kinds there are, and lists what
+can't be read; `fu_res pictures DATA FILE OUT` writes a file's pictures and fonts as PNGs.
+The viewer's *Files* tab shows them all.
 
 ## Models: `CDROM/GENPILE/MODELRES.RES`
 
@@ -473,7 +502,7 @@ its area.
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
 | `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
 | `GENPILE/SUPER.0`…`SUPER.4` | 5 | long, low flights (75 s – 5 min, below 1,600 m) over five of the six areas, in all aircraft but the Grob; their use is **unknown** | `superman.cc`? |
-| `RECORD/SUPER.DMO` | 1 | another format (version byte 2, 6424 bytes) — **unknown** | `superman.cc`? |
+| `RECORD/SUPER.DMO` | 1 | 27 s over Denali, in an older layout, see below; its use is **unknown** | `superman.cc`? |
 
 **Layout.** An 18-byte header, then blocks of 4008 bytes:
 
@@ -509,6 +538,11 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
+
+**`SUPER.DMO`** is alike but shorter: the header is u32 version (2) and u32 0, likely the
+area; a slot is 64 bytes, the sample's first 16 values, without the controls and the RPM; so
+a block is 3208 bytes, its two i32 at `+3200`. It has two blocks. The aircraft isn't
+named, nor the terrain's size. The velocities agree with the positions.
 
 **Terrain size and older layouts.** The header's size names the terrain the flight was
 recorded on.
@@ -644,7 +678,8 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fu::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
 | `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
-| `0x4d9` | tire squeal | three times in a table at `0x13a788` |
+| `0x4d9` | tire squeal | once, at its own rate, when the tail wheel starts to move over the ground at more than 1 m/s (`0x62478`–`0x624d9`, once a frame); not while `0x138ef0` is set. See below |
+| `0x4da` | tires rolling | not at all, it seems: nothing found that names it, in either DOS `FLIGHT.EXE` or the Windows 95 one |
 
 - **Engine mix** (`0x1d810`, `fu::engineMix`): both loops play together, the RPM
   clamped to at least 100.
@@ -667,11 +702,20 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   time, at a volume of (share − 0.7) · 2 + 0.6; `0x4e6`, looped, when the airspeed passes
   85 %, at (share − 0.85) · 4 + 0.4. Gains 1.13 and 1, the glider's 0.9 and 0.7. Afterwards
   they fade, by 70 % and 95 % a second. See `StressMix`.
+- **The tires.** The undercarriage marks each of its eight points that moves over the ground at
+  more than 1 m/s (`0x1AA288` + 16 × point, see
+  [the flight model](FLIGHT_MODEL.md#the-undercarriage-0x662cc)). The frame goes through the
+  points; a mark that wasn't there in the last frame (`0x1AA1C0`) plays the point's sound from
+  the table at `0x13a788`: `0x4d9` for the first three, the tail wheel and the two main
+  wheels, and nothing for the rest. But `0x62494` lets only point 0 through, so the main wheels
+  are silent, and the tail wheel squeals at a touchdown and also as a take-off run begins. The
+  1996 DOS build (`0x62724`, table `0x13b170`) and the Windows 95 one do the same. `fu::TireMix` keeps that and
+  adds, for flight_unlimited, the main wheels' squeal at touchdown and the rolling sound.
 - **A crash** plays `0x4c8` (`0x2F4A0`). A piece that hits the ground hard plays one of ten
   (`0x2F73C`, table at `0x138EFC`), up to 45 % faster at random, three at once at most.
 - Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
-  and `0x4d8` high RPM?, `0x4da` taxiing (tires rolling?), `0x4db` the stall horn, `0x4dc`
+  and `0x4d8` high RPM?, `0x4db` the stall horn, `0x4dc`
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
   arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.
@@ -1562,9 +1606,18 @@ frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
   | `0x5dd` + area | the area's postcard |
   | `0x609`–`0x610` | general pages shown while something loads |
   | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
+  | `0x125`, `0x126` | the welcome to the FBO, for a first start |
+  | `0x186a`–`0x186f` | pictures with the help's callouts |
+  | `0x1da7`… | the credits |
   | `0x1ce9` | the first screen (`0x102ec`), taken to be the company's logo: a plain bitmap, its palette is `0x1ce8`. Sound effect `0x4d4` starts with it (`0x101be`) |
   | `0x123` | the second, taken to be the title: likewise, its palette is `0x122`. It shows while the FBO loads, with sound effect `0x4d2` (`0x3c3d8`) |
   | `0x1d7f`–`0x1d92` | the notepads, see above |
+- `GENPILE/COKRES.RES` — flat pictures of the cockpits, which the game's 3D cockpits seem to
+  have replaced: 20 pictures (`0x2743`–`0x2756`) with their palettes, 20 more (`0x276b`–
+  `0x277e`) likewise, and the gauges with their rectangles (`0x2793`–`0x27a6`).
+- `GENPILE/JELLO.RES` — the developers' hidden credits: rooms, faces and names.
+- `LAYRES.RES` — captions: a u16, then for each two `fix` (x, y) and a text that ends
+  with 0, until an x of −1.
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
 
@@ -1579,7 +1632,7 @@ and under the same names, with these differences:
   plane's path (`TOWPLANE.6` to `.10`).
 - The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
 - The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
-- No `GENPILE/SUPER.0` to `.4`.
+- No `GENPILE/SUPER.0` to `.4`; the DOS CD of November 1996 lacks them too.
 - `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
   resources: no German speech. (Seen in one image of the CD, whose checksum was right.)
 - `FLIGHT.ICO`, the program's icon, and an installer.
@@ -1590,7 +1643,13 @@ and under the same names, with these differences:
 
 ## FLIGHT.EXE
 
-Addresses here and in the code are the DOS edition's, unless they say otherwise.
+Addresses here and in the code are the first DOS edition's, unless they say otherwise.
+
+- **Builds known:** 2,358,231 bytes (DOS); 1,699,645 bytes (DOS, dated 1996-01-30, on a CD
+  mastered in November 1996, volume `dosflt`); 2,107,270 bytes
+  ([Windows 95](#the-windows-95-edition)). The newer DOS one has the lesson tables byte for byte,
+  `0x9c4` further on (the debriefs `0x9d0`), and its flight model's code is the same. The
+  programs tell the builds apart by their size.
 
 - Built with Watcom C and bound to the DOS/4GW extender.
 - The LE header is at file offset `0x37b5c`. The LE data-pages offset is relative to the

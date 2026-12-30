@@ -8,8 +8,8 @@ Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)**.
 This has been historically difficult, due to the built-in physics engine. Legend has it
 that during the development of Flight Unlimited 2, the team started again from scratch.
 
-> Required: You need the Flight Unlimited CD/ISO, for DOS or for Windows 95, to look at
-> these assets.
+> Required: You need the Flight Unlimited CD or an image of it (.iso, or .bin with or without
+> its .cue), for DOS or for Windows 95, to look at these assets.
 > Nothing is included.
 
 ## Status
@@ -54,8 +54,14 @@ With SDL2, `build/bin/fu_joytest` is also built: a small tool that lists every j
 (including ones plugged in while it runs), shows its axes, buttons and hats live, and
 prints each input event to the terminal.
 
+`fu_viewer --data GAME.ISO` looks at what is on the CD: aircraft and other models, terrain,
+flight recordings, sounds, lessons and their briefings; its *Files* tab opens every file, down
+to single pictures, fonts, texts and tables. `fu_res check GAME.ISO` reads them all and lists
+what it can't.
+
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
-(glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
+(glm, abseil, tinygltf, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's
+panel.
 glm (header-only) does the vector maths everywhere, the decoders included; a system copy
 is used if CMake finds one.
 
@@ -133,8 +139,9 @@ On a gamepad the left stick walks, the right one looks around, and A opens.
 The airplanes on the table are for free flight (a double click takes off at once), the
 whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
 cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. An area that isn't the game's has Sedona's room. With "walk around in
-the FBO" switched off in the options, the menu is a list instead.
+they aren't there yet. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
+or Sedona's, with its terrain outside the windows. With "walk around in the FBO" switched off in
+the options, the menu is a list instead.
 
 ## Flying
 
@@ -166,7 +173,10 @@ With the game's data and a sound device it sounds as the game does (and as the v
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
 cross-faded around 1300 RPM, and the wind, louder with the airspeed (the glider has only
 the wind, which also rises in pitch). The time scale pitches the engine; a wreck's engine
-is silent, but its pieces are heard hitting the ground.
+is silent, but its pieces are heard hitting the ground. The tires squeal at touchdown and
+rumble as they roll. The game squeals for the tail wheel alone (also as a take-off run
+begins) and never plays the rolling sound that is on its disc; the main wheels' squeal and
+the rolling are additions.
 
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
@@ -297,7 +307,14 @@ Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995
 them only with **custom content** switched on in the options (off by default).
 
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
-menu. `fu_viewer` lists the areas in that folder too, under Terrain areas.
+menu.
+
+An area can have its own FBO, a glTF file: [docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to
+make one.
+
+`fu_viewer` shows the areas in that folder too, under Terrain areas, and their rooms under FBOs
+next to the game's. `--areas DIR` names another folder, `--area ID` and `--fbo ID` open one
+straight away.
 
 ## AI Declaration
 

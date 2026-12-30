@@ -63,10 +63,11 @@ void usage() {
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
       "files\n"
-      "                 (default: a CD image, *.iso, in this program's folder, "
-      "the\n"
-      "                 Windows 95 disc's first), or none: a placeholder over\n"
-      "                 placeholder hills, as without an image\n"
+      "                 (default: a CD image, *.iso or *.bin, in this "
+      "program's\n"
+      "                 folder, the Windows 95 disc's first), or none: a\n"
+      "                 placeholder over placeholder hills, as without an "
+      "image\n"
       "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
       "                 skybryce, dinan, or 0..5; with the Windows 95 disc\n"
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
@@ -405,7 +406,7 @@ void Window::openSound() {
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
     return;
   }
-  mixer->setMasterGain(context_.settings.volume);
+  context_.settings.apply(*mixer);
   context_.mixer = std::move(mixer);
   SDL_PauseAudioDevice(audio_, 0);
 }

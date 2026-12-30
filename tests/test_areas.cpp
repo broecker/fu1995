@@ -101,6 +101,26 @@ void testInfo() {
   const areas::AreaInfo b = areas::parseAreaInfo(field);
   CHECK(b.airfield && b.airfield->elevationFeet == 5288);
   CHECK(b.airfield->starts[0].headingX == 1); // a unit vector
+  // The FBO: 40 m beside the taxiway if that is far enough from the runway,
+  // here 100 m from the runway, to its left, as nothing says which side.
+  const FboPlace beside = areas::fboPlace(b);
+  CHECK(!b.fbo && glm::distance(beside.position, {24691, -3207}) < 0.01f);
+  CHECK(glm::distance(beside.front, {0, 1}) < 1e-5f && beside.height == 0);
+  field["start.taxiway"] = "24691 -3187 2 0"; // 80 m south
+  CHECK(glm::distance(areas::fboPlace(areas::parseAreaInfo(field)).position,
+                      {24691, -3227}) < 0.01f);
+  // Or where it says, or in the middle.
+  CHECK(refused("fbo", "100 -100 1"));
+  CHECK(refused("fbo", "100 100 1 0"));
+  CHECK(refused("fbo", "100 -100 0 0"));
+  CHECK(refused("fbo.height", "3"));
+  field["fbo"] = "200 -300 0 -5";
+  field["fbo.height"] = "3.5";
+  CHECK(areas::fboPlace(areas::parseAreaInfo(field)) ==
+        (FboPlace{{200, -300}, {0, -1}, 3.5f}));
+  field["fbo.height"] = "-1";
+  CHECK(contains(error([&] { areas::parseAreaInfo(field); }), "fbo.height"));
+  CHECK(areas::fboPlace(a).position == glm::vec2(39 * 384, -18 * 384));
 }
 
 void testLoad(const areas::AreaInfo &info) {
@@ -206,6 +226,127 @@ void testFolder() {
   CHECK(contains(error([&] { areas::loadArea(*mine); }), "16-bit"));
 }
 
+// The plain room of make_fbo.py: 8 x 6 m, a window to the north, a table.
+void testFbo() {
+  const Folder folder;
+  areas::AreaInfo info;
+  info.path = folder.path;
+  info.name = "Mine";
+  CHECK(!areas::loadFbo(info));
+  const Bytes good =
+      readFile((fs::path(FUVIEW_FIXTURE_DIR) / "fbo.glb").string());
+  const fs::path file = folder.path / "fbo.glb";
+  writeFile(file.string(), good);
+  const auto room = areas::loadFbo(info);
+  CHECK(room.has_value());
+  if (!room) return;
+  const auto near = [](const glm::vec3 &a, const glm::vec3 &b) {
+    return glm::distance(a, b) < 1e-3f;
+  };
+  // 1.5 m east and south, looking 20 degrees west of north; in units.
+  CHECK(near(room->scene.start, {1.5f / kFboUnit, -1.5f / kFboUnit, kFboEye}));
+  CHECK(std::abs(room->scene.heading - glm::radians(20.f)) < 1e-4f);
+  CHECK(room->anchors.size() == kFboPlaces && room->scene.cubes.empty());
+  const FboAnchor &lessons = room->anchors.at(2); // on the west wall
+  CHECK(near(lessons.position,
+             {-4 / kFboUnit, -1.5f / kFboUnit, 1.6f / kFboUnit}));
+  CHECK(std::abs(lessons.heading + glm::radians(90.f)) < 1e-4f); // to the east
+  CHECK(std::abs(lessons.scale - 1) < 1e-4f && !room->ownModel(2));
+  // Floor 1, ceiling and walls 6, the pane 1, the table 5 squares; the pane is
+  // solid, but not to be seen.
+  CHECK(room->scene.solid.size() == 2 * 13);
+  CHECK(room->painted.triangles.size() + room->lit.triangles.size() == 2 * 12);
+  bool repeats = false;
+  for (const Mesh *m : {&room->painted, &room->lit})
+    for (const Material &k : m->materials) repeats |= k.texture && k.repeats;
+  CHECK(repeats);
+  CHECK(near(fboExtent(*room).middle, glm::vec3(0)));
+
+  // Whichever byte is wrong, it says so or loads.
+  for (size_t i = 0; i < good.size(); i += 3) {
+    Bytes bad = good;
+    bad[i] ^= 0x15;
+    writeFile(file.string(), bad);
+    error([&] { areas::loadFbo(info); });
+  }
+  for (size_t n = 0; n < good.size(); n += 97) {
+    writeFile(file.string(), ByteView(good).first(n));
+    CHECK(contains(error([&] { areas::loadFbo(info); }), "fbo.glb"));
+  }
+}
+
+// fbo.gltf with its numbers in a file beside it: one triangle, 2.7 m long
+// sides, and `nodes` and `more` as given.
+void testGltf() {
+  const Folder folder;
+  areas::AreaInfo info;
+  info.path = folder.path;
+  const float corners[] = {0, 0, 0, 2.7f, 0, 0, 0, 0, -2.7f};
+  const auto *raw = reinterpret_cast<const uint8_t *>(corners);
+  writeFile((folder.path / "room.bin").string(), ByteView(raw, sizeof corners));
+  const auto load = [&](const std::string &nodes, const std::string &more = "",
+                        const std::string &uri = "room.bin",
+                        const std::string &accessor = "") {
+    std::ofstream(folder.path / "fbo.gltf")
+        << R"({"asset": {"version": "2.0"}, "buffers": [{"uri": ")" << uri
+        << R"(", "byteLength": 36}], "bufferViews": [{"buffer": 0,
+              "byteLength": 36}], "accessors": [{"componentType": 5126,
+              "type": "VEC3", "count": 3, "bufferView": 0)"
+        << accessor << R"(}], "meshes": [{"primitives": [{"attributes":
+              {"POSITION": 0}, "material": 0}]}], "materials": [{
+              "extensions": {"KHR_materials_unlit": {}}}],
+              "extensionsUsed": ["KHR_materials_unlit"], "nodes": [)"
+        << nodes << "]" << more << "}";
+    return areas::loadFbo(info);
+  };
+  const auto refused = [&](const std::string &why, const auto &...with) {
+    return contains(error([&] { load(with...); }), why);
+  };
+  const std::string floor = R"({"name": "floor", "mesh": 0},)",
+                    start = R"({"name": "fbo_start"})";
+
+  const auto room = load(floor + start);
+  CHECK(room && room->painted.triangles.size() == 1);
+  CHECK(room->lit.triangles.empty() && room->scene.solid.size() == 1);
+  // North is -z: the viewer's x.
+  CHECK(room->painted.positions.size() == 3);
+  CHECK(glm::distance(room->painted.positions[1], {0, 0, 1}) < 1e-5f);
+  CHECK(glm::distance(room->painted.positions[2], {1, 0, 0}) < 1e-5f);
+
+  // An object of its own, twice as large, in the anchor's axes; the invisible
+  // mesh is all that is solid then. Blender's ".001" doesn't count.
+  const auto own =
+      load(floor + start +
+           R"(,{"name": "FBO_Exit.001", "translation": [0, 0, -5.4],
+           "scale": [2, 2, 2], "children": [3]}, {"name": "sign", "mesh": 0},
+          {"name": "fbo_solid", "children": [5, 6]}, {"mesh": 0}, {"mesh": 0})");
+  CHECK(own && own->ownModel(9) && !own->ownModel(8));
+  CHECK(own->painted.triangles.size() == 1 && own->scene.solid.size() == 2);
+  if (own && own->ownModel(9)) {
+    const FboAnchor &exit = own->anchors.at(9);
+    CHECK(!exit.lit && std::abs(exit.scale - 2) < 1e-4f);
+    CHECK(glm::distance(exit.position, {0, 2, 0}) < 1e-4f);
+    CHECK(glm::distance(exit.mesh.positions[1], {0, 0, 2}) < 1e-4f);
+  }
+
+  CHECK(refused("fbo_start", floor + R"({"name": "start"})"));
+  CHECK(refused("walls or floor", start));
+  CHECK(refused("two nodes called fbo_map",
+                floor + start + R"(,{"name": "fbo_map"},
+                                    {"name": "fbo_map.001"})"));
+  CHECK(refused("isn't there", start + R"(,{"mesh": 7})"));
+  CHECK(refused("two places", floor + start + R"(,{"children": [2, 2]})",
+                R"(, "scenes": [{"nodes": [0, 1, 2]}], "scene": 0)"));
+  CHECK(
+      refused("2700 m", start + R"(,{"mesh": 0, "translation": [1e4, 0, 0]})"));
+  CHECK(refused("KHR_draco_mesh_compression", floor + start,
+                R"(, "extensionsRequired": ["KHR_draco_mesh_compression"])"));
+  CHECK(refused("fbo.gltf", floor + start, "", "../room.bin"));
+  CHECK(refused("fbo.gltf", floor + start, "", "none.bin"));
+  CHECK(refused("cut short", floor + start, "", "room.bin",
+                R"(, "byteOffset": 12)"));
+}
+
 } // namespace
 
 int main() {
@@ -213,6 +354,8 @@ int main() {
   testFind();
   testDamaged();
   testFolder();
+  testFbo();
+  testGltf();
   if (failures) {
     std::fprintf(stderr, "%d area test(s) failed\n", failures);
     return 1;

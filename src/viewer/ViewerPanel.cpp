@@ -38,7 +38,6 @@ ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
 }
 
 ViewerPanel::~ViewerPanel() {
-  if (briefingTexture_) SDL_DestroyTexture(briefingTexture_);
   ImGui_ImplSDLRenderer2_Shutdown();
   ImGui_ImplSDL2_Shutdown();
   ImGui::DestroyContext();
@@ -126,13 +125,16 @@ void ViewerPanel::scene(Viewer &v) {
 // changes (a pick, the arrow keys, a replay), and can be switched to browse.
 void ViewerPanel::gameData(Viewer &v) {
   const GameCatalog &cat = *v.catalog;
-  enum Tab { kObjects, kAreas, kRecordings };
+  enum Tab { kObjects, kAreas, kFbos, kRecordings };
   const bool replaying = replayShown(v);
   const std::string shown = v.item().key + (replaying ? "+replay" : "");
   int open = -1;
   if (shown != shownKey_) {
     shownKey_ = shown;
-    open = replaying ? kRecordings : v.item().area ? kAreas : kObjects;
+    open = replaying       ? kRecordings
+           : v.fbo()       ? kFbos
+           : v.item().area ? kAreas
+                           : kObjects;
   }
   auto flags = [&](int tab) {
     return open == tab ? ImGuiTabItemFlags_SetSelected : 0;
@@ -184,6 +186,34 @@ void ViewerPanel::gameData(Viewer &v) {
     ImGui::EndTabItem();
   }
 
+  if (ImGui::BeginTabItem("FBOs", nullptr, flags(kFbos))) {
+    std::string preview = "(choose an FBO)";
+    for (const auto &a : cat.areas())
+      if (key == GameCatalog::fboKey(a.file)) preview = a.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo("##fbos", preview.c_str())) {
+      for (const auto &a : cat.areas()) {
+        if (!cat.hasFbo(a)) continue;
+        const bool selected = key == GameCatalog::fboKey(a.file);
+        if (ImGui::Selectable(a.name.c_str(), selected) && !selected) try {
+            const std::string file = a.file;
+            v.open(GameCatalog::fboKey(file), [&] { return cat.fbo(file); });
+            fboProblem_.clear();
+          } catch (const std::exception &e) {
+            fboProblem_ = e.what();
+          }
+        if (selected) ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    }
+    if (!fboProblem_.empty()) {
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+      ImGui::TextUnformatted(fboProblem_.c_str());
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::EndTabItem();
+  }
+
   if (ImGui::BeginTabItem("Flight recordings", nullptr, flags(kRecordings))) {
     recordings(v);
     ImGui::EndTabItem();
@@ -202,6 +232,10 @@ void ViewerPanel::gameData(Viewer &v) {
   }
   if (ImGui::BeginTabItem("Briefings")) {
     briefings(v);
+    ImGui::EndTabItem();
+  }
+  if (ImGui::BeginTabItem("Files")) {
+    files_.build(cat, v.mixer.get(), renderer_);
     ImGui::EndTabItem();
   }
   ImGui::EndTabBar();
@@ -327,46 +361,12 @@ void ViewerPanel::briefings(Viewer &v) {
   ImGui::TextDisabled("%d x %d, 256 colours; drawn beside the panel", m.width,
                       m.height);
 
-  // The step's picture, as a texture.
-  if (!briefingTexture_) {
-    briefingTexture_ =
-        SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
-                          SDL_TEXTUREACCESS_STREAMING, m.width, m.height);
-    if (briefingTexture_)
-      SDL_SetTextureScaleMode(briefingTexture_, SDL_ScaleModeLinear);
-    briefingDrawn_ = -1;
-  }
-  if (!briefingTexture_) return;
-  int tw = 0, th = 0;
-  SDL_QueryTexture(briefingTexture_, nullptr, nullptr, &tw, &th);
-  if (tw != m.width || th != m.height) {
-    SDL_DestroyTexture(briefingTexture_);
-    briefingTexture_ = nullptr; // made anew next frame
-    return;
-  }
   if (briefingDrawn_ != briefingStep_) {
-    const Image rgba = toRgba(m.frames[briefingStep_].image, m.palette);
-    SDL_UpdateTexture(briefingTexture_, nullptr, rgba.rgba.data(),
-                      rgba.width * 4);
+    briefingPicture_.set(renderer_,
+                         toRgba(m.frames[briefingStep_].image, m.palette));
     briefingDrawn_ = briefingStep_;
   }
-
-  // Over the scene, in the room beside the panel (or the whole window if
-  // that is too narrow), as large as fits.
-  const ImVec2 view = ImGui::GetMainViewport()->Size;
-  const float margin = 12;
-  float left = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x + margin;
-  if (view.x - left < 240) left = margin;
-  const float w = view.x - left - margin, h = view.y - 2 * margin;
-  if (w <= 0 || h <= 0) return;
-  const float scale = std::min(w / m.width, h / m.height);
-  const ImVec2 size{m.width * scale, m.height * scale};
-  const ImVec2 at{left + (w - size.x) / 2, margin + (h - size.y) / 2};
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  draw->AddRectFilled({0, 0}, view, IM_COL32(0, 0, 0, 190));
-  draw->AddImage(
-      static_cast<ImTextureID>(reinterpret_cast<intptr_t>(briefingTexture_)),
-      at, {at.x + size.x, at.y + size.y});
+  briefingPicture_.drawBesidePanel();
 }
 
 // Every sound effect, to listen to: click one to play it.
@@ -971,6 +971,25 @@ void ViewerPanel::rendering(Viewer &v) {
 void ViewerPanel::camera(Viewer &v) {
   if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
     return;
+  if (const FboView *room = v.fbo()) {
+    const FboWalk &w = room->walk;
+    // As Blender and glTF's makers have it: metres to the east and north.
+    ImGui::Text("at %.1f, %.1f m, heading %03.0f", w.eye().x * kFboUnit,
+                w.eye().y * kFboUnit,
+                std::fmod(360.f - glm::degrees(w.heading()), 360.f));
+    const int target = room->target();
+    ImGui::Text("looking at: %s",
+                target < 0 ? "-" : fboPlaceName(size_t(target)));
+    ImGui::TextDisabled("Up / Down walk, Left / Right turn, drag looks");
+    if (ImGui::Button("to the start")) v.resetView();
+    ImGui::SameLine();
+    if (ImGui::Button("screenshot")) status_ = "wrote " + v.screenshot();
+    if (!status_.empty()) {
+      ImGui::SameLine();
+      ImGui::TextUnformatted(status_.c_str());
+    }
+    return;
+  }
   if (replayShown(v)) {
     struct Mode {
       CameraMode mode;
@@ -1269,6 +1288,10 @@ void ViewerPanel::recordings(Viewer &v) {
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "recorded on the 3x3 tiles around the airfield (the\n"
                        "SM file); beyond them its world differs from this");
+  else if (!r.track.complete)
+    ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
+                       "an older kind of recording: it doesn't say which\n"
+                       "aircraft flew, over what, nor how it was steered");
   else if (!r.matchesArea)
     ImGui::TextColored(ImVec4(1.f, 0.7f, 0.3f, 1.f),
                        "recorded on a %gx%g-tile layout of this area:\n"

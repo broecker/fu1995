@@ -9,6 +9,7 @@
 #include <type_traits>
 
 #include "Flight.h"
+#include "fu/FuAudio.h"
 #include "fuengine/Fu1995Engine.h"
 
 namespace fu {
@@ -56,6 +57,12 @@ void Settings::apply(Flight &f) const {
   f.setResolution(width, height);
 }
 
+void Settings::apply(Mixer &m) const {
+  m.setMasterGain(volume);
+  m.setGroupGain(SoundGroup::Effects, effectsVolume);
+  m.setGroupGain(SoundGroup::Speech, speechVolume);
+}
+
 void Settings::apply(FlightArgs &a) const {
   a.engine = engine;
   a.view = viewName(view);
@@ -80,6 +87,8 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("fbo", "", s.fbo, 0, 0);
   f("sound", "--silent", s.sound, 0, 0);
   f("volume", "", s.volume, 0, 1);
+  f("effects_volume", "", s.effectsVolume, 0, 1);
+  f("speech_volume", "", s.speechVolume, 0, 1);
   f("whiteboard_first", "--no-briefing", s.briefingFirst, 0, 0);
   f("demo_first", "--no-demo", s.demoFirst, 0, 0);
   f("instructor_voice", "", s.voice, 0, 0);

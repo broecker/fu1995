@@ -36,7 +36,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
       texel = glm::mix(glm::mix(at(0, 0), at(1, 0), f.x),
                        glm::mix(at(0, 1), at(1, 1), f.x), f.y);
     } else {
-      texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
+      texel = texture->getTexel(in.texcoord, repeats ? gfx1993::Texture::REPEAT
+                                                     : gfx1993::Texture::CLAMP);
     }
     if (cutout && texel.a == 0.f)
       return gfx1993::Fragment{glm::vec4(0.f), true};
@@ -300,7 +301,10 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
   for (size_t m = 0; m < mesh.materials.size(); ++m) {
     if (auto tex = toTexture(mesh.materials[m].texture)) {
       groupOfMaterial[m] = static_cast<int>(out.groups.size());
-      out.groups.push_back({tex, {}, mesh.materials[m].texture.get()});
+      out.groups.push_back({tex,
+                            {},
+                            mesh.materials[m].texture.get(),
+                            mesh.materials[m].repeats});
     }
   }
 
@@ -369,11 +373,11 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   hasMesh_ = true;
 }
 
-void SceneRenderer::addModel(const Mesh &mesh, bool lit, bool castsShadow) {
+void SceneRenderer::addModel(const Mesh &mesh, bool lit, ModelShadow shadow) {
   PlacedModel &m = models_.emplace_back();
   buildMesh(mesh, m.mesh);
   m.lit = lit;
-  m.castsShadow = castsShadow;
+  m.shadow = shadow;
 }
 
 void SceneRenderer::setModelPositions(size_t index,
@@ -517,19 +521,19 @@ void SceneRenderer::clearOverlay() {
   dropLine_.reset();
 }
 
-bool SceneRenderer::drawModelShadows(const RenderOptions &options) {
+bool SceneRenderer::drawModelShadows() {
   constexpr int kSize = 384;
   Bounds all;
   for (const PlacedModel &m : models_)
-    if (m.castsShadow)
+    if (m.shadow == ModelShadow::Casts)
       for (const gfx1993::Vertex &v : m.mesh.vertices)
         all.extend(glm::vec3(scene_ * m.model * v.position));
   if (!all.valid()) return false;
   const float radius = all.radius() * 1.02f;
-  modelShadow_.begin(kSize, options.lightDirection, glm::mat4(1.f),
+  modelShadow_.begin(kSize, surface_->lightDirection, glm::mat4(1.f),
                      all.center(), radius, radius);
   for (const PlacedModel &m : models_)
-    if (m.castsShadow)
+    if (m.shadow == ModelShadow::Casts)
       for (const DrawGroup &g : m.mesh.groups)
         if (!g.indices.empty())
           modelShadow_.draw(scene_ * m.model, m.mesh.vertices, g.indices);
@@ -557,12 +561,9 @@ void SceneRenderer::render(const OrbitCamera &camera,
   // (the terrain, whose winding is ours, sets this for itself).
   config_.cullBackFaces = false;
 
-  if (options.sky)
-    drawSky(view, projection, terrain_ && options.mirror && options.haze);
+  if (options.sky && !terrain_) drawSky(view, projection, false);
 
   sun_ = {};
-  if (options.sun && terrain_) drawSun(view, projection, options.sunDirection);
-
   scene_ = glm::translate(glm::mat4(1.f), -camera.origin);
   transform_->modelMatrix = scene_;
   transform_->viewMatrix = view;
@@ -577,6 +578,10 @@ void SceneRenderer::render(const OrbitCamera &camera,
   if (terrain_) {
     drawShadowMaps(camera, options);
     drawTerrain(camera, view, projection, options);
+    // Not where the terrain hides them, but before anything that is blended
+    // over them.
+    if (options.sky) drawSky(view, projection, options.mirror && options.haze);
+    if (options.sun) drawSun(view, projection, options.sunDirection);
     drawOverlay(camera, options);
     // Before the buffers are read here, or cleared.
     rasterizer_->flush();
@@ -591,33 +596,52 @@ void SceneRenderer::render(const OrbitCamera &camera,
       rasterizer_->flush();
       hideSun();
     }
+    if (!models_.empty()) {
+      config_.depthbuffer->clear();
+      transform_->projectionMatrix = camera.cockpitProjection(aspect);
+      drawModels(options);
+      transform_->projectionMatrix = projection;
+      rasterizer_->flush();
+      hideSun();
+    }
     if (sunPointCount_ > 0)
       sun_.visible =
           static_cast<float>(sunPoints_.size()) / float(sunPointCount_);
     if (options.sun && options.lensFlare) drawLensFlare();
   } else {
     stats_.triangles = mesh_.triangles;
-    surface_->cutout = options.cutout;
-    if (hasMesh_) drawMesh(mesh_, options);
-    const bool shadows = drawModelShadows(options);
-    surface_->shadowOnLevel = true;
-    for (const PlacedModel &m : models_) {
-      transform_->modelMatrix = scene_ * m.model;
-      surface_->tint = glm::vec3(m.brightness);
-      surface_->lighting = options.lighting || m.lit;
-      surface_->shadowOnGround =
-          shadows && !m.castsShadow ? &modelShadow_ : nullptr;
-      drawMesh(m.mesh, options);
-      stats_.triangles += m.mesh.triangles;
+    if (hasMesh_) {
+      surface_->cutout = options.cutout;
+      drawMesh(mesh_, options);
+      surface_->cutout = false;
     }
-    transform_->modelMatrix = scene_;
-    surface_->shadowOnGround = nullptr;
-    surface_->shadowOnLevel = false;
-    surface_->tint = glm::vec3(1.f);
-    surface_->lighting = options.lighting;
-    surface_->cutout = false;
+    drawModels(options);
     rasterizer_->flush();
   }
+}
+
+void SceneRenderer::drawModels(const RenderOptions &options) {
+  if (models_.empty()) return;
+  surface_->cutout = options.cutout;
+  if (options.modelLight) surface_->lightDirection = *options.modelLight;
+  const bool shadows = drawModelShadows();
+  surface_->shadowOnLevel = true;
+  for (const PlacedModel &m : models_) {
+    transform_->modelMatrix = scene_ * m.model;
+    surface_->tint = glm::vec3(m.brightness);
+    surface_->lighting = m.lit || (options.lighting && !terrain_);
+    surface_->shadowOnGround =
+        shadows && m.shadow == ModelShadow::Receives ? &modelShadow_ : nullptr;
+    drawMesh(m.mesh, options);
+    stats_.triangles += m.mesh.triangles;
+  }
+  transform_->modelMatrix = scene_;
+  surface_->shadowOnGround = nullptr;
+  surface_->shadowOnLevel = false;
+  surface_->tint = glm::vec3(1.f);
+  surface_->lighting = options.lighting;
+  surface_->lightDirection = options.lightDirection;
+  surface_->cutout = false;
 }
 
 void SceneRenderer::drawTerrain(const OrbitCamera &camera,
@@ -712,8 +736,10 @@ void SceneRenderer::drawMesh(const MeshBuffers &m,
     for (const auto &g : m.groups) {
       if (g.indices.empty()) continue;
       surface_->texture = options.textures ? g.texture : nullptr;
+      surface_->repeats = g.repeats;
       rasterizer_->drawTriangles(config_, m.vertices, g.indices);
     }
+    surface_->repeats = false;
     surface_->texture = nullptr;
   }
   if (!m.lines.empty()) {
@@ -794,10 +820,15 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
   transform_->modelMatrix = scene_;
 }
 
-// Sky gradient by elevation of the view ray through each row: one colour per
-// row, written straight into gfx1993's framebuffer. (The orbit camera never
-// rolls, so rows are level; this replaces a full-screen shader pass that cost
-// ~5x the whole scene.)
+// Whatever is drawn is nearer than the far plane, at 1; elsewhere the depth is
+// as it was cleared.
+static bool isDrawn(const gfx1993::Depthbuffer &depth, int x, int y) {
+  return depth.getDepth(x, y) <= 1.f;
+}
+
+// Sky gradient by elevation of the view ray through each pixel, written straight
+// into gfx1993's framebuffer where nothing is drawn yet. (A full-screen shader
+// pass cost ~5x the whole scene.)
 void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
                             bool hazyGround) {
   // Per pixel, from the elevation of its view ray, so the horizon follows a
@@ -828,10 +859,15 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
   // threads: it has to have copies.
   rasterizer_->drawPixels(
       config_, [rows = std::move(rows), zenith, horizon, ground, hazyGround,
-                width = width_, framebuffer = config_.framebuffer](
-                   const glm::ivec2 &first, const glm::ivec2 &last) {
-        auto &fb = *framebuffer;
+                width = width_, framebuffer = config_.framebuffer,
+                depthbuffer = config_.depthbuffer](const glm::ivec2 &first,
+                                                   const glm::ivec2 &last) {
+        // The framebuffer only lends its pixels for reading, and plot() asks for
+        // each whether it is inside, which takes longer than all the rest here.
+        auto *pixels = const_cast<glm::vec4 *>(framebuffer->getPixels());
+        const auto &depth = *depthbuffer;
         for (int y = first.y; y <= last.y; ++y) {
+          glm::vec4 *row = pixels + static_cast<size_t>(y) * width;
           const auto &[left, step] = rows[y];
           const auto colour = [&, left = left, step = step](int x) {
             const glm::vec3 dir = left + step * float(x);
@@ -845,18 +881,31 @@ void SceneRenderer::drawSky(const glm::mat4 &view, const glm::mat4 &projection,
           // The colour changes smoothly: exact every kSpan pixels, blended between
           // (except across the horizon, where the ground's gradient starts).
           constexpr int kSpan = 8;
+          int known = -1; // the pixel that `next` is the colour of
+          glm::vec3 next(0.f);
           for (int x0 = first.x / kSpan * kSpan; x0 <= last.x; x0 += kSpan) {
+            int from = std::max(x0, first.x),
+                to = std::min(x0 + kSpan - 1, last.x);
+            while (from <= to && isDrawn(depth, from, y)) ++from;
+            if (from > to) continue;
             const int x1 = std::min(x0 + kSpan, width - 1);
-            const glm::vec3 c0 = colour(x0), c1 = colour(x1);
+            const glm::vec3 c0 = known == x0 ? next : colour(x0),
+                            c1 = colour(x1);
+            next = c1;
+            known = x1;
             const bool crosses =
                 (left + step * float(x0)).y * (left + step * float(x1)).y < 0;
-            for (int x = std::max(x0, first.x);
-                 x <= std::min(x0 + kSpan - 1, last.x); ++x) {
-              const glm::vec3 c =
-                  crosses ? colour(x)
-                          : glm::mix(c0, c1,
-                                     x1 > x0 ? float(x - x0) / (x1 - x0) : 0.f);
-              fb.plot(x, y, glm::vec4(c, 1.f));
+            const float part = x1 > x0 ? 1.f / float(x1 - x0) : 0.f;
+            if (crosses) {
+              for (int x = from; x <= to; ++x)
+                if (!isDrawn(depth, x, y)) row[x] = glm::vec4(colour(x), 1.f);
+            } else {
+              const glm::vec4 a(c0, 1.f), b(c1, 1.f);
+              for (int x = from; x <= to; ++x) {
+                if (isDrawn(depth, x, y)) continue;
+                const float t = float(x - x0) * part;
+                row[x] = a * (1.f - t) + b * t;
+              }
             }
           }
         }
@@ -882,10 +931,12 @@ void SceneRenderer::drawSun(const glm::mat4 &view, const glm::mat4 &projection,
   // From the game's picture of it: the halo's three steps, then the disc.
   const float r = kRadius * sunScale_;
   rasterizer_->drawPixels(
-      config_, [r, center = sunCenter_, framebuffer = config_.framebuffer](
-                   const glm::ivec2 &first, const glm::ivec2 &last) {
+      config_, [r, center = sunCenter_, framebuffer = config_.framebuffer,
+                depthbuffer = config_.depthbuffer](const glm::ivec2 &first,
+                                                   const glm::ivec2 &last) {
         const auto ring = [&](float inner, float outer, float alpha) {
-          blendRing(*framebuffer, first, last, center, inner, outer, alpha);
+          blendRing(*framebuffer, depthbuffer.get(), first, last, center, inner,
+                    outer, alpha);
         };
         ring(0.76f * r, 0.98f * r, 0.15f);
         ring(0.71f * r, 0.76f * r, 0.3f);
@@ -907,9 +958,8 @@ void SceneRenderer::drawSun(const glm::mat4 &view, const glm::mat4 &projection,
 }
 
 void SceneRenderer::hideSun() {
-  // Whatever is drawn is nearer than the far plane, at 1.
   std::erase_if(sunPoints_, [this](const glm::ivec2 &p) {
-    return config_.depthbuffer->getDepth(p) <= 1.f;
+    return isDrawn(*config_.depthbuffer, p.x, p.y);
   });
 }
 
@@ -930,15 +980,17 @@ void SceneRenderer::drawLensFlare() {
       std::pow((std::min(sun_.cosine, 1.f) - 0.667f) * 3.f, 4.f) * sun_.visible;
   const glm::vec2 middle(width_ * 0.5f, height_ * 0.5f);
   for (const Reflection &r : kReflections)
-    blendRing(*config_.framebuffer, glm::ivec2(0),
+    blendRing(*config_.framebuffer, nullptr, glm::ivec2(0),
               glm::ivec2(width_, height_) - 1,
               sunCenter_ + (middle - sunCenter_) * r.along, r.inner * sunScale_,
               r.outer * sunScale_, std::min(r.alpha, strength));
 }
 
-void SceneRenderer::blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
-                              const glm::ivec2 &last, const glm::vec2 &center,
-                              float inner, float outer, float alpha) {
+void SceneRenderer::blendRing(gfx1993::Framebuffer &fb,
+                              const gfx1993::Depthbuffer *behind,
+                              const glm::ivec2 &first, const glm::ivec2 &last,
+                              const glm::vec2 &center, float inner, float outer,
+                              float alpha) {
   if (alpha <= 0) return;
   outer = std::max(outer, 0.5f);
   const int x0 = std::max(static_cast<int>(std::floor(center.x - outer)),
@@ -951,6 +1003,7 @@ void SceneRenderer::blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
     for (int x = x0; x <= x1; ++x) {
       const float d = glm::length(glm::vec2(x, y) + 0.5f - center);
       if (d > outer || d <= inner) continue;
+      if (behind && isDrawn(*behind, x, y)) continue;
       fb.plot(x, y, glm::mix(fb.getPixel(x, y), glm::vec4(1.f), alpha));
     }
 }

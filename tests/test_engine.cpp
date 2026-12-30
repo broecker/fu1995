@@ -930,6 +930,7 @@ void testGround() {
   s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.onGround && !s.crashed && sound(s));
   CHECK(glm::length(s.velocity) < 30 && s.position.y > 50);
+  CHECK((s.wheelsDown & 6) == 6 && (s.wheelsMoving & 6) == 6);
   touchdown.velocity.z = -10.f;
   s = fly(Aircraft::Extra, idle, 4.f, touchdown);
   CHECK(s.crashed);
@@ -1521,6 +1522,7 @@ void testFu1995Ground() {
                 fu::aircraftName(a), left - 20, up.position.z,
                 up.crashed ? ", crashed" : "");
     CHECK(left > 0 && !up.crashed && !up.onGround && up.position.z > 30);
+    CHECK(up.wheelsDown == 0 && up.wheelsMoving == 0);
   }
 
   // A gentle touchdown rolls out, sooner with the brakes; a hard one, or one
@@ -1619,6 +1621,7 @@ void testFu1995Ground() {
 
   const AircraftState freely = land(0.5f, false), braked = land(0.5f, true);
   CHECK(!freely.crashed && !braked.crashed);
+  CHECK(freely.wheelsDown == 7 && freely.wheelsMoving == 7);
   CHECK(braked.position.y < freely.position.y);
   CHECK(land(20.f, false).crashed);
 }
@@ -1715,6 +1718,18 @@ void testFu1995SetUp() {
   CHECK(divide(0).at(0x19D63C) == 0x7FFFFFFF);
   CHECK_THROWS(runWindows({0x8B, 0x04, 0x24}), FormatError); // never put there
   CHECK_THROWS(runWindows({0x77, 0x00}), FormatError);       // nothing compared
+
+  // The DOS edition of 1996 has its own addresses too.
+  const fu::Bytes store{0xB8, 0x01, 0x00, 0x00, 0x00,  // mov eax, 1
+                        0xA3, 0x14, 0xF8, 0x19, 0x00,  // mov [0x19F814], eax
+                        0xC3};                         // ret
+  fu1995::Globals later;
+  fu1995::follow({[&](uint32_t address, size_t size) {
+                    return fu::subspan(store, address - 0x10000, size);
+                  },
+                  0, fu1995::Edition::Dos1996},
+                 0x10000, 0, later);
+  CHECK(later.size() == 1 && later.at(0x19D63C) == 1);
 
   // Damaged files are refused.
   fu::Bytes file{'F', 'U', '1', '9', '9', '5', 'P', '1', 1, 0, 0, 0,

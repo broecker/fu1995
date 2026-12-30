@@ -17,12 +17,13 @@ namespace fuengine::fu1995 {
 
 using fu::Aircraft;
 
-// The game came for DOS (1995) and for Windows 95 (1996). FLIGHT.EXE differs,
-// the flight model's set-up in it only in form.
-enum class Edition { Dos, Windows };
+// The game came for DOS (1995) and for Windows 95 (1996), and later DOS CDs
+// have a newer build (January 1996). FLIGHT.EXE differs, the flight model's
+// set-up in it only in form; in the newer DOS one only by its addresses.
+enum class Edition { Dos, Windows, Dos1996 };
 
 // The game's globals after its set-up, by address (raw 32-bit values). The
-// addresses are the DOS edition's, for either.
+// addresses are the first DOS edition's, for any.
 using Globals = std::map<uint32_t, int32_t>;
 
 // The game's code: `size` bytes at a file address, with addresses in it
@@ -45,8 +46,8 @@ Globals setUp(const GameCode &code, Aircraft aircraft);
 // The contents of a parameters file (Fu1995Engine::loadParameters reads it)
 // with all aircraft.
 fu::Bytes parametersFile(const GameCode &code);
-// The same from FLIGHT.EXE, of either edition's CD; throws fu::FormatError if
-// it is another.
+// The same from FLIGHT.EXE, of any of these CDs; throws fu::FormatError if it
+// is another.
 fu::Bytes parametersFile(fu::ByteView flightExe);
 
 } // namespace fuengine::fu1995
