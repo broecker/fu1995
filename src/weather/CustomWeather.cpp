@@ -78,7 +78,6 @@ const WeatherInfo &CustomWeather::info() const {
 }
 
 void CustomWeather::reset(const Place &place, const Conditions &conditions) {
-  showsWind_ = conditions.showWind;
   stand(place, conditions, [&] { return scatterSites(place); });
 }
 

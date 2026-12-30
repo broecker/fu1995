@@ -155,8 +155,8 @@ RenderMemory SceneRenderer::memory() const {
   for (const auto &[key, g] : grids_)
     out.terrain +=
         bytes(g.uvs) + bytes(g.triangles) + bytes(g.edges) + bytes(g.reversed);
-  std::vector<const MeshBuffers *> meshes{
-      &mesh_, &actor_, &props_, &particles_, &ribbons_, &marker_, &outside_};
+  std::vector<const MeshBuffers *> meshes{&mesh_,      &actor_,  &props_,
+                                          &particles_, &marker_, &outside_};
   for (const PlacedModel &m : models_) meshes.push_back(&m.mesh);
   for (const MeshBuffers *m : meshes) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
@@ -284,7 +284,7 @@ void SceneRenderer::fillWindow(int column, int row, int radius) {
   }
 }
 
-void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out, bool edges) {
+void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
   out = {};
   out.vertices.reserve(mesh.triangles.size() * 3);
   out.triangles = mesh.triangles.size();
@@ -321,7 +321,6 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out, bool edges) {
       out.vertices.push_back(v);
       out.source.push_back(src);
     }
-    if (!edges) continue;
     const unsigned int base =
         static_cast<unsigned int>(out.vertices.size() - 3);
     for (int k = 0; k < 3; ++k) {
@@ -770,17 +769,6 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
   if (hasActor_ && actorVisible_ && !actorInCockpit_)
     drawActor(camera, options);
   if (!(actorInCockpit_ && hasActor_ && actorVisible_)) drawMarker(options);
-  if (ribbons_.triangles > 0) {
-    transform_->modelMatrix = scene_;
-    config_.alphaBlending = true;
-    config_.depthWrite = false;
-    config_.fragmentShader = unlit_;
-    rasterizer_->drawTriangles(config_, ribbons_.vertices,
-                               ribbons_.groups[0].indices);
-    config_.depthWrite = true;
-    config_.alphaBlending = false;
-    stats_.triangles += ribbons_.triangles;
-  }
   if (hasParticles_) {
     // All the particles are in world space, sorted back to front.
     // Blended over what is drawn so far, without lighting (the quads have
@@ -970,13 +958,6 @@ void SceneRenderer::blendRing(gfx1993::Framebuffer &fb, const glm::ivec2 &first,
 void SceneRenderer::setParticles(const Mesh &particles) {
   hasParticles_ = !particles.triangles.empty();
   if (hasParticles_) buildMesh(particles, particles_);
-}
-
-void SceneRenderer::setRibbons(const Mesh &ribbons) {
-  if (ribbons.triangles.empty())
-    ribbons_ = {};
-  else
-    buildMesh(ribbons, ribbons_, false);
 }
 
 Image SceneRenderer::image() const {

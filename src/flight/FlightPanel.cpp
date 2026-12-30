@@ -1082,12 +1082,6 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
   choice("wind strength", c.wind, fuweather::kWindStrengths);
   ImGui::SetItemTooltip("breeze 5 mph, moderate 10, strong 15, full 20");
   choice("wind blows to the", c.windTo, fuweather::kWindDirections);
-  ImGui::BeginDisabled(!id.empty() && id != fuweather::CustomWeather::kId);
-  ImGui::Checkbox("show the wind", &c.showWind);
-  ImGui::SetItemTooltip("Light blue lines along the wind, over the tile below\n"
-                        "you and the eight around it. Only with Custom, and\n"
-                        "if there is a wind.");
-  ImGui::EndDisabled();
   ImGui::EndDisabled();
   return id != idBefore || c != before;
 }

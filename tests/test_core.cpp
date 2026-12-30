@@ -12,7 +12,6 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,7 +27,6 @@
 #include "fu/FuSmoke.h"
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
-#include "fu/FuWindLines.h"
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
@@ -790,76 +788,6 @@ void testSmoke() {
   CHECK(gone.y > 7.f && gone.y < 10.f && std::abs(gone.x) < 1.f);
 }
 
-void testWindLines() {
-  // 8 m/s to the east over ground that is level, but for a slope of one in
-  // four from x = 400 on, which the wind follows.
-  const WindLines::Air air{
-      [](const glm::dvec3 &p) { return glm::vec3(8, 0, p.x > 400 ? 2 : 0); },
-      [](double x, double) { return 100 + std::max(0.0, x - 400) / 4; }};
-  WindLines w;
-  w.update(air, {100, -100}, 0.f, 0.f);
-  const auto lines = w.lines();
-  // 9 across the 2.3 km, in 3 layers, and 3 or 4 to cover it lengthwise.
-  CHECK(lines.size() >= 9 * 3 * 3 && lines.size() <= 10 * 3 * 4);
-  for (const WindLines::Line *line : lines) {
-    const auto &a = line->front(), &b = line->back();
-    CHECK(line->size() == WindLines::kSteps + 1);
-    CHECK(std::abs(b.position.x - a.position.x - WindLines::kLength) < 0.01);
-    CHECK(std::abs(b.position.y - a.position.y) < 0.01);
-    CHECK(std::abs(b.time - WindLines::kLength / 8) < 0.01);
-    CHECK(a.position.x < 384 + 1152 && b.position.x > 384 - 1152);
-    CHECK(std::abs(a.position.y + 384) <= 1152);
-    // It keeps its height above the ground.
-    const auto above = [&](const WindLines::Point &p) {
-      return p.position.z - air.ground(p.position.x, p.position.y);
-    };
-    CHECK(std::abs(above(b) - above(a)) < 5);
-  }
-  // Ribbons in blue, that end inside of the square.
-  const auto scene = [](const glm::dvec3 &p) {
-    return glm::vec3(p.x, p.z, -p.y);
-  };
-  const Mesh m = w.mesh(scene, {100, 500, 100}, 0.002f);
-  CHECK(!m.triangles.empty() && m.vertexColors.size() == m.positions.size());
-  for (size_t i = 0; i < m.positions.size(); ++i) {
-    const Rgba c = m.vertexColors[i];
-    CHECK(c.b > c.g && c.g > c.r);
-    if (m.positions[i].x < 384 - 1160 || m.positions[i].x > 384 + 1160)
-      CHECK(c.a == 0);
-  }
-  // The pulses move on, but not while paused.
-  const auto alphas = [&] {
-    std::vector<int> out;
-    for (const Rgba &c : w.mesh(scene, {100, 500, 100}, 0.002f).vertexColors)
-      out.push_back(c.a);
-    return out;
-  };
-  const std::vector<int> before = alphas();
-  w.update(air, {100, -100}, 0.f, 0.1f);
-  CHECK(alphas() == before);
-  w.update(air, {100, -100}, 1.f, 0.1f);
-  CHECK(alphas() != before);
-
-  // On the next tile the lines both squares have are where they were.
-  std::set<std::pair<double, double>> starts;
-  for (const WindLines::Line *line : w.lines())
-    starts.insert({line->front().position.x, line->front().position.y});
-  for (int i = 0; i < 100; ++i) w.update(air, {900, -100}, 0.1f, 0.1f);
-  int same = 0, all = 0;
-  for (const WindLines::Line *line : w.lines()) {
-    same +=
-        starts.contains({line->front().position.x, line->front().position.y});
-    ++all;
-  }
-  CHECK(same > all / 2 && same < all);
-
-  // None without wind.
-  w.clear();
-  w.update({[](const glm::dvec3 &) { return glm::vec3(0, 0, 5); }, air.ground},
-           {100, -100}, 1.f, 1.f);
-  CHECK(w.lines().empty() && w.mesh(scene, {}, 0.002f).triangles.empty());
-}
-
 void testThermalPlumes() {
   ParticleSystem system;
   ThermalPlumes plumes;
@@ -1208,7 +1136,6 @@ int main() {
   testMeshRoundTrip();
   testSmoke();
   testThermalPlumes();
-  testWindLines();
   testGrade();
   testFlightTrail();
   testDrawnWheels();

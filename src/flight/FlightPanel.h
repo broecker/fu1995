@@ -19,7 +19,6 @@
 #include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
-#include "fuweather/CustomWeather.h"
 #include "fuweather/WeatherRegistry.h"
 
 namespace fu {

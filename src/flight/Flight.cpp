@@ -323,7 +323,6 @@ void Flight::setWeather(const std::string &id, const fuweather::Conditions &c) {
   next->reset(place_, c);
   weather = std::move(next);
   weatherChoice = id;
-  windLines.clear();
   conditions = c;
   // The student's, not the recording of a demo.
   if (Physics *p = demonstrating() ? student_.physics.get() : physics.get())
@@ -1095,12 +1094,6 @@ void Flight::updateParticles(float dt) {
                        gameDirection(world->wind + weather->air(foot))});
   }
   plumes.update(particles, simDt, sources);
-
-  if (weather->showsWind())
-    windLines.update(
-        {[this](const glm::dvec3 &p) { return world->wind + weather->air(p); },
-         [this](double x, double y) { return double(world->ground(x, y)); }},
-        glm::dvec2(now.position), simDt, dt);
 }
 
 void Flight::placeWreck(float k) {
@@ -1166,18 +1159,6 @@ void Flight::place(float dt) {
 
   renderer.setParticles(
       particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
-
-  // Not in a demo: recordings don't tell the wind.
-  if (weather->showsWind() && !demonstrating())
-    renderer.setRibbons(windLines.mesh(
-        [this](const glm::dvec3 &p) {
-          return glm::vec3(gameToAreaPrecise(*area, p));
-        },
-        lastEye,
-        pixelSize(seenFrom() == View::Cockpit ? fov : camera.fovY,
-                  renderer.height())));
-  else
-    renderer.setRibbons({});
 
   if (wrecked()) placeWreck(k);
   if (seenFrom() == View::Cockpit) {

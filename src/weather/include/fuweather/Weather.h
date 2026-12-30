@@ -52,7 +52,6 @@ struct Conditions {
   bool thermals = false;
   WindDirection windTo = WindDirection::North;
   WindStrength wind = WindStrength::Calm;
-  bool showWind = false; // as lines in the air, if the weather can
   bool operator==(const Conditions &) const = default;
 };
 
@@ -108,8 +107,6 @@ public:
   virtual std::vector<Thermal> reflections(const glm::dvec2 &from) const {
     return thermals(from);
   }
-  // Whether the wind is to be shown.
-  virtual bool showsWind() const { return false; }
   // The height over which there may be lift; infinite without thermals.
   virtual float liftFrom() const {
     return std::numeric_limits<float>::infinity();

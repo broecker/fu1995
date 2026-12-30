@@ -38,7 +38,6 @@ add_library(fuview_core STATIC
     FuParticles.cpp
     FuSmoke.cpp
     FuThermals.cpp
-    FuWindLines.cpp
 )
 # The version, looked up at every build.
 set(version_source ${CMAKE_CURRENT_BINARY_DIR}/Version.cpp)
