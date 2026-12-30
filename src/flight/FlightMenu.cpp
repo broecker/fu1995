@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -386,8 +387,8 @@ Image bullseye(const Image &picture) {
                 img.pixel(left, top + y));
   for (int y = 0; y < img.height; ++y)
     for (int x = 0; x < img.width; ++x) {
-      const float r = std::hypot(x + 0.5f - img.width * 0.5f,
-                                 y + 0.5f - img.height * 0.5f);
+      const float r =
+          std::hypot(x + 0.5f - img.width * 0.5f, y + 0.5f - img.height * 0.5f);
       if (r > kSize / 2) continue;
       const bool white = int(r / (kSize / 2) * 5) % 2 == 1;
       fill(img, x, y, x + 1, y + 1,
@@ -690,6 +691,7 @@ std::optional<FlightArgs> FlightMenu::takeLaunch() {
     for (Mixer::VoiceId *voice : {&fboArcadeVoice_, &fboOutsideVoice_})
       c_.mixer->stop(std::exchange(*voice, Mixer::kNoVoice));
   holdMouse(false);
+  launch_->loaded = loadedArea();
   return std::exchange(launch_, std::nullopt);
 }
 
@@ -884,8 +886,7 @@ void FlightMenu::customAreaNote() {
     ImGui::Text(", %s", when.c_str());
   }
   ImGui::SameLine();
-  const std::string credit =
-      a->credit.empty() ? "source not named" : a->credit;
+  const std::string credit = a->credit.empty() ? "source not named" : a->credit;
   ImGui::TextDisabled("%s", credit.c_str()); // the window cuts it off
   if (ImGui::BeginItemTooltip()) {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
@@ -1187,7 +1188,7 @@ FlightMenu::Screen FlightMenu::home() const {
 }
 
 void FlightMenu::loadFbo(const GameFiles &files) {
-  auto view = std::make_unique<FboView>(files);
+  auto view = std::make_unique<FboView>(&files);
   fboFiles_ = std::make_unique<GameFiles>(args_.data);
   fbo_ = std::move(view);
   // Without these it has no words or sounds.
@@ -1208,14 +1209,101 @@ void FlightMenu::loadFbo(const GameFiles &files) {
 bool FlightMenu::enterFbo() {
   if (!fbo_) return false;
   try {
-    // An area that isn't the game's has no room: the usual one's.
-    fbo_->enter(*fboFiles_, area() >= 0 ? area() : gameArea(kUsualArea));
+    if (area() < 0) {
+      enterCustomFbo();
+    } else {
+      fbo_->enter(*fboFiles_, area());
+      fbo_->showPicture();
+#ifdef FUVIEW_HAS_AREAS
+      outsideId_.clear();
+#endif
+    }
     return true;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
     fbo_.reset(); // the list does as well
     return false;
   }
+}
+
+// With a room of its own if it has one, else in the usual one.
+void FlightMenu::enterCustomFbo() {
+  const int usual = gameArea(kUsualArea);
+#ifdef FUVIEW_HAS_AREAS
+  // It may come from the command line, with custom content switched off.
+  std::optional<areas::AreaInfo> info;
+  if (const areas::AreaInfo *a = customArea())
+    info = *a;
+  else if (const auto folder =
+               args_.areas.empty()
+                   ? areas::defaultFolder()
+                   : std::optional<std::filesystem::path>(args_.areas))
+    info = areas::findArea(*folder, args_.area);
+  if (info) {
+    if (fbo_->id() != info->id) {
+      std::optional<FboRoom> room;
+      try {
+        room = areas::loadFbo(*info);
+      } catch (const std::exception &e) { // the usual one does
+        std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+      }
+      if (room)
+        fbo_->enter(fboFiles_.get(), info->id, std::move(*room), usual);
+      else
+        fbo_->enter(*fboFiles_, usual);
+    }
+    if (outsideId_ == info->id) return;
+    outsideId_ = info->id;
+    outsidePlace_ = areas::fboPlace(*info);
+    fbo_->showTerrain(nullptr, outsidePlace_);
+    if (std::none_of(loads_.begin(), loads_.end(),
+                     [&](const AreaLoad &l) { return l.id == info->id; })) {
+      std::printf("%s: photos and heights: %s\n", info->name.c_str(),
+                  info->credit.empty() ? "source not named"
+                                       : info->credit.c_str());
+      loads_.push_back(
+          {info->id, std::async(std::launch::async, [area = *info] {
+             return std::make_shared<const LoadedArea>(areas::loadArea(area));
+           })});
+    }
+    return;
+  }
+  outsideId_.clear();
+#endif
+  fbo_->enter(*fboFiles_, usual);
+  fbo_->showPicture();
+}
+
+void FlightMenu::updateOutside(bool wait) {
+#ifdef FUVIEW_HAS_AREAS
+  for (size_t i = 0; i < loads_.size();) {
+    const bool wanted = loads_[i].id == outsideId_;
+    if (!(wait && wanted) && loads_[i].area.wait_for(std::chrono::seconds(0)) !=
+                                 std::future_status::ready) {
+      ++i;
+      continue;
+    }
+    try {
+      auto area = loads_[i].area.get();
+      if (wanted && fbo_) fbo_->showTerrain(std::move(area), outsidePlace_);
+    } catch (const std::exception &e) { // the sky stays
+      std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+    }
+    loads_.erase(loads_.begin() + std::ptrdiff_t(i));
+  }
+#else
+  (void)wait;
+#endif
+}
+
+std::shared_ptr<const LoadedArea> FlightMenu::loadedArea() {
+#ifdef FUVIEW_HAS_AREAS
+  if (!fbo_ || outsideId_ != args_.area) return nullptr;
+  updateOutside(true);
+  return fbo_->outside();
+#else
+  return nullptr;
+#endif
 }
 
 void FlightMenu::holdMouse(bool hold) {
@@ -1392,7 +1480,12 @@ void FlightMenu::fbo(float dt) {
   else if (ImGui::IsMousePosValid())
     aimFbo(ImGui::GetMousePos().x, ImGui::GetMousePos().y);
   fbo_->update(dt);
-  fbo_->draw(c_.settings.width, c_.settings.height, c_.settings.render.tiled);
+  updateOutside();
+  RenderOptions outside = c_.settings.render;
+  // For a look at how a flight is drawn, not for here.
+  outside.wireframe = outside.showLods = outside.showMirrors = false;
+  outside.textures = true;
+  fbo_->draw(c_.settings.width, c_.settings.height, outside);
   fbo_->picture(fboImage_);
   fboPicture_.update(renderer_, fboImage_);
   backdrop(fboPicture_.get());
@@ -1596,6 +1689,7 @@ void FlightMenu::preview(float dt) {
     previewProblem_.clear();
     previewRate_.restart();
     try {
+      a.loaded = loadedArea();
       preview_ = std::make_unique<Flight>(a);
       preview_->load();
       preview_->physics->paused = true;
@@ -1664,7 +1758,8 @@ void FlightMenu::credits() {
       ImGui::Indent();
       if (a.credit.empty()) ImGui::TextDisabled("source not named");
       for (size_t from = 0; from < a.credit.size();) { // a line per source
-        const size_t end = std::min(a.credit.find(" | ", from), a.credit.size());
+        const size_t end =
+            std::min(a.credit.find(" | ", from), a.credit.size());
         ImGui::TextWrapped("%s", a.credit.substr(from, end - from).c_str());
         from = end + 3;
       }

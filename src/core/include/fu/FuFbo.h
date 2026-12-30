@@ -7,6 +7,7 @@
 // one cube of the room, which is about 2.7 m. Headings turn counter-clockwise
 // from north, seen from above. The meshes and matrices are for the viewer's axes.
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -20,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "fu/Aircraft.h"
+#include "fu/FuTerrain.h"
 #include "fu/GameData.h"
 #include "fu/Mesh.h"
 
@@ -46,6 +48,7 @@ struct FboObject {
   bool clickable = false;
   bool turns = false; // while it is looked at
   float scale = 1;
+  bool missing = false; // a custom room has no place for it
 };
 
 struct FboScene {
@@ -53,6 +56,9 @@ struct FboScene {
   float heading = 0;    // radians
   std::vector<FboCube> cubes;
   std::vector<FboObject> objects;
+  // Of a custom room, which has no cubes: the triangles that stop the player
+  // and the line of sight.
+  std::vector<std::array<glm::vec3, 3>> solid;
 };
 
 // Throws FormatError.
@@ -88,6 +94,20 @@ constexpr uint16_t kFboFirstArcadeSound = 0x4de, kFboLastArcadeSound = 0x4e4;
 constexpr const char *kFboSounds = "FBOSOUND.RES";
 constexpr uint16_t kFboFirstSound = 0x578, kFboLastSound = 0x587;
 
+// Where in a custom room one of the game's objects belongs, or what is there
+// instead of it.
+struct FboAnchor {
+  // On the floor or table below an object that stands, at the wall behind the
+  // middle of one that hangs.
+  glm::vec3 position{0.f};
+  float heading = 0; // where its front points
+  float scale = 1;   // times the game's
+  // Of its own, in the anchor's axes and the scene's units, turned as the
+  // viewer's are; without triangles it is the game's model.
+  Mesh mesh;
+  bool lit = true; // that mesh
+};
+
 struct FboRoom {
   FboScene scene;
   // The walls' pictures, by id; those of see-through walls have alpha 0 where
@@ -96,7 +116,55 @@ struct FboRoom {
   // All around the room, from the north clockwise, its horizon halfway down;
   // null if the game's files don't have it.
   std::shared_ptr<Image> outside;
+
+  // Of a room that isn't the game's (src/areas): what is in it by its place in
+  // the scene's list, and all the rest, in the viewer's axes. One mesh has its
+  // light painted on.
+  std::map<size_t, FboAnchor> anchors;
+  Mesh painted, lit;
+  // An object's own mesh, or null: it has the game's model.
+  const Mesh *ownModel(size_t place) const;
 };
+
+// The game's length of a cube's side, in metres.
+constexpr float kFboUnit = 2.7f;
+// The height of the player's eyes over the floor, in units.
+constexpr float kFboEye = 0.6177f;
+// One of the game's rooms has the object that every room's list starts with,
+// 0 ... 12. Its name for an anchor: "map", "extra", "exit", ...
+constexpr size_t kFboPlaces = 13;
+const char *fboPlaceName(size_t place);
+
+// Fills a custom room's list: at each anchor the object that `usual`, one of
+// the game's rooms, has at that place, or the anchor's own mesh. Those without
+// an anchor are missing, and without `usual` (null) those without a mesh too.
+void furnishFbo(FboRoom &room, const FboScene *usual);
+// Moves each of them to where it stands or hangs at its anchor. `bounds`: as
+// for tidyFboScene().
+void placeOnAnchors(FboRoom &room, std::span<const Bounds> bounds);
+
+// Where the room's windows look, as a heading: the way most of its see-through
+// walls face, north if it has none.
+float fboFront(const FboScene &scene);
+
+// Where a room stands in an area.
+struct FboPlace {
+  glm::vec2 position{0.f};   // of its middle, in game metres (AirfieldInfo)
+  glm::vec2 front{0.f, 1.f}; // where its windows look: east and north
+  float height = 0;          // of its floor over the ground, metres
+  bool operator==(const FboPlace &) const = default;
+};
+// The middle of a room's floor, for a custom one below its file's origin, and
+// half its size.
+struct FboExtent {
+  glm::vec3 middle{0.f};
+  float radius = 1;
+};
+FboExtent fboExtent(const FboRoom &room);
+// The viewer's axes of a room at that place to the area's own coordinates, in
+// metres. Its floor is over the highest ground below it.
+glm::mat4 fboInArea(const FboRoom &room, const TerrainArea &area,
+                    const FboPlace &place);
 
 // "FBO10RES.RES" for area 8: the number is octal.
 std::string fboFileName(int area);
@@ -116,8 +184,9 @@ void removeDoubles(Mesh &mesh);
 // The scene's axes to the viewer's, a rotation.
 constexpr glm::vec3 fboToViewer(const glm::vec3 &p) { return {p.y, p.z, p.x}; }
 
-// The walls, floors and ceilings, with what is outside around them.
-Mesh fboRoomMesh(const FboRoom &room);
+// The walls, floors and ceilings, with the picture of what is outside around
+// them. Of a custom room, what has its light painted on.
+Mesh fboRoomMesh(const FboRoom &room, bool outside = true);
 // Where an object's model is, turned by `turned` radians more than the scene
 // says.
 glm::mat4 fboObjectMatrix(const FboObject &o, float turned = 0);

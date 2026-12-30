@@ -48,6 +48,8 @@ struct Material {
   std::string name;
   Rgba color{200, 200, 200};
   std::shared_ptr<Image> texture;
+  // Beyond 0 ... 1 the texture starts again; the game's end in their edges.
+  bool repeats = false;
 };
 
 struct Triangle {

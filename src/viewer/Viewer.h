@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "FboView.h"
 #include "OrbitCamera.h"
 #include "SceneRenderer.h"
 #include "fu/FuAudio.h"
@@ -29,9 +30,11 @@ namespace fu::viewer {
 
 class GameCatalog;
 
-// The command line: fu_viewer [--data DATA] [--headless [--out FILE]].
+// The command line (main.cpp's usage() describes it).
 struct Args {
-  std::string data; // game folder or CD image
+  std::string data;      // game folder or CD image
+  std::string areas;     // the custom areas' folder; empty: the usual one
+  std::string area, fbo; // the areas to open first: the ground, and the FBO
   bool headless = false;
   std::string out = "fu_viewer.png"; // the image --headless writes
 };
@@ -137,10 +140,12 @@ struct Replay {
   bool smoke = false;
 };
 
-// One thing to look at: a mesh, or a whole terrain area.
+// One thing to look at: a mesh, a whole terrain area, or an FBO to walk in.
 struct SceneItem {
-  Mesh mesh;
+  Mesh mesh; // of an FBO, only its name
   std::shared_ptr<const TerrainArea> area;
+  std::optional<glm::vec3> sun; // in a custom area's photos
+  std::shared_ptr<FboView> fbo; // draws itself
   // Terrain (tiles and areas) can be rebuilt with other TerrainOptions; empty
   // for models and mesh files.
   std::function<SceneItem(const TerrainOptions &)> rebuild;
@@ -239,6 +244,10 @@ struct Viewer {
   }
 
   void resetView() {
+    if (item().fbo) {
+      item().fbo->restart();
+      return;
+    }
     camera = OrbitCamera{};
     camera.yaw = kYaw;
     camera.pitch = kPitch;
@@ -345,7 +354,16 @@ struct Viewer {
   // camera; does nothing without one.
   void updateReplay(float dt);
 
+  // The FBO shown, or null.
+  FboView *fbo() const { return item().fbo.get(); }
+
   void render() {
+    if (FboView *room = fbo()) {
+      RenderOptions outside = settings.render;
+      outside.sun = true;
+      room->draw(settings.width, settings.height, outside);
+      return;
+    }
     // Mirrored terrain reaches past the area: keep the window's far corner
     // in front of the far plane.
     const SceneItem &it = item();
@@ -353,14 +371,25 @@ struct Viewer {
         settings.render.mirror && it.area
             ? (settings.render.mirrorRadius + 1) * it.area->tileSize * 1.5f
             : 0.f;
-    renderer.render(camera, settings.render);
+    RenderOptions options = settings.render;
+    if (it.sun) options.sunDirection = options.lightDirection = *it.sun;
+    renderer.render(camera, options);
+  }
+  // What render() has drawn.
+  void picture(Image &into) const {
+    if (const FboView *room = fbo())
+      room->picture(into);
+    else
+      renderer.image(into);
   }
 
   // Writes the last rendered frame to fu_viewer_shot_NNN.png; returns the name.
   std::string screenshot() {
     char name[64];
     std::snprintf(name, sizeof name, "fu_viewer_shot_%03d.png", shots++);
-    writePng(renderer.image(), name);
+    Image shot;
+    picture(shot);
+    writePng(shot, name);
     std::printf("wrote %s\n", name);
     return name;
   }
@@ -368,6 +397,10 @@ struct Viewer {
 
   std::string statusLine() const {
     char buf[200];
+    if (const FboView *room = fbo()) {
+      std::snprintf(buf, sizeof buf, "%zu triangles", room->triangleCount());
+      return buf;
+    }
     const FrameStats &st = renderer.stats();
     if (item().area) {
       std::snprintf(

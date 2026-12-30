@@ -36,7 +36,8 @@ SurfaceShader::shadeSingle(const gfx1993::ShadingGeometry &in) {
       texel = glm::mix(glm::mix(at(0, 0), at(1, 0), f.x),
                        glm::mix(at(0, 1), at(1, 1), f.x), f.y);
     } else {
-      texel = texture->getTexel(in.texcoord, gfx1993::Texture::CLAMP);
+      texel = texture->getTexel(in.texcoord, repeats ? gfx1993::Texture::REPEAT
+                                                     : gfx1993::Texture::CLAMP);
     }
     if (cutout && texel.a == 0.f)
       return gfx1993::Fragment{glm::vec4(0.f), true};
@@ -300,7 +301,10 @@ void SceneRenderer::buildMesh(const Mesh &mesh, MeshBuffers &out) {
   for (size_t m = 0; m < mesh.materials.size(); ++m) {
     if (auto tex = toTexture(mesh.materials[m].texture)) {
       groupOfMaterial[m] = static_cast<int>(out.groups.size());
-      out.groups.push_back({tex, {}, mesh.materials[m].texture.get()});
+      out.groups.push_back({tex,
+                            {},
+                            mesh.materials[m].texture.get(),
+                            mesh.materials[m].repeats});
     }
   }
 
@@ -369,11 +373,11 @@ void SceneRenderer::setMesh(const Mesh &mesh) {
   hasMesh_ = true;
 }
 
-void SceneRenderer::addModel(const Mesh &mesh, bool lit, bool castsShadow) {
+void SceneRenderer::addModel(const Mesh &mesh, bool lit, ModelShadow shadow) {
   PlacedModel &m = models_.emplace_back();
   buildMesh(mesh, m.mesh);
   m.lit = lit;
-  m.castsShadow = castsShadow;
+  m.shadow = shadow;
 }
 
 void SceneRenderer::setModelPositions(size_t index,
@@ -517,19 +521,19 @@ void SceneRenderer::clearOverlay() {
   dropLine_.reset();
 }
 
-bool SceneRenderer::drawModelShadows(const RenderOptions &options) {
+bool SceneRenderer::drawModelShadows() {
   constexpr int kSize = 384;
   Bounds all;
   for (const PlacedModel &m : models_)
-    if (m.castsShadow)
+    if (m.shadow == ModelShadow::Casts)
       for (const gfx1993::Vertex &v : m.mesh.vertices)
         all.extend(glm::vec3(scene_ * m.model * v.position));
   if (!all.valid()) return false;
   const float radius = all.radius() * 1.02f;
-  modelShadow_.begin(kSize, options.lightDirection, glm::mat4(1.f),
+  modelShadow_.begin(kSize, surface_->lightDirection, glm::mat4(1.f),
                      all.center(), radius, radius);
   for (const PlacedModel &m : models_)
-    if (m.castsShadow)
+    if (m.shadow == ModelShadow::Casts)
       for (const DrawGroup &g : m.mesh.groups)
         if (!g.indices.empty())
           modelShadow_.draw(scene_ * m.model, m.mesh.vertices, g.indices);
@@ -591,33 +595,52 @@ void SceneRenderer::render(const OrbitCamera &camera,
       rasterizer_->flush();
       hideSun();
     }
+    if (!models_.empty()) {
+      config_.depthbuffer->clear();
+      transform_->projectionMatrix = camera.cockpitProjection(aspect);
+      drawModels(options);
+      transform_->projectionMatrix = projection;
+      rasterizer_->flush();
+      hideSun();
+    }
     if (sunPointCount_ > 0)
       sun_.visible =
           static_cast<float>(sunPoints_.size()) / float(sunPointCount_);
     if (options.sun && options.lensFlare) drawLensFlare();
   } else {
     stats_.triangles = mesh_.triangles;
-    surface_->cutout = options.cutout;
-    if (hasMesh_) drawMesh(mesh_, options);
-    const bool shadows = drawModelShadows(options);
-    surface_->shadowOnLevel = true;
-    for (const PlacedModel &m : models_) {
-      transform_->modelMatrix = scene_ * m.model;
-      surface_->tint = glm::vec3(m.brightness);
-      surface_->lighting = options.lighting || m.lit;
-      surface_->shadowOnGround =
-          shadows && !m.castsShadow ? &modelShadow_ : nullptr;
-      drawMesh(m.mesh, options);
-      stats_.triangles += m.mesh.triangles;
+    if (hasMesh_) {
+      surface_->cutout = options.cutout;
+      drawMesh(mesh_, options);
+      surface_->cutout = false;
     }
-    transform_->modelMatrix = scene_;
-    surface_->shadowOnGround = nullptr;
-    surface_->shadowOnLevel = false;
-    surface_->tint = glm::vec3(1.f);
-    surface_->lighting = options.lighting;
-    surface_->cutout = false;
+    drawModels(options);
     rasterizer_->flush();
   }
+}
+
+void SceneRenderer::drawModels(const RenderOptions &options) {
+  if (models_.empty()) return;
+  surface_->cutout = options.cutout;
+  if (options.modelLight) surface_->lightDirection = *options.modelLight;
+  const bool shadows = drawModelShadows();
+  surface_->shadowOnLevel = true;
+  for (const PlacedModel &m : models_) {
+    transform_->modelMatrix = scene_ * m.model;
+    surface_->tint = glm::vec3(m.brightness);
+    surface_->lighting = m.lit || (options.lighting && !terrain_);
+    surface_->shadowOnGround =
+        shadows && m.shadow == ModelShadow::Receives ? &modelShadow_ : nullptr;
+    drawMesh(m.mesh, options);
+    stats_.triangles += m.mesh.triangles;
+  }
+  transform_->modelMatrix = scene_;
+  surface_->shadowOnGround = nullptr;
+  surface_->shadowOnLevel = false;
+  surface_->tint = glm::vec3(1.f);
+  surface_->lighting = options.lighting;
+  surface_->lightDirection = options.lightDirection;
+  surface_->cutout = false;
 }
 
 void SceneRenderer::drawTerrain(const OrbitCamera &camera,
@@ -712,8 +735,10 @@ void SceneRenderer::drawMesh(const MeshBuffers &m,
     for (const auto &g : m.groups) {
       if (g.indices.empty()) continue;
       surface_->texture = options.textures ? g.texture : nullptr;
+      surface_->repeats = g.repeats;
       rasterizer_->drawTriangles(config_, m.vertices, g.indices);
     }
+    surface_->repeats = false;
     surface_->texture = nullptr;
   }
   if (!m.lines.empty()) {

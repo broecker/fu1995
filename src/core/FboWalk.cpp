@@ -6,6 +6,7 @@
 #include <numbers>
 #include <set>
 #include <tuple>
+#include <utility>
 
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
@@ -67,9 +68,10 @@ FboWalk::FboWalk(const FboScene &scene, std::span<const Bounds> bounds)
     side(FboWall::East, 1, 0, {1, 0}, {1, 1});
     side(FboWall::West, -1, 0, {0, 0}, {0, 1});
   }
+  if (!scene.solid.empty()) addSolid(scene);
   for (size_t i = 0; i < scene.objects.size() && i < bounds.size(); ++i) {
     const FboObject &o = scene.objects[i];
-    if (!bounds[i].valid()) continue;
+    if (o.missing || !bounds[i].valid()) continue;
     Box box;
     box.bounds = bounds[i];
     box.toScene = glm::inverse(kToViewer) * fboObjectMatrix(o);
@@ -79,9 +81,55 @@ FboWalk::FboWalk(const FboScene &scene, std::span<const Bounds> bounds)
     // Not the airplanes, which the table keeps one away from.
     const float bottom = o.position.z + bounds[i].min.y * o.scale,
                 top = o.position.z + bounds[i].max.y * o.scale;
-    if (fboAction(i).kind != FboAction::Kind::Aircraft && top > kLowest &&
-        bottom < eye_.z)
+    if (fboAction(i).kind != FboAction::Kind::Aircraft &&
+        top > floor_ + kLowest && bottom < eye_.z)
       solid_.push_back(box);
+  }
+}
+
+void FboWalk::addSolid(const FboScene &scene) {
+  floor_ = eye_.z - kFboEye;
+  triangles_ = scene.solid;
+  const float low = floor_ + kLowest, high = eye_.z;
+  // Models share corners and edges; one of each is enough.
+  std::set<std::array<long, 4>> known;
+  const auto add = [&](glm::vec2 a, glm::vec2 b) {
+    constexpr float kGrid = 512;
+    std::array<long, 2> p{std::lround(a.x * kGrid), std::lround(a.y * kGrid)},
+        q{std::lround(b.x * kGrid), std::lround(b.y * kGrid)};
+    if (p == q) return;
+    if (q < p) std::swap(p, q);
+    if (known.insert({p[0], p[1], q[0], q[1]}).second) edges_.push_back({a, b});
+  };
+  for (const auto &t : triangles_) {
+    // The part between the two heights.
+    std::vector<glm::vec3> part(t.begin(), t.end());
+    for (const auto &[height, up] : {std::pair(low, 1.f), {high, -1.f}}) {
+      std::vector<glm::vec3> rest;
+      for (size_t i = 0; i < part.size(); ++i) {
+        const glm::vec3 &a = part[i], &b = part[(i + 1) % part.size()];
+        const float da = (a.z - height) * up, db = (b.z - height) * up;
+        if (da >= 0) rest.push_back(a);
+        if ((da >= 0) != (db >= 0))
+          rest.push_back(a + (b - a) * (da / (da - db)));
+      }
+      part = std::move(rest);
+    }
+    if (part.size() < 2) continue;
+    const glm::vec3 normal = glm::cross(t[1] - t[0], t[2] - t[0]);
+    const float size = glm::length(normal);
+    if (size > 0 && std::abs(normal.z) < 0.02f * size) { // upright: one line
+      const glm::vec2 along(-normal.y, normal.x);
+      const auto less = [&](const glm::vec3 &a, const glm::vec3 &b) {
+        return glm::dot(glm::vec2(a), along) < glm::dot(glm::vec2(b), along);
+      };
+      const auto [first, last] =
+          std::minmax_element(part.begin(), part.end(), less);
+      add(glm::vec2(*first), glm::vec2(*last));
+      continue;
+    }
+    for (size_t i = 0; i < part.size(); ++i)
+      add(glm::vec2(part[i]), glm::vec2(part[(i + 1) % part.size()]));
   }
 }
 
@@ -135,6 +183,9 @@ glm::vec2 FboWalk::pushedOut(glm::vec2 at) const {
       at = glm::vec2(transformed(b.toScene, p));
     }
     for (const Edge &e : edges_) { // the walls last: they count
+      if (std::max(e.from.x, e.to.x) < at.x - kRadius ||
+          std::min(e.from.x, e.to.x) > at.x + kRadius)
+        continue; // most of a custom room's
       const glm::vec2 along = e.to - e.from;
       const float t = std::clamp(
           glm::dot(at - e.from, along) / glm::dot(along, along), 0.f, 1.f);
@@ -174,6 +225,19 @@ void FboWalk::walk(float forward, float right, float dt) {
 
 float FboWalk::toWall(const glm::vec3 &ray) const {
   float nearest = std::numeric_limits<float>::infinity();
+  if (!triangles_.empty()) {
+    for (const auto &[a, b, c] : triangles_) {
+      const glm::vec3 ab = b - a, ac = c - a, h = glm::cross(ray, ac);
+      const float d = glm::dot(ab, h);
+      if (std::abs(d) < 1e-12f) continue;
+      const glm::vec3 s = eye_ - a, q = glm::cross(s, ab);
+      const float u = glm::dot(s, h) / d, v = glm::dot(ray, q) / d,
+                  t = glm::dot(ac, q) / d;
+      if (u >= 0 && v >= 0 && u + v <= 1 && t > 0)
+        nearest = std::min(nearest, t);
+    }
+    return nearest;
+  }
   if (ray.z > 0) nearest = (ceiling_ - eye_.z) / ray.z;
   if (ray.z < 0) nearest = -eye_.z / ray.z;
   const glm::vec2 r(ray), from(eye_);

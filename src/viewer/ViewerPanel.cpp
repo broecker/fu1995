@@ -125,13 +125,16 @@ void ViewerPanel::scene(Viewer &v) {
 // changes (a pick, the arrow keys, a replay), and can be switched to browse.
 void ViewerPanel::gameData(Viewer &v) {
   const GameCatalog &cat = *v.catalog;
-  enum Tab { kObjects, kAreas, kRecordings };
+  enum Tab { kObjects, kAreas, kFbos, kRecordings };
   const bool replaying = replayShown(v);
   const std::string shown = v.item().key + (replaying ? "+replay" : "");
   int open = -1;
   if (shown != shownKey_) {
     shownKey_ = shown;
-    open = replaying ? kRecordings : v.item().area ? kAreas : kObjects;
+    open = replaying       ? kRecordings
+           : v.fbo()       ? kFbos
+           : v.item().area ? kAreas
+                           : kObjects;
   }
   auto flags = [&](int tab) {
     return open == tab ? ImGuiTabItemFlags_SetSelected : 0;
@@ -179,6 +182,34 @@ void ViewerPanel::gameData(Viewer &v) {
         if (selected) ImGui::SetItemDefaultFocus();
       }
       ImGui::EndCombo();
+    }
+    ImGui::EndTabItem();
+  }
+
+  if (ImGui::BeginTabItem("FBOs", nullptr, flags(kFbos))) {
+    std::string preview = "(choose an FBO)";
+    for (const auto &a : cat.areas())
+      if (key == GameCatalog::fboKey(a.file)) preview = a.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo("##fbos", preview.c_str())) {
+      for (const auto &a : cat.areas()) {
+        if (!cat.hasFbo(a)) continue;
+        const bool selected = key == GameCatalog::fboKey(a.file);
+        if (ImGui::Selectable(a.name.c_str(), selected) && !selected) try {
+            const std::string file = a.file;
+            v.open(GameCatalog::fboKey(file), [&] { return cat.fbo(file); });
+            fboProblem_.clear();
+          } catch (const std::exception &e) {
+            fboProblem_ = e.what();
+          }
+        if (selected) ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    }
+    if (!fboProblem_.empty()) {
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+      ImGui::TextUnformatted(fboProblem_.c_str());
+      ImGui::PopTextWrapPos();
     }
     ImGui::EndTabItem();
   }
@@ -940,6 +971,25 @@ void ViewerPanel::rendering(Viewer &v) {
 void ViewerPanel::camera(Viewer &v) {
   if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
     return;
+  if (const FboView *room = v.fbo()) {
+    const FboWalk &w = room->walk;
+    // As Blender and glTF's makers have it: metres to the east and north.
+    ImGui::Text("at %.1f, %.1f m, heading %03.0f", w.eye().x * kFboUnit,
+                w.eye().y * kFboUnit,
+                std::fmod(360.f - glm::degrees(w.heading()), 360.f));
+    const int target = room->target();
+    ImGui::Text("looking at: %s",
+                target < 0 ? "-" : fboPlaceName(size_t(target)));
+    ImGui::TextDisabled("Up / Down walk, Left / Right turn, drag looks");
+    if (ImGui::Button("to the start")) v.resetView();
+    ImGui::SameLine();
+    if (ImGui::Button("screenshot")) status_ = "wrote " + v.screenshot();
+    if (!status_.empty()) {
+      ImGui::SameLine();
+      ImGui::TextUnformatted(status_.c_str());
+    }
+    return;
+  }
   if (replayShown(v)) {
     struct Mode {
       CameraMode mode;

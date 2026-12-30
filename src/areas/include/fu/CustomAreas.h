@@ -9,6 +9,8 @@
 //   photo.jpg    or photo.png: photo.pixels squared for every tile
 //   water.png    white on lakes; not used yet
 //   map.png      a picture for the game's map, up to 64 x 64; may be missing
+//   fbo.glb      the FBO, or fbo.gltf with the files it names; may be missing,
+//                then it is Sedona's. See docs/CUSTOM_FBO.md
 //
 // A tile is the game's size, 768 m. North is up, and heights are metres above
 // sea level. The file's name without .zip is the area's id, "samedan".
@@ -19,6 +21,7 @@
 #include <vector>
 
 #include "fu/ConfigFile.h"
+#include "fu/FuFbo.h"
 #include "fu/FuTerrain.h"
 
 namespace fu::areas {
@@ -41,6 +44,7 @@ struct AreaInfo {
   // The airfield's latitude and longitude in degrees, if given.
   std::optional<glm::dvec2> position;
   std::optional<AirfieldInfo> airfield;
+  std::optional<FboPlace> fbo; // where the FBO stands, if given
   // From the airfield's place on the game's map to the picture's middle, in
   // the map's pixels, where others are in the way.
   glm::ivec2 mapOffset{0};
@@ -66,6 +70,13 @@ std::optional<AreaInfo> findArea(const std::filesystem::path &folder,
 
 // Its map.png; nothing if there is none. Throws FormatError.
 std::optional<Image> readMapPicture(const AreaInfo &area);
+
+// Its FBO, with anchors but not furnished (furnishFbo()); nothing if it has none
+// of its own. Throws FormatError.
+std::optional<FboRoom> loadFbo(const AreaInfo &area);
+// Where that or the usual one stands: where area.conf says, else beside the
+// taxiway's start, looking at the runway, else in the middle of the area.
+FboPlace fboPlace(const AreaInfo &area);
 
 // Its terrain, ready to fly over. Throws FormatError.
 LoadedArea loadArea(const AreaInfo &area);

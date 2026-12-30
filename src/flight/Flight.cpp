@@ -447,7 +447,8 @@ void Flight::load() {
   const auto t0 = std::chrono::steady_clock::now();
   std::unique_ptr<const GameFiles> data;
   if (!args.data.empty()) data = std::make_unique<GameFiles>(args.data);
-  LoadedArea loaded = findArea(args, data.get());
+  LoadedArea loaded = args.loaded ? *args.loaded : findArea(args, data.get());
+  args.loaded.reset(); // the flight has what it needs of it
   if (onField && !loaded.terrain)
     throw std::runtime_error("the placeholder hills have no airfield");
   if (onField && !loaded.airfield)

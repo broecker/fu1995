@@ -69,6 +69,8 @@ struct RenderOptions {
   bool cutout = false;
   glm::vec3 lightDirection =
       glm::normalize(glm::vec3(-0.4f, 0.8f, 0.45f)); // towards the light
+  // The light on the models beside the mesh, if it is another one: indoors.
+  std::optional<glm::vec3> modelLight;
   // The sun's disc in the sky (terrain areas only), and its reflections in
   // the lens, as the game draws them (docs/HUMAN_FACTORS.md). The flare needs
   // the sun.
@@ -102,6 +104,8 @@ public:
   // Smoke: the texel times the vertex colour (instead of the texel alone),
   // sampled bilinearly (instead of the nearest texel).
   bool modulate = false, filtered = false;
+  // The texture starts again beyond 0 ... 1 (Material::repeats).
+  bool repeats = false;
   // Texels without alpha are holes.
   bool cutout = false;
   bool lighting = true;
@@ -168,9 +172,16 @@ public:
   void setTerrain(std::shared_ptr<const TerrainArea> area);
   // More meshes beside setMesh()'s, which removes them: the furniture of a
   // room. Each is drawn where it was placed, its colours times `brightness`.
-  // `lit`: also where the options have no lighting. Those with `castsShadow`
-  // have one on the level faces of the others, from the light above.
-  void addModel(const Mesh &mesh, bool lit = false, bool castsShadow = false);
+  // `lit`: also where the options have no lighting. Those that cast a shadow
+  // have it on the level faces of those that receive one, from the light above.
+  //
+  // With a terrain (setTerrain() removes them too) they are a room around the
+  // eye, in the terrain's coordinates: drawn after everything outside, with the
+  // cockpit's range of depths (OrbitCamera::Pose), over all of it but where
+  // `cutout` leaves holes. Only what is `lit` has lighting then.
+  enum class ModelShadow { Receives, Casts, None };
+  void addModel(const Mesh &mesh, bool lit = false,
+                ModelShadow shadow = ModelShadow::Receives);
   void placeModel(size_t index, const glm::mat4 &model, float brightness = 1.f);
   void setModelPositions(size_t index, std::span<const glm::vec3> positions);
   // New positions for the mesh's vertices (same count and order as the Mesh
@@ -240,6 +251,7 @@ private:
     std::shared_ptr<gfx1993::Texture> texture;
     gfx1993::IndexList indices;
     const Image *image = nullptr; // the texture's source
+    bool repeats = false;
   };
   // A mesh ready to draw: unshared vertices per triangle (flat colours and
   // uvs), its line primitives, and a wireframe overlay.
@@ -309,8 +321,9 @@ private:
   void drawMesh(const MeshBuffers &m, const RenderOptions &options);
   void drawOverlay(const OrbitCamera &camera, const RenderOptions &options);
   void drawShadowMaps(const OrbitCamera &camera, const RenderOptions &options);
+  void drawModels(const RenderOptions &options);
   // False if no model casts one.
-  bool drawModelShadows(const RenderOptions &options);
+  bool drawModelShadows();
   void drawActor(const OrbitCamera &camera, const RenderOptions &options);
   void drawMarker(const RenderOptions &options);
   void drawTerrain(const OrbitCamera &camera, const glm::mat4 &view,
@@ -335,7 +348,8 @@ private:
     MeshBuffers mesh;
     glm::mat4 model{1.f};
     float brightness = 1.f;
-    bool lit = false, castsShadow = false;
+    bool lit = false;
+    ModelShadow shadow = ModelShadow::Receives;
   };
   std::vector<PlacedModel> models_;
   ShadowMap modelShadow_;

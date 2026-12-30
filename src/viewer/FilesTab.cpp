@@ -284,7 +284,11 @@ void FilesTab::details(Mixer *mixer, SDL_Renderer *renderer) {
 
 void FilesTab::build(const GameCatalog &catalog, Mixer *mixer,
                      SDL_Renderer *renderer) {
-  const GameFiles &files = catalog.gameFiles();
+  if (!catalog.gameFiles()) {
+    ImGui::TextDisabled("this needs the game data (--data)");
+    return;
+  }
+  const GameFiles &files = *catalog.gameFiles();
   if (files_.empty()) listFiles(files);
   ImGui::SetNextItemWidth(300);
   if (ImGui::BeginCombo(

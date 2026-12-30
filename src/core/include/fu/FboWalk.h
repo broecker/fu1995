@@ -4,6 +4,7 @@
 // Nothing here draws or reads a device, so another way to walk can take its
 // place: FboView only asks for eye(), direction() and lookedAt().
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -58,9 +59,14 @@ private:
   glm::vec3 eye_{0.f};
   float heading_ = 0, tilt_ = 0;
   glm::vec2 speed_{0.f}; // units per second
+  // Of a custom room: its edges are where its triangles are, seen from above,
+  // from what one steps over up to the eye.
+  void addSolid(const FboScene &scene);
+
   std::vector<Edge> edges_;
+  std::vector<std::array<glm::vec3, 3>> triangles_; // stop the line of sight
   std::vector<Box> solid_, clickable_;
-  float ceiling_ = 1;
+  float floor_ = 0, ceiling_ = 1;
 };
 
 } // namespace fu

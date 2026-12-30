@@ -45,6 +45,17 @@ if(FUVIEW_WITH_SDL)
     target_link_libraries(fuview_imgui PUBLIC SDL2::SDL2)
 endif()
 
+# tinygltf reads the custom areas' FBOs (src/areas). It is one header, used without
+# its own CMake project; SOURCE_SUBDIR names a folder without one, so none is added.
+if(FUVIEW_WITH_AREAS)
+    FetchContent_Declare(tinygltf
+        GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
+        GIT_TAG        v2.9.7
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  cmake)
+    FetchContent_MakeAvailable(tinygltf)
+endif()
+
 # glm for vectors and matrices, in the format readers as well as the viewer. gfx1993 uses
 # the same release and looks for it the same way; declared here first, so both share one
 # copy. fuview_glm carries its headers (as system headers) without gfx1993, so the

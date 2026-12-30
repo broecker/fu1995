@@ -88,7 +88,12 @@ class Build(unittest.TestCase):
         sign = Image.new("RGBA", (40, 30), (0, 90, 0, 255))
         sign.save(f / "sign.png")
         placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]\nsun = [155, 45.5]\nremove_sunlight = true'
-        self.recipe_file.write_text(RECIPE.replace('credit = "nobody"', placed))
+        placed += '\nfbo = "room.glb"\nfbo_height = 2.5'
+        room = (HERE.parents[2] / "tests/fixtures/fbo.glb").read_bytes()
+        (f / "room.glb").write_bytes(room)
+        self.recipe_file.write_text(
+            RECIPE.replace('credit = "nobody"', placed) + "fbo = [46.5, 9.9, 180]\n"
+        )
         done = self.run_tool(
             "build", self.recipe_file, "--out", f, "--photo", f / "a.tif", f / "b.tif", "--heights", f / "h.tif"
         )
@@ -100,9 +105,12 @@ class Build(unittest.TestCase):
             samples = np.asarray(Image.open(io.BytesIO(z.read("heights.png"))))
             photo = np.asarray(Image.open(io.BytesIO(z.read("photo.jpg"))))
             self.assertNotIn("water.png", z.namelist())
+            self.assertEqual(z.read("fbo.glb"), room)
             self.assertEqual(Image.open(io.BytesIO(z.read("map.png"))).size, (40, 30))
         self.assertEqual(conf["map.offset"], "3 -4")
         self.assertEqual(conf["sun"], "155 45.5")
+        self.assertEqual(conf["fbo"], "768.0 -768.0 0.00000 -1.00000")
+        self.assertEqual(conf["fbo.height"], "2.5")
         self.assertEqual(samples.dtype, np.uint16)
         self.assertEqual(samples.shape, (129, 193))
         self.assertEqual(photo.shape, (128, 192, 3))

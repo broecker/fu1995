@@ -72,7 +72,8 @@ private:
   std::array<float, kHistory> renderHistory_{};
   size_t frames_ = 0;
   std::string status_;
-  std::string shownKey_; // what the game data tabs last followed
+  std::string fboProblem_; // why the one picked can't be shown
+  std::string shownKey_;   // what the game data tabs last followed
   // The Sounds tab: the sound picked and the voice playing it.
   uint16_t sound_ = 0;
   Mixer::VoiceId soundVoice_ = Mixer::kNoVoice;

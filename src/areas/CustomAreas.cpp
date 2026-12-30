@@ -204,25 +204,63 @@ AreaInfo parseAreaInfo(const ConfigValues &values) {
       throw FormatError("map.offset is larger than the map");
     a.mapOffset = {std::lround(p[0]), std::lround(p[1])};
   }
+  // x, y, and a direction, inside the area.
+  const auto placed = [&](const char *key) {
+    const auto n = numbers(values, key, 4);
+    constexpr float kTile = TerrainOptions::kGameTileSize;
+    const double length = std::hypot(n[2], n[3]);
+    if (n[0] < 0 || n[0] > a.columns * kTile || n[1] > 0 ||
+        n[1] < -a.rows * kTile || !(length > 0))
+      throw FormatError(std::string(key) +
+                        " is outside the area, or has no direction");
+    return StartPosition{static_cast<float>(n[0]), static_cast<float>(n[1]),
+                         static_cast<float>(n[2] / length),
+                         static_cast<float>(n[3] / length)};
+  };
   if (values.count("start.taxiway") || values.count("start.runway")) {
     AirfieldInfo field;
     field.elevationFeet = wholeNumber(values, "elevation.feet", -2000, 30000);
     const char *const keys[] = {"start.taxiway", "start.runway"};
-    for (size_t i = 0; i < AirfieldInfo::kStarts; ++i) {
-      const auto n = numbers(values, keys[i], 4);
-      constexpr float kTile = TerrainOptions::kGameTileSize;
-      const double length = std::hypot(n[2], n[3]);
-      if (n[0] < 0 || n[0] > a.columns * kTile || n[1] > 0 ||
-          n[1] < -a.rows * kTile || !(length > 0))
-        throw FormatError(std::string(keys[i]) + " is outside the area, or "
-                                                 "has no direction");
-      field.starts[i] = {static_cast<float>(n[0]), static_cast<float>(n[1]),
-                         static_cast<float>(n[2] / length),
-                         static_cast<float>(n[3] / length)};
-    }
+    for (size_t i = 0; i < AirfieldInfo::kStarts; ++i)
+      field.starts[i] = placed(keys[i]);
     a.airfield = field;
   }
+  if (values.count("fbo")) {
+    const StartPosition p = placed("fbo");
+    a.fbo = {{p.x, p.y}, {p.headingX, p.headingY}, 0.f};
+  }
+  if (values.count("fbo.height")) {
+    if (!a.fbo) throw FormatError("fbo.height without fbo");
+    a.fbo->height = static_cast<float>(numbers(values, "fbo.height", 1)[0]);
+    if (!(a.fbo->height >= 0 && a.fbo->height <= 100))
+      throw FormatError("fbo.height must be from 0 to 100 metres");
+  }
   return a;
+}
+
+FboPlace fboPlace(const AreaInfo &a) {
+  if (a.fbo) return *a.fbo;
+  FboPlace p;
+  constexpr float kTile = TerrainOptions::kGameTileSize;
+  if (!a.airfield) {
+    p.position = glm::vec2(a.columns, -a.rows) * (kTile / 2);
+    return p;
+  }
+  // As far from the runway as buildings are, on the taxiway's side of it.
+  constexpr float kFromTaxiway = 40, kFromRunway = 100;
+  const StartPosition &taxiway = a.airfield->starts[0],
+                      &runway = a.airfield->starts[1];
+  const glm::vec2 along(runway.headingX, runway.headingY),
+      from(taxiway.x - runway.x, taxiway.y - runway.y);
+  glm::vec2 away(-along.y, along.x);
+  if (glm::dot(from, away) < 0) away = -away;
+  const float off = glm::dot(from, away);
+  p.position = glm::vec2(taxiway.x, taxiway.y) +
+               away * std::max(kFromTaxiway, kFromRunway - off);
+  p.position = glm::clamp(p.position, glm::vec2(0.f, -a.rows * kTile),
+                          glm::vec2(a.columns * kTile, 0.f));
+  p.front = -away;
+  return p;
 }
 
 std::optional<fs::path> defaultFolder() {

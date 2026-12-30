@@ -3,6 +3,7 @@
 // the viewer's panel offers to switch between.
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -20,6 +21,9 @@
 #include "fu/FuStrings.h"
 #include "fu/FuTerrain.h"
 #include "fu/GameData.h"
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
+#endif
 
 namespace fu::viewer {
 
@@ -27,7 +31,9 @@ class GameCatalog {
 public:
   // DATA: the CD image or a folder with the CD's files. Throws if it can't be
   // opened; a missing MODELRES.RES or scenery file just leaves that part out.
-  explicit GameCatalog(const std::string &data);
+  // Empty: only the custom areas. Those are in the folder `areas`, or the usual
+  // one if that is empty.
+  explicit GameCatalog(const std::string &data, const std::string &areas = "");
 
   struct Area {
     int index = 0;    // 0..10; -1: a custom one
@@ -38,15 +44,22 @@ public:
   bool hasModels() const { return models_ != nullptr; }
   const std::vector<ModelInfo> &models() const;
   std::optional<uint16_t> lookupModel(const std::string &idOrName) const;
-  // Everything on the CD.
-  const GameFiles &gameFiles() const { return files_; }
+  // Everything on the CD; null without the game.
+  const GameFiles *gameFiles() const { return files_.get(); }
   // The game's, then the custom ones, if there are any (src/areas).
   const std::vector<Area> &areas() const { return areas_; }
+  // By name, number or id; null if there is none.
+  const Area *lookupArea(const std::string &name) const;
+  // Whether it has an FBO. A custom area without its own gets Sedona's, if the
+  // game is there.
+  bool hasFbo(const Area &area) const;
 
   // Scene items with a key ("model:6802", "area:CAT02LG.RES",
   // "tile:CAT02LG.RES:26") so the viewer can tell what is loaded already.
   SceneItem model(uint16_t id) const;
   SceneItem area(const std::string &file, const TerrainOptions &o) const;
+  // To walk around in; a custom area's has its terrain outside.
+  SceneItem fbo(const std::string &file) const;
   SceneItem tile(const std::string &file, int tile,
                  const TerrainOptions &o) const;
   std::shared_ptr<Scenery> scenery(const std::string &file) const;
@@ -82,9 +95,25 @@ public:
 
   static std::string modelKey(uint16_t id);
   static std::string areaKey(const std::string &file);
+  static std::string fboKey(const std::string &file);
 
 private:
-  GameFiles files_;
+  // As GameFiles::find(); nothing without the game.
+  std::optional<std::string> find(const std::string &name) const;
+  std::optional<std::string> find(const std::string &folder,
+                                  const std::string &name) const;
+  const GameFiles &files() const; // throws without them
+  bool isCustom(const std::string &file) const;
+#ifdef FUVIEW_HAS_AREAS
+  areas::AreaInfo customInfo(const std::string &id) const;
+  // Shared by the area and its FBO.
+  std::shared_ptr<const LoadedArea>
+  customArea(const areas::AreaInfo &info) const;
+  mutable std::map<std::string, std::weak_ptr<const LoadedArea>> custom_;
+#endif
+
+  std::unique_ptr<GameFiles> files_; // null: without the game
+  std::filesystem::path folder_;     // the custom areas'
   std::unique_ptr<ModelLibrary> models_;
   std::vector<Area> areas_;
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;

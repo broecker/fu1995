@@ -60,7 +60,8 @@ to single pictures, fonts, texts and tables. `fu_res check GAME.ISO` reads them 
 what it can't.
 
 The first configure downloads gfx1993 (pinned to a commit) and the libraries it needs
-(glm, abseil, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's panel.
+(glm, abseil, tinygltf, and SDL2 if it isn't installed), plus Dear ImGui for the viewer's
+panel.
 glm (header-only) does the vector maths everywhere, the decoders included; a system copy
 is used if CMake finds one.
 
@@ -138,8 +139,9 @@ On a gamepad the left stick walks, the right one looks around, and A opens.
 The airplanes on the table are for free flight (a double click takes off at once), the
 whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
 cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. An area that isn't the game's has Sedona's room. With "walk around in
-the FBO" switched off in the options, the menu is a list instead.
+they aren't there yet. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
+or Sedona's, with its terrain outside the windows. With "walk around in the FBO" switched off in
+the options, the menu is a list instead.
 
 ## Flying
 
@@ -294,7 +296,14 @@ Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995
 them only with **custom content** switched on in the options (off by default).
 
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
-menu. `fu_viewer` lists the areas in that folder too, under Terrain areas.
+menu.
+
+An area can have its own FBO, a glTF file: [docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to
+make one.
+
+`fu_viewer` shows the areas in that folder too, under Terrain areas, and their rooms under FBOs
+next to the game's. `--areas DIR` names another folder, `--area ID` and `--fbo ID` open one
+straight away.
 
 ## AI Declaration
 
