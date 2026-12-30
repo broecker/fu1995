@@ -43,7 +43,8 @@ python fu_area.py build my-field.toml --photo a.tif b.tif --heights c.tif
 
 `map_picture = "my-field.png"`, a file beside the recipe of up to 64 x 64 pixels with a
 transparent background, stands on the game's map where the airfield is; without it there is a
-pin. `map_offset = [2, 10]` moves it, in the map's pixels.
+pin. `map_offset = [2, 10]` moves it, in the map's pixels. Leave out a shadow: the simulator
+draws one, and takes it away while the picture is pressed.
 
 `fbo = "my-fbo.glb"`, a file beside the recipe, is the room of the main menu; without it, it is
 Sedona's. `fbo = [lat, lon, heading]` under `[start]` says where it stands and what its windows

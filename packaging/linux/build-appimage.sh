@@ -101,6 +101,7 @@ rm -rf "$appdir"
 mkdir -p "$dist" "$appdir/usr/share/doc/flight_unlimited"
 # The licences of what is inside.
 cp "$root/LICENSE" "$appdir/usr/share/doc/flight_unlimited/LICENSE"
+cp "$root/src/flight/fonts/Devonshire-OFL.txt" "$appdir/usr/share/doc/flight_unlimited/LICENSE.devonshire"
 for dep in sdl2 imgui glm gfx1993 abseil-cpp tinygltf; do
   for file in "$build/_deps/$dep-src"/LICENSE* "$build/_deps/$dep-src"/copying*; do
     [ -f "$file" ] && cp "$file" "$appdir/usr/share/doc/flight_unlimited/LICENSE.$dep"
