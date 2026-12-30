@@ -3,7 +3,8 @@
 // the pause screen.
 //
 //   logo    for a moment, at the program's start
-//   loading "Greetings from ...", before the FBO of another area
+//   loading the title before the first FBO, "Greetings from ..." before that of
+//           another area
 //   FBO     the game's room to walk around in: what is in it opens the screens
 //           below. Without the game's data, or switched off: a list instead
 //   list    free flight   the magazine's page about an aircraft, a flight
@@ -202,6 +203,7 @@ private:
 #endif
   std::string fboArea_; // the area whose FBO was entered last; empty: none
   PictureTexture loadingPicture_;
+  bool loadingTitle_ = false;   // the title instead
   int loadingShown_ = 0;        // frames
   bool loadingEntered_ = false; // the room is there
   float loadingLeft_ = 0;       // s that it shows at least

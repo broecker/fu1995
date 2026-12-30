@@ -1274,6 +1274,9 @@ void FlightMenu::showLoading() {
   loadingShown_ = 0;
   loadingEntered_ = false;
   loadingLeft_ = kLoadingSeconds;
+  // The first room after the start has the title, as in the game.
+  loadingTitle_ = fboArea_.empty() && title_;
+  if (loadingTitle_) return;
   Image picture;
   const auto attempt = [&picture](auto &&read) {
     if (picture.width == 0) try {
@@ -1323,7 +1326,7 @@ void FlightMenu::showLoading() {
 
 // The picture first, then the room, which takes a moment, then what is outside.
 void FlightMenu::loading(float dt) {
-  backdrop(loadingPicture_.get());
+  backdrop(loadingTitle_ ? title_ : loadingPicture_.get());
   ImGui::SetMouseCursor(ImGuiMouseCursor_None);
   if (loadingShown_ < 2) {
     ++loadingShown_;
