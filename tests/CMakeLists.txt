@@ -61,6 +61,9 @@ if(FUVIEW_WITH_FIXES)
     target_link_libraries(fuview_fixes_tests PRIVATE fuview_fixes)
     target_compile_options(fuview_fixes_tests PRIVATE -Wall -Wextra)
     add_test(NAME fuview_fixes COMMAND fuview_fixes_tests)
+    add_test(NAME fuview_flight_no_fixes
+             COMMAND flight_unlimited --data none --headless --no-fixes --seconds 1
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/no_fixes.png)
 endif()
 
 if(FUVIEW_WITH_AREAS)

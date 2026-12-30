@@ -2746,6 +2746,12 @@ void testGameData() {
       const Image img = firstPicture(screens, which);
       CHECK(img.width == 640 && img.height == 480);
     }
+    // The Windows 95 CD's French and German files are numbered as the DOS one's.
+    const bool more = windows && &l == &kInstructorLanguages[0];
+    for (const Aircraft a : kAllAircraft)
+      CHECK(airplanePhoto(screens, a, more).width == 640);
+    for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
+      CHECK(greetingsPicture(screens, area).width == 640);
   }
 
   // The FBO's rooms: whatever can be clicked in the list's first places is

@@ -20,6 +20,7 @@ Settings::Settings(const FlightArgs &a)
       human(a.human), weather(a.weather), conditions(a.conditions),
       render(flightRendering()), width(a.resolution_w), height(a.resolution_h) {
   render.lensFlare = a.lensFlare;
+  fixBugs = a.fixBugs;
 }
 
 void Settings::take(const Flight &f) {
@@ -50,6 +51,7 @@ void Settings::apply(Flight &f) const {
   f.lesson.captions = captions;
   f.lesson.guide = guide;
   f.lesson.retry = retry;
+  if (f.fixBugs != fixBugs) f.setFixes(fixBugs);
   if (f.human->info().id != human) f.setHuman(human);
   if (f.weatherChoice != weather || f.conditions != conditions)
     f.setWeather(weather, conditions);
@@ -73,6 +75,7 @@ void Settings::apply(FlightArgs &a) const {
   a.weather = weather;
   a.conditions = conditions;
   a.breakups = breakups;
+  a.fixBugs = fixBugs;
   a.lensFlare = render.lensFlare;
   a.resolution_w = width;
   a.resolution_h = height;
@@ -85,6 +88,7 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("view", "--view", s.view, 0, 0);
   f("custom_content", "", s.customContent, 0, 0);
   f("fbo", "", s.fbo, 0, 0);
+  f("fix_game_bugs", "--no-fixes", s.fixBugs, 0, 0);
   f("sound", "--silent", s.sound, 0, 0);
   f("volume", "", s.volume, 0, 1);
   f("effects_volume", "", s.effectsVolume, 0, 1);

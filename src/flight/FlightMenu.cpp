@@ -16,6 +16,9 @@
 #include "fu/FuScreens.h"
 #include "fu/FuStrings.h"
 #include "fu/Version.h"
+#ifdef FUVIEW_HAS_FIXES
+#include "fu/GameFixes.h"
+#endif
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/SimpleEngine.h"
 
@@ -24,6 +27,7 @@ namespace {
 
 constexpr float kText = 20.f, kTitle = 44.f; // pixels
 constexpr float kLogoSeconds = 3.f;
+constexpr float kLoadingSeconds = 2.5f;      // at least, once the room is there
 constexpr uint16_t kStartSound = 0x4d4;      // the game plays it then (0x101BE)
 constexpr const char *kUsualArea = "sedona"; // as FlightArgs has it
 constexpr float kMouseTurn = 0.0025f;        // radians per pixel
@@ -320,6 +324,27 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("captions", &s.captions);
   ImGui::Checkbox("arrow and stick symbols", &s.guide);
   ImGui::Checkbox("try again after a failed maneuver", &s.retry);
+#ifdef FUVIEW_HAS_FIXES
+  ImGui::SeparatorText("Game bugs");
+  ImGui::Checkbox("fix the game's bugs", &s.fixBugs);
+  ImGui::SetItemTooltip("Off: as the game ships.");
+  if (ImGui::TreeNode("what that changes")) {
+    for (const fixes::GameBug &b : fixes::knownBugs()) {
+      if (!b.fix) continue;
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(b.title);
+      ImGui::PopTextWrapPos();
+      if (!ImGui::BeginItemTooltip()) continue;
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+      ImGui::TextUnformatted(b.details);
+      ImGui::Separator();
+      ImGui::TextUnformatted(b.fix);
+      ImGui::PopTextWrapPos();
+      ImGui::EndTooltip();
+    }
+    ImGui::TreePop();
+  }
+#endif
 #ifdef FUVIEW_HAS_AREAS
   ImGui::SeparatorText("Extras");
   ImGui::Checkbox("custom content", &s.customContent);
@@ -497,6 +522,12 @@ int gameArea(const std::string &name) {
   return -1;
 }
 
+// The same for every way to name an area.
+std::string areaKey(const std::string &name) {
+  const int area = gameArea(name);
+  return area < 0 ? name : std::to_string(area);
+}
+
 constexpr int kBoardLessons = 6; // on a placeholder board
 
 Selection placeholderLessons(const std::vector<FlightLesson::Choice> &lessons,
@@ -639,10 +670,16 @@ SDL_Texture *FlightMenu::texture(const Image &img) {
 }
 
 void FlightMenu::go(Screen s) {
-  if (s == Screen::Fbo && !enterFbo()) s = Screen::Top;
+  if (s == Screen::Fbo) {
+    if (fboArea_ != areaKey(args_.area))
+      s = Screen::Loading;
+    else if (!enterFbo())
+      s = Screen::Top;
+  }
   screen_ = s;
   fresh_ = true;
   problem_.clear();
+  if (s == Screen::Loading) showLoading();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
   if (s == Screen::Map) {
@@ -789,6 +826,16 @@ const areas::AreaInfo *FlightMenu::customArea() const {
   for (const areas::AreaInfo &a : areas_)
     if (a.id == args_.area) return &a;
   return nullptr;
+}
+
+// It may come from the command line, with custom content switched off.
+std::optional<areas::AreaInfo> FlightMenu::pickedArea() const {
+  if (const areas::AreaInfo *a = customArea()) return *a;
+  const auto folder = args_.areas.empty()
+                          ? areas::defaultFolder()
+                          : std::optional<std::filesystem::path>(args_.areas);
+  if (!folder || area() >= 0) return std::nullopt;
+  return areas::findArea(*folder, args_.area);
 }
 
 void FlightMenu::updateAreas() {
@@ -1063,10 +1110,15 @@ void FlightMenu::event(const SDL_Event &e) {
       clickFbo();
     return;
   }
-  if (screen_ == Screen::Logo) { // anything goes on
+  if (screen_ == Screen::Logo || screen_ == Screen::Loading) {
+    // Anything goes on.
     if ((e.type == SDL_KEYDOWN && !e.key.repeat) ||
-        e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONDOWN)
-      logoLeft_ = 0;
+        e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONDOWN) {
+      if (screen_ == Screen::Logo)
+        logoLeft_ = 0;
+      else if (loadingEntered_) // what is outside can load behind the windows
+        screen_ = Screen::Fbo;
+    }
     return;
   }
   if (screen_ == Screen::Board && board_) {
@@ -1129,6 +1181,9 @@ void FlightMenu::build(float dt) {
     break;
   case Screen::Logo:
     logo(dt);
+    break;
+  case Screen::Loading:
+    loading(dt);
     break;
   case Screen::Aircraft:
     aircraftPage();
@@ -1213,6 +1268,99 @@ void FlightMenu::loadFbo(const GameFiles &files) {
   }
 }
 
+// The game's "Greetings from ...", a custom area's own, or one of the game's
+// photos of an airplane with that area's name.
+void FlightMenu::showLoading() {
+  loadingShown_ = 0;
+  loadingEntered_ = false;
+  loadingLeft_ = kLoadingSeconds;
+  Image picture;
+  const auto attempt = [&picture](auto &&read) {
+    if (picture.width == 0) try {
+        picture = read();
+      } catch (const std::exception &e) {
+        std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
+      }
+  };
+  std::string name = area() >= 0 ? sceneryName(area()) : args_.area;
+  if (area() >= 0)
+    attempt([&] {
+#ifdef FUVIEW_HAS_FIXES
+      if (c_.settings.fixBugs)
+        return fixes::greetingsPicture(*fboFiles_, area());
+#endif
+      return greetingsPicture(fboFiles_->openRes(kScreensFile), area());
+    });
+#ifdef FUVIEW_HAS_AREAS
+  else
+    attempt([&] {
+      const auto custom = pickedArea();
+      if (!custom) return Image{};
+      name = custom->name;
+      return areas::readLoadingPicture(*custom).value_or(Image{});
+    });
+#endif
+  if (picture.width == 0) {
+    attempt([&] {
+      // Not the same for every area, but always the same for one.
+      unsigned which = 0;
+      for (const char c : args_.area)
+        which = which * 31 + static_cast<unsigned char>(c);
+      const bool windows95 = fboFiles_->find(sceneryFileName("6")).has_value();
+      return airplanePhoto(fboFiles_->openRes(kScreensFile),
+                           kAllAircraft[which % kAircraftCount], windows95);
+    });
+    if (picture.width == 0) { // the words alone
+      picture = Image(640, 480);
+      fill(picture, 0, 0, 640, 480, {30, 45, 70, 255});
+    }
+    writeGreetings(picture, name);
+  }
+  loadingPicture_.update(renderer_, picture);
+  if (loadingPicture_.get())
+    SDL_SetTextureScaleMode(loadingPicture_.get(), SDL_ScaleModeLinear);
+}
+
+// The picture first, then the room, which takes a moment, then what is outside.
+void FlightMenu::loading(float dt) {
+  backdrop(loadingPicture_.get());
+  ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+  if (loadingShown_ < 2) {
+    ++loadingShown_;
+    return;
+  }
+  if (!loadingEntered_) {
+    loadingEntered_ = true;
+    if (!enterFbo()) screen_ = Screen::Top;
+    return;
+  }
+  updateOutside();
+  loadingLeft_ -= dt;
+  if (loadingLeft_ > 0) return;
+  if (!outsideLoads()) {
+    screen_ = Screen::Fbo;
+    return;
+  }
+  const char *text = "Loading the scenery...    any key: go in now";
+  const ImVec2 display = ImGui::GetIO().DisplaySize,
+               size = ImGui::CalcTextSize(text),
+               at((display.x - size.x) * 0.5f, display.y - kText - size.y);
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  draw->AddRectFilled({at.x - 12, at.y - 5},
+                      {at.x + size.x + 12, at.y + size.y + 5},
+                      IM_COL32(0, 0, 0, 150), 4.f);
+  draw->AddText(at, IM_COL32_WHITE, text);
+}
+
+bool FlightMenu::outsideLoads() const {
+#ifdef FUVIEW_HAS_AREAS
+  return std::any_of(loads_.begin(), loads_.end(),
+                     [this](const AreaLoad &l) { return l.id == outsideId_; });
+#else
+  return false;
+#endif
+}
+
 bool FlightMenu::enterFbo() {
   if (!fbo_) return false;
   try {
@@ -1225,6 +1373,7 @@ bool FlightMenu::enterFbo() {
       outsideId_.clear();
 #endif
     }
+    fboArea_ = areaKey(args_.area);
     return true;
   } catch (const std::exception &e) {
     std::fprintf(stderr, "flight_unlimited: %s\n", e.what());
@@ -1237,16 +1386,7 @@ bool FlightMenu::enterFbo() {
 void FlightMenu::enterCustomFbo() {
   const int usual = gameArea(kUsualArea);
 #ifdef FUVIEW_HAS_AREAS
-  // It may come from the command line, with custom content switched off.
-  std::optional<areas::AreaInfo> info;
-  if (const areas::AreaInfo *a = customArea())
-    info = *a;
-  else if (const auto folder =
-               args_.areas.empty()
-                   ? areas::defaultFolder()
-                   : std::optional<std::filesystem::path>(args_.areas))
-    info = areas::findArea(*folder, args_.area);
-  if (info) {
+  if (const auto info = pickedArea()) {
     if (fbo_->id() != info->id) {
       std::optional<FboRoom> room;
       try {

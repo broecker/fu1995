@@ -69,7 +69,7 @@ is used if CMake finds one.
 |---|---|---|
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
-| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
+| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); both programs apply them unless switched off, in the viewer's panel or the simulator's options (`--no-fixes`) |
 | `FUVIEW_WITH_AREAS` | `ON` | areas that aren't the game's (`src/areas`), see [Custom areas](#custom-areas) |
 | `FUVIEW_VERSION` | (empty: from `git describe`) | the version `flight_unlimited` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |
@@ -139,7 +139,8 @@ On a gamepad the left stick walks, the right one looks around, and A opens.
 The airplanes on the table are for free flight (a double click takes off at once), the
 whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
 cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
+they aren't there yet. Going into another area's room shows its "Greetings from ..." picture while
+it loads; any key goes on. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
 or Sedona's, with its terrain outside the windows. With "walk around in the FBO" switched off in
 the options, the menu is a list instead.
 
@@ -308,8 +309,8 @@ them only with **custom content** switched on in the options (off by default).
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
 menu.
 
-An area can have its own FBO, a glTF file: [docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to
-make one.
+An area can have its own FBO, a glTF file, and its own loading screen, a picture:
+[docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to make them.
 
 `fu_viewer` shows the areas in that folder too, under Terrain areas, and their rooms under FBOs
 next to the game's. `--areas DIR` names another folder, `--area ID` and `--fbo ID` open one
