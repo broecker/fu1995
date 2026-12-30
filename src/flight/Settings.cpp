@@ -61,6 +61,7 @@ void Settings::apply(Mixer &m) const {
   m.setMasterGain(volume);
   m.setGroupGain(SoundGroup::Effects, effectsVolume);
   m.setGroupGain(SoundGroup::Speech, speechVolume);
+  m.setGroupGain(SoundGroup::Vario, varioVolume);
 }
 
 void Settings::apply(FlightArgs &a) const {
@@ -89,6 +90,7 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("volume", "", s.volume, 0, 1);
   f("effects_volume", "", s.effectsVolume, 0, 1);
   f("speech_volume", "", s.speechVolume, 0, 1);
+  f("vario_volume", "", s.varioVolume, 0, 1);
   f("whiteboard_first", "--no-briefing", s.briefingFirst, 0, 0);
   f("demo_first", "--no-demo", s.demoFirst, 0, 0);
   f("instructor_voice", "", s.voice, 0, 0);

@@ -166,6 +166,67 @@ void testGroups() {
   CHECK(m.groupGain(SoundGroup::Effects) == 0.f);
 }
 
+void testVario() {
+  // `seconds` of flight at 60 pictures a second; how much of it is heard, and
+  // the beeps that start.
+  struct Heard {
+    float share = 0, rate = 0;
+    int starts = 0;
+  };
+  double time = 0;
+  const auto fly = [&time](VarioMix &v, double &height, float &speed,
+                           float climb, float faster, int seconds) {
+    Heard h;
+    for (int i = 0; i < 60 * seconds; ++i) {
+      const float before = v.gain;
+      height += climb / 60;
+      speed += faster / 60;
+      v.update(time += 1 / 60., height, speed, 1 / 60.f);
+      if (v.gain > 0) {
+        h.share += 1.f / float(60 * seconds);
+        h.rate = v.rate;
+        h.starts += before == 0;
+      }
+    }
+    return h;
+  };
+  VarioMix v;
+  double height = 1000;
+  float speed = 25;
+  // A glider's own sink: nothing.
+  CHECK(fly(v, height, speed, -0.8f, 0, 10).share == 0);
+  // Beeps, half of the time; higher and more of them in stronger lift.
+  fly(v, height, speed, 1, 0, 5);
+  const Heard weak = fly(v, height, speed, 1, 0, 10);
+  CHECK(near(v.climb, 1) && std::abs(weak.share - 0.5f) < 0.05f);
+  CHECK(std::abs(weak.starts - 24) <= 1);
+  fly(v, height, speed, 4, 0, 5);
+  const Heard strong = fly(v, height, speed, 4, 0, 10);
+  CHECK(strong.starts > 2 * weak.starts - 1 && strong.rate > weak.rate);
+  // One low tone all the time.
+  fly(v, height, speed, -3, 0, 5);
+  const Heard sink = fly(v, height, speed, -3, 0, 5);
+  CHECK(sink.share > 0.99f && sink.starts == 0 && sink.rate < 0.7f);
+  // Pulling up: the height is the speed's, so no beeps.
+  v = {};
+  speed = 50;
+  for (int i = 0; i < 180; ++i) {
+    speed -= 5 / 60.f;
+    height = 1000 + (50 * 50 - speed * speed) / (2 * 9.81f);
+    v.update(time += 1 / 60., height, speed, 1 / 60.f);
+    CHECK(v.gain == 0);
+  }
+  // Nor when the flight starts again elsewhere, or stands still.
+  v.update(time += 1 / 60., 3000, speed, 1 / 60.f);
+  CHECK(v.climb == 0 && v.gain == 0);
+  v.update(time, 3000, speed, 1 / 60.f);
+  v.update(0, 3001, speed, 1 / 60.f);
+  CHECK(v.climb == 0 && v.gain == 0);
+  // The tone loops without a click.
+  const auto tone = varioTone();
+  CHECK(std::abs(tone->samples.front() - tone->samples.back()) < 4000);
+}
+
 void testStereo() {
   auto s = std::make_shared<Sound>();
   s->rate = 1000;
@@ -198,6 +259,7 @@ int main() {
   testLoop();
   testGainPan();
   testGroups();
+  testVario();
   testStereo();
   testMixing();
   if (failures) {

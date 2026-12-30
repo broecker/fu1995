@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -162,6 +163,29 @@ private:
   unsigned moved_ = 0;               // moving in the last update
   std::array<float, 3> offGround_{}; // s since each was last on the ground
 };
+
+// The glider's variometer, heard as pilots have it today; the game has only the
+// needle. Beeps while it climbs, higher and quicker the faster, a low steady
+// tone while it sinks faster than a glider does in still air, and nothing in
+// between. What counts is height and speed together ("total energy"), so
+// trading one for the other, as in pulling up, isn't taken for rising air.
+struct VarioMix {
+  // m/s: beeps from here up, the low tone from there down.
+  static constexpr float kClimb = 0.2f, kSink = -1.5f;
+  float climb = 0;          // m/s, smoothed
+  float rate = 1, gain = 0; // of varioTone(), looped
+
+  // The height (m) and the airspeed (m/s) at `time` simulated seconds;
+  // `realDt` seconds have really passed since the last ones.
+  void update(double time, double height, float airspeed, float realDt);
+
+private:
+  double time_ = 0;              // of the last ones
+  std::optional<double> energy_; // theirs, as a height
+  float beep_ = 0;               // 0..1, how far into a beep and its pause
+};
+// A soft tone of 500 Hz to loop.
+std::shared_ptr<const Sound> varioTone();
 
 // What a sound is, as far as known (from FLIGHT.EXE or by ear); empty if
 // not known.

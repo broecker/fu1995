@@ -181,7 +181,10 @@ the rolling are additions.
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
   scale, whether the physics runs on its own thread or is stepped from the frame loop,
-  and the sound: on or off, the volume, and what the loops are playing at.
+  and the sound: on or off, the volume, and what the loops are playing at. The glider's
+  variometer has a tone, which the game doesn't have: beeps in rising air, higher and
+  quicker the faster it climbs, and a low steady tone in sinking air. Its volume is here and in
+  the options; at 0 it is off.
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.

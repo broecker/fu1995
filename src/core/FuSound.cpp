@@ -1,7 +1,9 @@
 #include "fu/FuSound.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace fu {
 
@@ -220,6 +222,57 @@ WindMix windMix(Aircraft aircraft, float speed) {
   // A rate of 0 leaves the sample at its own rate (0xa8784).
   if (isGlider(aircraft)) w.rate = 0.8f + mph / 500;
   return w;
+}
+
+void VarioMix::update(double time, double height, float airspeed,
+                      float realDt) {
+  constexpr float kGravity = 9.81f;
+  constexpr float kSmooth = 0.8f;              // seconds
+  constexpr float kPossible = 60.f;            // m/s; more is another place
+  constexpr float kBeep = 0.35f, kLow = 0.22f; // loudness, a guess
+  const double energy = height + airspeed * airspeed / (2 * kGravity);
+  const double dt = energy_ ? time - time_ : 0;
+  if (dt > 0) {
+    const auto speed = static_cast<float>((energy - *energy_) / dt);
+    if (std::abs(speed) < kPossible)
+      climb +=
+          (speed - climb) * (1 - std::exp(static_cast<float>(-dt) / kSmooth));
+    else
+      climb = 0;
+  } else if (dt < 0) { // the flight starts again
+    climb = 0;
+  }
+  time_ = time;
+  energy_ = energy;
+  if (climb >= kClimb) {
+    // Up to about 1,400 Hz and 7 beeps a second, at 6 m/s.
+    const float strong = std::min(climb, 6.f);
+    beep_ += realDt * (1.5f + 0.9f * strong);
+    beep_ -= std::floor(beep_);
+    rate = (600 + 130 * strong) / 500;
+    gain = beep_ < 0.5f ? kBeep : 0.f;
+  } else {
+    beep_ = 0;
+    const float strong = std::min(kSink - climb, 6.f);
+    if (strong >= 0) rate = (330 - 20 * strong) / 500;
+    gain = strong >= 0 ? kLow : 0.f;
+  }
+}
+
+std::shared_ptr<const Sound> varioTone() {
+  static const auto tone = [] {
+    auto s = std::make_shared<Sound>();
+    s->rate = 44100;
+    constexpr int kFrames = 441, kWaves = 5; // 500 Hz, without a seam
+    for (int i = 0; i < kFrames; ++i) {
+      const double a = 2 * std::numbers::pi * kWaves * i / kFrames;
+      // A little of the third overtone, to be heard over the wind.
+      s->samples.push_back(static_cast<int16_t>(
+          32767 * (0.8 * std::sin(a) + 0.2 * std::sin(3 * a))));
+    }
+    return std::shared_ptr<const Sound>(std::move(s));
+  }();
+  return tone;
 }
 
 void StressMix::update(Aircraft aircraft, float loadShare, float speedShare,

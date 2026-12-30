@@ -41,6 +41,7 @@ struct Settings {
   int width, height;                         // of the picture, in pixels
   float volume = 1;                          // 0 ... 1, of everything
   float effectsVolume = 1, speechVolume = 1; // and of each on top of that
+  float varioVolume = 1;                     // the glider's
   // The flight's windows (FlightPanel).
   bool panel = false, lessonWindow = false;
   bool trailInLesson = true, trailInFlight = false, notepad = true;

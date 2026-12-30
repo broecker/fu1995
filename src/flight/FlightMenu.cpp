@@ -306,6 +306,7 @@ void settingsPage(MenuContext &c) {
     slider("volume", s.volume);
     slider("effects", s.effectsVolume);
     slider("instructor", s.speechVolume);
+    slider("glider's vario", s.varioVolume);
     s.apply(*c.mixer);
   } else {
     ImGui::TextDisabled("no sound device, or no game data");
