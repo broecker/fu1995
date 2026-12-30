@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -13,6 +15,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "fu/ConfigFile.h"
 #include "fu/FuRecording.h"
 #include "fu/FuScreens.h"
 #include "fu/GameData.h"
@@ -304,6 +307,8 @@ Flight::Flight(FlightArgs a)
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
 }
 
+Flight::~Flight() { stopRecording(); }
+
 void Flight::setHuman(const std::string &id) {
   human = humans.create(id);
   human->reset();
@@ -546,6 +551,7 @@ void Flight::load() {
     overRunway = true;
     const glm::vec2 along(b.x - a.x, b.y - a.y);
     if (glm::length(along) > 1.f) heading = glm::normalize(along);
+    runwayStart_ = b;
     if (onField) { // the game's places (0x60908)
       const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
       startPoint = {p.x, p.y};
@@ -591,6 +597,11 @@ void Flight::load() {
     start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);
     startThrottle = 0;
   }
+  if (onField && args.startAt == StartAt::Towplane) {
+    if (const std::string problem = towplaneProblem(); !problem.empty())
+      throw std::runtime_error(problem);
+    start = towplaneStart();
+  }
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   if (args.engine.empty()) args.engine = defaultEngine(aircraft);
@@ -634,6 +645,8 @@ void Flight::load() {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
     c.tried = args.lessonsTried.count(c.number) > 0;
   }
+  if (args.record) startRecording();
+  if (!args.replay.empty()) replay(args.replay);
   if (args.lesson >= 0) {
     const auto it =
         std::find_if(lesson.lessons.begin(), lesson.lessons.end(),
@@ -645,7 +658,10 @@ void Flight::load() {
   }
   std::string from = overRunway ? "over the runway" : "over the middle";
   if (onField)
-    from = args.startAt == StartAt::Runway ? "on the runway" : "on the taxiway";
+    from = args.startAt == StartAt::Taxiway    ? "on the taxiway"
+           : args.startAt == StartAt::Towplane ? "on the runway, as the tow "
+                                                 "plane"
+                                               : "on the runway";
   else
     from += ", " + std::to_string(std::lround(args.height)) +
             " m above the highest ground (" +
@@ -655,6 +671,136 @@ void Flight::load() {
               std::chrono::duration<double, std::milli>(
                   std::chrono::steady_clock::now() - t0)
                   .count());
+}
+
+fuengine::AircraftState Flight::towplaneStart() const {
+  // The rope's length in the game (0x11B89); its own tow planes wait 24 to 41 m
+  // ahead of the glider.
+  constexpr float kRope = 50.f;
+  const StartPosition &p = *runwayStart_;
+  const glm::vec2 along = glm::normalize(glm::vec2(p.headingX, p.headingY));
+  const glm::vec2 at = glm::vec2(p.x, p.y) + kRope * along;
+  return fuengine::standing(aircraft, {at, world->ground(at.x, at.y)},
+                            glm::vec3(along, 0.f));
+}
+
+std::string Flight::towplaneProblem() const {
+  if (!runwayStart_ || glm::length(glm::vec2(runwayStart_->headingX,
+                                             runwayStart_->headingY)) < 0.5f)
+    return "this area doesn't say where its runway is";
+  if (isGlider(aircraft)) return "the glider can't tow";
+  const std::string engine = physics ? physics->engine().id : args.engine;
+  if (!demonstrating() && !engine.empty() && !hasWheels(engine))
+    return "the " + engine + " engine has no wheels";
+  return "";
+}
+
+void Flight::startAsTowplane() {
+  if (demonstrating()) stopLesson();
+  if (const std::string problem = towplaneProblem(); !problem.empty())
+    throw std::runtime_error(problem);
+  lesson.stop();
+  start = towplaneStart();
+  startThrottle = 0;
+  startOver(0.f);
+}
+
+int Flight::areaNumber() const {
+  int number = Recording::kOtherArea;
+  if (!demo && !customArea_)
+    std::sscanf(sceneryFileName(args.area).c_str(), "CAT%2d", &number);
+  return number;
+}
+
+std::string Flight::areaId() const {
+  return demo && !customArea_ ? "placeholder" : lower(args.area);
+}
+
+void Flight::startRecording() {
+  if (recorder.recording() || demonstrating()) return;
+  if (now.crashed || !engineError.empty()) {
+    recordingNote = "nothing is flying to be recorded";
+    return;
+  }
+  Recording about;
+  about.aircraft = aircraft;
+  about.area = areaNumber();
+  const auto units = [](int tiles) {
+    return static_cast<int>(std::lround(tiles * TerrainOptions::kGameTileSize /
+                                        Recording::kSizeUnit));
+  };
+  about.width = units(area->columns);
+  about.depth = units(area->rows);
+  recorder.start(std::move(about));
+  recorder.add(now);
+  recordingNote.clear();
+}
+
+void Flight::stopRecording() {
+  if (!recorder.recording()) return;
+  Recording flown = recorder.stop();
+  if (flown.samples.size() < 2) {
+    recordingNote = "too short to be saved";
+    return;
+  }
+  try {
+    const auto folder = dataFolder();
+    if (!folder) throw std::runtime_error("there is no folder for it");
+    std::filesystem::create_directories(*folder / "flights");
+    const std::time_t t = std::time(nullptr);
+    char when[32];
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&t));
+    const std::string stem = areaId() + "-" + when;
+    std::filesystem::path file = *folder / "flights" / (stem + ".rec");
+    for (int n = 2; std::filesystem::exists(file); ++n)
+      file = *folder / "flights" / (stem + "-" + std::to_string(n) + ".rec");
+    flown.name = file.filename().string();
+    writeFile(file.string(), flown.write());
+    char length[32];
+    std::snprintf(length, sizeof length, " (%.0f s)", flown.endTime());
+    recordingNote = "saved as " + file.string() + length;
+    std::printf("recorded %s%s\n", file.string().c_str(), length);
+  } catch (const std::exception &e) {
+    recordingNote = std::string("not saved: ") + e.what();
+    std::fprintf(stderr, "flight_unlimited: the recording is %s\n",
+                 recordingNote.c_str());
+  }
+}
+
+std::vector<std::filesystem::path> Flight::recordedFlights() const {
+  std::vector<std::filesystem::path> files;
+  const auto folder = dataFolder();
+  if (!folder) return files;
+  std::error_code error;
+  for (std::filesystem::directory_iterator i(*folder / "flights", error), end;
+       !error && i != end; i.increment(error)) {
+    const std::filesystem::path &p = i->path();
+    if (lower(p.extension().string()) != ".rec") continue;
+    try {
+      if (Recording::parse(readFile(p.string()), p.filename().string())
+              .belongsTo(*area, areaNumber(), areaId()))
+        files.push_back(p);
+    } catch (const std::exception &) { // not a recording
+    }
+  }
+  std::sort(files.rbegin(), files.rend()); // the names end with the time
+  return files;
+}
+
+void Flight::replay(const std::filesystem::path &file) {
+  Recording r =
+      Recording::parse(readFile(file.string()), file.filename().string());
+  if (!r.belongsTo(*area, areaNumber(), areaId()))
+    throw std::runtime_error(r.name + " was not recorded over this area");
+  r.unwrap();
+  stopLesson();
+  stopRecording();
+  const Aircraft plane = r.aircraft;
+  fly(std::make_shared<const Recording>(std::move(r)), plane);
+}
+
+void Flight::stopReplay() {
+  if (replaying()) endDemo();
 }
 
 void Flight::restart() {
@@ -758,6 +904,7 @@ void Flight::startDemo() {
   if (!c.demo)
     throw std::runtime_error("\"" + c.name + "\" has no demonstration");
   if (demonstrating()) stopLesson();
+  stopRecording();
   // Say so now, not once the demo has been watched.
   if (c.flyable) {
     engineError = engineProblem(physics->engine().id);
@@ -774,6 +921,10 @@ void Flight::startDemo() {
   lesson.start(plane, highestGround, altimeter ? altimeter->offset() : 0.f,
                FlightLesson::Flyer::Instructor);
 
+  fly(track, plane);
+}
+
+void Flight::fly(std::shared_ptr<const Recording> track, Aircraft plane) {
   // The student's flight stops where it is.
   physics->setThreaded(false);
   fuengine::registerReplayEngine(replays_, track);
@@ -827,6 +978,7 @@ void Flight::setThreaded(bool on) {
 }
 
 void Flight::startOver(float above, bool hush) {
+  stopRecording();
   // A little higher than the lesson asks, not to sink back under it.
   constexpr float kMargin = 30.f;
   fuengine::AircraftState from = start;
@@ -887,6 +1039,12 @@ void Flight::update(float dt) {
   lesson.feed(flown, instructorVoice.busy());
   if (lesson.takeFresh()) trail.clear();
   for (const fuengine::FlownStep &s : flown) {
+    if (recorder.recording()) {
+      if (s.state.crashed)
+        stopRecording();
+      else
+        recorder.add(s.state);
+    }
     trail.add(s.state.position, s.state.time, lesson.onCourse());
     human->feel(s.state.load, static_cast<float>(s.state.time - feltTime_));
     feltTime_ = s.state.time;
@@ -932,6 +1090,10 @@ void Flight::updateWreck(float dt) {
 void Flight::handOver() {
   // A demo to be judged after is over with its script and the words to it;
   // one there is nothing to fly after (or that ran on), with its recording.
+  if (replaying()) {
+    if (now.time >= demoEnd_) stopReplay();
+    return;
+  }
   const bool flyable = lesson.lesson().flyable;
   const bool said = flyable && lesson.demoSaid() && !instructorVoice.busy();
   if (!said && now.time < demoEnd_) return;

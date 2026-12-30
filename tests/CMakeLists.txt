@@ -78,6 +78,16 @@ if(FUVIEW_WITH_AREAS)
                      --area madeup --start runway --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/custom_area.png)
     set_tests_properties(fuview_flight_custom_area PROPERTIES
                          PASS_REGULAR_EXPRESSION "nobody; made up.*over Madeup, Nowhere: 2 x 1 tiles; on the runway")
+    # From where the tow plane waits, recorded into a folder of the test's own.
+    set(FU_RECORDED ${CMAKE_CURRENT_BINARY_DIR}/recorded)
+    add_test(NAME fuview_flight_record_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${FU_RECORDED})
+    add_test(NAME fuview_flight_record
+             COMMAND flight_unlimited --data none --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas
+                     --area madeup --start towplane --record --seconds 5 --out ${CMAKE_CURRENT_BINARY_DIR}/record.png)
+    set_tests_properties(fuview_flight_record_clean PROPERTIES FIXTURES_SETUP recorded_folder)
+    set_tests_properties(fuview_flight_record PROPERTIES FIXTURES_REQUIRED recorded_folder
+                         ENVIRONMENT "XDG_DATA_HOME=${FU_RECORDED};LOCALAPPDATA=${FU_RECORDED}"
+                         PASS_REGULAR_EXPRESSION "as the tow plane.*recorded .*madeup-[0-9]+-[0-9]+[.]rec \\(5 s\\)")
     # The viewer: that area, and an unpacked one with a room of its own.
     add_test(NAME fuview_viewer_custom_area
              COMMAND fu_viewer --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas --area madeup

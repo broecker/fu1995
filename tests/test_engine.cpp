@@ -19,6 +19,7 @@
 #include "fu/GameData.h"
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
+#include "fuengine/FlightRecorder.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/Fu1995SetUp.h"
 #include "fuengine/Head.h"
@@ -1077,6 +1078,62 @@ void testReplay() {
         0.05f);
 }
 
+// A lively flight is recorded, written to a file's bytes, read and replayed:
+// it is where it was flown, also between the samples.
+void testRecorder() {
+  FlightRecorder recorder;
+  recorder.add(levelFlight()); // nothing yet
+  CHECK(!recorder.recording() && recorder.seconds() == 0);
+  fu::Recording about;
+  about.aircraft = Aircraft::Pitts;
+  about.area = fu::Recording::kOtherArea;
+  about.width = 234;
+  about.depth = 108;
+  recorder.start(about);
+  SimpleEngine e;
+  AircraftState from = levelFlight();
+  from.time = 12.0; // recorded from the middle of a flight
+  e.reset({Aircraft::Pitts, nullptr}, from);
+  std::vector<AircraftState> flown;
+  for (int i = 0; i < 60 * 120; ++i) {
+    recorder.add(e.state());
+    flown.push_back(e.state());
+    const float t = static_cast<float>(e.state().time);
+    Controls c;
+    c.roll = 0.35f * std::cos(1.3f * t);
+    c.pitch = 0.25f * std::sin(0.8f * t);
+    c.rudder = 0.2f * std::sin(0.5f * t);
+    c.throttle = 0.8f;
+    e.step(c, SimpleEngine::kStep);
+  }
+  CHECK_NEAR(recorder.seconds(), 60.0, 0.02);
+  const fu::Recording made = recorder.stop();
+  CHECK(!recorder.recording());
+  const auto read = std::make_shared<fu::Recording>(
+      fu::Recording::parse(made.write(), "field-1.rec"));
+  CHECK(read->area == fu::Recording::kOtherArea && read->width == 234 &&
+        read->depth == 108 && read->aircraft == Aircraft::Pitts);
+  CHECK(read->startTime() == 0 && read->samples.size() >= 1200 &&
+        read->samples.size() <= 1202);
+  CHECK_NEAR(read->endTime(), flown.back().time - 12.0, 1e-3);
+  ReplayEngine replay(read);
+  double off = 0, turned = 0, rolled = 0;
+  for (const AircraftState &s : flown) {
+    AircraftState at;
+    at.time = s.time - 12.0;
+    replay.reset({}, at);
+    off = std::max(off, glm::length(replay.state().position - s.position));
+    for (int k = 0; k < 3; ++k)
+      turned = std::max(
+          turned, double(glm::length(replay.state().axes[k] - s.axes[k])));
+    rolled = std::max(rolled, double(std::abs(s.angularVelocity.y)));
+  }
+  std::printf("a recorded flight, replayed: at most %.3f m and %.2f degrees "
+              "off (it rolls at up to %.0f degrees/s)\n",
+              off, turned * 57.3, rolled * 57.3);
+  CHECK(off < 0.1 && turned < 0.1 && rolled > 0.5);
+}
+
 void testValidation() {
   const auto rec = recordSimpleFlight(60.f);
   // The flight stays in the air and the right way up.
@@ -1874,6 +1931,7 @@ int main() {
   testPropeller();
   testGround();
   testReplay();
+  testRecorder();
   testValidation();
   testThread();
   testFu1995();

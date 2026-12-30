@@ -5,6 +5,7 @@
 // and the headless renderer.
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -28,6 +29,7 @@
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
 #include "fuengine/EngineRegistry.h"
+#include "fuengine/FlightRecorder.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
@@ -39,7 +41,8 @@
 namespace fu {
 
 // Where a free flight starts: at the height below, or standing on the field.
-enum class StartAt { Air, Runway, Taxiway };
+// Towplane: on the runway, where the glider's tow plane waits.
+enum class StartAt { Air, Runway, Taxiway, Towplane };
 
 // The command line (main.cpp's usage() describes it).
 struct FlightArgs {
@@ -73,6 +76,8 @@ struct FlightArgs {
   bool sound = true;
   int lesson = -1; // start with this one, the game's numbering; -1: none
   std::string analyzer = "fu1995"; // the lesson analyzer's id
+  bool record = false;             // records the flight from its start
+  std::string replay;              // a recording's file to start with
   bool demo = true;           // the lesson starts with the instructor's demo
   bool briefing = true;       // and before that with its whiteboard
   std::set<int> demosSeen;    // lessons whose demo was flown since the start
@@ -154,6 +159,7 @@ struct Readout {
 
 struct Flight {
   explicit Flight(FlightArgs a);
+  ~Flight(); // saves what is being recorded
 
   FlightArgs args;
   // Towards the sun in the area's photos; nothing: the game's sun. The light
@@ -247,6 +253,27 @@ struct Flight {
   // is (radians).
   FlightTrail trail;
   float trailTurn = 0;
+
+  // Flights recorded in the game's format, in the folder "flights" of
+  // dataFolder(). Not while an instructor's demo or another recording is
+  // replayed. A crash, a restart and the flight's end stop it, and it is saved.
+  fuengine::FlightRecorder recorder;
+  void startRecording();
+  // Saves it. What became of it is in recordingNote, also if that fails.
+  void stopRecording();
+  std::string recordingNote;
+  // The files of those made over this area, the newest first.
+  std::vector<std::filesystem::path> recordedFlights() const;
+  // Flies a recording over this area, while the flight waits, as in a demo.
+  // Throws if it can't be read or is of another area.
+  void replay(const std::filesystem::path &file);
+  void stopReplay();
+  bool replaying() const { return demonstrating() && !lesson.active(); }
+  // Starts over on the runway, where the tow plane waits for the glider: ahead
+  // of the usual place by the length of the rope. Restarts go there too.
+  // Throws, or says why not, in the same words.
+  void startAsTowplane();
+  std::string towplaneProblem() const; // empty: it can
 
   // The view.
   SceneRenderer renderer;
@@ -354,6 +381,10 @@ struct Flight {
 
 private:
   void place(float dt);
+  fuengine::AircraftState towplaneStart() const;
+  // The area as a recording names it: its number, and its id for the file.
+  int areaNumber() const;
+  std::string areaId() const;
   // The pieces of a crash, dt real seconds on.
   void updateWreck(float dt);
   bool wrecked() const { return !wreck.empty() && !demonstrating(); }
@@ -377,6 +408,8 @@ private:
   // the next; if it throws, the lesson stops.
   void goOn(const std::function<void()> &start);
   void endDemo(); // back to the student's flight as it was
+  // Flies a recording, while the student's flight waits.
+  void fly(std::shared_ptr<const Recording> track, Aircraft plane);
   // Starts the flight over, `above` metres over the highest ground at least.
   // `hush`: the instructor stops speaking.
   void startOver(float above, bool hush = true);
@@ -409,6 +442,7 @@ private:
   std::optional<Orbit> previewed_;
   fuweather::Place place_;  // for the weather
   bool customArea_ = false; // not one of the game's
+  std::optional<StartPosition> runwayStart_;
   double feltTime_ = 0;     // the flight's time the pilot has felt so far
   float unseen_ = 0;        // real seconds since the last picture
   bool snap_ = true;        // the chase camera jumps behind next frame

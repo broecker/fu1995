@@ -78,13 +78,22 @@ public:
   static constexpr uint8_t kOldVersion = 2;
   static constexpr size_t kOldHeaderSize = 8, kOldSlotSize = 64;
 
+  // The area's number of a flight over none of the game's areas (our own mark):
+  // the file's name says which, see belongsTo().
+  static constexpr int kOtherArea = -1;
+
   // Throws FormatError if the data is not a recording, or not of one of the
   // five aircraft.
   static Recording parse(ByteView data, const std::string &name);
+  // The same as a file of the game's kind: the aircraft, the area and the
+  // samples. The status records, which aren't decoded, are left out. Throws
+  // FormatError if there are no samples, one doesn't fit in the format's
+  // numbers (+-32768) or it is of SUPER.DMO's kind.
+  Bytes write() const;
 
   std::string name;                          // the file name
   std::array<uint8_t, kHeaderSize> header{}; // as stored
-  int area = 0;                              // scenery 0..10 (CATnnLG)
+  int area = 0; // scenery 0..10 (CATnnLG), or kOtherArea
   Aircraft aircraft = Aircraft::Extra;
   // False for SUPER.DMO: no controls or RPM, and the aircraft and the terrain's
   // size (0) aren't known.
@@ -112,6 +121,11 @@ public:
   int unwrap();
   // Whether it was recorded on terrain of this area's size and orientation.
   bool matches(const TerrainArea &area) const;
+  // Whether it was recorded over this area: one of the game's by its number, or
+  // another (`number` kOtherArea) by its id, which the file's name starts with
+  // ("boulder-20261230-101146.rec"). Either way the size must be the area's.
+  bool belongsTo(const TerrainArea &area, int number,
+                 const std::string &id) const;
   // Recorded on a 3 x 3 world: an SM file, the tiles around the airfield.
   bool onAirfieldTiles() const { return width == 18 && depth == 18; }
   // Where the recording's origin lies in the area, in game metres: (0, 0)

@@ -1124,6 +1124,49 @@ void testRecording() {
            2);
   recBlock(w, {{1.5, 140, -180, 54, 0, 0, 40, 0}}, 1);
   const Recording r = Recording::parse(w.b, "DEMO.99");
+  // Written, it is the same flight again.
+  const auto same = [](const Recording &a, const Recording &b) {
+    if (a.area != b.area || a.aircraft != b.aircraft || a.width != b.width ||
+        a.depth != b.depth || a.samples.size() != b.samples.size())
+      return false;
+    for (size_t i = 0; i < a.samples.size(); ++i) {
+      const RecordingSample &s = a.samples[i], &t = b.samples[i];
+      if (s.time != t.time || s.position != t.position ||
+          s.velocity != t.velocity || s.controls != t.controls ||
+          s.rpm != t.rpm)
+        return false;
+      for (int k = 0; k < 3; ++k)
+        if (!near(s.axes[k], t.axes[k], 3e-5f)) return false;
+    }
+    return true;
+  };
+  CHECK(same(r, Recording::parse(r.write(), "DEMO.99")));
+  Recording longer = r; // more than a block
+  longer.area = Recording::kOtherArea;
+  while (longer.samples.size() < 101) {
+    RecordingSample s = longer.samples.back();
+    s.time += 0.25f;
+    s.position.x -= 3.f;
+    longer.samples.push_back(s);
+  }
+  CHECK(longer.write().size() == 18 + 3 * 4008);
+  CHECK(same(longer, Recording::parse(longer.write(), "x")));
+  // One over none of the game's areas goes by its name, and by the size.
+  TerrainArea field;
+  field.columns = 6;
+  field.rows = 9;
+  longer.name = "flights/Boulder-20261230-101146.rec";
+  CHECK(longer.belongsTo(field, Recording::kOtherArea, "boulder"));
+  CHECK(!longer.belongsTo(field, Recording::kOtherArea, "bould"));
+  CHECK(!longer.belongsTo(field, Recording::kOtherArea, ""));
+  CHECK(!longer.belongsTo(field, 2, "boulder"));
+  CHECK(r.belongsTo(field, 2, "sedona") && !r.belongsTo(field, 3, "sedona"));
+  field.rows = 8;
+  CHECK(!longer.belongsTo(field, Recording::kOtherArea, "boulder"));
+  longer.samples[7].position.x = 40000; // over 32767 m
+  CHECK(throwsFormatError([&] { longer.write(); }));
+  longer.samples.clear();
+  CHECK(throwsFormatError([&] { longer.write(); }));
   Bytes unknown = w.b;
   unknown[5] = 5; // no sixth aircraft
   CHECK(throwsFormatError([&] { Recording::parse(unknown, "DEMO.99"); }));
@@ -2199,6 +2242,16 @@ void testGameData() {
                        path.find("super.dmo") != std::string::npos;
     const Recording r = Recording::parse(files.read(path), path);
     CHECK(r.complete == !super && r.area < sceneries);
+    if (!super) {
+      const Recording again = Recording::parse(r.write(), path);
+      CHECK(again.samples.size() == r.samples.size());
+      for (size_t i = 0; i < again.samples.size(); ++i) {
+        const RecordingSample &a = r.samples[i], &b = again.samples[i];
+        CHECK(a.time == b.time && a.position == b.position &&
+              a.velocity == b.velocity && a.controls == b.controls &&
+              a.rpm == b.rpm);
+      }
+    }
     if (super) {
       CHECK(r.samples.size() == 96 && near(r.endTime(), 27.07f, 0.01f));
       // The velocities are those of the positions.

@@ -9,7 +9,9 @@
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 #include <SDL.h>
 
@@ -82,6 +84,7 @@ private:
   void stickSymbols(const Flight &f);
   void trail(const Flight &f);
   void flight(Flight &f);
+  void recordings(Flight &f);
   void sound(Flight &f);
   void physics(Flight &f);
   void camera(Flight &f);
@@ -103,6 +106,8 @@ private:
   std::array<SDL_Texture *, kAircraftCount> notepadTextures_{}; // likewise
   BoardView board_; // the lesson's whiteboard
   bool menuWanted_ = false;
+  std::vector<std::filesystem::path> recorded_; // over this area
+  bool recordedListed_ = false, recordedWas_ = false;
   static constexpr size_t kHistory = 240;
   std::array<float, kHistory> renderHistory_{}, loadHistory_{};
   size_t frames_ = 0;
