@@ -62,9 +62,10 @@ struct FlightArgs {
   bool lensFlare = true;
   // A weather's id; empty: the game's in its own areas, "custom" in others.
   std::string weather;
-  fuweather::Conditions conditions; // thermals and wind
-  fuengine::Breakups breakups;      // what wrecks the aircraft
-  bool menu = true; // the window opens with it, not with a flight
+  // The wind. The thermals stay off here: only the glider has them, always.
+  fuweather::Conditions conditions;
+  fuengine::Breakups breakups; // what wrecks the aircraft
+  bool menu = true;            // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "flight_unlimited.png";

@@ -71,7 +71,8 @@ std::vector<ThermalSite> scatterSites(const Place &place) {
 const WeatherInfo &CustomWeather::info() const {
   static const WeatherInfo info{
       kId, "Custom",
-      "Our own: thermals all over the area, more often on slopes that face the "
+      "Our own: for the glider, thermals all over the area, more often on "
+      "slopes that face the "
       "sun\nand never on a lake it knows of. New ones for every flight. The "
       "wind is the game's."};
   return info;

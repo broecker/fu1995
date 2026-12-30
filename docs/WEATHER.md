@@ -119,6 +119,12 @@ A custom area lists no places for thermals, so with `fu1995` it has none, only t
 Puffs are drawn up to 10 km away, fainter from 8 km. The game's areas are too small for that to
 show.
 
+## Only in the glider
+
+Here only the glider has thermals, and only then are they shown, in every weather. In the game
+you can turn them on for the other airplanes too (option 11, above). Both weathers still can
+(`Conditions::thermals`), which `weathertest` uses, but `flight_unlimited` has no switch for it.
+
 ## Another weather
 
 `fuweather::Weather` (`src/weather/include/fuweather/Weather.h`) is a black box, as a flight

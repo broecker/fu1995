@@ -6,7 +6,7 @@
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
 //             [--breaks LIMITS] [--no-ground-crash]
-//             [--weather ID] [--thermals] [--wind STRENGTH[,TO]]
+//             [--weather ID] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
@@ -55,7 +55,7 @@ void usage() {
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
       "                 [--breaks LIMITS] [--no-ground-crash]\n"
-      "                 [--weather ID] [--thermals] [--wind STRENGTH[,TO]]\n"
+      "                 [--weather ID] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
@@ -114,8 +114,7 @@ void usage() {
       "                 wind), custom (thermals in any area, more on sunny\n"
       "                 slopes) or none; without it fu1995 in the game's "
       "areas\n"
-      "                 and custom in others\n"
-      "  --thermals     with thermals (the glider has them in any case)\n"
+      "                 and custom in others; only the glider has thermals\n"
       "  --wind S[,TO]  calm (default), breeze, moderate, strong or full, and "
       "where\n"
       "                 it blows to: north (default), northeast, east, ...\n"
@@ -221,8 +220,6 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.breakups.ground = false;
     else if (s == "--weather")
       a.weather = next();
-    else if (s == "--thermals")
-      a.conditions.thermals = true;
     else if (s == "--wind") {
       const std::string wind = next();
       const size_t comma = wind.find(',');

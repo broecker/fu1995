@@ -49,7 +49,7 @@ WindStrength parseWindStrength(const std::string &name);
 
 // What the player sets.
 struct Conditions {
-  bool thermals = false;
+  bool thermals = false; // also for an airplane that isn't a glider
   WindDirection windTo = WindDirection::North;
   WindStrength wind = WindStrength::Calm;
   bool operator==(const Conditions &) const = default;

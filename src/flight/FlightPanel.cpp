@@ -1068,12 +1068,6 @@ bool weatherControls(const fuweather::WeatherRegistry &weathers,
     ImGui::EndCombo();
   }
   ImGui::BeginDisabled(id == fuweather::NoWeather::kId);
-  ImGui::Checkbox("thermals", &c.thermals);
-  ImGui::SetItemTooltip(
-      "Columns of rising air. The game's own weather has three,\n"
-      "and none in areas that aren't the game's; Custom has\n"
-      "one every few kilometers.\n"
-      "The glider has them in any case, as in the game.");
   const auto choice = [](const char *label, auto &value, int count) {
     ImGui::SetNextItemWidth(220);
     if (!ImGui::BeginCombo(label, fuweather::windName(value))) return;
