@@ -1260,9 +1260,7 @@ void FlightMenu::showLoading() {
   };
   std::string name = area() >= 0 ? sceneryName(area()) : args_.area;
   if (area() >= 0)
-    attempt([&] {
-      return greetingsPicture(fboFiles_->openRes(kScreensFile), area());
-    });
+    attempt([&] { return greetingsPicture(*fboFiles_, area()); });
 #ifdef FUVIEW_HAS_AREAS
   else
     attempt([&] {

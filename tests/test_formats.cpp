@@ -2746,15 +2746,15 @@ void testGameData() {
       const Image img = firstPicture(screens, which);
       CHECK(img.width == 640 && img.height == 480);
     }
+    // The Windows 95 CD's French and German files are numbered as the DOS one's.
+    const bool more = windows && &l == &kInstructorLanguages[0];
     for (const Aircraft a : kAllAircraft)
-      CHECK(airplanePhoto(screens, a, windows).width >= 320);
-    for (int area = 0; area < sceneries; ++area) {
-      // The Windows 95 CD has Glacier's in English only.
-      if (area == 7 && l.folder != kInstructorLanguages[0].folder) continue;
-      const Image img = greetingsPicture(screens, area);
-      CHECK(img.width == 640 && img.height == 480);
-    }
+      CHECK(airplanePhoto(screens, a, more).width == 640);
+    for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
+      CHECK(greetingsPicture(screens, area).width == 640);
   }
+  for (int area = 0; area < sceneries; ++area)
+    CHECK(greetingsPicture(files, area).width == 640);
 
   // The FBO's rooms: whatever can be clicked in the list's first places is
   // what the menu takes it for, and the player starts inside.
