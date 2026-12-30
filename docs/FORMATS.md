@@ -356,7 +356,10 @@ Every LG and SM file has one, almost identical between the two. Read by
   y = −(row × 768 + texel y × 3). The SM files hold the same positions in their own
   3×3 grid. In every area both start positions lie on flat runway at the same height.
   Records 2–11 are places for a thermal, and their values the radius of its core in metres
-  and its strength in m/s (e.g. (63, 4), (90, 7)); see [WEATHER.md](WEATHER.md).
+  and its strength in m/s (e.g. (63, 4), (90, 7)); see [WEATHER.md](WEATHER.md). The six areas
+  of the DOS edition have cores of 15 to 100 m and 3 to 10 m/s. The five of the Windows 95 one
+  have narrow, strong ones, 7 to 10 m and 7 to 10 m/s, and fewer than ten: the records left over
+  have a tile far outside the area (about −47) and zeros, so they don't count.
 - +0x124 (i32) is the airfield's elevation in feet, which world set-up copies into the
   altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). The reference
   ground is the terrain height under start position 0 (the same under 1; Sugarloaf 362.25 m and
