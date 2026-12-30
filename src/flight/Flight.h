@@ -22,8 +22,10 @@
 #include "fu/FuLessonArrow.h"
 #include "fu/FuModel.h"
 #include "fu/FuNotepad.h"
+#include "fu/FuParticles.h"
 #include "fu/FuSmoke.h"
 #include "fu/FuTerrain.h"
+#include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
@@ -32,6 +34,7 @@
 #include "fuengine/Wreckage.h"
 #include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
+#include "fuweather/WeatherRegistry.h"
 
 namespace fu {
 
@@ -57,8 +60,11 @@ struct FlightArgs {
   std::string view = "cockpit"; // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
-  fuengine::Breakups breakups; // what wrecks the aircraft
-  bool menu = true;            // the window opens with it, not with a flight
+  // A weather's id; empty: the game's in its own areas, "custom" in others.
+  std::string weather;
+  fuweather::Conditions conditions; // thermals and wind
+  fuengine::Breakups breakups;      // what wrecks the aircraft
+  bool menu = true; // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "flight_unlimited.png";
@@ -109,6 +115,7 @@ public:
   void switchEngine(const std::string &engine);
   void setThreaded(bool on);
   void setBreakups(const fuengine::Breakups &b);
+  void setWeather(std::shared_ptr<const fuweather::Weather> weather);
   bool threaded() const { return thread_ != nullptr; }
   // Hands over the controls and, unless the flight runs on its own thread
   // or is paused, advances it by seconds * timeScale. Returns the engine
@@ -135,6 +142,7 @@ struct Readout {
   float aboveGround = 0;              // m
   std::optional<float> altimeterFeet; // as the game's altimeter shows it
   float airspeed = 0, groundSpeed = 0, climb = 0; // m/s
+  glm::vec3 wind{0.f};       // the air's velocity over the ground, m/s
   float heading = 0;         // degrees clockwise from north
   float pitch = 0, bank = 0; // degrees: nose up, right wing down
   float alpha = 0, beta = 0; // angle of attack, sideslip (degrees)
@@ -196,6 +204,18 @@ struct Flight {
   // What wrecks the aircraft, from the next frame on.
   fuengine::Breakups breakups;
 
+  // How the air moves. Never null once loaded.
+  fuweather::WeatherRegistry weathers;
+  std::shared_ptr<const fuweather::Weather> weather;
+  // The id that was asked for; empty: automatic, as FlightArgs::weather.
+  std::string weatherChoice;
+  fuweather::Conditions conditions; // what it was made for
+  // Other weather, also in flight; each has its thermals where they stood
+  // before. Throws std::out_of_range for an unknown id.
+  void setWeather(const std::string &id, const fuweather::Conditions &c);
+  // The air's velocity where the aircraft is (m/s, over the ground).
+  glm::vec3 air() const;
+
   // What the g and the sun do to the pilot's sight, in every view, as in the
   // game. Never null.
   fuhuman::HumanFactorsRegistry humans;
@@ -250,9 +270,11 @@ struct Flight {
   std::unique_ptr<SoundLibrary> instructor;
   fuinstructor::InstructorVoice instructorVoice;
 
-  // Smoke particle system.
+  // The smoke and what shows the thermals, drawn together.
+  ParticleSystem particles;
   bool emitSmoke = false;
-  SmokeSystem smoke;
+  SmokeTrail smoke;
+  ThermalPlumes plumes;
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
@@ -300,7 +322,8 @@ struct Flight {
   void updateVoice();
   void stopSound();
 
-  void updateSmoke(float dt);
+  void updateParticles(float dt);
+  void clearSmoke();
   // `now`, with the drawn wheels on the ground, not in it.
   fuengine::AircraftState drawn() const;
 
@@ -379,9 +402,11 @@ private:
     float yaw, pitch, distance;
   };
   std::optional<Orbit> previewed_;
-  double feltTime_ = 0; // the flight's time the pilot has felt so far
-  float unseen_ = 0;    // real seconds since the last picture
-  bool snap_ = true;    // the chase camera jumps behind next frame
+  fuweather::Place place_;  // for the weather
+  bool customArea_ = false; // not one of the game's
+  double feltTime_ = 0;     // the flight's time the pilot has felt so far
+  float unseen_ = 0;        // real seconds since the last picture
+  bool snap_ = true;        // the chase camera jumps behind next frame
   enum class Shown { Exterior, Cockpit, Pieces };
   Shown shown_ = Shown::Exterior; // which model the renderer has
 };

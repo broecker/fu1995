@@ -110,12 +110,22 @@ struct StartPosition {
   float headingX = 0, headingY = 0; // unit vector
 };
 
-// Scenery resource 0x0807: the start positions and the airfield's elevation
+// Where a thermal can stand (the other ten records of 0x0807): the place as
+// above, then the size and the strength of its lift (docs/WEATHER.md).
+struct ThermalPlace {
+  float x = 0, y = 0; // game metres
+  float core = 0;     // m; the lift reaches five times as far
+  float strength = 0; // m/s, in the middle
+};
+
+// Scenery resource 0x0807: the start positions, the thermals' places and the airfield's elevation
 // above sea level, which sets the altimeter (FLIGHT.EXE 0x60F79).
 struct AirfieldInfo {
   static constexpr size_t kStarts = 2;
   StartPosition starts[kStarts]; // the taxiway's, then the runway's
-  int elevationFeet = 0;         // +0x124, as stored
+  static constexpr size_t kThermals = 10;
+  std::vector<ThermalPlace> thermals; // those inside the area
+  int elevationFeet = 0;              // +0x124, as stored
 };
 
 // The game's altimeter (0x4FC98 with the reference set at 0x60F79): feet =
@@ -290,6 +300,19 @@ private:
 };
 
 // An area ready to fly over, whatever file it comes from.
+// Where an area has lakes.
+struct WaterMask {
+  int width = 0, height = 0; // cells, the north row first; 0: not known
+  float cell = 0;            // game metres
+  std::vector<bool> water;
+  // At a point in game metres; false outside the area.
+  bool at(double x, double y) const {
+    const double column = x / cell, row = -y / cell;
+    return column >= 0 && row >= 0 && column < width && row < height &&
+           water[size_t(row) * size_t(width) + size_t(column)];
+  }
+};
+
 struct LoadedArea {
   std::shared_ptr<const TerrainArea> terrain;
   std::optional<AirfieldInfo> airfield; // where to start, if it is known
@@ -298,6 +321,7 @@ struct LoadedArea {
   // Towards the sun in the photos, in world space (a unit vector); nothing: the
   // game's sun.
   std::optional<glm::vec3> sunDirection;
+  WaterMask lakes; // custom areas only
 };
 LoadedArea loadArea(const Scenery &scenery);
 

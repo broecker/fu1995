@@ -106,6 +106,24 @@ Pixels<uint8_t> readPhoto(const AreaFiles &files, const AreaInfo &a) {
   return p;
 }
 
+WaterMask readLakes(const AreaFiles &files, const AreaInfo &a) {
+  constexpr const char *kName = "water.png";
+  constexpr int kPerTile = 128;
+  if (!files.has(kName)) return {};
+  const Bytes file = files.read(kName);
+  Pixels<uint8_t> p;
+  int channels = 0;
+  p.data.reset(stbi_load_from_memory(file.data(), static_cast<int>(file.size()),
+                                     &p.width, &p.height, &channels, 1));
+  checkPicture(kName, p.data != nullptr, p.width, p.height,
+               a.columns * kPerTile, a.rows * kPerTile);
+  WaterMask m{p.width, p.height, TerrainOptions::kGameTileSize / kPerTile, {}};
+  const size_t count = size_t(p.width) * size_t(p.height);
+  m.water.resize(count);
+  for (size_t i = 0; i < count; ++i) m.water[i] = p.data.get()[i] > 127;
+  return m;
+}
+
 std::shared_ptr<Image> cutTile(const Pixels<uint8_t> &photo, int side,
                                int column, int row) {
   auto tile = std::make_shared<Image>(side, side);
@@ -368,7 +386,8 @@ LoadedArea loadArea(const AreaInfo &info) {
           std::min(int(-p.y / area->tileSize), info.rows - 1) * info.columns +
           std::min(int(p.x / area->tileSize), info.columns - 1);
     }
-    LoadedArea loaded{area, info.airfield, std::floor(highest), true, {}};
+    LoadedArea loaded{area, info.airfield,         std::floor(highest), true,
+                      {},   readLakes(files, info)};
     if (info.sun) {
       const glm::vec2 a = *info.sun * (std::numbers::pi_v<float> / 180.f);
       loaded.sunDirection =

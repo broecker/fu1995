@@ -35,6 +35,7 @@ include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/fixed)
 add_subdirectory(src/core)
+add_subdirectory(src/weather)
 add_subdirectory(src/engine)
 add_subdirectory(src/instructor)
 add_subdirectory(src/human)

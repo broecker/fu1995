@@ -196,7 +196,8 @@ struct Viewer {
   SceneRenderer renderer;
   OrbitCamera camera;
 
-  SmokeSystem smoke;
+  ParticleSystem particles;
+  SmokeTrail smoke;
 
   // The lesson analyzers, and the one that follows a demo's script.
   fuinstructor::AnalyzerRegistry analyzers;

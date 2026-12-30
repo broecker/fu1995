@@ -477,6 +477,12 @@ Bytes scenery(int columns, int rows, bool continuous = false,
                                   {0, 1, 128, 0, 0x10000, 0}};
     for (const auto &r : starts)
       for (int32_t v : r) w.u32(static_cast<uint32_t>(v));
+    // A place for a thermal, and one outside the area.
+    const int32_t thermals[2][6] = {{0, 1, 10, 20, 33 << 16, 4 << 16},
+                                    {3, 0, 0, 0, 33 << 16, 4 << 16}};
+    for (const auto &r : thermals)
+      for (int32_t v : r) w.u32(static_cast<uint32_t>(v));
+    for (int i = 0; i < 8 * 6; ++i) w.u32(0xFFFFFFFF); // the rest unused
     w.b.resize(0x124, 0);
     w.u32(1234);
     w.b.resize(312, 0);
@@ -599,6 +605,10 @@ void testAirfield() {
         near(info->starts[0].headingY, -1.f));
   CHECK(near(info->starts[1].x, 128 * 3.f) && near(info->starts[1].y, -768.f));
   CHECK(near(info->starts[1].headingX, 1.f));
+  CHECK(info->thermals.size() == 1);
+  CHECK(near(info->thermals[0].x, 30.f) && near(info->thermals[0].y, -828.f));
+  CHECK(near(info->thermals[0].core, 33.f) &&
+        near(info->thermals[0].strength, 4.f));
 
   // The reference ground is under start 0: texel (64, 32) of tile (1, 1) is
   // sample (80, 72) of the continuous heights, (80 + 72) / 2 = 76 steps of
@@ -2029,6 +2039,10 @@ void testGameData() {
     const auto info = sc.airfield(), smallInfo = small.airfield();
     CHECK(info && smallInfo);
     if (info && smallInfo) {
+      CHECK(info->thermals.size() >= 3); // the game picks three
+      for (const ThermalPlace &t : info->thermals)
+        CHECK(t.core >= 10 && t.core <= 200 && t.strength >= 1 &&
+              t.strength <= 20);
       CHECK(info->elevationFeet == elevations[s] &&
             smallInfo->elevationFeet == elevations[s]);
       // The SM file's start positions are in its own 3x3 grid, around the

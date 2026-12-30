@@ -77,6 +77,8 @@ private:
   // near the aircraft: a whole number of metres, which changes no result.
   void setOrigin(glm::dvec2 origin);
   void followAircraft();
+  // The model's air, from the world and the weather.
+  void feelAir(fu1995::Model<fufixed::Fixed16> &m) const;
   void settle();
 
   std::unique_ptr<fu1995::Model<fufixed::Fixed16>> model_ =

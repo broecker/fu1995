@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -20,6 +21,7 @@
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuhuman/NoHumanFactors.h"
+#include "fuweather/CustomWeather.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fu/GameFixes.h"
 #endif
@@ -251,6 +253,7 @@ void Physics::setThreaded(bool on) {
     thread_->setTimeScale(timeScale);
     thread_->keepSteps(true);
     thread_->setBreakups(sim_.breakups());
+    thread_->setWeather(sim_.weather());
     thread_->start(id, s);
   } else {
     thread_.reset();
@@ -262,6 +265,11 @@ void Physics::setBreakups(const fuengine::Breakups &b) {
   if (b == sim_.breakups()) return;
   sim_.setBreakups(b);
   if (thread_) thread_->setBreakups(b);
+}
+
+void Physics::setWeather(std::shared_ptr<const fuweather::Weather> weather) {
+  sim_.setWeather(weather);
+  if (thread_) thread_->setWeather(std::move(weather));
 }
 
 int Physics::update(const fuengine::Controls &controls, double seconds) {
@@ -298,12 +306,32 @@ Flight::Flight(FlightArgs a)
   breakups = args.breakups;
   fuengine::registerBuiltinEngines(engines);
   fuhuman::registerBuiltinHumanFactors(humans);
+  fuweather::registerBuiltinWeather(weathers);
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
 }
 
 void Flight::setHuman(const std::string &id) {
   human = humans.create(id);
   human->reset();
+}
+
+void Flight::setWeather(const std::string &id, const fuweather::Conditions &c) {
+  std::unique_ptr<fuweather::Weather> next =
+      weathers.create(!id.empty()   ? id
+                      : customArea_ ? fuweather::CustomWeather::kId
+                                    : fuweather::Fu1995Weather::kId);
+  next->reset(place_, c);
+  weather = std::move(next);
+  weatherChoice = id;
+  conditions = c;
+  // The student's, not the recording of a demo.
+  if (Physics *p = demonstrating() ? student_.physics.get() : physics.get())
+    p->setWeather(weather);
+}
+
+glm::vec3 Flight::air() const {
+  if (demonstrating()) return glm::vec3(0.f); // recordings don't tell
+  return world->wind + weather->air(now.position);
 }
 
 void Flight::setResolution(int width, int height) {
@@ -566,7 +594,25 @@ void Flight::load() {
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   if (args.engine.empty()) args.engine = defaultEngine(aircraft);
-  physics->start(args.engine, start); // throws for an unknown engine
+  place_.groundHeight = [ground](double x, double y) {
+    return ground->ground(x, y);
+  };
+  place_.size = glm::dvec2(area->columns, area->rows) *
+                double(TerrainOptions::kGameTileSize);
+  if (loaded.airfield)
+    for (const ThermalPlace &t : loaded.airfield->thermals)
+      place_.sites.push_back({{t.x, t.y}, t.core, t.strength});
+  place_.glider = isGlider(aircraft);
+  // The same picture each time without a window; else another day.
+  place_.seed = args.headless ? 1 : std::random_device{}();
+  if (!loaded.lakes.water.empty())
+    place_.water = [lakes = std::make_shared<const WaterMask>(loaded.lakes)](
+                       double x, double y) { return lakes->at(x, y); };
+  const glm::vec3 sun = photoSun.value_or(flightRendering().sunDirection);
+  place_.sun = {sun.x, -sun.z, sun.y}; // from world space
+  customArea_ = loaded.custom;
+  setWeather(args.weather, args.conditions); // throws, naming those there are
+  physics->start(args.engine, start);        // throws for an unknown engine
   engineError = engineProblem(args.engine);
   if (!engineError.empty())
     std::fprintf(stderr, "flight_unlimited: %s\n", engineError.c_str());
@@ -747,7 +793,7 @@ void Flight::startDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -764,7 +810,7 @@ void Flight::endDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -859,7 +905,7 @@ void Flight::update(float dt) {
     loadMax = std::max(loadMax, g);
   }
   if (previewing()) orbitYaw = std::fmod(orbitYaw + 15.f * dt, 360.f);
-  updateSmoke(dt); // before place(), which hands the particles over
+  updateParticles(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
   updateVoice();
@@ -1036,7 +1082,12 @@ fuengine::AircraftState Flight::drawn() const {
   return s;
 }
 
-void Flight::updateSmoke(float dt) {
+void Flight::clearSmoke() {
+  particles.clear(SmokeTrail::kKind);
+  smoke.restart();
+}
+
+void Flight::updateParticles(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
   const fuengine::AircraftState shown = drawn();
   const glm::vec3 p = gameToArea(*area, glm::vec3(shown.position));
@@ -1050,7 +1101,18 @@ void Flight::updateSmoke(float dt) {
   // In simulated time: frozen while paused, faster under time compression.
   const float simDt =
       physics->paused ? 0.f : dt * static_cast<float>(physics->timeScale);
-  smoke.update(simDt, emitters, emitSmoke && !wrecked(), power);
+  particles.update(simDt);
+  smoke.update(particles, simDt, emitters, emitSmoke && !wrecked(), power,
+               gameDirection(air()));
+
+  std::vector<ThermalPlumes::Source> sources;
+  for (const fuweather::Thermal &t :
+       weather->reflections(glm::dvec2(now.position))) {
+    const glm::dvec3 foot(t.position, t.base);
+    sources.push_back({glm::vec3(gameToAreaPrecise(*area, foot)),
+                       gameDirection(world->wind + weather->air(foot))});
+  }
+  plumes.update(particles, simDt, sources);
 }
 
 void Flight::placeWreck(float k) {
@@ -1114,12 +1176,8 @@ void Flight::place(float dt) {
   }
   renderer.setMarkerTransform(arrow, errors.has_value());
 
-  if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(
-        smoke.getParticles(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
-  } else {
-    renderer.setSmoke(std::nullopt);
-  }
+  renderer.setParticles(
+      particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
 
   if (wrecked()) placeWreck(k);
   if (seenFrom() == View::Cockpit) {
@@ -1147,7 +1205,7 @@ void Flight::place(float dt) {
           return glm::vec3(b.x, b.z, -b.y);
         };
         const glm::vec3 speed =
-            glm::transpose(now.axes) * (now.velocity - world->wind);
+            glm::transpose(now.axes) * (now.velocity - air());
         stringFlow.follow(yawString->airflow(local(speed),
                                              local(now.angularVelocity),
                                              eyeOffset),
@@ -1311,7 +1369,8 @@ void Flight::lookAhead() {
 Readout Flight::readout() const {
   Readout r;
   const glm::mat3 &ax = now.axes;
-  const glm::vec3 air = glm::transpose(ax) * (now.velocity - world->wind);
+  r.wind = this->air();
+  const glm::vec3 air = glm::transpose(ax) * (now.velocity - r.wind);
   const float speed = glm::length(air);
   const auto z = static_cast<float>(now.position.z);
   r.aboveGround = z - world->ground(now.position.x, now.position.y);

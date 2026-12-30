@@ -46,10 +46,12 @@ namespace fu {
 struct MenuContext {
   explicit MenuContext(const FlightArgs &a) : settings(a) {
     fuhuman::registerBuiltinHumanFactors(humans);
+    fuweather::registerBuiltinWeather(weathers);
   }
 
   Settings settings;
   fuhuman::HumanFactorsRegistry humans; // to pick from
+  fuweather::WeatherRegistry weathers;
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound

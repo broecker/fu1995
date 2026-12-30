@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <ranges>
 
 #include <imgui.h>
 #include <imgui_impl_sdl2.h>
@@ -232,6 +233,7 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
       physics(f);
       camera(f);
       human(f);
+      weather(f);
       performance(f, times);
       graphics(f);
     }
@@ -1046,6 +1048,77 @@ void breakupControls(fuengine::Breakups &b) {
   ImGui::SetItemTooltip("How much load and speed the airplane takes in the "
                         "air (engine fu1995)");
   ImGui::Checkbox("breaks when it hits the ground", &b.ground);
+}
+
+bool weatherControls(const fuweather::WeatherRegistry &weathers,
+                     std::string &id, fuweather::Conditions &c) {
+  const std::string idBefore = id;
+  const fuweather::Conditions before = c;
+  std::string name = id.empty() ? "automatic" : id;
+  for (const auto &info : weathers.weathers())
+    if (info.id == id) name = info.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("weather", name.c_str())) {
+    if (ImGui::Selectable("automatic", id.empty())) id.clear();
+    ImGui::SetItemTooltip("The game's own in its areas, Custom in yours.");
+    for (const auto &info : weathers.weathers()) {
+      if (ImGui::Selectable(info.name.c_str(), info.id == id)) id = info.id;
+      ImGui::SetItemTooltip("%s", info.description.c_str());
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::BeginDisabled(id == fuweather::NoWeather::kId);
+  ImGui::Checkbox("thermals", &c.thermals);
+  ImGui::SetItemTooltip(
+      "Columns of rising air. The game's own weather has three,\n"
+      "and none in areas that aren't the game's; Custom has\n"
+      "one every few kilometers.\n"
+      "The glider has them in any case, as in the game.");
+  const auto choice = [](const char *label, auto &value, int count) {
+    ImGui::SetNextItemWidth(220);
+    if (!ImGui::BeginCombo(label, fuweather::windName(value))) return;
+    for (int i = 0; i < count; ++i) {
+      const auto v = static_cast<std::decay_t<decltype(value)>>(i);
+      if (ImGui::Selectable(fuweather::windName(v), v == value)) value = v;
+    }
+    ImGui::EndCombo();
+  };
+  choice("wind strength", c.wind, fuweather::kWindStrengths);
+  ImGui::SetItemTooltip("breeze 5 mph, moderate 10, strong 15, full 20");
+  choice("wind blows to the", c.windTo, fuweather::kWindDirections);
+  ImGui::EndDisabled();
+  return id != idBefore || c != before;
+}
+
+void FlightPanel::weather(Flight &f) {
+  if (!ImGui::CollapsingHeader("Weather")) return;
+  std::string id = f.weatherChoice;
+  fuweather::Conditions c = f.conditions;
+  if (weatherControls(f.weathers, id, c)) f.setWeather(id, c);
+  if (f.weatherChoice.empty())
+    ImGui::TextDisabled("now: %s", f.weather->info().name.c_str());
+  const auto bearing = [](double x, double y) {
+    const double a = glm::degrees(std::atan2(x, y));
+    return static_cast<int>(std::lround(a < 0 ? a + 360 : a)) % 360;
+  };
+  const glm::vec3 air = f.air();
+  ImGui::Text("here: %.1f m/s to %03d, rising %+.1f m/s",
+              glm::length(glm::vec2(air)), bearing(air.x, air.y), air.z);
+  const glm::dvec2 at(f.now.position);
+  std::vector<fuweather::Thermal> thermals = f.weather->thermals(at);
+  // The nearest first; a large area has dozens.
+  std::ranges::sort(thermals, {}, [&](const fuweather::Thermal &t) {
+    return glm::length(t.position - at);
+  });
+  constexpr size_t kListed = 5;
+  for (const fuweather::Thermal &t : thermals | std::views::take(kListed)) {
+    const glm::dvec2 to = t.position - at;
+    ImGui::Text("thermal: %4.1f km to %03d, %.0f m wide, up to %.0f m/s",
+                glm::length(to) / 1000, bearing(to.x, to.y), 2 * t.radius,
+                t.strength);
+  }
+  if (thermals.size() > kListed)
+    ImGui::TextDisabled("and %zu further away", thermals.size() - kListed);
 }
 
 void FlightPanel::human(Flight &f) {

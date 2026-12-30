@@ -140,7 +140,7 @@ void SceneRenderer::clear() {
   window_.clear();
   windowFills_ = 0;
   stats_ = {};
-  smoke_ = {};
+  particles_ = {};
 }
 
 RenderMemory SceneRenderer::memory() const {
@@ -156,8 +156,8 @@ RenderMemory SceneRenderer::memory() const {
   for (const auto &[key, g] : grids_)
     out.terrain +=
         bytes(g.uvs) + bytes(g.triangles) + bytes(g.edges) + bytes(g.reversed);
-  std::vector<const MeshBuffers *> meshes{&mesh_,  &actor_,  &props_,
-                                          &smoke_, &marker_, &outside_};
+  std::vector<const MeshBuffers *> meshes{&mesh_,      &actor_,  &props_,
+                                          &particles_, &marker_, &outside_};
   for (const PlacedModel &m : models_) meshes.push_back(&m.mesh);
   for (const MeshBuffers *m : meshes) {
     out.models += bytes(m->vertices) + bytes(m->groups) + bytes(m->edges) +
@@ -795,8 +795,8 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
   if (hasActor_ && actorVisible_ && !actorInCockpit_)
     drawActor(camera, options);
   if (!(actorInCockpit_ && hasActor_ && actorVisible_)) drawMarker(options);
-  if (hasSmoke_) {
-    // All the smoke particles are in world space, sorted back to front.
+  if (hasParticles_) {
+    // All the particles are in world space, sorted back to front.
     // Blended over what is drawn so far, without lighting (the quads have
     // no normals) and without writing depth, so they don't hide each other.
     // The puff texture is tinted by the particles' colours and filtered.
@@ -805,16 +805,16 @@ void SceneRenderer::drawOverlay(const OrbitCamera &camera,
     config_.depthWrite = false;
     surface_->lighting = false;
     surface_->modulate = surface_->filtered = true;
-    // The puffs are the smoke's shape, not decoration: textured even with
-    // textures off (plain quads, from smokePuffs off, have no texture).
-    RenderOptions smokeOptions = options;
-    smokeOptions.textures = true;
-    drawMesh(smoke_, smokeOptions);
+    // The textures are the particles' shape, not decoration: textured even with
+    // textures off (plain smoke has no texture).
+    RenderOptions particleOptions = options;
+    particleOptions.textures = true;
+    drawMesh(particles_, particleOptions);
     surface_->modulate = surface_->filtered = false;
     surface_->lighting = options.lighting;
     config_.depthWrite = true;
     config_.alphaBlending = false;
-    stats_.triangles += smoke_.triangles;
+    stats_.triangles += particles_.triangles;
   }
 
   transform_->modelMatrix = scene_;
@@ -1008,14 +1008,9 @@ void SceneRenderer::blendRing(gfx1993::Framebuffer &fb,
     }
 }
 
-void SceneRenderer::setSmoke(const std::optional<Mesh> smoke) {
-  if (!smoke.has_value()) {
-    hasSmoke_ = false;
-    return;
-  }
-
-  hasSmoke_ = true;
-  buildMesh(*smoke, smoke_);
+void SceneRenderer::setParticles(const Mesh &particles) {
+  hasParticles_ = !particles.triangles.empty();
+  if (hasParticles_) buildMesh(particles, particles_);
 }
 
 Image SceneRenderer::image() const {

@@ -345,6 +345,8 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
   ImGui::SeparatorText("Airplane");
   breakupControls(s.breakups);
+  ImGui::SeparatorText("Weather");
+  weatherControls(c.weathers, s.weather, s.conditions);
   ImGui::SeparatorText("Windows in flight");
   ImGui::Checkbox("panel (F1)", &s.panel);
   ImGui::Checkbox("lesson (F2)", &s.lessonWindow);

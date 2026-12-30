@@ -133,6 +133,12 @@ void testLoad(const areas::AreaInfo &info) {
   CHECK(sign->pixel(0, 0)[3] == 0 && sign->pixel(16, 12)[3] == 255);
   CHECK(sign->pixel(16, 12)[1] == 160);
   const LoadedArea a = areas::loadArea(info);
+  // The lake, 768 m to 1152 m east and 192 m to 384 m south.
+  CHECK(a.lakes.at(770, -200) && a.lakes.at(1150, -380));
+  CHECK(!a.lakes.at(766, -200) && !a.lakes.at(1154, -380));
+  CHECK(!a.lakes.at(900, -190) && !a.lakes.at(900, -386));
+  CHECK(!a.lakes.at(-1, -200) && !a.lakes.at(900, 1) && !a.lakes.at(9000, -9));
+  CHECK(!WaterMask().at(0, 0));
   CHECK(a.sunDirection); // in the east, 30 degrees up
   CHECK(glm::dot(*a.sunDirection, glm::vec3(0.8660254f, 0.5f, 0)) > 0.99999f);
   const TerrainArea &t = *a.terrain;

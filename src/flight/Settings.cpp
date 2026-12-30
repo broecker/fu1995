@@ -17,8 +17,8 @@ namespace fu {
 Settings::Settings(const FlightArgs &a)
     : engine(a.engine), view(parseView(a.view)), sound(a.sound),
       briefingFirst(a.briefing), demoFirst(a.demo), breakups(a.breakups),
-      human(a.human), render(flightRendering()), width(a.resolution_w),
-      height(a.resolution_h) {
+      human(a.human), weather(a.weather), conditions(a.conditions),
+      render(flightRendering()), width(a.resolution_w), height(a.resolution_h) {
   render.lensFlare = a.lensFlare;
 }
 
@@ -33,6 +33,8 @@ void Settings::take(const Flight &f) {
   guide = f.lesson.guide;
   retry = f.lesson.retry;
   human = f.human->info().id;
+  weather = f.weatherChoice;
+  conditions = f.conditions;
   render = f.render;
   width = f.renderer.width();
   height = f.renderer.height();
@@ -49,6 +51,8 @@ void Settings::apply(Flight &f) const {
   f.lesson.guide = guide;
   f.lesson.retry = retry;
   if (f.human->info().id != human) f.setHuman(human);
+  if (f.weatherChoice != weather || f.conditions != conditions)
+    f.setWeather(weather, conditions);
   f.render = render;
   f.setResolution(width, height);
 }
@@ -66,6 +70,8 @@ void Settings::apply(FlightArgs &a) const {
   a.briefing = briefingFirst;
   a.demo = demoFirst;
   a.human = human;
+  a.weather = weather;
+  a.conditions = conditions;
   a.breakups = breakups;
   a.lensFlare = render.lensFlare;
   a.resolution_w = width;
@@ -91,6 +97,10 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("try_again", "", s.retry, 0, 0);
   f("human_factors", "--human", s.human, 0, 0);
   f("head_motion", "", s.headMotion, 0, 0);
+  f("weather", "--weather", s.weather, 0, 0);
+  f("thermals", "--thermals", s.conditions.thermals, 0, 0);
+  f("wind_direction", "--wind", s.conditions.windTo, 0, 0);
+  f("wind_strength", "--wind", s.conditions.wind, 0, 0);
   f("breaks_in_air", "--breaks", s.breakups.air, 0, 0);
   f("breaks_on_ground", "--no-ground-crash", s.breakups.ground, 0, 0);
   f("lens_flare", "--no-flare", s.render.lensFlare, 0, 0);
@@ -125,6 +135,9 @@ ConfigValues Settings::values() const {
       out[name] = viewName(value);
     } else if constexpr (std::is_same_v<T, fuengine::Breakups::Air>) {
       out[name] = strengthName(value);
+    } else if constexpr (std::is_same_v<T, fuweather::WindDirection> ||
+                         std::is_same_v<T, fuweather::WindStrength>) {
+      out[name] = fuweather::windName(value);
     } else if constexpr (std::is_same_v<T, bool>) {
       out[name] = value ? "yes" : "no";
     } else { // the same in every locale
@@ -142,6 +155,8 @@ void Settings::read(const ConfigValues &values,
   fuengine::registerBuiltinEngines(engines);
   fuhuman::HumanFactorsRegistry humans;
   fuhuman::registerBuiltinHumanFactors(humans);
+  fuweather::WeatherRegistry weathers;
+  fuweather::registerBuiltinWeather(weathers);
   const auto known = [](const auto &infos, const std::string &id) {
     for (const auto &info : infos)
       if (info.id == id) return true;
@@ -157,6 +172,8 @@ void Settings::read(const ConfigValues &values,
     if constexpr (std::is_same_v<T, std::string>) {
       if (&value == &engine)
         good = text.empty() || known(engines.engines(), text);
+      else if (&value == &weather)
+        good = text.empty() || known(weathers.weathers(), text);
       else
         good = known(humans.models(), text);
       if (good) value = text;
@@ -169,6 +186,16 @@ void Settings::read(const ConfigValues &values,
     } else if constexpr (std::is_same_v<T, fuengine::Breakups::Air>) {
       try {
         value = parseStrength(text);
+      } catch (const std::exception &) {
+        good = false;
+      }
+    } else if constexpr (std::is_same_v<T, fuweather::WindDirection> ||
+                         std::is_same_v<T, fuweather::WindStrength>) {
+      try {
+        if constexpr (std::is_same_v<T, fuweather::WindDirection>)
+          value = fuweather::parseWindDirection(text);
+        else
+          value = fuweather::parseWindStrength(text);
       } catch (const std::exception &) {
         good = false;
       }

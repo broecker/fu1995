@@ -25,13 +25,17 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 add_compile_options(-O1)
 add_link_options(-no-pie -Wl,-Ttext-segment=0x60000000)
-include_directories(${ROOT}/src/engine/include ${ROOT}/src/core/include
+include_directories(${ROOT}/src/engine/include ${ROOT}/src/weather/include ${ROOT}/src/core/include
                     ${ROOT}/src/fixed/include ${ROOT}/src/instructor/include
                     ${FUVIEW_BUILD}/_deps/glm-src)
 
 foreach(tool mathtest aerotest steptest groundtest wrecktest trace fu1995_params lessontest)
   add_executable(${tool} ${tool}.cpp oracle.cpp)
 endforeach()
+# The weather, with fuview's build of it.
+add_executable(weathertest weathertest.cpp oracle.cpp)
+target_link_libraries(weathertest ${FUVIEW_BUILD}/lib/libfuview_weather.a
+                      ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(gradetest gradetest.cpp oracle.cpp)
 target_link_libraries(gradetest ${FUVIEW_BUILD}/lib/libfuview_core.a)
 add_executable(frametest frametest.cpp oracle.cpp)
