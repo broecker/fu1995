@@ -28,8 +28,8 @@ S densityRatio(S z) {
 const WeatherInfo &Fu1995Weather::info() const {
   static const WeatherInfo info{
       kId, "Flight Unlimited (1995)",
-      "The game's own thermals and wind, ported from FLIGHT.EXE. A glider "
-      "always has the thermals."};
+      "The game's own thermals and wind, ported from FLIGHT.EXE. Only the "
+      "glider\nhas the thermals."};
   return info;
 }
 
