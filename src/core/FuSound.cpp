@@ -247,6 +247,35 @@ void StressMix::update(Aircraft aircraft, float loadShare, float speedShare,
     speed = fade(speed, 0.95f);
 }
 
+void TireMix::update(unsigned down, unsigned moving, float speed, float dt) {
+  // Our choices, by ear and with room left for the engine: a main wheel
+  // squeals after this long in the air, so not at every bump, and at full
+  // volume from this speed.
+  constexpr float kAirborne = 0.3f, kFullSqueal = 25.f, kMainSqueal = 0.7f;
+  // Rolling is loudest at this speed; it swells and dies away this fast.
+  constexpr float kFullRoll = 30.f, kRollGain = 0.5f, kRollFade = 0.1f;
+
+  squeal = {};
+  if (moving & ~moved_ & 1u) squeal[0] = 1; // the game's rule and volume
+  moved_ = moving;
+  for (unsigned wheel = 1; wheel < 3; ++wheel) {
+    const unsigned bit = 1u << wheel;
+    if (!(down & bit)) {
+      offGround_[wheel] += dt;
+      continue;
+    }
+    if ((moving & bit) && offGround_[wheel] >= kAirborne)
+      squeal[wheel] = kMainSqueal * std::min(speed / kFullSqueal, 1.f);
+    offGround_[wheel] = 0;
+  }
+
+  const float share = std::min(speed / kFullRoll, 1.f);
+  const float gain = moving ? kRollGain * share : 0.f;
+  if (moving) rollRate = 0.6f + 0.6f * share;
+  rollGain += (gain - rollGain) * std::min(dt / kRollFade, 1.f);
+  if (!moving && rollGain < 0.005f) rollGain = 0;
+}
+
 std::string soundName(uint16_t id) {
   static const char *const kEngine[] = {"engine start", "engine, low loop",
                                         "engine, high loop", "engine catching"};
@@ -289,10 +318,10 @@ std::string soundName(uint16_t id) {
   case 0x4d7:
   case 0x4d8:
     return "high RPM?";
-  case 0x4d9:
+  case kSquealSound:
     return "tire squeal";
-  case 0x4da:
-    return "taxiing, tires rolling?";
+  case kRollSound:
+    return "tires rolling";
   case 0x4db:
     return "stall horn";
   case 0x4dc:

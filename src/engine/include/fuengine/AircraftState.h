@@ -54,6 +54,10 @@ struct AircraftState {
   // leave it at zero.
   glm::vec3 head{0.f};
   bool onGround = false; // something of it touches the ground
+  // The wheels on the ground, a bit each: 1 the tail wheel (the glider's rear
+  // one), 2 the right main wheel, 4 the left; and those of them that move over
+  // it at more than 1 m/s. 0 from a recording, which doesn't hold them.
+  unsigned wheelsDown = 0, wheelsMoving = 0;
   // It is wrecked, and `cause` says by what (None from an engine that doesn't
   // know). An engine may keep simulating the wreck or stop it where it is;
   // what happens next is the program's call (a reset() with a fresh state

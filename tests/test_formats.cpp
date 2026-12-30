@@ -1384,6 +1384,38 @@ void testVoc() {
   for (int i = 0; i < 600; ++i) stress.update(Aircraft::Extra, 0, 0, 0.02f);
   CHECK(stress.load == 0 && stress.speed == 0);
 
+  // The tires. The tail wheel squeals whenever it starts to move, as in the
+  // game; a main wheel only when it comes down from the air.
+  CHECK(soundName(kSquealSound) == "tire squeal" &&
+        soundName(kRollSound) == "tires rolling");
+  const auto squeals = [](const TireMix &t) {
+    return (t.squeal[0] > 0 ? 1 : 0) | (t.squeal[1] > 0 ? 2 : 0) |
+           (t.squeal[2] > 0 ? 4 : 0);
+  };
+  TireMix t;
+  t.update(7, 0, 0.2f, 0.02f); // parked
+  CHECK(squeals(t) == 0 && t.rollGain == 0);
+  t.update(7, 7, 1.5f, 0.02f); // the take-off run begins
+  CHECK(squeals(t) == 1 && t.squeal[0] == 1 && t.rollGain > 0);
+  for (int i = 0; i < 100; ++i) t.update(7, 7, 15, 0.02f);
+  CHECK(squeals(t) == 0 && near(t.rollGain, 0.25f, 1e-3f) &&
+        near(t.rollRate, 0.9f));
+  t.update(0, 0, 30, 0.02f); // a hop
+  CHECK(squeals(t) == 0 && t.rollGain > 0 && t.rollGain < 0.25f);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 0);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 30, 0.02f);
+  CHECK(t.rollGain == 0);
+  t.update(2, 2, 30, 0.02f); // lands on the right wheel, then the left
+  CHECK(squeals(t) == 2);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 4);
+  t.update(7, 7, 20, 0.02f);
+  CHECK(squeals(t) == 1);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 1, 0.02f);
+  t.update(6, 0, 0.5f, 0.02f); // set down without speed
+  CHECK(squeals(t) == 0);
+
   EngineMix e = engineMix(Aircraft::Extra, 400);
   CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
   CHECK(near(e.lowGain, 50 / 127.f) && e.highGain == 0);
