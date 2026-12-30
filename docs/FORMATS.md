@@ -374,7 +374,7 @@ Every LG and SM file has one, almost identical between the two. Read by
   (Sugarloaf 320 and 1102; its SM file 357 and 813). The lessons use the second
   (`[[0x1AA17C] + 0x13C]`).
 - The fixes library (`src/fixes`, optional) lists Springfield's elevation among the
-  game's bugs, and the viewer uses 577 ft unless its fixes are switched off.
+  game's bugs, and both programs use 577 ft unless their fixes are switched off.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
 - `ENGPILE/SCRNRES.RES` holds a "Greetings from…" screen for each area, ids `0x5dd` +
@@ -1635,7 +1635,8 @@ and under the same names, with these differences:
   are 5 further on too (`0x617`, not `0x612`). This is so in the English file only, which also has
   other greetings pictures, airplanes instead of the developers in the FBOs. The French and German
   files are numbered as on the DOS CD and have its pictures, with the English words;
-  `flight_unlimited` takes the first six areas' from there.
+  `flight_unlimited` takes the first six areas' from there unless its fixes are switched off
+  (`windows95-greetings` in `src/fixes`).
 - No `GENPILE/SUPER.0` to `.4`; the DOS CD of November 1996 lacks them too.
 - `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
   resources: no German speech. (Seen in one image of the CD, whose checksum was right.)

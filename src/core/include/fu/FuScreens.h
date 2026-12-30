@@ -5,7 +5,6 @@
 #include <cstdint>
 
 #include "fu/Aircraft.h"
-#include "fu/GameData.h"
 #include "fu/LgImage.h"
 #include "fu/ResFile.h"
 
@@ -39,10 +38,6 @@ Image firstPicture(const ResFile &screens, FirstScreen which);
 // 0 ... 10 as in sceneryLocation(). Throws if the file doesn't have it.
 inline constexpr uint16_t kGreetings = 0x5dd;
 Image greetingsPicture(const ResFile &screens, int area);
-// From the game's files, the original of 1995 where there is one: the Windows
-// 95 edition's CD has other pictures in its English file, and the originals of
-// the first six areas, with English words, in the French one.
-Image greetingsPicture(const GameFiles &files, int area);
 // A photo of the whole airplane, without words on it: one of those the game
 // shows while a flight loads. Their ids are 5 higher in the Windows 95
 // edition's English file, after its five more areas. Throws if the file doesn't have it.

@@ -2753,8 +2753,6 @@ void testGameData() {
     for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
       CHECK(greetingsPicture(screens, area).width == 640);
   }
-  for (int area = 0; area < sceneries; ++area)
-    CHECK(greetingsPicture(files, area).width == 640);
 
   // The FBO's rooms: whatever can be clicked in the list's first places is
   // what the menu takes it for, and the player starts inside.

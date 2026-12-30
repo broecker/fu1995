@@ -16,6 +16,9 @@
 #include "fu/FuScreens.h"
 #include "fu/FuStrings.h"
 #include "fu/Version.h"
+#ifdef FUVIEW_HAS_FIXES
+#include "fu/GameFixes.h"
+#endif
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/SimpleEngine.h"
 
@@ -321,6 +324,27 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("captions", &s.captions);
   ImGui::Checkbox("arrow and stick symbols", &s.guide);
   ImGui::Checkbox("try again after a failed maneuver", &s.retry);
+#ifdef FUVIEW_HAS_FIXES
+  ImGui::SeparatorText("Game bugs");
+  ImGui::Checkbox("fix the game's bugs", &s.fixBugs);
+  ImGui::SetItemTooltip("Off: as the game ships.");
+  if (ImGui::TreeNode("what that changes")) {
+    for (const fixes::GameBug &b : fixes::knownBugs()) {
+      if (!b.fix) continue;
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(b.title);
+      ImGui::PopTextWrapPos();
+      if (!ImGui::BeginItemTooltip()) continue;
+      ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+      ImGui::TextUnformatted(b.details);
+      ImGui::Separator();
+      ImGui::TextUnformatted(b.fix);
+      ImGui::PopTextWrapPos();
+      ImGui::EndTooltip();
+    }
+    ImGui::TreePop();
+  }
+#endif
 #ifdef FUVIEW_HAS_AREAS
   ImGui::SeparatorText("Extras");
   ImGui::Checkbox("custom content", &s.customContent);
@@ -1260,7 +1284,13 @@ void FlightMenu::showLoading() {
   };
   std::string name = area() >= 0 ? sceneryName(area()) : args_.area;
   if (area() >= 0)
-    attempt([&] { return greetingsPicture(*fboFiles_, area()); });
+    attempt([&] {
+#ifdef FUVIEW_HAS_FIXES
+      if (c_.settings.fixBugs)
+        return fixes::greetingsPicture(*fboFiles_, area());
+#endif
+      return greetingsPicture(fboFiles_->openRes(kScreensFile), area());
+    });
 #ifdef FUVIEW_HAS_AREAS
   else
     attempt([&] {

@@ -69,7 +69,7 @@ is used if CMake finds one.
 |---|---|---|
 | `FUVIEW_WITH_SDL` | `ON` | build the interactive window (headless rendering always works) |
 | `FUVIEW_BUILD_TESTS` | `ON` | unit tests |
-| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); the viewer applies them unless switched off in its panel |
+| `FUVIEW_WITH_FIXES` | `ON` | fixes for bugs found in the game's data (`src/fixes`); both programs apply them unless switched off, in the viewer's panel or the simulator's options (`--no-fixes`) |
 | `FUVIEW_WITH_AREAS` | `ON` | areas that aren't the game's (`src/areas`), see [Custom areas](#custom-areas) |
 | `FUVIEW_VERSION` | (empty: from `git describe`) | the version `flight_unlimited` shows, looked up at every build: `0.1.0` for the tag `v0.1.0`, `0.1.0-124-g8d5b33f` for the 124th commit after it, `-dirty` with uncommitted changes |
 | `FUVIEW_GFX1993_TAG` | (empty: pinned commit) | gfx1993 revision to build against |

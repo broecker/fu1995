@@ -64,6 +64,7 @@ struct FlightArgs {
   std::string weather;
   fuweather::Conditions conditions; // thermals and wind
   fuengine::Breakups breakups;      // what wrecks the aircraft
+  bool fixBugs = true;              // the game's own (src/fixes)
   bool menu = true; // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
@@ -163,6 +164,7 @@ struct Flight {
   bool demo = false; // placeholders: no game data
   std::shared_ptr<const TerrainArea> area;
   std::optional<Altimeter> altimeter;
+  bool fixBugs = false; // the game's; setFixes()
   Aircraft aircraft = Aircraft::Extra;
   Mesh exterior;
   std::shared_ptr<const ModelRig> rig;
@@ -212,6 +214,8 @@ struct Flight {
   fuweather::Conditions conditions; // what it was made for
   // Other weather, also in flight; each has its thermals where they stood
   // before. Throws std::out_of_range for an unknown id.
+  // Fixes the game's bugs, if this build can, or shows them as they are.
+  void setFixes(bool on);
   void setWeather(const std::string &id, const fuweather::Conditions &c);
   // The air's velocity where the aircraft is (m/s, over the ground).
   glm::vec3 air() const;

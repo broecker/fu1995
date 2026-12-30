@@ -5,7 +5,7 @@
 //   flight_unlimited [--data DATA] [--area AREA] [--aircraft AIRCRAFT]
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
-//             [--breaks LIMITS] [--no-ground-crash]
+//             [--breaks LIMITS] [--no-ground-crash] [--no-fixes]
 //             [--weather ID] [--thermals] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
@@ -54,7 +54,7 @@ void usage() {
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
-      "                 [--breaks LIMITS] [--no-ground-crash]\n"
+      "                 [--breaks LIMITS] [--no-ground-crash] [--no-fixes]\n"
       "                 [--weather ID] [--thermals] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
@@ -109,6 +109,9 @@ void usage() {
       "                 strict (default, 1.5 times its limits), normal (1.8\n"
       "                 times, as the game starts) or never\n"
       "  --no-ground-crash  hitting the ground doesn't break it\n"
+#ifdef FUVIEW_HAS_FIXES
+      "  --no-fixes     show the game's own bugs as they are\n"
+#endif
       "  --weather ID   how the air moves: fu1995 (the game's own thermals "
       "and\n"
       "                 wind), custom (thermals in any area, more on sunny\n"
@@ -219,6 +222,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.breakups.air = parseStrength(next());
     else if (s == "--no-ground-crash")
       a.breakups.ground = false;
+#ifdef FUVIEW_HAS_FIXES
+    else if (s == "--no-fixes")
+      a.fixBugs = false;
+#endif
     else if (s == "--weather")
       a.weather = next();
     else if (s == "--thermals")

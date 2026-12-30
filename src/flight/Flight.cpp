@@ -41,12 +41,6 @@ constexpr float kEyeHeight = 0.35f; // without a cockpit model
 constexpr double kInWreck = 0.5;    // s the pilot sees a crash from inside
 constexpr int kStringSegments = 5;  // of the glider's yaw string
 
-#ifdef FUVIEW_HAS_FIXES
-constexpr bool kFixes = true;
-#else
-constexpr bool kFixes = false;
-#endif
-
 // Model space of a decoded aircraft (x right wing, y up, z towards the tail)
 // to the area, for a position and axes (columns: right, forward, up).
 glm::mat4 aircraftMatrix(const glm::vec3 &position, const glm::mat3 &axes,
@@ -315,6 +309,16 @@ void Flight::setHuman(const std::string &id) {
   human->reset();
 }
 
+void Flight::setFixes(bool on) {
+#ifdef FUVIEW_HAS_FIXES
+  fixBugs = on;
+  altimeter = on ? fixes::altimeter(*area) : area->altimeter;
+#else
+  (void)on;
+  altimeter = area->altimeter;
+#endif
+}
+
 void Flight::setWeather(const std::string &id, const fuweather::Conditions &c) {
   std::unique_ptr<fuweather::Weather> next =
       weathers.create(!id.empty()   ? id
@@ -551,11 +555,7 @@ void Flight::load() {
   }
   exteriorRest = exterior.positions;
   wheels = DrawnWheels(exteriorRest);
-#ifdef FUVIEW_HAS_FIXES
-  altimeter = fixes::altimeter(*area);
-#else
-  altimeter = area->altimeter;
-#endif
+  setFixes(args.fixBugs);
   if (!overRunway)
     startPoint = {area->columns * TerrainOptions::kGameTileSize * 0.5f,
                   -area->rows * TerrainOptions::kGameTileSize * 0.5f};
@@ -1227,7 +1227,7 @@ void Flight::place(float dt) {
       const auto z = static_cast<float>(now.position.z);
       in.altitude =
           altimeter ? altimeter->feet(z) : z * Altimeter::kFeetPerMetre;
-      in.asGame = !kFixes; // the game's unit slips, unless fixed
+      in.asGame = !fixBugs; // the game's unit slips, unless fixed
       if (needles)
         paintNeedles(*panelImage, panelClean, *panel, in);
       else

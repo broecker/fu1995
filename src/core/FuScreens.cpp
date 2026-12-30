@@ -4,8 +4,6 @@
 #include <stdexcept>
 #include <string>
 
-#include "fu/FuTerrain.h"
-
 namespace fu {
 namespace {
 
@@ -134,14 +132,6 @@ Image screenPicture(const ResFile &screens, uint16_t id) {
 
 Image greetingsPicture(const ResFile &screens, int area) {
   return screenPicture(screens, static_cast<uint16_t>(kGreetings + area));
-}
-
-Image greetingsPicture(const GameFiles &files, int area) {
-  if (files.find(sceneryFileName("6")) && area < kDosSceneryCount)
-    if (const auto path = files.find("FRNPILE", kScreensFile))
-      return greetingsPicture(ResFile::fromBytes(files.read(*path), *path),
-                              area);
-  return greetingsPicture(files.openRes(kScreensFile), area);
 }
 
 Image airplanePhoto(const ResFile &screens, Aircraft which, bool windows95) {
