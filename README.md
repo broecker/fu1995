@@ -8,8 +8,8 @@ Unlimited](https://en.wikipedia.org/wiki/Flight_Unlimited)**.
 This has been historically difficult, due to the built-in physics engine. Legend has it
 that during the development of Flight Unlimited 2, the team started again from scratch.
 
-> Required: You need the Flight Unlimited CD/ISO, for DOS or for Windows 95, to look at
-> these assets.
+> Required: You need the Flight Unlimited CD or an image of it (.iso, or .bin with or without
+> its .cue), for DOS or for Windows 95, to look at these assets.
 > Nothing is included.
 
 ## Status

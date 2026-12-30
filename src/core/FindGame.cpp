@@ -26,11 +26,13 @@ namespace fs = std::filesystem;
 namespace fu {
 namespace {
 
-bool namedIso(const fs::path &file) {
+// A CUE sheet would only name one of these.
+bool namedAsImage(const fs::path &file) {
   auto extension = file.extension().native();
   for (auto &c : extension)
     if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-  return extension == fs::path(".iso").native();
+  return extension == fs::path(".iso").native() ||
+         extension == fs::path(".bin").native();
 }
 
 // Windows programs have a PE header where the DOS one's has an LE header.
@@ -127,9 +129,9 @@ std::optional<GameImage> findGameImage(const std::vector<fs::path> &folders) {
          it.increment(ec)) {
       std::error_code unreadable;
       if (it->is_regular_file(unreadable) &&
-          (namedIso(it->path()) ||
+          (namedAsImage(it->path()) ||
            (it->is_symlink(unreadable) &&
-            namedIso(fs::canonical(it->path(), unreadable)))))
+            namedAsImage(fs::canonical(it->path(), unreadable)))))
         candidates.push_back(it->path());
     }
     std::sort(candidates.begin() + before, candidates.end());
