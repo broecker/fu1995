@@ -136,13 +136,14 @@ for each area. Clicking on what is in it opens the rest.
 
 On a gamepad the left stick walks, the right one looks around, and A opens.
 
-The airplanes on the table are for free flight (a double click takes off at once), the
-whiteboard for the lessons, the globe for the map, the fuse box for the options, the arcade
-cabinet for the credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the logbook say that
-they aren't there yet. Going into another area's room shows its "Greetings from ..." picture while
-it loads; any key goes on. An area that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md)
-or Sedona's, with its terrain outside the windows. With "walk around in the FBO" switched off in
-the options, the menu is a list instead.
+The airplanes on the table are for free flight (a double click takes off at once), the whiteboard
+for the lessons, the globe for the map, the fuse box for the options, the arcade cabinet for the
+credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the
+logbook say that they aren't there yet. Going into another area's room shows its "Greetings from
+..." picture while it loads, and the first one after the start the title; any key goes on. An area
+that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md) or Sedona's, with its terrain
+outside the windows. With "walk around in the FBO" switched off in the options, the menu is a list
+instead.
 
 ## Flying
 

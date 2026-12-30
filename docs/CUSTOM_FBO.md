@@ -96,9 +96,9 @@ fbo = [46.5337, 9.8831, 135]   # latitude, longitude, where the front looks
 ## The loading screen
 
 Before the player walks into another area's FBO, a picture shows while the room and the terrain
-outside load. The game's areas have theirs on the disc, "Greetings from ...". A custom area brings
-its own as `loading.jpg` or `loading.png`, in its zip or folder next to `area.conf`, with or without
-an `fbo.glb`:
+outside load. (The first time after the program's start it is the game's title.) The game's areas
+have theirs on the disc, "Greetings from ...". A custom area brings its own as `loading.jpg` or
+`loading.png`, in its zip or folder next to `area.conf`, with or without an `fbo.glb`:
 
 ```sh
 zip my-field.zip loading.jpg
