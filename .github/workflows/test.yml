@@ -1,0 +1,85 @@
+# Builds everything and runs the tests, for every pull request and on main. None
+# of them needs the game. (release.yml runs them too, on what it packs, but only
+# for tags and changes to the packaging or the build.)
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the one before.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            options: -DCMAKE_BUILD_TYPE=Release
+          - name: Linux, sanitizers
+            options: >-
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo
+              -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SDL and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-dev ninja-build
+
+      # With them CMake adds the test of the tool that makes custom areas.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install fu_area's packages
+        run: python3 -m pip install -r src/tools/fu_area/requirements.txt
+
+      - name: Configure
+        run: cmake -G Ninja -S . -B build ${{ matrix.options }}
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The tests' files keep their line ends.
+      - name: Check out without changing line ends
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-SDL2
+
+      - name: Configure
+        run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j "$(nproc)"
