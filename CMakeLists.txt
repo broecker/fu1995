@@ -25,7 +25,9 @@ endif()
 
 option(FUVIEW_WITH_SDL "Build the interactive SDL2 viewer window (headless rendering is always available)" ON)
 option(FUVIEW_BUILD_TESTS "Build fuview's unit tests" ON)
-option(FUVIEW_WITH_FIXES "Build the fixes for bugs in the game's data (src/fixes); the viewer applies them unless switched off" ON)
+option(FUVIEW_WITH_FIXES "Build the fixes for bugs in the game's data (src/fixes); the programs apply them unless switched off" ON)
+
+option(FUVIEW_WITH_AREAS "Build support for custom areas (src/areas), flown over beside the game's own" ON)
 
 set(FUVIEW_VERSION "" CACHE STRING "The version the programs show (empty: from git describe)")
 
@@ -33,11 +35,15 @@ include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/fixed)
 add_subdirectory(src/core)
+add_subdirectory(src/weather)
 add_subdirectory(src/engine)
 add_subdirectory(src/instructor)
 add_subdirectory(src/human)
 if(FUVIEW_WITH_FIXES)
     add_subdirectory(src/fixes)
+endif()
+if(FUVIEW_WITH_AREAS)
+    add_subdirectory(src/areas)
 endif()
 add_subdirectory(src/tools)
 add_subdirectory(src/viewer)

@@ -1,5 +1,6 @@
 #include "GameCatalog.h"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -8,14 +9,57 @@
 
 namespace fu::viewer {
 
-GameCatalog::GameCatalog(const std::string &data) : files_(data) {
-  if (files_.find("MODELRES.RES"))
-    models_ = std::make_unique<ModelLibrary>(files_.openRes("MODELRES.RES"));
+GameCatalog::GameCatalog(const std::string &data, const std::string &areas)
+    : folder_(areas) {
+  if (!data.empty()) files_ = std::make_unique<GameFiles>(data);
+  if (find("MODELRES.RES"))
+    models_ = std::make_unique<ModelLibrary>(files().openRes("MODELRES.RES"));
   for (int i = 0; i < kSceneryCount; ++i) {
     const std::string file = sceneryFileName(std::to_string(i));
-    if (!files_.find(file)) continue;
+    if (!find(file)) continue;
     areas_.push_back({i, file, sceneryDisplayName(file)});
   }
+#ifdef FUVIEW_HAS_AREAS
+  if (folder_.empty())
+    folder_ = areas::defaultFolder().value_or(std::filesystem::path());
+  if (!folder_.empty()) {
+    std::vector<std::string> problems;
+    for (const areas::AreaInfo &a : areas::findAreas(folder_, &problems))
+      areas_.push_back({-1, a.id, a.displayName()});
+    for (const std::string &p : problems)
+      std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
+  }
+#endif
+}
+
+const GameFiles &GameCatalog::files() const {
+  if (!files_) throw std::runtime_error("this needs the game data (--data)");
+  return *files_;
+}
+
+std::optional<std::string> GameCatalog::find(const std::string &name) const {
+  return files_ ? files_->find(name) : std::nullopt;
+}
+
+std::optional<std::string> GameCatalog::find(const std::string &folder,
+                                             const std::string &name) const {
+  return files_ ? files_->find(folder, name) : std::nullopt;
+}
+
+const GameCatalog::Area *
+GameCatalog::lookupArea(const std::string &name) const {
+  const auto lower = [](std::string s) {
+    for (char &c : s)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+  };
+  // The game's names come first, as in flight_unlimited.
+  const std::string file = sceneryFileName(name);
+  for (const Area &a : areas_)
+    if (a.index >= 0 && a.file == file) return &a;
+  for (const Area &a : areas_)
+    if (a.index < 0 && lower(a.file) == lower(name)) return &a;
+  return nullptr;
 }
 
 const std::vector<ModelInfo> &GameCatalog::models() const {
@@ -31,9 +75,9 @@ GameCatalog::lookupModel(const std::string &idOrName) const {
 const SoundLibrary *GameCatalog::sounds() const {
   if (!sounds_) {
     sounds_.emplace();
-    if (files_.find(SoundLibrary::kFile))
+    if (find(SoundLibrary::kFile))
       *sounds_ =
-          std::make_unique<SoundLibrary>(files_.openRes(SoundLibrary::kFile));
+          std::make_unique<SoundLibrary>(files().openRes(SoundLibrary::kFile));
   }
   return sounds_->get();
 }
@@ -44,10 +88,10 @@ const SoundLibrary *GameCatalog::instructor(size_t language) const {
   if (it == instructor_.end()) {
     std::unique_ptr<SoundLibrary> lib;
     if (const auto path =
-            files_.find(kInstructorLanguages[language].folder, kInstructorFile))
+            find(kInstructorLanguages[language].folder, kInstructorFile))
       try {
         lib = std::make_unique<SoundLibrary>(
-            ResFile::fromBytes(files_.read(*path), *path));
+            ResFile::fromBytes(files().read(*path), *path));
       } catch (const FormatError &e) {
         // The German speech on the Windows 95 edition's CD is cut short.
         std::fprintf(stderr, "no speech from %s: %s\n", path->c_str(),
@@ -63,10 +107,10 @@ const StringLibrary *GameCatalog::strings(size_t language) const {
   auto it = strings_.find(language);
   if (it == strings_.end()) {
     std::unique_ptr<StringLibrary> lib;
-    if (const auto path = files_.find(kInstructorLanguages[language].folder,
-                                      StringLibrary::kFile))
+    if (const auto path =
+            find(kInstructorLanguages[language].folder, StringLibrary::kFile))
       lib = std::make_unique<StringLibrary>(
-          ResFile::fromBytes(files_.read(*path), *path));
+          ResFile::fromBytes(files().read(*path), *path));
     it = strings_.emplace(language, std::move(lib)).first;
   }
   return it->second.get();
@@ -76,9 +120,9 @@ const InstructorScript *GameCatalog::instructorScript() const {
   if (!script_) {
     script_.emplace();
     try {
-      if (const auto path = files_.find(InstructorScript::kFile))
+      if (const auto path = find(InstructorScript::kFile))
         *script_ = std::make_unique<InstructorScript>(
-            InstructorScript::fromExe(files_.read(*path)));
+            InstructorScript::fromExe(files().read(*path)));
     } catch (const std::exception &) {
       // another build: no links between clips and lines
     }
@@ -89,9 +133,9 @@ const InstructorScript *GameCatalog::instructorScript() const {
 const LessonLibrary *GameCatalog::lessons() const {
   if (!lessons_) {
     lessons_.emplace();
-    if (const auto path = files_.find(LessonLibrary::kFile))
+    if (const auto path = find(LessonLibrary::kFile))
       *lessons_ = std::make_unique<LessonLibrary>(
-          ResFile::fromBytes(files_.read(*path), *path));
+          ResFile::fromBytes(files().read(*path), *path));
   }
   return lessons_->get();
 }
@@ -101,10 +145,10 @@ const BriefingLibrary *GameCatalog::briefings(size_t language) const {
   auto it = briefings_.find(language);
   if (it == briefings_.end()) {
     std::unique_ptr<BriefingLibrary> lib;
-    if (const auto path = files_.find(kInstructorLanguages[language].folder,
-                                      BriefingLibrary::kFile))
+    if (const auto path =
+            find(kInstructorLanguages[language].folder, BriefingLibrary::kFile))
       lib = std::make_unique<BriefingLibrary>(
-          ResFile::fromBytes(files_.read(*path), *path));
+          ResFile::fromBytes(files().read(*path), *path));
     it = briefings_.emplace(language, std::move(lib)).first;
   }
   return it->second.get();
@@ -130,12 +174,84 @@ SceneItem GameCatalog::model(uint16_t id) const {
 
 std::shared_ptr<Scenery> GameCatalog::scenery(const std::string &file) const {
   auto &slot = scenery_[file];
-  if (!slot) slot = std::make_shared<Scenery>(files_.openRes(file));
+  if (!slot) slot = std::make_shared<Scenery>(files().openRes(file));
   return slot;
+}
+
+#ifdef FUVIEW_HAS_AREAS
+areas::AreaInfo GameCatalog::customInfo(const std::string &id) const {
+  const auto info = areas::findArea(folder_, id);
+  if (!info) throw std::runtime_error("the area " + id + " is gone");
+  return *info;
+}
+
+std::shared_ptr<const LoadedArea>
+GameCatalog::customArea(const areas::AreaInfo &info) const {
+  auto loaded = custom_[info.id].lock();
+  if (loaded) return loaded;
+  loaded = std::make_shared<const LoadedArea>(areas::loadArea(info));
+  custom_[info.id] = loaded;
+  std::printf("%s: photos and heights: %s\n", info.displayName().c_str(),
+              info.credit.empty() ? "source not named" : info.credit.c_str());
+  return loaded;
+}
+#endif
+
+bool GameCatalog::isCustom(const std::string &file) const {
+  return std::any_of(areas_.begin(), areas_.end(), [&](const Area &a) {
+    return a.index < 0 && a.file == file;
+  });
+}
+
+std::string GameCatalog::fboKey(const std::string &file) {
+  return "fbo:" + file;
+}
+
+bool GameCatalog::hasFbo(const Area &area) const {
+  return area.index < 0 || (models_ && find(fboFileName(area.index)));
+}
+
+SceneItem GameCatalog::fbo(const std::string &file) const {
+  const auto it = std::find_if(areas_.begin(), areas_.end(),
+                               [&](const Area &a) { return a.file == file; });
+  if (it == areas_.end()) throw std::runtime_error("no area " + file);
+  const GameFiles *data = models_ ? files_.get() : nullptr;
+  auto view = std::make_shared<FboView>(data);
+  if (it->index >= 0) {
+    view->enter(files(), it->index);
+  } else {
+#ifdef FUVIEW_HAS_AREAS
+    constexpr int kUsual = 2; // Sedona's, as in flight_unlimited
+    const areas::AreaInfo info = customInfo(file);
+    if (auto room = areas::loadFbo(info))
+      view->enter(data, info.id, std::move(*room), kUsual);
+    else if (data)
+      view->enter(*data, kUsual);
+    else
+      throw std::runtime_error(it->name + " has no FBO of its own, and "
+                                          "Sedona's needs the game data");
+    view->showTerrain(customArea(info), areas::fboPlace(info));
+#endif
+  }
+  SceneItem item;
+  item.fbo = std::move(view);
+  item.mesh.name = it->name + ": FBO";
+  item.key = fboKey(file);
+  return item;
 }
 
 SceneItem GameCatalog::area(const std::string &file,
                             const TerrainOptions &o) const {
+#ifdef FUVIEW_HAS_AREAS
+  if (isCustom(file)) { // built one way only: `o` is for the game's
+    const auto loaded = customArea(customInfo(file));
+    SceneItem item;
+    item.area = loaded->terrain;
+    item.sun = loaded->sunDirection;
+    item.key = areaKey(file);
+    return item;
+  }
+#endif
   std::shared_ptr<Scenery> sc = scenery(file);
   std::function<SceneItem(const TerrainOptions &)> build =
       [sc](const TerrainOptions &opts) {
@@ -160,18 +276,19 @@ SceneItem GameCatalog::area(const std::string &file,
 const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
   if (recordingList_) return *recordingList_;
   recordingList_.emplace();
-  for (const std::string &path : recordingPaths(files_)) {
+  if (!files_) return *recordingList_;
+  for (const std::string &path : recordingPaths(*files_)) {
     const auto slash = path.find_last_of("/\\");
     const std::string name =
         slash == std::string::npos ? path : path.substr(slash + 1);
     try {
       auto r = std::make_shared<const Recording>(
-          Recording::parse(files_.read(path), name));
+          Recording::parse(files().read(path), name));
       recordingList_->push_back(
           {name, r->area, r->aircraft, r->endTime() - r->startTime()});
       recordings_[name] = std::move(r);
-    } catch (const FormatError &) {
-      // SUPER.DMO: another format
+    } catch (const FormatError &e) {
+      std::fprintf(stderr, "%s\n", e.what());
     }
   }
   return *recordingList_;
@@ -196,9 +313,9 @@ std::optional<HoopCourse>
 GameCatalog::hoopCourse(const std::string &recording) const {
   const int number = HoopCourse::numberFromName(recording);
   if (number < 0) return std::nullopt;
-  const auto path = files_.find(HoopCourse::fileName(number));
+  const auto path = find(HoopCourse::fileName(number));
   if (!path) return std::nullopt;
-  return HoopCourse::parse(files_.read(*path), number);
+  return HoopCourse::parse(files().read(*path), number);
 }
 
 SceneItem GameCatalog::tile(const std::string &file, int t,

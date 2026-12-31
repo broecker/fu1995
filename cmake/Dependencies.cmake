@@ -8,7 +8,8 @@
 
 include(FetchContent)
 
-# SDL2 for the viewer window.
+# SDL2 for the viewer window. Not 2.30.0 on Windows: it doesn't compile with current
+# MinGW-w64 headers (XINPUT_CAPABILITIES_EX).
 if(FUVIEW_WITH_SDL)
     find_package(SDL2 CONFIG QUIET)
     if(NOT SDL2_FOUND)
@@ -17,7 +18,7 @@ if(FUVIEW_WITH_SDL)
         set(SDL_TEST OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(SDL2
             GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG        release-2.30.0
+            GIT_TAG        release-2.30.12
             GIT_SHALLOW    TRUE)
         FetchContent_MakeAvailable(SDL2)
     endif()
@@ -42,6 +43,17 @@ if(FUVIEW_WITH_SDL)
     target_include_directories(fuview_imgui SYSTEM PUBLIC
         ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
     target_link_libraries(fuview_imgui PUBLIC SDL2::SDL2)
+endif()
+
+# tinygltf reads the custom areas' FBOs (src/areas). It is one header, used without
+# its own CMake project; SOURCE_SUBDIR names a folder without one, so none is added.
+if(FUVIEW_WITH_AREAS)
+    FetchContent_Declare(tinygltf
+        GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
+        GIT_TAG        v2.9.7
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  cmake)
+    FetchContent_MakeAvailable(tinygltf)
 endif()
 
 # glm for vectors and matrices, in the format readers as well as the viewer. gfx1993 uses
@@ -74,6 +86,9 @@ set(GFX1993_ENABLE_TRACY OFF CACHE BOOL "" FORCE)
 # the top-level project; set here so they can't be switched on by accident.
 set(GFX1993_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# None of our shaders has varyings of its own, and every fragment carries them all: the
+# fewest there can be.
+set(GFX1993_SHADER_VARYING_COUNT 1 CACHE STRING "" FORCE)
 
 # Needs gfx1993 at or after 5086b82:
 # - 3610070 declares the glm dependency, builds with Tracy off, and keeps back faces when
@@ -86,7 +101,10 @@ set(GFX1993_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # - edb16ae interpolates colours and texture coordinates perspective-correctly;
 # - fea831d draws triangles about 12 to 15 times faster, with the same images;
 # - 4dc7514 keeps lines inside the screen; they could write past the depth buffer and crash
-#   (wireframe).
+#   (wireframe);
+# - 0f67533 adds TiledRasterizer, which draws by tiles of the screen;
+# - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy;
+# - 4fdd0bb lets us choose the number of varyings (below).
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -95,7 +113,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "4dc7514ed02df108c065a1c673a9086b64f198cd")
+set(_fuview_gfx1993_tag "4fdd0bbc2a0343c3991f79898a33b5c19ee9f304")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()

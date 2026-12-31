@@ -316,11 +316,12 @@ void addSurfaces(Globals &globals) {
 
 } // namespace
 
-// ---- The two editions -----------------------------------------------------
+// ---- The editions ---------------------------------------------------------
 //
 // The Windows 95 edition was compiled from the same source as the DOS one,
 // with other settings: the same assignments in another order, by way of the
-// stack, and at other addresses.
+// stack, and at other addresses. The DOS one of 1996 has the same code as the
+// first, moved.
 
 namespace {
 
@@ -330,9 +331,9 @@ struct Stretch {
   uint32_t from, to;
 };
 
-// Globals that lie together in both editions.
+// Globals that lie together in an edition and in the first one.
 struct Block {
-  uint32_t windows, dos, bytes;
+  uint32_t here, dos, bytes;
 };
 
 struct Build {
@@ -373,11 +374,31 @@ constexpr Build kWindows{
     {{{0x45C70E, 0x45C7C6}, {0x452060, 0}}}, // 0x45C704
     {{{0, 0}, {0x43B7F0, 0}, {0x4A17E0, 0}, {0x4BFA70, 0}, {0x45DD10, 0}}}};
 
+constexpr Build kDos1996{
+    1699645,
+    0x94C82,
+    0x94D56,
+    {{{0x39231, 0x39264},
+      {0x36B84, 0x36BC7},
+      {0x42C96, 0x42D69},
+      {0x6F790, 0x6FDAF},
+      {0x74B43, 0x74B61}}},
+    {{{0x42D83, 0x42DF4}, {0x39ED0, 0}}}, // 0x42D70
+    {{{0, 0}, {0x2F8C0, 0}, {0x6F4C0, 0}, {0x7E9B0, 0}, {0x44320, 0}}}};
+
 const Build &buildOf(Edition edition) {
-  return edition == Edition::Dos ? kDos : kWindows;
+  switch (edition) {
+  case Edition::Windows:
+    return kWindows;
+  case Edition::Dos1996:
+    return kDos1996;
+  case Edition::Dos:
+    break;
+  }
+  return kDos;
 }
 
-constexpr Block kBlocks[] = {
+constexpr Block kWindowsBlocks[] = {
     {0x5BEC80, 0x18A16C, 12},    // throttle, air
     {0x5BECD0, 0x18A1D4, 8},     // idle, gyroscopic effect
     {0x5D2140, 0x19D5F8, 0x1D0}, // limits, shape, mass, engine, gains
@@ -387,15 +408,25 @@ constexpr Block kBlocks[] = {
     {0x5E1580, 0x1ACAF9, 4},     {0x5E1584, 0x1ACB0D, 4},
     {0x5E1588, 0x1ACB21, 4},     {0x5E1770, 0x1ACD18, 8}, // pi
 };
+constexpr Block kDos1996Blocks[] = {
+    {0x18C340, 0x18A168, 0x78},  // throttle, air, idle, gyroscopic effect
+    {0x19F7D0, 0x19D5F8, 0x1D0}, // limits, shape, mass, engine, gains
+    {0x1AE7BD, 0x1AC5DD, 0x548}, // the ailerons' shares, the head's springs
+    {0x1AEF00, 0x1ACD18, 0x28},  // pi
+};
 
-// The DOS edition's address of a global, by which everything here goes. One
-// that no parameter needs keeps its own: those are all above the DOS
-// edition's.
+// The first DOS edition's address of a global, by which everything here goes.
+// One that no parameter needs keeps its own: the Windows edition's are all above
+// the DOS ones, and the other DOS edition's set-up has none.
 uint32_t dosAddress(Edition edition, uint32_t address) {
-  if (edition == Edition::Windows)
-    for (const Block &b : kBlocks)
-      if (address >= b.windows && address - b.windows < b.bytes)
-        return address - b.windows + b.dos;
+  const auto in = [&](const auto &blocks) {
+    for (const Block &b : blocks)
+      if (address >= b.here && address - b.here < b.bytes)
+        return address - b.here + b.dos;
+    return address;
+  };
+  if (edition == Edition::Windows) return in(kWindowsBlocks);
+  if (edition == Edition::Dos1996) return in(kDos1996Blocks);
   return address;
 }
 
@@ -647,6 +678,36 @@ void follow(const GameCode &code, uint32_t from, uint32_t to,
   }
 }
 
+namespace {
+
+// 0x42E17: the points that touch the ground, from the aircraft's shape.
+void addContacts(Globals &g, Aircraft aircraft) {
+  const auto shape = [&](uint32_t address) { return global(g, address); };
+  constexpr int32_t kTailWheel = 0x20000, kWheel = 0x10000;
+  // The Grob's second wheel is 2.3 m further forward: its nose wheel.
+  const int32_t ahead = aircraft == Aircraft::Grob ? 0x24ED9 : 0;
+  const int32_t mains = shape(0x19D684), track = shape(0x19D688),
+                gear = shape(0x19D68C), span = shape(0x19D6A4),
+                tips = shape(0x19D6A8);
+  const int32_t points[8][4] = {
+      {shape(0x19D67C), 0, -shape(0x19D680), kTailWheel},
+      {mains, track, -gear, kWheel},
+      {mains - ahead, -track, -gear, kWheel},
+      {-shape(0x19D690), 0, 0, 0},              // nose
+      {shape(0x19D694), 0, shape(0x19D698), 0}, // fin
+      {shape(0x19D69C), 0, shape(0x19D6A0), 0}, // canopy
+      {0, span, tips, 0},                       // wing tips
+      {0, -span, tips, 0}};
+  uint32_t address = 0x19D6AC;
+  for (const auto &point : points)
+    for (const int32_t v : point) {
+      g[address] = v;
+      address += 4;
+    }
+}
+
+} // namespace
+
 Globals setUp(const GameCode &code, Aircraft aircraft) {
   const Build &build = buildOf(code.edition);
   Globals g;
@@ -667,6 +728,7 @@ Globals setUp(const GameCode &code, Aircraft aircraft) {
   g[kBody + 4] = fixDiv(0x10000, global(g, kFrom));
   for (uint32_t i = 2; i < 10; ++i)
     g[kBody + 4 * i] = global(g, kFrom + 4 * (i - 1));
+  addContacts(g, aircraft);
   addSurfaces(g);
   return g;
 }
@@ -699,11 +761,12 @@ fu::Bytes parametersFile(const GameCode &code) {
 }
 
 fu::Bytes parametersFile(ByteView flightExe) {
-  if (flightExe.size() == kDos.exeSize) {
+  const bool dos = flightExe.size() == kDos.exeSize;
+  if (dos || flightExe.size() == kDos1996.exeSize) {
     const fu::LeImage image(flightExe);
     return parametersFile(GameCode{
         [&](uint32_t address, size_t size) { return image.at(address, size); },
-        0});
+        0, dos ? Edition::Dos : Edition::Dos1996});
   }
   if (flightExe.size() == kWindows.exeSize) {
     const fu::PeImage image(flightExe);
@@ -711,9 +774,10 @@ fu::Bytes parametersFile(ByteView flightExe) {
         [&](uint32_t address, size_t size) { return image.at(address, size); },
         0, Edition::Windows});
   }
-  throw FormatError("FLIGHT.EXE: neither the DOS nor the Windows 95 CD's (" +
+  throw FormatError("FLIGHT.EXE: neither a DOS CD's nor the Windows 95 one's (" +
                     std::to_string(flightExe.size()) + " bytes, not " +
-                    std::to_string(kDos.exeSize) + " or " +
+                    std::to_string(kDos.exeSize) + ", " +
+                    std::to_string(kDos1996.exeSize) + " or " +
                     std::to_string(kWindows.exeSize) + ")");
 }
 

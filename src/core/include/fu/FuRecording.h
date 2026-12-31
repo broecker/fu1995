@@ -18,6 +18,10 @@
 // are the plane's right, forward and up axes; velocity (m/s); three control
 // inputs (-1 ... 1); engine RPM.
 //
+// RECORD/SUPER.DMO is of an older kind, version 2: an 8-byte header (u32
+// version, u32 likely the area) and slots of 64 bytes, without the controls and
+// the RPM. It doesn't say which aircraft flew, or over how large a terrain.
+//
 // The game's world repeats the area and its mirror image: positions wrap at
 // twice the area's size (x in [0, 2W), y in (-2H, 0]), so a flight that
 // leaves the area jumps by 2W or 2H. unwrap() removes those jumps.
@@ -70,15 +74,21 @@ public:
   static constexpr size_t kBlockSize = 4008;
   static constexpr int kSlots = 50;
   static constexpr size_t kSlotSize = 80;
+  // SUPER.DMO's.
+  static constexpr uint8_t kOldVersion = 2;
+  static constexpr size_t kOldHeaderSize = 8, kOldSlotSize = 64;
 
-  // Throws FormatError if the data is not a version-1 recording (SUPER.DMO,
-  // for one, is a different format) of one of the five aircraft.
+  // Throws FormatError if the data is not a recording, or not of one of the
+  // five aircraft.
   static Recording parse(ByteView data, const std::string &name);
 
   std::string name;                          // the file name
   std::array<uint8_t, kHeaderSize> header{}; // as stored
   int area = 0;                              // scenery 0..10 (CATnnLG)
   Aircraft aircraft = Aircraft::Extra;
+  // False for SUPER.DMO: no controls or RPM, and the aircraft and the terrain's
+  // size (0) aren't known.
+  bool complete = true;
   int width = 0, depth = 0; // recorded terrain size in kSizeUnit (m)
   static constexpr float kSizeUnit = 128.f;
   std::vector<RecordingSample> samples; // in time order
@@ -113,12 +123,14 @@ public:
 // centred on the grid): positions use the area's tile size and height step,
 // so recorded altitudes stay on the ground the mesh shows.
 glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game);
+// The same without rounding to a float, which holds only 2 mm at 16 km.
+glm::dvec3 gameToAreaPrecise(const TerrainArea &area, const glm::dvec3 &game);
 // Directions (axes, velocity): (x, y, z) -> (x, z, -y), not scaled.
 inline glm::vec3 gameDirection(const glm::vec3 &v) { return {v.x, v.z, -v.y}; }
 
 // Every recording on the CD: RECORD/* (demos, tow planes, saved flights),
 // GENPILE/*.REC (hoop ghosts) and GENPILE/SUPER.0..4, sorted by folder and
-// name. RECORD/SUPER.DMO is among them but in another format: parse rejects it.
+// name.
 std::vector<std::string> recordingPaths(const GameFiles &files);
 
 // The height the game adds to a recording's z when it replays it (the

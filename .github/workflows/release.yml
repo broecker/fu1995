@@ -1,7 +1,8 @@
-# Builds the Linux AppImage (packaging/linux/build-appimage.sh).
-# - A tag v* publishes it as a GitHub release.
-# - A pull request that touches the packaging or the build builds it too, and
-#   keeps it as an artifact of the run; so does a manual run.
+# Builds the Linux AppImage (packaging/linux/build-appimage.sh) and the Windows
+# zip (packaging/windows/build-zip.sh).
+# - A tag v* publishes both as a GitHub release.
+# - A pull request that touches the packaging or the build builds them too, and
+#   keeps them as artifacts of the run; so does a manual run.
 name: release
 
 on:
@@ -23,8 +24,6 @@ jobs:
     # The oldest runner: the AppImage needs a glibc at least as new as the
     # machine it was built on (22.04: glibc 2.35).
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write # to publish the release on a tag
     env:
       CC: gcc-12
       CXX: g++-12
@@ -71,14 +70,78 @@ jobs:
           path: dist/*.AppImage
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The tests' files and the scripts keep their line ends.
+      - name: Check out without changing line ends
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version comes from git describe
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+
+      - name: Build, test and pack
+        env:
+          RUN_TESTS: 1
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: packaging/windows/build-zip.sh
+
+      # Outside MSYS2, whose DLLs a program would find: only what is in the zip
+      # and in Windows.
+      - name: Run it as unpacked
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Expand-Archive (Get-Item dist/*.zip) -DestinationPath "$env:RUNNER_TEMP/unpacked"
+          $app = (Get-Item "$env:RUNNER_TEMP/unpacked/*").FullName
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $version = & "$app/flight_unlimited.exe" --version
+          $version
+          if ("$version" -notmatch '^flight_unlimited ') { throw 'no version' }
+          & "$app/fu_res.exe" list tests/fixtures/lgwriter.res
+          & "$app/flight_unlimited.exe" --headless --out "$env:RUNNER_TEMP/smoke.png"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flight_unlimited-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [appimage, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish the release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           tag="$GITHUB_REF_NAME"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/*.AppImage --clobber
+            gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" dist/*.AppImage --title "$tag" --generate-notes
+            gh release create "$tag" dist/* --title "$tag" --generate-notes
           fi

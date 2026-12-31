@@ -170,6 +170,13 @@ std::shared_ptr<const Sound> SoundLibrary::sound(uint16_t id) const {
   return s;
 }
 
+size_t SoundLibrary::memoryBytes() const {
+  size_t bytes = res_.memoryBytes();
+  for (const auto &[id, sound] : cache_)
+    bytes += sound->samples.capacity() * sizeof(int16_t);
+  return bytes;
+}
+
 float SoundLibrary::seconds(uint16_t id) const {
   if (auto it = seconds_.find(id); it != seconds_.end()) return it->second;
   if (auto it = cache_.find(id); it != cache_.end())
@@ -215,6 +222,60 @@ WindMix windMix(Aircraft aircraft, float speed) {
   return w;
 }
 
+void StressMix::update(Aircraft aircraft, float loadShare, float speedShare,
+                       float dt) {
+  const bool glider = isGlider(aircraft);
+  const auto fade = [dt](float gain, float perSecond) {
+    gain -= gain * std::min(dt * perSecond, 1.f);
+    return gain < 0.05f ? 0.f : gain;
+  };
+  creak = false;
+  const bool strained = loadShare > 0.7f;
+  if (strained) {
+    const float gain = std::clamp(
+        ((loadShare - 0.7f) * 2 + 0.6f) * (glider ? 0.9f : 1.13f), 0.f, 1.f);
+    creak = !strained_ && gain > load;
+    load = gain;
+  } else {
+    load = fade(load, 0.7f);
+  }
+  strained_ = strained;
+  if (speedShare > 0.85f)
+    speed = std::clamp(
+        ((speedShare - 0.85f) * 4 + 0.4f) * (glider ? 0.7f : 1.f), 0.f, 1.f);
+  else
+    speed = fade(speed, 0.95f);
+}
+
+void TireMix::update(unsigned down, unsigned moving, float speed, float dt) {
+  // Our choices, by ear and with room left for the engine: a main wheel
+  // squeals after this long in the air, so not at every bump, and at full
+  // volume from this speed.
+  constexpr float kAirborne = 0.3f, kFullSqueal = 25.f, kMainSqueal = 0.7f;
+  // Rolling is loudest at this speed; it swells and dies away this fast.
+  constexpr float kFullRoll = 30.f, kRollGain = 0.5f, kRollFade = 0.1f;
+
+  squeal = {};
+  if (moving & ~moved_ & 1u) squeal[0] = 1; // the game's rule and volume
+  moved_ = moving;
+  for (unsigned wheel = 1; wheel < 3; ++wheel) {
+    const unsigned bit = 1u << wheel;
+    if (!(down & bit)) {
+      offGround_[wheel] += dt;
+      continue;
+    }
+    if ((moving & bit) && offGround_[wheel] >= kAirborne)
+      squeal[wheel] = kMainSqueal * std::min(speed / kFullSqueal, 1.f);
+    offGround_[wheel] = 0;
+  }
+
+  const float share = std::min(speed / kFullRoll, 1.f);
+  const float gain = moving ? kRollGain * share : 0.f;
+  if (moving) rollRate = 0.6f + 0.6f * share;
+  rollGain += (gain - rollGain) * std::min(dt / kRollFade, 1.f);
+  if (!moving && rollGain < 0.005f) rollGain = 0;
+}
+
 std::string soundName(uint16_t id) {
   static const char *const kEngine[] = {"engine start", "engine, low loop",
                                         "engine, high loop", "engine catching"};
@@ -231,7 +292,7 @@ std::string soundName(uint16_t id) {
   case 0x4c3:
   case 0x4c7:
     return "click";
-  case 0x4c8:
+  case kCrashSound:
     return "crash";
   case 0x4c6:
   case 0x4c9:
@@ -243,7 +304,7 @@ std::string soundName(uint16_t id) {
   case 0x4cf:
   case 0x4d0:
   case 0x4d1:
-    return "one of ten played at random (creaks?)";
+    return "a piece of the wreck hitting the ground (one of ten)";
   case 0x4d2:
     return "aircraft flying by";
   case 0x4d3:
@@ -257,10 +318,10 @@ std::string soundName(uint16_t id) {
   case 0x4d7:
   case 0x4d8:
     return "high RPM?";
-  case 0x4d9:
+  case kSquealSound:
     return "tire squeal";
-  case 0x4da:
-    return "taxiing, tires rolling?";
+  case kRollSound:
+    return "tires rolling";
   case 0x4db:
     return "stall horn";
   case 0x4dc:
@@ -275,10 +336,10 @@ std::string soundName(uint16_t id) {
   case 0x4e3:
   case 0x4e4:
     return "FBO arcade cabinet";
-  case 0x4e5:
-    return "glider wing bend";
-  case 0x4e6:
-    return "high load?";
+  case kLoadSound:
+    return "airframe creaking under load";
+  case kSpeedSound:
+    return "airframe rattling, too fast";
   default:
     return "";
   }

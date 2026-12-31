@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds flight_unlimited and fu_res for a portable release and packs them into an
-# AppImage: dist/flight_unlimited-<version>-x86_64.AppImage.
+# AppImage: dist/flight_unlimited-<version>-linux-x86_64.AppImage.
 #
 #   packaging/linux/build-appimage.sh
 #
@@ -101,7 +101,8 @@ rm -rf "$appdir"
 mkdir -p "$dist" "$appdir/usr/share/doc/flight_unlimited"
 # The licences of what is inside.
 cp "$root/LICENSE" "$appdir/usr/share/doc/flight_unlimited/LICENSE"
-for dep in sdl2 imgui glm gfx1993 abseil-cpp; do
+cp "$root/src/flight/fonts/Devonshire-OFL.txt" "$appdir/usr/share/doc/flight_unlimited/LICENSE.devonshire"
+for dep in sdl2 imgui glm gfx1993 abseil-cpp tinygltf; do
   for file in "$build/_deps/$dep-src"/LICENSE* "$build/_deps/$dep-src"/copying*; do
     [ -f "$file" ] && cp "$file" "$appdir/usr/share/doc/flight_unlimited/LICENSE.$dep"
   done
@@ -118,6 +119,6 @@ export LD_LIBRARY_PATH="$build/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   --icon-file "$here/flight_unlimited.svg" \
   --custom-apprun "$here/AppRun" \
   --output appimage
-out="$dist/flight_unlimited-$version-$arch.AppImage"
+out="$dist/flight_unlimited-$version-linux-$arch.AppImage"
 mv -f "$build"/flight_unlimited-*.AppImage "$out"
 echo "== $out ($(du -h "$out" | cut -f1))"

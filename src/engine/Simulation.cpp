@@ -18,6 +18,8 @@ void Simulation::start(const std::string &engineId,
                        const AircraftState &state) {
   // Made and reset before the old engine goes, so a failure changes nothing.
   std::unique_ptr<FlightEngine> next = registry_.create(engineId);
+  next->setBreakups(breakups_);
+  next->setWeather(weather_);
   next->reset(setup_, state);
   engine_ = std::move(next);
   pending_ = 0;
@@ -38,6 +40,16 @@ void Simulation::switchEngine(const std::string &engineId) {
 void Simulation::setSetup(AircraftSetup setup) {
   setup_ = std::move(setup);
   if (engine_) engine_->reset(setup_, AircraftState(engine_->state()));
+}
+
+void Simulation::setBreakups(const Breakups &breakups) {
+  breakups_ = breakups;
+  if (engine_) engine_->setBreakups(breakups);
+}
+
+void Simulation::setWeather(std::shared_ptr<const fuweather::Weather> weather) {
+  weather_ = std::move(weather);
+  if (engine_) engine_->setWeather(weather_);
 }
 
 const EngineInfo &Simulation::engine() const {

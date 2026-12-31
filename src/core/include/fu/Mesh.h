@@ -3,6 +3,7 @@
 // and viewer.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -47,6 +48,8 @@ struct Material {
   std::string name;
   Rgba color{200, 200, 200};
   std::shared_ptr<Image> texture;
+  // Beyond 0 ... 1 the texture starts again; the game's end in their edges.
+  bool repeats = false;
 };
 
 struct Triangle {
@@ -84,6 +87,8 @@ struct Mesh {
   void addPolygon(std::span<const uint32_t> indices, Rgba color);
   void addQuad(uint32_t a, uint32_t b, uint32_t c, uint32_t d, Rgba color);
   Bounds bounds() const;
+  // Of its arrays, in bytes; the textures, which meshes may share, not counted.
+  size_t memoryBytes() const;
 };
 
 // Appends src to dst (vertices, triangles, lines and materials, with indices

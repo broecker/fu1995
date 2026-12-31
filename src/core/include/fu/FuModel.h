@@ -141,6 +141,16 @@ std::vector<float> aircraftParameters(Aircraft aircraft,
 // Standard gravity as FLIGHT.EXE uses it (0x9CCCC in 16.16).
 constexpr float kGameGravity = 9.8f;
 
+// A piece an aircraft breaks into in a crash: a small model of its own. The
+// mesh is as decodeModel() gives it, around the middle of the piece; the sizes
+// are in the game's axes (x toward the tail, y right, z up; metres).
+struct ModelPart {
+  std::string name;        // "a0lflap"
+  glm::vec3 halfSize{0.f}; // of the box around it
+  glm::vec3 center{0.f};   // the middle of the piece in the whole aircraft
+  Mesh mesh;
+};
+
 struct ModelInfo {
   uint16_t id = 0;
   std::string name;
@@ -152,6 +162,7 @@ class ModelLibrary {
 public:
   static constexpr uint16_t kFirstModel = 0x1a90;
   static constexpr uint16_t kLastModel = 0x1ac2;
+  static constexpr uint16_t kFirstParts = 0x1a9a;   // + aircraft
   static constexpr uint16_t kTextureLists = 0x1af4; // + (model - kFirstModel)
   static constexpr uint16_t kColorTable = 0x1ac7;
   static constexpr uint16_t kPaletteOffset =
@@ -168,6 +179,8 @@ public:
 
   Mesh load(uint16_t id) const;
   RiggedModel loadRigged(uint16_t id) const;
+  // The pieces of a wrecked aircraft. Throws FormatError.
+  std::vector<ModelPart> parts(Aircraft aircraft) const;
 
 private:
   std::vector<Material> textureMaterials(uint16_t modelId) const;

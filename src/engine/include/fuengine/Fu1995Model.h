@@ -1,11 +1,12 @@
 // Flight Unlimited's flight model (FLIGHT.EXE, 1995), ported: the frame's
 // controls (0x36BB4), the integrator (0x7CCFC), the aircraft's derivative
-// (0x39274), the aerodynamics (0x6F5A0) and the propeller (0x742FC). See
-// docs/FLIGHT_MODEL.md. Built with Fixed16 it does the game's arithmetic to
+// (0x39274), the aerodynamics (0x6F5A0), the propeller (0x742FC) and the
+// undercarriage (0x662CC). See docs/FLIGHT_MODEL.md. Built with Fixed16 it does the game's arithmetic to
 // the bit (research/oracle checks it against the game's own code).
 //
-// Not ported yet: the undercarriage (0x662CC), the game's wind and thermals
-// (0x17038, 0x171A4), the keyboard's control filter.
+// The wind and the thermals (0x17038, 0x171A4) are the weather's
+// (src/weather). Not ported yet: the keyboard's control filter, the glider's
+// tow.
 //
 // Addresses are those of the DOS executable's file image (see
 // docs/FORMATS.md); each member names the global it replaces. The hooks
@@ -17,6 +18,7 @@
 #include <functional>
 
 #include "fu/Aircraft.h"
+#include "fuengine/CrashCause.h"
 #include "fuengine/Fu1995Aero.h"
 #include "fuengine/Fu1995Params.h"
 #include "fufixed/Scalar.h"
@@ -56,7 +58,8 @@ template <fufixed::Scalar S> struct Model {
   // --- inputs ---
   fu::Aircraft aircraft = fu::Aircraft::Extra; // 0x19D5FC
   S throttle{};                                // 0x18A194, lever 0..127
-  bool torqueEffects = true;                   // byte 0x138F98
+  bool strict = false; // 0x1895F0 is 0: it breaks sooner ("Plane Strength")
+  bool torqueEffects = true; // byte 0x138F98
   Parameters<S> params;
 
   // --- outputs of the aerodynamics (0x6F5A0) ---
@@ -65,7 +68,27 @@ template <fufixed::Scalar S> struct Model {
   S omegaDot[3]{}; // 0x1AC69D, 0x1AC6A1, 0x1AC6A5
   S propTorque{};  // 0x1ACD38
 
-  S wind[3]{}; // m/s, world axes: the air's velocity (0x17038, simplified)
+  S wind[3]{}; // m/s, world axes: the air's velocity at `eval`
+  // Sets `wind` for each evaluation, as the game asks its wind (0x17038) and
+  // its thermals (0x171A4). Empty: `wind` stays as it is.
+  std::function<void(Model &)> weather;
+
+  // --- the ground (0x662CC) ---
+  // Its height at (x, y), as 0x602A4 gives it. Empty: there is none.
+  std::function<S(S x, S y)> ground;
+  bool brakeRight = false, brakeLeft = false; // 0x1396B8, 0x1396B4
+  // Not the game's: the limit on a wheel's speed counts along and across the
+  // nose instead of east-west and north-south, so that runways in any
+  // direction roll like the game's, which run east-west.
+  bool limitAlongNose = false;
+  // What touched when the forces were last worked out, a bit per point of
+  // params.contacts, and which of those slid at over 1 m/s (the game marks
+  // them: 0x1AA288 + 16 * point).
+  unsigned touching = 0, sliding = 0;
+  // A point went deeper than 20 contact heights in this frame (0x1AA2FC).
+  bool tooDeep = false;
+  // The nose touched, which stops the engine and closes the throttle.
+  bool noseStruck = false;
 
   // --- atmosphere (0x174B8) ---
   S density{};      // 0x18A16C
@@ -310,12 +333,9 @@ template <fufixed::Scalar S> struct Model {
     }
     if (omega[0] > raw(0x50000)) omega[0] = raw(0x30000);
 
-    // The airflow: wind (0x17038) and thermals (0x171A4) less the velocity.
-    // The game's wind (0x17038) eases off within 500 m of the ground and
-    // follows the slopes, and thermals (0x171A4) lift; here the wind is
-    // even and there are no thermals. With no wind both are zero.
-    const S rising[3]{};
-    for (int i = 0; i < 3; ++i) a.air[i] = (-eval.v[i]) + wind[i] + rising[i];
+    // The airflow: the wind and the thermals less the velocity.
+    if (weather) weather(*this);
+    for (int i = 0; i < 3; ++i) a.air[i] = (-eval.v[i]) + wind[i];
     toBody(a.air);
     if (abs(a.air[0]) < raw(0x41)) a.air[0] = raw(0x41);
     const S *air = a.air;
@@ -496,7 +516,10 @@ template <fufixed::Scalar S> struct Model {
     }
     {
       S f[3]{}, m[3]{};
-      if (groundHook) groundHook(*this, f, m);
+      if (groundHook)
+        groundHook(*this, f, m);
+      else if (ground)
+        undercarriage(f, m);
       for (int i = 0; i < 3; ++i) force[i] = force[i] + f[i];
       omegaDot[1] = omegaDot[1] + m[0];
       omegaDot[0] = omegaDot[0] + m[1];
@@ -518,6 +541,216 @@ template <fufixed::Scalar S> struct Model {
     for (int i = 0; i < 3; ++i) omegaDot[i] = omegaDot[i] * t.inverseInertia[i];
   }
 
+  // 0x662CC: the force (body axes) and the moments (pitch, roll, yaw) of what
+  // touches the ground. Each point is a damped spring straight up and a
+  // friction that grows with its speed.
+  void undercarriage(S force[3], S moment[3]) {
+    const Parameters<S> &p = params;
+    const S one = raw(0x10000), two = raw(0x20000);
+    touching = sliding = 0;
+
+    const S q0 = eval.x[3], q1 = eval.x[4], q2 = eval.x[5], q3 = eval.x[6];
+    const S toWorld[3][3] = {
+        {q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3, two * (q1 * q2 - q0 * q3),
+         two * (q1 * q3 + q0 * q2)},
+        {two * (q1 * q2 + q0 * q3), q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3,
+         two * (q2 * q3 - q0 * q1)},
+        {two * (q1 * q3 + (-q0) * q2), two * (q0 * q1 + q2 * q3),
+         q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3}};
+    const auto turn = [&](S v[3]) { // 0x66F30: body to world
+      const S a = v[0], b = v[1], c = v[2];
+      for (int i = 0; i < 3; ++i)
+        v[i] = a * toWorld[i][0] + b * toWorld[i][1] + c * toWorld[i][2];
+    };
+    const auto turnBack = [&](S v[3]) { // 0x66FFC: world to body
+      const S a = v[0], b = v[1], c = v[2];
+      for (int i = 0; i < 3; ++i)
+        v[i] = a * toWorld[0][i] + b * toWorld[1][i] + c * toWorld[2][i];
+    };
+    S steerSin{}, steerCos{};
+    Ang::sinCos(p.tailSteering * rudder, steerSin, steerCos);
+
+    S noseX = one, noseY{}; // level, one long
+    if (limitAlongNose) {
+      const S x = toWorld[0][0], y = toWorld[1][0];
+      if (const S size = fufixed::scalarSqrt(x * x + y * y);
+          raw(0x1000) < size) { // not pointing straight up or down
+        noseX = x / size;
+        noseY = y / size;
+      }
+    }
+
+    const S height = eval.x[2] - ground(eval.x[0], eval.x[1]);
+    if (!(height < two * p.contactReach)) return;
+    if (height < raw(-0x8000)) { // under the ground: put back on it
+      eval.x[2] = eval.x[2] - height;
+      body.s[2].x = eval.x[2];
+      body.s[2].v = raw(-0x1999) * body.s[2].v;
+      eval.v[2] = body.s[2].v;
+    }
+
+    for (int k = 0; k < 8; ++k) {
+      const S *arm = p.contacts + 4 * k;
+      const S kind = arm[3];
+      S at[3] = {arm[0], arm[1], arm[2]};
+      turn(at);
+      for (int i = 0; i < 3; ++i) at[i] = at[i] + eval.x[i];
+      const S surface = ground(at[0], at[1]) + p.contactHeight;
+      if (!(at[2] < surface)) continue;
+      touching |= 1u << k;
+      S depth = surface - at[2];
+      // 20 in the setting the game starts with, 10 in the strict one (0x73A24).
+      if (raw(strict ? 0xA0000 : 0x140000) * p.contactHeight < depth)
+        tooDeep = true;
+      if (const S most = raw(0xA0000) * p.contactHeight; most < depth)
+        depth = most;
+
+      S v[3] = {(-arm[1]) * omega[2] + arm[2] * omega[0],
+                (-arm[2]) * omega[1] + arm[0] * omega[2],
+                (-arm[0]) * omega[0] + arm[1] * omega[1]};
+      turn(v);
+      for (int i = 0; i < 3; ++i) v[i] = v[i] + eval.v[i];
+      if (limitAlongNose) {
+        const S x = v[0], y = v[1];
+        v[0] = x * noseX + y * noseY;
+        v[1] = y * noseX - x * noseY;
+      }
+      for (int i = 0; i < 3; ++i) {
+        const S fastest = raw(0x140000);
+        if (fastest < v[i]) v[i] = fastest;
+        if (v[i] < -fastest) v[i] = -fastest;
+      }
+      if (limitAlongNose) {
+        const S along = v[0], across = v[1];
+        v[0] = along * noseX - across * noseY;
+        v[1] = along * noseY + across * noseX;
+      }
+
+      S up[3] = {S{}, S{}, one};
+      turnBack(up);
+      const S spring = raw(0x3200000) * depth - raw(0x500000) * v[2];
+      S drag[3];
+      for (int i = 0; i < 3; ++i) {
+        up[i] = spring * up[i];
+        drag[i] = raw(-0xF0000) * v[i];
+      }
+      turnBack(drag);
+      if (kind == two) { // the tail wheel turns with the rudder
+        drag[0] = (two * steerSin) * drag[0];
+        drag[1] = (two * steerCos) * drag[1];
+      } else if (kind == one) {
+        const S five = raw(0x50000);
+        if (!((k == 1 && brakeRight) || (k == 2 && brakeLeft))) {
+          drag[0] = raw(0x3333) * drag[0];
+          drag[1] = raw(0x40000) * drag[1];
+        } else if (drag[0] < raw(0xA0000)) {
+          drag[0] = five * drag[0];
+          drag[1] = five * drag[1];
+        }
+      }
+      S f[3];
+      for (int i = 0; i < 3; ++i) {
+        f[i] = up[i] + drag[i];
+        force[i] = force[i] + f[i];
+      }
+      const S share = raw(0xE666);
+      moment[0] = moment[0] + share * (arm[1] * f[2] - arm[2] * f[1]);
+      moment[1] = moment[1] + share * (arm[2] * f[0] - arm[0] * f[2]);
+      moment[2] = moment[2] + share * (arm[0] * f[1] - arm[1] * f[0]);
+
+      if (one < abs(v[0]) || one < abs(v[1])) sliding |= 1u << k;
+      if (k == 3) {
+        noseStruck = true;
+        throttle = S{};
+        eval.v[11] = S{};
+        body.s[11].v = S{};
+      }
+    }
+  }
+
+  // --- what breaks the aircraft (the frame's checks, 0x3773C to 0x3795C) ---
+  // The game allows more than the aircraft's limits: 1.8 times them in the
+  // setting it starts with, the Sukhoi's 1.6 times; in the strict one 1.5 and
+  // 1.3 times.
+  S margin() const {
+    const bool sukhoi = aircraft == fu::Aircraft::Sukhoi;
+    if (strict) return raw(sukhoi ? 0x14CCC : 0x18000);
+    return raw(sukhoi ? 0x19999 : 0x1CCCC);
+  }
+  // The load and the airspeed as shares of what breaks the aircraft (over 1);
+  // 0 without limits. A load against the limit's sign gives a negative share,
+  // so the larger one counts.
+  S loadShare() const {
+    const S *limits = params.limits;
+    if (limits[0] == S{} || limits[1] == S{}) return S{};
+    const S load = raw(0x1A1F) * aero.load; // in g (0x4FC60)
+    const S pull = load / (margin() * limits[0]),
+            push = load / (margin() * limits[1]);
+    return push > pull ? push : pull;
+  }
+  S speedShare() const {
+    if (params.limits[2] == S{}) return S{};
+    const S speed = raw(0x23B64) * aero.air[0]; // the gauges' (0x4FC44)
+    return speed / (raw(0xDC28) * margin() * params.limits[2]); // 0.86
+  }
+  // Checked after each step; the game does it before the next. Anything but a
+  // wheel touching when a point went too deep, then the load, on the ground
+  // or in the air, then the airspeed.
+  CrashCause failure() const {
+    if (tooDeep && (touching & ~7u)) return CrashCause::Ground;
+    if (!overstressed()) return CrashCause::None;
+    if (loadShare() > raw(0x10000))
+      return touching ? CrashCause::Ground : CrashCause::Load;
+    return CrashCause::Airspeed;
+  }
+  bool overstressed() const {
+    return loadShare() > raw(0x10000) || speedShare() > raw(0x10000);
+  }
+
+  // The body's rates about (aft, right, up): 2 q* q'.
+  std::array<S, 3> bodyRates() const {
+    const Body<S> &b = body;
+    const S q0 = b.q(0).x, q1 = b.q(1).x, q2 = b.q(2).x, q3 = b.q(3).x;
+    const S d0 = b.q(0).v, d1 = b.q(1).v, d2 = b.q(2).v, d3 = b.q(3).v;
+    const S two = raw(0x20000);
+    return {two * (q0 * d1 + q3 * d2 - q2 * d3 - q1 * d0),
+            two * (q0 * d2 + (-q3) * d1 + q1 * d3 - q2 * d0),
+            two * (q0 * d3 + q2 * d1 - q1 * d2 - q3 * d0)};
+  }
+  void setBodyRates(const std::array<S, 3> &w) {
+    Body<S> &b = body;
+    const S q0 = b.q(0).x, q1 = b.q(1).x, q2 = b.q(2).x, q3 = b.q(3).x;
+    const S half = raw(0x8000);
+    b.q(0).v = -half * (q1 * w[0] + q2 * w[1] + q3 * w[2]);
+    b.q(1).v = half * (q0 * w[0] + q2 * w[2] - q3 * w[1]);
+    b.q(2).v = half * (q0 * w[1] + q3 * w[0] - q1 * w[2]);
+    b.q(3).v = half * (q0 * w[2] + q1 * w[1] - q2 * w[0]);
+    omega[0] = w[1]; // kept about (right, aft, up)
+    omega[1] = w[0];
+    omega[2] = w[2];
+  }
+  // 0x7DA34: an aircraft that breaks from its load or speed turns at least a
+  // little, for its parts to come apart.
+  void tumble() {
+    auto w = bodyRates();
+    const auto atLeast = [](S &v, S least) {
+      if (abs(v) < least) v = v < S{} ? -least : least;
+    };
+    atLeast(w[1], raw(0x8000));
+    atLeast(w[2], raw(0x1999));
+    setBodyRates(w);
+  }
+  // 0x7D71C: one that spun itself apart, back in the last sound attitude and
+  // turning at 5 rad/s at most about each axis.
+  void spinApart() {
+    crashed = 100;
+    for (int i = 0; i < 4; ++i) body.q(i) = lastGood.q(i);
+    auto w = bodyRates();
+    const S most = raw(0x50000);
+    for (S &v : w) v = v > most ? most : v < -most ? -most : v;
+    setBodyRates(w);
+  }
+
   // --- the frame (0x36BB4) ---
   S elevator{}, aileron{}, rudder{}; // 0x18A19C, 0x18A198, 0x18A190
 
@@ -527,6 +760,7 @@ template <fufixed::Scalar S> struct Model {
   // is not ported: the host smooths keys.
   void controls(int pitch, int roll, int yaw, int lever) {
     const Parameters<S> &p = params;
+    tooDeep = noseStruck = false;
     throttle = raw((lever < 0 ? 0 : lever) * 0x10000);
     auto cubic = [](int v) {
       const S l = raw(0x9FB) * raw((v < 0 ? -v : v) * 0x10000);
@@ -604,14 +838,14 @@ template <fufixed::Scalar S> struct Model {
                                    q1 * b.q(3).v - q2 * b.q(0).v);
     const S limit = raw(isGlider(aircraft) ? 0xA0000 : 0x140000);
     if (abs(rate) > limit) {
-      crashed = 100; // 0x7D71C
+      spinApart();
       return;
     }
     S error = one - norm();
     if (abs(error) < raw(0x28F)) lastGood = b;
     for (int n = 0; abs(error) > raw(0xCCC); ++n) {
       if (n > 100 && !invulnerable) {
-        crashed = 100;
+        spinApart();
         return;
       }
       const S k = raw(0xA0000) * error;

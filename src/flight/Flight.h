@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,14 +22,19 @@
 #include "fu/FuLessonArrow.h"
 #include "fu/FuModel.h"
 #include "fu/FuNotepad.h"
+#include "fu/FuParticles.h"
 #include "fu/FuSmoke.h"
 #include "fu/FuTerrain.h"
+#include "fu/FuThermals.h"
+#include "fu/FuWheels.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/Input.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuengine/Wreckage.h"
 #include "fuhuman/HumanFactorsRegistry.h"
 #include "fuinstructor/InstructorVoice.h"
+#include "fuweather/WeatherRegistry.h"
 
 namespace fu {
 
@@ -39,10 +45,14 @@ enum class StartAt { Air, Runway, Taxiway };
 struct FlightArgs {
   std::set<std::string> given; // the options there were ("--engine")
   std::string data;            // CD image or folder; empty: placeholders
-  std::string area = "sedona"; // a name or 0..10, see sceneryFileName()
+  // A name or 0..10, see sceneryFileName(), or a custom area's id.
+  std::string area = "sedona";
+  std::string areas; // the custom areas' folder; empty: the usual one
+  // `area` if the menu has loaded it already: what is outside its FBO.
+  std::shared_ptr<const LoadedArea> loaded;
   // A name or 0..4; empty: the lesson's (Choice::aircraft()), else the Extra.
   std::string aircraft;
-  // A flight engine's id; empty: defaultEngine(), on the ground the textbook's.
+  // A flight engine's id; empty: defaultEngine().
   std::string engine;
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
@@ -50,7 +60,13 @@ struct FlightArgs {
   std::string view = "cockpit"; // chase, orbit or cockpit
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
-  bool menu = true; // the window opens with it, not with a flight
+  // A weather's id; empty: the game's in its own areas, "custom" in others.
+  std::string weather;
+  // The wind. The thermals stay off here: only the glider has them, always.
+  fuweather::Conditions conditions;
+  fuengine::Breakups breakups; // what wrecks the aircraft
+  bool fixBugs = true;         // the game's own (src/fixes)
+  bool menu = true;            // the window opens with it, not with a flight
   bool headless = false;
   float seconds = 3.f; // headless: seconds flown before the picture
   std::string out = "flight_unlimited.png";
@@ -72,6 +88,9 @@ enum class View {
   Orbit,   // around the aircraft, turned with the mouse
   Cockpit, // from the pilot's eye, in the cockpit model
 };
+// "strict", "normal" or "never"; parse throws, naming them.
+const char *strengthName(fuengine::Breakups::Air a);
+fuengine::Breakups::Air parseStrength(const std::string &arg);
 const char *viewName(View v);
 View parseView(const std::string &arg); // throws, naming those there are
 // 0..4, or a word of the aircraft's name ("pitts", "sukhoi"). Throws.
@@ -79,6 +98,8 @@ Aircraft parseAircraft(const std::string &arg);
 // The game's own engine, or the textbook one while its parameters are missing
 // (fuengine::Fu1995Engine::setGame()).
 std::string defaultEngine(Aircraft a);
+// Whether an engine (by id) can start on the ground, taxi and land.
+bool hasWheels(const std::string &engine);
 // How a flight is drawn unless it is set otherwise.
 RenderOptions flightRendering();
 
@@ -95,6 +116,8 @@ public:
   // Throws std::out_of_range for an unknown engine (the flight goes on).
   void switchEngine(const std::string &engine);
   void setThreaded(bool on);
+  void setBreakups(const fuengine::Breakups &b);
+  void setWeather(std::shared_ptr<const fuweather::Weather> weather);
   bool threaded() const { return thread_ != nullptr; }
   // Hands over the controls and, unless the flight runs on its own thread
   // or is paused, advances it by seconds * timeScale. Returns the engine
@@ -121,6 +144,7 @@ struct Readout {
   float aboveGround = 0;              // m
   std::optional<float> altimeterFeet; // as the game's altimeter shows it
   float airspeed = 0, groundSpeed = 0, climb = 0; // m/s
+  glm::vec3 wind{0.f};       // the air's velocity over the ground, m/s
   float heading = 0;         // degrees clockwise from north
   float pitch = 0, bank = 0; // degrees: nose up, right wing down
   float alpha = 0, beta = 0; // angle of attack, sideslip (degrees)
@@ -132,16 +156,21 @@ struct Flight {
   explicit Flight(FlightArgs a);
 
   FlightArgs args;
+  // Towards the sun in the area's photos; nothing: the game's sun. The light
+  // comes from there too, so that it goes with the photos' shadows.
+  std::optional<glm::vec3> photoSun;
   RenderOptions render;
 
   // The scene.
   bool demo = false; // placeholders: no game data
   std::shared_ptr<const TerrainArea> area;
   std::optional<Altimeter> altimeter;
+  bool fixBugs = false; // the game's; setFixes()
   Aircraft aircraft = Aircraft::Extra;
   Mesh exterior;
   std::shared_ptr<const ModelRig> rig;
   std::vector<glm::vec3> exteriorRest;
+  DrawnWheels wheels; // in `exterior`
   // The cockpit model (0x1a95 + aircraft), its eye and instrument panel.
   Mesh cockpit;
   std::shared_ptr<const ModelRig> cockpitRig;
@@ -156,6 +185,10 @@ struct Flight {
   // that trails in the air passing it.
   std::optional<YawString> yawString;
   StringFlow stringFlow;
+  // The pieces the aircraft breaks into in a crash (0x1a9a + aircraft), and all
+  // of them in one mesh; empty without the game's data: then it stays whole.
+  std::vector<ModelPart> parts;
+  Mesh pieces;
 
   // The flight.
   fuengine::EngineRegistry engines;
@@ -168,6 +201,25 @@ struct Flight {
   fuengine::AircraftState now;    // the state shown this frame
   int steps = 0;                  // engine steps taken for this frame
   float loadMin = 1, loadMax = 1; // g since the start
+  // After a crash the aircraft falls in pieces, whatever engine flew it: `now`
+  // goes on with the piece the pilot sits in.
+  fuengine::Wreckage wreck;
+  // What wrecks the aircraft, from the next frame on.
+  fuengine::Breakups breakups;
+
+  // How the air moves. Never null once loaded.
+  fuweather::WeatherRegistry weathers;
+  std::shared_ptr<const fuweather::Weather> weather;
+  // The id that was asked for; empty: automatic, as FlightArgs::weather.
+  std::string weatherChoice;
+  fuweather::Conditions conditions; // what it was made for
+  // Other weather, also in flight; each has its thermals where they stood
+  // before. Throws std::out_of_range for an unknown id.
+  // Fixes the game's bugs, if this build can, or shows them as they are.
+  void setFixes(bool on);
+  void setWeather(const std::string &id, const fuweather::Conditions &c);
+  // The air's velocity where the aircraft is (m/s, over the ground).
+  glm::vec3 air() const;
 
   // What the g and the sun do to the pilot's sight, in every view, as in the
   // game. Never null.
@@ -216,14 +268,18 @@ struct Flight {
   bool sound = true;
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
+  StressMix stress;      // the airframe near its limits
+  TireMix tires;         // the wheels on the ground
   // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
   // without the file.
   std::unique_ptr<SoundLibrary> instructor;
   fuinstructor::InstructorVoice instructorVoice;
 
-  // Smoke particle system.
+  // The smoke and what shows the thermals, drawn together.
+  ParticleSystem particles;
   bool emitSmoke = false;
-  SmokeSystem smoke;
+  SmokeTrail smoke;
+  ThermalPlumes plumes;
 
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
@@ -263,6 +319,7 @@ struct Flight {
   void draw();
   // What draw() drew, as the pilot sees it.
   Image picture() const;
+  void picture(Image &into) const; // which is used again every frame
 
   // Drives the engine and wind voices from the current state (update() does
   // it); silent while paused, switched off or without a mixer.
@@ -270,7 +327,10 @@ struct Flight {
   void updateVoice();
   void stopSound();
 
-  void updateSmoke(float dt);
+  void updateParticles(float dt);
+  void clearSmoke();
+  // `now`, with the drawn wheels on the ground, not in it.
+  fuengine::AircraftState drawn() const;
 
   void setView(View v);
   // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms
@@ -294,7 +354,16 @@ struct Flight {
 
 private:
   void place(float dt);
-  void rest(); // the pilot, for a flight that starts at `now`
+  // The pieces of a crash, dt real seconds on.
+  void updateWreck(float dt);
+  bool wrecked() const { return !wreck.empty() && !demonstrating(); }
+  // `view`, but the cockpit's soon gives way to one from outside in a crash.
+  View seenFrom() const;
+  // The renderer gets the model this view shows now, if it has another or
+  // `again`: the airplane, its cockpit or its pieces.
+  void showModel(bool again = false);
+  void placeWreck(float k); // the pieces in the renderer
+  void rest();              // the pilot, for a flight that starts at `now`
   // The aircraft's models and panel, from the game's data. Throws, with the
   // models as they were, if the exterior isn't there.
   void loadAircraft(const GameFiles &files, Aircraft which);
@@ -323,17 +392,28 @@ private:
   bool briefingStarts_ = false; // `briefing` is on the way into a lesson
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
-                 wind_ = Mixer::kNoVoice;
+                 wind_ = Mixer::kNoVoice, creak_ = Mixer::kNoVoice,
+                 rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice,
+                 roll_ = Mixer::kNoVoice;
+  std::array<Mixer::VoiceId, 3> squeals_{}; // of each wheel
+  std::array<Mixer::VoiceId, 3> knocks_{};  // of the pieces on the ground
+  std::minstd_rand chance_;                 // which knock, and its pitch
+  bool crashHeard_ = false;                 // this crash was
+  int knocked_ = 0;                         // hard ones since the last sounds
+  float stressed_ = 0; // simulated seconds since the last sounds
   // The view to go back to after the preview.
   struct Orbit {
     View view;
     float yaw, pitch, distance;
   };
   std::optional<Orbit> previewed_;
-  double feltTime_ = 0;       // the flight's time the pilot has felt so far
-  float unseen_ = 0;          // real seconds since the last picture
-  bool snap_ = true;          // the chase camera jumps behind next frame
-  bool cockpitShown_ = false; // which model the renderer has
+  fuweather::Place place_;  // for the weather
+  bool customArea_ = false; // not one of the game's
+  double feltTime_ = 0;     // the flight's time the pilot has felt so far
+  float unseen_ = 0;        // real seconds since the last picture
+  bool snap_ = true;        // the chase camera jumps behind next frame
+  enum class Shown { Exterior, Cockpit, Pieces };
+  Shown shown_ = Shown::Exterior; // which model the renderer has
 };
 
 } // namespace fu

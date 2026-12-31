@@ -574,7 +574,7 @@ ModelLibrary::ModelLibrary(ResFile res) : res_(std::move(res)) {
       models_.push_back(
           {static_cast<uint16_t>(id), h.name, h.polygons, h.points});
     } catch (const FormatError &) {
-      // 0x1a9a..0x1a9e use a different, not yet understood layout
+      // 0x1a9a..0x1a9e are lists of models: parts()
     }
   }
 }
@@ -623,10 +623,13 @@ std::vector<Material> ModelLibrary::textureMaterials(uint16_t modelId) const {
   const ResEntry *list =
       res_.find(static_cast<uint16_t>(kTextureLists + (modelId - kFirstModel)));
   if (!list) return out;
-  const auto items = res_.items(*list);
-  ByteView ids = items.at(0);
-  for (size_t off = 0; off + 4 <= ids.size(); off += 4) {
-    const uint32_t id = readU32(ids, off);
+  // Most lists are one item; three hangar tables (0x1aae, 0x1ac0, 0x1ac1) go
+  // on in further ones. The zero at the end closes the whole list.
+  std::vector<uint32_t> ids;
+  for (const ByteView item : res_.items(*list))
+    for (size_t off = 0; off + 4 <= item.size(); off += 4)
+      ids.push_back(readU32(item, off));
+  for (const uint32_t id : ids) {
     if (id == 0) break;
     char name[16];
     std::snprintf(name, sizeof name, "tex%04x", id);
@@ -653,6 +656,38 @@ RiggedModel ModelLibrary::loadRigged(uint16_t id) const {
   const Bytes data = res_.load(*e);
   const auto materials = textureMaterials(id);
   return decodeRiggedModel(data, vcolors_, materials);
+}
+
+std::vector<ModelPart> ModelLibrary::parts(Aircraft aircraft) const {
+  // Models without the first ten bytes of their headers, behind a count and
+  // where each starts and the last ends.
+  constexpr size_t kCut = 0x0a, kBoxMax = 0x12, kCenter = 0x36;
+  const auto id = static_cast<uint16_t>(kFirstParts + aircraftIndex(aircraft));
+  const ResEntry *e = res_.find(id);
+  if (!e) throw FormatError("no resource " + std::to_string(id));
+  const Bytes data = res_.load(*e);
+  const ByteView all(data);
+  const auto materials = textureMaterials(id);
+  const size_t count = readU16(all, 0);
+  std::vector<ModelPart> out;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t from = readU32(all, 2 + 4 * i), to = readU32(all, 6 + 4 * i);
+    if (from > to || to > all.size())
+      throw FormatError("part " + std::to_string(i) + " outside its resource");
+    Bytes model(kCut, 0);
+    model[0] = 1; // an interpreter model
+    model[2] = 10;
+    model.insert(model.end(), data.begin() + from, data.begin() + to);
+    ModelPart part;
+    part.name = parseModelHeader(model).name;
+    for (int k = 0; k < 3; ++k) {
+      part.halfSize[k] = static_cast<float>(fix(model, kBoxMax + 4 * k));
+      part.center[k] = static_cast<float>(fix(model, kCenter + 4 * k));
+    }
+    part.mesh = decodeModel(model, vcolors_, materials);
+    out.push_back(std::move(part));
+  }
+  return out;
 }
 
 } // namespace fu

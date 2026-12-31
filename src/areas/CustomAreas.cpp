@@ -1,0 +1,422 @@
+#include "fu/CustomAreas.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <initializer_list>
+#include <limits>
+#include <locale>
+#include <memory>
+#include <numbers>
+#include <sstream>
+
+#include <glm/geometric.hpp>
+
+#include "AreaFiles.h"
+#include "Stb.h"
+
+namespace fs = std::filesystem;
+
+namespace fu::areas {
+namespace {
+
+constexpr int kSquares = kTileSamples - 1; // per tile edge
+constexpr int kDetailLevels = TerrainOptions{}.lodCount;
+constexpr int kMostTiles = 4096; // as a scenery file may have
+
+std::string lower(std::string s) {
+  for (char &c : s)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+std::string text(const ConfigValues &values, const char *key) {
+  const auto it = values.find(key);
+  return it == values.end() ? "" : it->second;
+}
+
+std::string required(const ConfigValues &values, const char *key) {
+  const std::string value = text(values, key);
+  if (value.empty()) throw FormatError(std::string("no ") + key);
+  return value;
+}
+
+// Exactly `count` numbers with spaces between them, the same in every locale.
+std::vector<double> numbers(const ConfigValues &values, const char *key,
+                            size_t count) {
+  std::istringstream in(required(values, key));
+  in.imbue(std::locale::classic());
+  std::vector<double> out;
+  for (double x; in >> x;) out.push_back(x);
+  if (!in.eof() || out.size() != count)
+    throw FormatError(std::string(key) + " can't be \"" + text(values, key) +
+                      "\"");
+  return out;
+}
+
+int wholeNumber(const ConfigValues &values, const char *key, int least,
+                int most) {
+  const double x = numbers(values, key, 1)[0];
+  if (x != std::floor(x) || x < least || x > most)
+    throw FormatError(std::string(key) + " must be a whole number from " +
+                      std::to_string(least) + " to " + std::to_string(most));
+  return static_cast<int>(x);
+}
+
+// Pixels stb_image has unpacked.
+template <class T> struct Pixels {
+  std::unique_ptr<T, void (*)(void *)> data{nullptr, stbi_image_free};
+  int width = 0, height = 0;
+};
+
+void checkPicture(const char *name, bool read, int width, int height,
+                  int wantWidth, int wantHeight) {
+  if (!read)
+    throw FormatError(std::string(name) + ": " + stbi_failure_reason());
+  if (width != wantWidth || height != wantHeight)
+    throw FormatError(std::string(name) + " is " + std::to_string(width) +
+                      " x " + std::to_string(height) + ", not " +
+                      std::to_string(wantWidth) + " x " +
+                      std::to_string(wantHeight));
+}
+
+Pixels<uint16_t> readHeights(const AreaFiles &files, const AreaInfo &a) {
+  constexpr const char *kName = "heights.png";
+  const Bytes file = files.read(kName);
+  if (!stbi_is_16_bit_from_memory(file.data(), static_cast<int>(file.size())))
+    throw FormatError(std::string(kName) + " is not a 16-bit picture");
+  Pixels<uint16_t> p;
+  int channels = 0;
+  p.data.reset(stbi_load_16_from_memory(file.data(),
+                                        static_cast<int>(file.size()), &p.width,
+                                        &p.height, &channels, 1));
+  checkPicture(kName, p.data != nullptr, p.width, p.height,
+               a.columns * kSquares + 1, a.rows * kSquares + 1);
+  return p;
+}
+
+Pixels<uint8_t> readPhoto(const AreaFiles &files, const AreaInfo &a) {
+  const char *name = files.has("photo.png") ? "photo.png" : "photo.jpg";
+  const Bytes file = files.read(name);
+  Pixels<uint8_t> p;
+  int channels = 0;
+  p.data.reset(stbi_load_from_memory(file.data(), static_cast<int>(file.size()),
+                                     &p.width, &p.height, &channels, 3));
+  checkPicture(name, p.data != nullptr, p.width, p.height,
+               a.columns * a.photoPixels, a.rows * a.photoPixels);
+  return p;
+}
+
+WaterMask readLakes(const AreaFiles &files, const AreaInfo &a) {
+  constexpr const char *kName = "water.png";
+  constexpr int kPerTile = 128;
+  if (!files.has(kName)) return {};
+  const Bytes file = files.read(kName);
+  Pixels<uint8_t> p;
+  int channels = 0;
+  p.data.reset(stbi_load_from_memory(file.data(), static_cast<int>(file.size()),
+                                     &p.width, &p.height, &channels, 1));
+  checkPicture(kName, p.data != nullptr, p.width, p.height,
+               a.columns * kPerTile, a.rows * kPerTile);
+  WaterMask m{p.width, p.height, TerrainOptions::kGameTileSize / kPerTile, {}};
+  const size_t count = size_t(p.width) * size_t(p.height);
+  m.water.resize(count);
+  for (size_t i = 0; i < count; ++i) m.water[i] = p.data.get()[i] > 127;
+  return m;
+}
+
+std::shared_ptr<Image> cutTile(const Pixels<uint8_t> &photo, int side,
+                               int column, int row) {
+  auto tile = std::make_shared<Image>(side, side);
+  for (int y = 0; y < side; ++y) {
+    const uint8_t *from =
+        photo.data.get() +
+        (size_t(row * side + y) * photo.width + size_t(column) * side) * 3;
+    uint8_t *to = tile->pixel(0, y);
+    for (int x = 0; x < side; ++x, from += 3, to += 4) {
+      std::copy_n(from, 3, to);
+      to[3] = 255;
+    }
+  }
+  return tile;
+}
+
+// Half the size, each pixel the average of four.
+std::shared_ptr<Image> halved(const Image &img) {
+  auto half = std::make_shared<Image>(img.width / 2, img.height / 2);
+  for (int y = 0; y < half->height; ++y)
+    for (int x = 0; x < half->width; ++x)
+      for (int c = 0; c < 4; ++c)
+        half->pixel(x, y)[c] = static_cast<uint8_t>(
+            (img.pixel(2 * x, 2 * y)[c] + img.pixel(2 * x + 1, 2 * y)[c] +
+             img.pixel(2 * x, 2 * y + 1)[c] +
+             img.pixel(2 * x + 1, 2 * y + 1)[c] + 2) /
+            4);
+  return half;
+}
+
+// The first of these files that is there, at most `most` pixels wide and high;
+// nothing if there is none.
+std::optional<Image> readPicture(const AreaInfo &info,
+                                 std::initializer_list<const char *> names,
+                                 int most) {
+  try {
+    const AreaFiles files(info.path);
+    for (const char *name : names) {
+      if (!files.has(name)) continue;
+      const Bytes file = files.read(name);
+      const int size = static_cast<int>(file.size());
+      int width = 0, height = 0, channels = 0;
+      // Its size first: a small file can be a huge picture.
+      if (!stbi_info_from_memory(file.data(), size, &width, &height, &channels))
+        throw FormatError(std::string(name) + ": " + stbi_failure_reason());
+      if (width > most || height > most)
+        throw FormatError(std::string(name) + " is larger than " +
+                          std::to_string(most) + " x " + std::to_string(most));
+      const std::unique_ptr<uint8_t, void (*)(void *)> data(
+          stbi_load_from_memory(file.data(), size, &width, &height, &channels,
+                                4),
+          stbi_image_free);
+      if (!data)
+        throw FormatError(std::string(name) + ": " + stbi_failure_reason());
+      Image out(width, height);
+      std::copy_n(data.get(), out.rgba.size(), out.rgba.begin());
+      return out;
+    }
+    return std::nullopt;
+  } catch (const std::exception &e) {
+    throw FormatError(info.path.string() + ": " + e.what());
+  }
+}
+
+AreaInfo readInfo(const fs::path &path, const std::string &id) {
+  const Bytes conf = AreaFiles(path).read("area.conf");
+  AreaInfo a = parseAreaInfo(parseConfig({conf.begin(), conf.end()}));
+  a.path = path;
+  a.id = id;
+  return a;
+}
+
+// Every zip file and every folder with an area.conf: its id and its path.
+std::vector<std::pair<std::string, fs::path>> candidates(const fs::path &in) {
+  std::vector<std::pair<std::string, fs::path>> out;
+  std::error_code error; // no folder: no areas
+  for (const auto &entry : fs::directory_iterator(in, error)) {
+    const fs::path &p = entry.path();
+    if (entry.is_directory(error)) {
+      if (fs::exists(p / "area.conf", error))
+        out.emplace_back(p.filename().string(), p);
+    } else if (lower(p.extension().string()) == ".zip") {
+      out.emplace_back(p.stem().string(), p);
+    }
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+} // namespace
+
+std::string AreaInfo::displayName() const {
+  return region.empty() ? name : name + ", " + region;
+}
+
+AreaInfo parseAreaInfo(const ConfigValues &values) {
+  if (text(values, "format") != "1")
+    throw FormatError("area.conf is not of format 1");
+  AreaInfo a;
+  a.name = required(values, "name");
+  a.region = text(values, "region");
+  a.airport = text(values, "airport");
+  a.credit = text(values, "credit");
+  a.season = text(values, "season");
+  a.photoDate = text(values, "photo.date");
+  a.columns = wholeNumber(values, "columns", 1, kMostTiles);
+  a.rows = wholeNumber(values, "rows", 1, kMostTiles / a.columns);
+  a.photoPixels = wholeNumber(values, "photo.pixels", 32, 2048);
+  if (a.photoPixels & (a.photoPixels - 1))
+    throw FormatError("photo.pixels must be a power of two");
+  a.heightBase = static_cast<float>(numbers(values, "height.base", 1)[0]);
+  a.heightStep = static_cast<float>(numbers(values, "height.step", 1)[0]);
+  if (!(a.heightStep > 0 && a.heightStep <= 1))
+    throw FormatError("height.step must be more than 0 and at most 1");
+  if (values.count("airfield")) {
+    const auto p = numbers(values, "airfield", 2);
+    if (std::abs(p[0]) > 90 || std::abs(p[1]) > 180)
+      throw FormatError("airfield must be a latitude and a longitude");
+    a.position = glm::dvec2(p[0], p[1]);
+  }
+  if (values.count("sun")) {
+    const auto p = numbers(values, "sun", 2);
+    if (!(p[0] >= 0 && p[0] <= 360 && p[1] > 0 && p[1] <= 90))
+      throw FormatError("sun must be degrees from north and degrees up");
+    a.sun = glm::vec2(p[0], p[1]);
+  }
+  if (values.count("map.offset")) {
+    const auto p = numbers(values, "map.offset", 2);
+    if (std::abs(p[0]) > 640 || std::abs(p[1]) > 480)
+      throw FormatError("map.offset is larger than the map");
+    a.mapOffset = {std::lround(p[0]), std::lround(p[1])};
+  }
+  // x, y, and a direction, inside the area.
+  const auto placed = [&](const char *key) {
+    const auto n = numbers(values, key, 4);
+    constexpr float kTile = TerrainOptions::kGameTileSize;
+    const double length = std::hypot(n[2], n[3]);
+    if (n[0] < 0 || n[0] > a.columns * kTile || n[1] > 0 ||
+        n[1] < -a.rows * kTile || !(length > 0))
+      throw FormatError(std::string(key) +
+                        " is outside the area, or has no direction");
+    return StartPosition{static_cast<float>(n[0]), static_cast<float>(n[1]),
+                         static_cast<float>(n[2] / length),
+                         static_cast<float>(n[3] / length)};
+  };
+  if (values.count("start.taxiway") || values.count("start.runway")) {
+    AirfieldInfo field;
+    field.elevationFeet = wholeNumber(values, "elevation.feet", -2000, 30000);
+    const char *const keys[] = {"start.taxiway", "start.runway"};
+    for (size_t i = 0; i < AirfieldInfo::kStarts; ++i)
+      field.starts[i] = placed(keys[i]);
+    a.airfield = field;
+  }
+  if (values.count("fbo")) {
+    const StartPosition p = placed("fbo");
+    a.fbo = {{p.x, p.y}, {p.headingX, p.headingY}, 0.f};
+  }
+  if (values.count("fbo.height")) {
+    if (!a.fbo) throw FormatError("fbo.height without fbo");
+    a.fbo->height = static_cast<float>(numbers(values, "fbo.height", 1)[0]);
+    if (!(a.fbo->height >= 0 && a.fbo->height <= 100))
+      throw FormatError("fbo.height must be from 0 to 100 metres");
+  }
+  return a;
+}
+
+FboPlace fboPlace(const AreaInfo &a) {
+  if (a.fbo) return *a.fbo;
+  FboPlace p;
+  constexpr float kTile = TerrainOptions::kGameTileSize;
+  if (!a.airfield) {
+    p.position = glm::vec2(a.columns, -a.rows) * (kTile / 2);
+    return p;
+  }
+  // As far from the runway as buildings are, on the taxiway's side of it.
+  constexpr float kFromTaxiway = 40, kFromRunway = 100;
+  const StartPosition &taxiway = a.airfield->starts[0],
+                      &runway = a.airfield->starts[1];
+  const glm::vec2 along(runway.headingX, runway.headingY),
+      from(taxiway.x - runway.x, taxiway.y - runway.y);
+  glm::vec2 away(-along.y, along.x);
+  if (glm::dot(from, away) < 0) away = -away;
+  const float off = glm::dot(from, away);
+  p.position = glm::vec2(taxiway.x, taxiway.y) +
+               away * std::max(kFromTaxiway, kFromRunway - off);
+  p.position = glm::clamp(p.position, glm::vec2(0.f, -a.rows * kTile),
+                          glm::vec2(a.columns * kTile, 0.f));
+  p.front = -away;
+  return p;
+}
+
+std::optional<fs::path> defaultFolder() {
+  const auto folder = dataFolder();
+  if (!folder) return std::nullopt;
+  return *folder / "areas";
+}
+
+std::vector<AreaInfo> findAreas(const fs::path &folder,
+                                std::vector<std::string> *problems) {
+  std::vector<AreaInfo> out;
+  for (const auto &[id, path] : candidates(folder)) {
+    try {
+      if (std::any_of(out.begin(), out.end(), [&id = id](const AreaInfo &a) {
+            return lower(a.id) == lower(id);
+          }))
+        throw FormatError("there is another area \"" + id + "\"");
+      out.push_back(readInfo(path, id));
+    } catch (const std::exception &e) {
+      if (problems) problems->push_back(path.string() + ": " + e.what());
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const AreaInfo &a, const AreaInfo &b) {
+    return a.name < b.name;
+  });
+  return out;
+}
+
+std::optional<AreaInfo> findArea(const fs::path &folder,
+                                 const std::string &id) {
+  for (const auto &[its, path] : candidates(folder))
+    if (lower(its) == lower(id)) try {
+        return readInfo(path, its);
+      } catch (const std::exception &e) {
+        throw FormatError(path.string() + ": " + e.what());
+      }
+  return std::nullopt;
+}
+
+std::optional<Image> readMapPicture(const AreaInfo &info) {
+  return readPicture(info, {"map.png"}, 64);
+}
+
+std::optional<Image> readLoadingPicture(const AreaInfo &info) {
+  return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
+}
+
+LoadedArea loadArea(const AreaInfo &info) {
+  try {
+    const AreaFiles files(info.path);
+    const auto samples = readHeights(files, info);
+    const auto photo = readPhoto(files, info);
+    auto area = std::make_shared<TerrainArea>();
+    area->name = info.displayName();
+    area->columns = info.columns;
+    area->rows = info.rows;
+    area->tileSize = TerrainOptions::kGameTileSize;
+    area->heightUnit = 1.f;
+    area->heightStep = 3.f; // one game metre per unit of height
+    float highest = -std::numeric_limits<float>::infinity();
+    for (int row = 0; row < info.rows; ++row)
+      for (int column = 0; column < info.columns; ++column) {
+        TileSource tile;
+        tile.areaName = info.id;
+        tile.index = row * info.columns + column;
+        tile.heights.reserve(size_t(kTileSamples) * kTileSamples);
+        for (int j = 0; j < kTileSamples; ++j)
+          for (int i = 0; i < kTileSamples; ++i) {
+            const uint16_t s =
+                samples.data.get()[size_t(row * kSquares + j) * samples.width +
+                                   column * kSquares + i];
+            tile.heights.push_back(info.heightBase + s * info.heightStep);
+            highest = std::max(highest, tile.heights.back());
+          }
+        std::vector<std::shared_ptr<Image>> photos{
+            cutTile(photo, info.photoPixels, column, row)};
+        while (photos.size() < size_t(kDetailLevels))
+          photos.push_back(halved(*photos.back()));
+        tile.photo = [&photos](int lod) { return photos[size_t(lod)]; };
+        // To the bottom of the largest crack, and a little further.
+        area->addTile(tile, kDetailLevels,
+                      tileEdgeGap(tile.heights, kDetailLevels) +
+                          area->tileSize / 256.f);
+      }
+    if (info.airfield) {
+      area->setAltimeter(*info.airfield);
+      const StartPosition &p = info.airfield->starts[1];
+      area->airfieldTile =
+          std::min(int(-p.y / area->tileSize), info.rows - 1) * info.columns +
+          std::min(int(p.x / area->tileSize), info.columns - 1);
+    }
+    LoadedArea loaded{area, info.airfield,         std::floor(highest), true,
+                      {},   readLakes(files, info)};
+    if (info.sun) {
+      const glm::vec2 a = *info.sun * (std::numbers::pi_v<float> / 180.f);
+      loaded.sunDirection =
+          glm::vec3(std::sin(a.x) * std::cos(a.y), std::sin(a.y),
+                    -std::cos(a.x) * std::cos(a.y));
+    }
+    return loaded;
+  } catch (const std::exception &e) {
+    throw FormatError(info.path.string() + ": " + e.what());
+  }
+}
+
+} // namespace fu::areas

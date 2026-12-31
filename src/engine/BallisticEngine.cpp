@@ -38,7 +38,7 @@ void BallisticEngine::step(const Controls &controls, float dt) {
   s.load = s.onGround ? world_->gravity * s.axes[2].z : 0.f;
   s.acceleration =
       s.onGround ? glm::vec3(0.f) : glm::vec3(0, 0, -world_->gravity);
-  s.airspeed = glm::dot(s.velocity - world_->wind, s.axes[1]);
+  s.airspeed = glm::dot(s.velocity - airAt(*world_, s.position), s.axes[1]);
   s.time += dt;
 }
 

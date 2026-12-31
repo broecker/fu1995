@@ -5,6 +5,8 @@
 //   flight_unlimited [--data DATA] [--area AREA] [--aircraft AIRCRAFT]
 //             [--engine ID] [--height M] [--speed M/S] [--view VIEW]
 //             [--start PLACE] [--human ID] [--no-flare]
+//             [--breaks LIMITS] [--no-ground-crash] [--no-fixes]
+//             [--weather ID] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
@@ -13,7 +15,8 @@
 // The aircraft starts well above the terrain (over the area's highest
 // ground), over the runway and along it, in level flight at its cruise speed
 // and power; the keyboard flies it (fuengine's default layout). Without
-// --data a placeholder flies over placeholder hills.
+// --data the game is a CD image next to the program (fu/FindGame.h); without
+// that either, a placeholder flies over placeholder hills.
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +29,7 @@
 #include <string>
 
 #include "Flight.h"
+#include "fu/FindGame.h"
 #include "fu/Mesh.h"
 #include "fu/Version.h"
 #include "fuengine/Fu1995Engine.h"
@@ -36,6 +40,7 @@
 
 #include "FlightMenu.h"
 #include "FlightPanel.h"
+#include "FrameTimes.h"
 #include "fuengine/SdlInput.h"
 #endif
 
@@ -44,29 +49,45 @@ namespace {
 
 void usage() {
   std::printf(
-      "usage: flight_unlimited [--data DATA] [--area AREA]\n"
+      "usage: flight_unlimited [--data DATA] [--area AREA] [--areas FOLDER]\n"
       "                 [--aircraft AIRCRAFT]\n"
       "                 [--engine ID] [--params FILE] [--height M]\n"
       "                 [--start PLACE] [--speed M/S] [--view V]\n"
       "                 [--human ID] [--no-flare]\n"
+      "                 [--breaks LIMITS] [--no-ground-crash] [--no-fixes]\n"
+      "                 [--weather ID] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
       "  --data DATA    the game: its CD image or a folder with the CD's "
-      "files;\n"
-      "                 without it, a placeholder over placeholder hills\n"
+      "files\n"
+      "                 (default: a CD image, *.iso or *.bin, in this "
+      "program's\n"
+      "                 folder, the Windows 95 disc's first), or none: a\n"
+      "                 placeholder over placeholder hills, as without an "
+      "image\n"
       "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
       "                 skybryce, dinan, or 0..5; with the Windows 95 disc\n"
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
-      "                 california, or 6..10\n"
+      "                 california, or 6..10; or a custom area's name\n"
+#ifdef FUVIEW_HAS_AREAS
+      "  --areas FOLDER custom areas are here, not in\n"
+#ifdef _WIN32
+      "                 %%LOCALAPPDATA%%\\fu1995\\areas\n"
+#else
+      "                 $XDG_DATA_HOME/fu1995/areas (~/.local/share if that\n"
+      "                 isn't set)\n"
+#endif
+#endif
       "  --aircraft A   extra, decathlon, pitts, sukhoi, grob, or 0..4 "
       "(default:\n"
       "                 the lesson's, else extra)\n"
       "  --engine ID    the flight engine: fu1995 (the game's own, ported; "
       "the\n"
-      "                 default with --data), simple (the default without, and "
+      "                 default with the game), simple (the default without, "
+      "and "
       "on\n"
       "                 the ground) or ballistic\n"
       "  --params FILE  parameters for fu1995 from a file (or "
@@ -76,7 +97,7 @@ void usage() {
       "                 (default 300), over the runway and along it\n"
       "  --start PLACE  air (default), runway or taxiway, standing there "
       "(engine\n"
-      "                 simple, not the glider, not in a lesson)\n"
+      "                 fu1995 or simple, not the glider, not in a lesson)\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       cockpit (default), chase or orbit\n"
@@ -84,9 +105,26 @@ void usage() {
       "(default,\n"
       "                 the game's own) or none\n"
       "  --no-flare     no lens flare\n"
+      "  --breaks L     what breaks the airplane in the air (engine fu1995):\n"
+      "                 strict (default, 1.5 times its limits), normal (1.8\n"
+      "                 times, as the game starts) or never\n"
+      "  --no-ground-crash  hitting the ground doesn't break it\n"
+#ifdef FUVIEW_HAS_FIXES
+      "  --no-fixes     show the game's own bugs as they are\n"
+#endif
+      "  --weather ID   how the air moves: fu1995 (the game's own thermals "
+      "and\n"
+      "                 wind), custom (thermals in any area, more on sunny\n"
+      "                 slopes) or none; without it fu1995 in the game's "
+      "areas\n"
+      "                 and custom in others; only the glider has thermals\n"
+      "  --wind S[,TO]  calm (default), breeze, moderate, strong or full, and "
+      "where\n"
+      "                 it blows to: north (default), northeast, east, ...\n"
       "  --lesson N     fly the game's lesson N (0..34), judged as it is "
       "flown;\n"
-      "                 without --data, 0 (level), 2 (the level game) or 6 (a "
+      "                 without the game, 0 (level), 2 (the level game) or 6 "
+      "(a "
       "loop),\n"
       "                 placeholders\n"
       "  --analyzer ID  the grading engine: fu1995 (default, the game's own)\n"
@@ -107,14 +145,19 @@ void usage() {
       "(default\n"
       "                 1, more for a small picture: the menu needs 800x500)\n"
       "What you change in the options is kept for the next time, in\n"
+#ifdef _WIN32
+      "%%APPDATA%%\\fu1995\\settings.conf; "
+#else
       "$XDG_CONFIG_HOME/fu1995/settings.conf (~/.config if that isn't set); "
+#endif
       "the\n"
       "options above count for this run. --headless leaves it alone.\n"
       "\n"
       "Keys: arrows/WASD = stick (up pushes forward), Z / X = rudder, = / - =\n"
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
       "%%,\n"
-      "PgUp / PgDn = trim nose up / down (it stays), I J K L = look while\n"
+      "PgUp / PgDn = trim nose up / down (it stays), B = brakes (, / . = the\n"
+      "left / right one), I J K L = look while\n"
       "held, C = view, R = restart, P = pause, M = sound, PrtSc = screenshot,\n"
       "T = start the lesson over, or take over from its demo, F1 = panel, F2 = "
       "lesson, F3 = flight path, F4 = notepad, Esc = pause: settings, the "
@@ -146,6 +189,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.data = next();
     else if (s == "--area")
       a.area = next();
+#ifdef FUVIEW_HAS_AREAS
+    else if (s == "--areas")
+      a.areas = next();
+#endif
     else if (s == "--aircraft")
       a.aircraft = next();
     else if (s == "--engine")
@@ -170,7 +217,24 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.view = next();
     else if (s == "--human")
       a.human = next();
-    else if (s == "--no-flare")
+    else if (s == "--breaks")
+      a.breakups.air = parseStrength(next());
+    else if (s == "--no-ground-crash")
+      a.breakups.ground = false;
+#ifdef FUVIEW_HAS_FIXES
+    else if (s == "--no-fixes")
+      a.fixBugs = false;
+#endif
+    else if (s == "--weather")
+      a.weather = next();
+    else if (s == "--wind") {
+      const std::string wind = next();
+      const size_t comma = wind.find(',');
+      a.conditions.wind = fuweather::parseWindStrength(wind.substr(0, comma));
+      if (comma != std::string::npos)
+        a.conditions.windTo =
+            fuweather::parseWindDirection(wind.substr(comma + 1));
+    } else if (s == "--no-flare")
       a.lensFlare = false;
     else if (s == "--lesson") {
       const float n = number();
@@ -214,6 +278,19 @@ bool parse(int argc, char **argv, FlightArgs &a) {
   return true;
 }
 
+// Without --data: the CD image next to the program, if there is one.
+void findGame(FlightArgs &a) {
+  if (a.given.count("--data")) {
+    if (a.data == "none") a.data.clear();
+    return;
+  }
+  if (const auto image = findGameImage(programFolders())) {
+    a.data = image->path;
+    std::printf("the game: %s (the %s disc)\n", image->path.c_str(),
+                image->windows95 ? "Windows 95" : "DOS");
+  }
+}
+
 // How the lesson went, for a run without a window.
 void printLesson(const FlightLesson &l) {
   const auto &p = l.follower().progress();
@@ -249,10 +326,14 @@ int runHeadless(Flight &f) {
               f.renderer.height(), f.renderer.stats().triangles, ms);
   const Readout r = f.readout();
   std::printf("after %.1f s, %s: %.0f m above the ground, %.1f m/s, "
-              "heading %03.0f, pitch %+.0f, bank %+.0f, %.2f g%s\n",
+              "heading %03.0f, pitch %+.0f, bank %+.0f, %.2f g%s%s\n",
               f.now.time, f.physics->engine().name.c_str(), r.aboveGround,
               r.airspeed, r.heading, r.pitch, r.bank, r.load,
-              f.now.crashed ? ", crashed" : "");
+              f.now.crashed ? ", " : "",
+              f.now.crashed ? fuengine::crashText(f.now.cause) : "");
+  if (r.wind != glm::vec3(0.f))
+    std::printf("the air moves %+.1f m/s east, %+.1f north, %+.1f up\n",
+                r.wind.x, r.wind.y, r.wind.z);
   if (f.lesson.active()) printLesson(f.lesson);
   return 0;
 }
@@ -297,14 +378,15 @@ private:
   std::chrono::steady_clock::time_point saved_{}; // the settings, last
   SDL_Window *window_ = nullptr;
   SDL_Renderer *sdl_ = nullptr;
-  PictureTexture picture_; // the flight's
+  Image image_;            // the flight's picture
+  PictureTexture picture_; // and on the graphics card
   SDL_AudioDeviceID audio_ = 0;
   std::unique_ptr<FlightPanel> panel_;
   std::unique_ptr<FlightMenu> menu_; // made when it is first needed
   std::unique_ptr<Flight> flight_;   // null: the menu shows
   PauseScreen pause_;
   bool running_ = true, dragging_ = false;
-  double renderMs_ = 0, frameMs_ = 0;
+  FrameTimes times_;
 };
 
 // Sound, if there is a device; it flies without. The game's sounds are the
@@ -328,7 +410,7 @@ void Window::openSound() {
     std::fprintf(stderr, "no sound: %s\n", SDL_GetError());
     return;
   }
-  mixer->setMasterGain(context_.settings.volume);
+  context_.settings.apply(*mixer);
   context_.mixer = std::move(mixer);
   SDL_PauseAudioDevice(audio_, 0);
 }
@@ -561,15 +643,17 @@ void Window::act(PauseScreen::Action action) {
 
 void Window::drawFlight(float dt) {
   Flight &f = *flight_;
-  const auto t0 = std::chrono::steady_clock::now();
   f.update(dt);
+  times_.add(FrameStage::Fly);
   if (!f.briefing) f.draw(); // else it is all behind the whiteboard
-  const double drawMs = std::chrono::duration<double, std::milli>(
-                            std::chrono::steady_clock::now() - t0)
-                            .count();
-  renderMs_ = 0.9 * renderMs_ + 0.1 * drawMs;
-  const Image img = f.picture();
+  times_.add(FrameStage::Draw);
+  const double drawMs =
+      times_.nowMs(FrameStage::Fly) + times_.nowMs(FrameStage::Draw);
+  f.picture(image_);
+  const Image &img = image_;
+  times_.add(FrameStage::Convert);
   picture_.update(sdl_, img);
+  times_.add(FrameStage::Upload);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);
   // the panel is drawn on top at window resolution.
@@ -588,7 +672,7 @@ void Window::drawFlight(float dt) {
     action = pause_.build(f, context_, picture_.get(), drawMs);
     ImGui::Render();
   } else {
-    panel_->build(f, renderMs_, frameMs_);
+    panel_->build(f, times_);
   }
   if (!preview) SDL_RenderCopy(sdl_, picture_.get(), nullptr, &dst);
   panel_->present();
@@ -653,6 +737,7 @@ int Window::run() {
       begin(a);
     }
     auto last = std::chrono::steady_clock::now();
+    times_.restart();
     while (running_) {
       SDL_Event e;
       while (SDL_PollEvent(&e)) event(e);
@@ -666,6 +751,7 @@ int Window::run() {
             menu_->open(x.what());
           }
           last = std::chrono::steady_clock::now(); // loading took a while
+          times_.restart();
         }
       // A demo may be flown in another aircraft.
       if (const std::string title =
@@ -677,22 +763,33 @@ int Window::run() {
       const auto now = std::chrono::steady_clock::now();
       const float passed = std::chrono::duration<float>(now - last).count();
       last = now;
-      frameMs_ = 0.9 * frameMs_ + 0.1 * 1000 * passed;
       const float dt = std::min(0.25f, passed);
       SDL_SetRenderDrawColor(sdl_, 0, 0, 0, 255);
       SDL_RenderClear(sdl_);
+      times_.add(FrameStage::Events);
       if (flight_)
         drawFlight(dt);
       else
         drawMenu(dt);
+      // SDL only collects what to draw until now: apart from the wait.
+      SDL_RenderFlush(sdl_);
+      times_.add(FrameStage::Panel);
       SDL_RenderPresent(sdl_);
+      times_.add(FrameStage::Present);
+      times_.endFrame();
       if (++frames == maxFrames) running_ = false;
       // Soon, in case the program doesn't end well.
       if (now - saved_ > std::chrono::seconds(1)) saveSettings();
     }
     saveSettings();
     std::printf("closed after %ld frames (%.1f ms/frame render)\n", frames,
-                renderMs_);
+                times_.render());
+    if (maxFrames)
+      for (size_t i = 0; i < kFrameStages; ++i) {
+        const auto s = static_cast<FrameStage>(i);
+        std::printf("  %-17s %6.2f ms\n", frameStageName(s),
+                    times_.averageMs(s));
+      }
   } catch (const std::exception &e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     result = 1;
@@ -735,6 +832,7 @@ int main(int argc, char **argv) {
     usage();
     return 2;
   }
+  findGame(args);
 
 #ifdef FUVIEW_HAS_SDL
   if (!args.headless) try {

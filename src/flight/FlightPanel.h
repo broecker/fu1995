@@ -15,12 +15,22 @@
 
 #include "BoardView.h"
 #include "CpuLoad.h"
+#include "FrameTimes.h"
+#include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
+#include "fuweather/WeatherRegistry.h"
 
 namespace fu {
 
 struct Flight;
+
+// What wrecks the aircraft: the options page and the panel have it.
+void breakupControls(fuengine::Breakups &b);
+// The same for the weather (an empty id: automatic) and its conditions; whether
+// one was changed.
+bool weatherControls(const fuweather::WeatherRegistry &weathers,
+                     std::string &id, fuweather::Conditions &c);
 
 class FlightPanel {
 public:
@@ -40,9 +50,8 @@ public:
   // Starts an ImGui frame, for whatever is drawn instead of the flight's
   // windows: the menu, the pause screen.
   void newFrame();
-  // Builds this frame's UI. renderMs is gfx1993's time for the frame,
-  // frameMs the time between frames (including presenting).
-  void build(Flight &f, double renderMs, double frameMs);
+  // Builds this frame's UI; `times` are the last frames'.
+  void build(Flight &f, const FrameTimes &times);
   // Draws the UI on top of the frame already copied to the renderer.
   void present();
 
@@ -77,7 +86,10 @@ private:
   void physics(Flight &f);
   void camera(Flight &f);
   void human(Flight &f);
-  void performance(Flight &f, double renderMs, double frameMs);
+  void weather(Flight &f);
+  void performance(Flight &f, const FrameTimes &times);
+  void stages(const FrameTimes &times);
+  void memory();
   void graphics(Flight &f);
 
   bool lessonShown() const {
@@ -102,6 +114,16 @@ private:
   std::array<float, kHistory> cpuHistory_{};
   size_t cpuSamples_ = 0;
   double cpuDue_ = 0;
+  // Once a second, whether or not it shows, so that the graph has the flight's
+  // last minutes when it is opened.
+  struct MemoryPoint {
+    std::array<size_t, kMemoryParts> parts{};
+    size_t other = 0;
+  };
+  MemorySample memoryNow_, memoryFirst_; // the first: as the flight began
+  std::array<MemoryPoint, kHistory> memoryHistory_{};
+  size_t memorySamples_ = 0;
+  double memoryDue_ = 0;
   std::string status_;
   std::string lessonError_;
   size_t logShown_ = 0; // lines of the lesson's log, to scroll to a new one

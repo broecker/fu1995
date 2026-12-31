@@ -12,7 +12,7 @@ namespace fu {
 void LayoutView::reset() {
   if (picture_) SDL_DestroyTexture(picture_);
   for (const Looks &l : looks_)
-    for (SDL_Texture *t : {l.up, l.down, l.chosen})
+    for (SDL_Texture *t : {l.up, l.down, l.chosen, l.beside})
       if (t) SDL_DestroyTexture(t);
   picture_ = nullptr;
   looks_.clear();
@@ -40,8 +40,11 @@ void LayoutView::show(Layout layout, std::vector<Note> notes, int focus) {
   notes_ = std::move(notes);
   notes_.resize(layout_.buttons.size());
   picture_ = texture(layout_.picture);
-  for (const LayoutButton &b : layout_.buttons)
-    looks_.push_back({texture(b.up), texture(b.down), texture(b.chosen)});
+  for (size_t i = 0; i < layout_.buttons.size(); ++i) {
+    const LayoutButton &b = layout_.buttons[i];
+    looks_.push_back({texture(b.up), texture(b.down), texture(b.chosen),
+                      texture(notes_[i].beside)});
+  }
   focus_ = focus;
 }
 
@@ -55,10 +58,10 @@ int LayoutView::at(float x, float y) const {
   if (place_.w <= 0 || place_.h <= 0) return -1;
   x = (x - place_.x) / place_.w * layout_.picture.width;
   y = (y - place_.y) / place_.h * layout_.picture.height;
-  for (size_t i = 0; i < layout_.buttons.size(); ++i) {
+  // The last is on top.
+  for (int i = static_cast<int>(layout_.buttons.size()) - 1; i >= 0; --i) {
     const LayoutButton &b = layout_.buttons[i];
-    if (x >= b.left && x < b.right && y >= b.top && y < b.bottom)
-      return static_cast<int>(i);
+    if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) return i;
   }
   return -1;
 }
@@ -190,6 +193,12 @@ void LayoutView::build(float bar) {
                     note.enabled ? IM_COL32(30, 50, 130, 255)
                                  : IM_COL32(30, 50, 130, 90),
                     note.label.c_str(), nullptr, across);
+    }
+    if (looks.beside) { // on the right, if there is room
+      const int w = note.beside.width, h = note.beside.height;
+      put(looks.beside,
+          b.right + w < layout_.picture.width ? b.right : b.left - w,
+          (b.top + b.bottom - h) / 2);
     }
     if (i == focus_ && !pointer_)
       draw->AddRect({a.x - 3, a.y - 3}, {z.x + 3, z.y + 3},

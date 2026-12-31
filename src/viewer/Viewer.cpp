@@ -113,6 +113,7 @@ void Viewer::startReplay(const std::string &name, float startTime) {
     const SceneItem plane =
         catalog->model(aircraftModel(replay->track.aircraft));
     renderer.setActor(plane.mesh);
+    renderer.setOutside(plane.mesh);
     replay->rig = plane.rig;
     replay->actorRest = plane.mesh.positions;
     replay->actorMesh = plane.mesh;
@@ -435,15 +436,22 @@ void Viewer::updateReplay(float dt) {
     updateCockpit(r, aircraft, k, r.playing ? dt * r.speed : 0.f);
   else
     renderer.setActorTransform(aircraft, r.showAircraft);
-  if (!r.cockpit && r.rig && !r.rig->empty() && r.showAircraft) {
+  if (r.showAircraft && (!r.cockpit || settings.render.shadowOnGround)) {
     // Control surfaces as recorded (the last field is the glider's airbrake
     // lever, or engine RPM).
     const std::array<float, 3> c =
         r.animate ? r.now.controls : std::array<float, 3>{};
-    renderer.setActorPositions(r.rig->posed(
-        r.actorRest,
-        partParameters(r.track.aircraft, c, r.animate ? r.now.rpm : 127.f,
-                       r.animate ? r.now.load : 0.f)));
+    const std::vector<glm::vec3> positions =
+        r.rig && !r.rig->empty()
+            ? r.rig->posed(r.actorRest,
+                           partParameters(r.track.aircraft, c,
+                                          r.animate ? r.now.rpm : 127.f,
+                                          r.animate ? r.now.load : 0.f))
+            : r.actorRest;
+    if (r.cockpit) // seen from inside, it still has a shadow
+      renderer.setOutsideTransform(aircraft, positions);
+    else
+      renderer.setActorPositions(positions);
   }
   const auto done = std::upper_bound(
       r.track.samples.begin(), r.track.samples.end(), r.time,
@@ -482,14 +490,12 @@ void Viewer::updateReplay(float dt) {
   if (r.rig)
     for (const auto &emitter : r.rig->specials)
       emitters.push_back(aircraft * glm::vec4(emitter.position, 1.f));
-  smoke.update(r.playing ? dt * r.speed : 0.f, emitters, r.smoke,
+  const float replayed = r.playing ? dt * r.speed : 0.f;
+  particles.update(replayed);
+  smoke.update(particles, replayed, emitters, r.smoke,
                exhaustPower(r.track.aircraft, r.now.rpm));
-  if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
-                                         settings.render.smokePuffs));
-  } else {
-    renderer.setSmoke(std::nullopt);
-  }
+  renderer.setParticles(particles.mesh(camera.eye(), glm::vec3(0, 1, 0),
+                                       settings.render.smokePuffs));
 }
 
 void Viewer::analyzeLesson(Replay &r) {

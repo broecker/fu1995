@@ -27,6 +27,10 @@
 //   fu_res briefing DATA LESSON OUT [eng|frn|ger]
 //                                   a lesson's briefing (GRSCHOOL.RES), one
 //                                   PNG a step, into the folder OUT
+//   fu_res check DATA               reads everything in every file, and says
+//                                   what it is and what can't be read
+//   fu_res pictures DATA FILE OUT   every picture, palette and font of a
+//                                   resource file (ENGPILE/PANEL4.RES) as PNG
 
 #include <algorithm>
 #include <cctype>
@@ -41,6 +45,8 @@
 #include <vector>
 
 #include "fu/FuBriefing.h"
+#include "fu/FuContents.h"
+#include "fu/FuHoops.h"
 #include "fu/FuInstructor.h"
 #include "fu/FuLessons.h"
 #include "fu/FuModel.h"
@@ -134,7 +140,7 @@ int cmdScan(const std::string &dir) {
     const uintmax_t size = fs::file_size(p);
     Bytes head(std::min<uintmax_t>(size, 512));
     {
-      std::FILE *f = std::fopen(p.c_str(), "rb");
+      std::FILE *f = std::fopen(p.string().c_str(), "rb");
       if (f) {
         head.resize(std::fread(head.data(), 1, head.size(), f));
         std::fclose(f);
@@ -142,7 +148,7 @@ int cmdScan(const std::string &dir) {
     }
     std::string kind = identify(head, size);
     std::printf("%10ju  %-24s %s\n", size, kind.c_str(),
-                fs::relative(p, dir).c_str());
+                fs::relative(p, dir).string().c_str());
     auto &t = totals[kind];
     t.first++;
     t.second += size;
@@ -312,7 +318,8 @@ int cmdExportArea(const std::string &data, const std::string &scenery,
   const TerrainArea area = sc.area(o);
   Mesh mesh;
   mesh.name = area.name + (lod ? " LOD" + std::to_string(lod) : "");
-  for (const auto &tile : area.tiles) appendMesh(mesh, tile.lods.back());
+  for (const auto &tile : area.tiles)
+    appendMesh(mesh, area.tileMesh(tile, lod));
   std::printf("%s: %d x %d tiles\n", area.name.c_str(), area.columns,
               area.rows);
   fs::create_directories(outDir);
@@ -330,6 +337,7 @@ std::string baseName(const std::string &path) {
 // "recorded on 9x6 tiles": the terrain size in the header, in tiles.
 std::string layout(const Recording &r) {
   char buf[48];
+  if (!r.complete) return "of an older kind, aircraft and terrain not named";
   if (r.onAirfieldTiles()) return "recorded on the airfield's 3x3 (SM)";
   std::snprintf(buf, sizeof buf, "recorded on %gx%g tiles", r.width / 6.0,
                 r.depth / 6.0);
@@ -489,6 +497,147 @@ int cmdBriefing(const std::string &data, int lesson, const std::string &out,
   return 0;
 }
 
+// Decodes one resource whole; throws if it can't.
+void readContent(const ResourceContents &file, size_t at,
+                 const ModelLibrary *models) {
+  const Content &c = file.contents()[at];
+  if (c.empty) return;
+  switch (c.kind) {
+  case ContentKind::Picture:
+    for (int i = 0; i < c.items; ++i) file.picture(at, i);
+    break;
+  case ContentKind::Palette:
+  case ContentKind::Font:
+    file.picture(at);
+    break;
+  case ContentKind::Sound:
+    file.sound(at);
+    break;
+  case ContentKind::Movie:
+    file.movie(at);
+    break;
+  case ContentKind::Strings:
+  case ContentKind::Rectangles:
+    file.text(at);
+    break;
+  case ContentKind::Model:
+    if (!models) break;
+    if (c.id >= ModelLibrary::kFirstParts &&
+        c.id < ModelLibrary::kFirstParts + kAllAircraft.size())
+      models->parts(kAllAircraft[c.id - ModelLibrary::kFirstParts]);
+    else
+      models->load(c.id);
+    break;
+  default:
+    break;
+  }
+}
+
+int cmdCheck(const std::string &data) {
+  GameFiles files(data);
+  std::optional<ModelLibrary> models;
+  if (files.find("MODELRES.RES")) models.emplace(files.openRes("MODELRES.RES"));
+  int unknown = 0, failed = 0;
+  std::map<std::string, int> others;
+  const auto fail = [&](const std::string &where, const std::exception &e) {
+    std::printf("  CAN'T READ %s: %s\n", where.c_str(), e.what());
+    ++failed;
+  };
+  for (const std::string &path : files.paths()) {
+    try {
+      const Bytes bytes = files.read(path);
+      const FileInfo info = fileInfo(
+          path, ByteView(bytes).first(std::min<size_t>(bytes.size(), 512)));
+      switch (info.kind) {
+      case FileKind::Recording:
+        Recording::parse(bytes, baseName(path));
+        break;
+      case FileKind::HoopCourse:
+        HoopCourse::parse(bytes, HoopCourse::numberFromName(baseName(path)));
+        break;
+      case FileKind::Sound:
+        decodeVoc(bytes);
+        break;
+      case FileKind::Unknown:
+        std::printf("%s: unknown, %zu bytes\n", path.c_str(), bytes.size());
+        ++unknown;
+        break;
+      default:
+        break;
+      }
+      if (info.kind != FileKind::Resources) {
+        if (info.kind != FileKind::Unknown) ++others[info.what];
+        continue;
+      }
+      const ResourceContents file(ResFile::fromBytes(bytes, path));
+      std::map<ContentKind, int> kinds;
+      for (const Content &c : file.contents()) ++kinds[c.kind];
+      std::printf("%s:", path.c_str());
+      for (const auto &[kind, n] : kinds)
+        std::printf(" %d x %s", n,
+                    kind == ContentKind::Unknown ? "unknown"
+                                                 : contentKindName(kind));
+      std::printf("\n");
+      for (size_t i = 0; i < file.contents().size(); ++i) {
+        const Content &c = file.contents()[i];
+        if (c.kind == ContentKind::Unknown) {
+          std::printf("  unknown: %04x, %zu bytes %s\n", c.id, c.bytes,
+                      c.note.c_str());
+          ++unknown;
+        }
+        try {
+          readContent(file, i, models ? &*models : nullptr);
+        } catch (const std::exception &e) {
+          char id[16];
+          std::snprintf(id, sizeof id, "%04x", c.id);
+          fail(id, e);
+        }
+      }
+    } catch (const std::exception &e) {
+      fail(path, e);
+    }
+  }
+  std::printf("\nother files:\n");
+  for (const auto &[what, n] : others)
+    std::printf("  %4d x %s\n", n, what.c_str());
+  std::printf("%d unknown, %d can't be read\n", unknown, failed);
+  return failed ? 1 : 0;
+}
+
+int cmdPictures(const std::string &data, const std::string &name,
+                const std::string &out) {
+  GameFiles files(data);
+  const auto slash = name.find_last_of("/\\");
+  const auto path =
+      slash == std::string::npos
+          ? files.find(name)
+          : files.find(baseName(name.substr(0, slash)), name.substr(slash + 1));
+  if (!path) throw std::runtime_error(name + " not found in " + data);
+  const ResourceContents file(ResFile::fromBytes(files.read(*path), *path));
+  fs::create_directories(out);
+  int written = 0;
+  for (size_t at = 0; at < file.contents().size(); ++at) {
+    const Content &c = file.contents()[at];
+    const bool several = c.kind == ContentKind::Picture;
+    if (!several && c.kind != ContentKind::Palette &&
+        c.kind != ContentKind::Font)
+      continue;
+    for (int i = 0; i < (several ? c.items : 1); ++i) {
+      char png[48];
+      std::snprintf(png, sizeof png, "%04x_%02d.png", c.id, i);
+      try {
+        writePng(file.picture(at, i), (fs::path(out) / png).string());
+        ++written;
+      } catch (const FormatError &e) {
+        std::fprintf(stderr, "  %s: %s\n", png, e.what());
+      }
+    }
+  }
+  std::printf("%s: %d pictures written to %s\n", path->c_str(), written,
+              out.c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(
       stderr,
@@ -518,6 +667,9 @@ void usage() {
       "they say\n"
       "  fu_res briefing DATA LESSON OUT [eng|frn|ger]\n"
       "                                  a lesson's briefing, one PNG a step\n"
+      "  fu_res check DATA               read everything, and say what can't "
+      "be\n"
+      "  fu_res pictures DATA FILE OUT   a resource file's pictures as PNG\n"
       "AREA = 0..10, a name (sedona, skybryce, ...) or CATnnLG / CATnnSM\n");
 }
 
@@ -557,6 +709,10 @@ int main(int argc, char **argv) {
                          argc == 6 ? argv[5] : "");
     if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "lessons") == 0)
       return cmdLessons(argv[2], argc == 4 ? std::atoi(argv[3]) : -1);
+    if (argc == 3 && std::strcmp(argv[1], "check") == 0)
+      return cmdCheck(argv[2]);
+    if (argc == 5 && std::strcmp(argv[1], "pictures") == 0)
+      return cmdPictures(argv[2], argv[3], argv[4]);
     if (argc == 5 && std::strcmp(argv[1], "export-track") == 0)
       return cmdExportTrack(argv[2], argv[3], argv[4]);
     if (argc >= 5 && std::strcmp(argv[1], "export-tiles") == 0)

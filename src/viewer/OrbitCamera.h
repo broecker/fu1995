@@ -13,6 +13,11 @@ namespace fu {
 
 // Orbits a target point; yaw/pitch in degrees.
 struct OrbitCamera {
+  // Where in the scene the camera's coordinates start: target, pose->eye and
+  // eye() are measured from here. Close to the eye in a large area, where a
+  // float is too coarse for a cockpit around it (2 mm at 16 km). In whole
+  // units, which a float holds exactly.
+  glm::vec3 origin{0.f};
   glm::vec3 target{0.f};
   float distance = 10.f;
   float yaw = 35.f;

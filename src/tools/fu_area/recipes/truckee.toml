@@ -1,0 +1,34 @@
+# Truckee, Northstar, and the northern half of Lake Tahoe.
+name = "Truckee"
+region = "California"
+airport = "Truckee Tahoe"
+airfield = [39.32, -120.139559] # latitude, longitude
+elevation_feet = 5904
+
+columns = 28 # tiles of 768 m
+rows = 35
+tiles_west = 3 # of the airfield
+tiles_north = 3
+photo_pixels = 256 # per tile: 3 m each
+
+photo = "naip"
+heights = "usgs"
+season = "summer"
+sun = [156, 49] # degrees from north and up, from the photo's shadows and its date
+remove_sunlight = true
+map_offset = [2, 10] # out of the way of the game's California
+even_lakes = true # Tahoe's photos are full of glare
+
+# The ends are the runways', as OurAirports has them. Every runway is levelled to
+# the first one's middle height.
+[[runways]]
+ends = [[39.324848, -120.152742], [39.315243, -120.131317]] # 11, 29
+width = 30 # metres
+
+[[runways]]
+ends = [[39.314499, -120.139999], [39.325585, -120.131768]] # 02, 20
+width = 23
+
+[start]
+runway = [39.3245, -120.1520, 120] # latitude, longitude, heading
+taxiway = [39.31522, -120.1330, 300]

@@ -16,6 +16,7 @@ namespace {
 
 using S = fufixed::Fixed16;
 constexpr char kMagic[8] = {'F', 'U', '1', '9', '9', '5', 'P', '1'};
+constexpr float kStanding = 0.5f; // m/s: slower is standing still
 constexpr double kRpmPerRadPerSecond = 0x97D70 / 65536.0; // 0x4FCE4
 
 std::string &fileSetting() {
@@ -31,6 +32,9 @@ fu::Bytes &gameParameters() {
 
 S fixed(double v) { return S::from(v); }
 
+// How far from its origin the aircraft may get, in metres.
+constexpr double kOriginReach = 16384;
+
 } // namespace
 
 void Fu1995Engine::setParametersFile(std::string path) {
@@ -40,7 +44,11 @@ void Fu1995Engine::setParametersFile(std::string path) {
 void Fu1995Engine::setGame(const fu::GameFiles &game) {
   const auto exe = game.find("FLIGHT.EXE");
   if (!exe) throw std::runtime_error("no FLIGHT.EXE in " + game.source());
-  gameParameters() = fu1995::parametersFile(game.read(*exe));
+  try {
+    gameParameters() = fu1995::parametersFile(game.read(*exe));
+  } catch (const std::exception &e) {
+    throw std::runtime_error(std::string(e.what()) + ": " + game.where(*exe));
+  }
 }
 
 bool Fu1995Engine::findParameters(Aircraft aircraft,
@@ -53,7 +61,10 @@ bool Fu1995Engine::findParameters(Aircraft aircraft,
   if (!gameParameters().empty())
     return parseParameters(gameParameters(), "FLIGHT.EXE", aircraft, out,
                            error);
-  if (error) *error = "they come from the game's data (--data)";
+  if (error)
+    *error =
+        "they come from the game's data (its CD image next to the program, or "
+        "--data)";
   return false;
 }
 
@@ -115,7 +126,7 @@ const EngineInfo &Fu1995Engine::info() const {
       kId, "Flight Unlimited (1995)",
       "The game's own flight model, ported from FLIGHT.EXE and checked "
       "against it to the bit. Its parameters come from your own game's "
-      "data. No undercarriage yet: start in the air.",
+      "data.",
       float(kStepRaw / 65536.0), true};
   return info;
 }
@@ -133,6 +144,7 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   }
   error_.clear();
   m.aircraft = setup.aircraft;
+  setBreakups(breakups_);
 
   // The game's body axes: x aft, y right, z up.
   const glm::mat3 &a = start.axes;
@@ -144,10 +156,14 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   const glm::quat rate = q * glm::quat(0.f, -av.y, av.x, av.z) * 0.5f;
   const float dw[4] = {rate.w, rate.x, rate.y, rate.z};
   auto &b = m.body;
-  for (int i = 0; i < 3; ++i) {
-    b.s[i].x = fixed(start.position[i]);
-    b.s[i].v = fixed(start.velocity[i]);
-  }
+  origin_ = {0.0, 0.0};
+  for (int i = 0; i < 2; ++i)
+    if (std::abs(start.position[i]) > kOriginReach)
+      origin_[i] = std::round(start.position[i]);
+  b.s[0].x = fixed(start.position.x - origin_.x);
+  b.s[1].x = fixed(start.position.y - origin_.y);
+  b.s[2].x = fixed(start.position.z);
+  for (int i = 0; i < 3; ++i) b.s[i].v = fixed(start.velocity[i]);
   for (int i = 0; i < 4; ++i) {
     b.q(i).x = fixed(w[i]);
     b.q(i).v = fixed(dw[i]);
@@ -155,10 +171,62 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   if (!isGlider(setup.aircraft))
     b.s[11].v = fixed(std::max(0.f, start.rpm) / kRpmPerRadPerSecond);
   m.engineSpeed = b.s[11].v;
-  for (int i = 0; i < 3; ++i) m.wind[i] = fixed(world_->wind[i]);
   m.atmosphere(b.s[2].x);
   m.controls(0, 0, 0, 0);
+  m.limitAlongNose = world_->anyRunwayDirection;
+  setOrigin(origin_);
+  closedLever_ = -1;
+  parked_ = start.onGround && !start.crashed &&
+            glm::length(start.velocity) < kStanding;
+  if (parked_) settle(); // in still air (0x616F1)
+  m.weather = [this](fu1995::Model<S> &model) { feelAir(model); };
   publish();
+}
+
+void Fu1995Engine::setBreakups(const Breakups &breakups) {
+  breakups_ = breakups;
+  model_->strict = breakups.air != Breakups::Air::Normal;
+}
+
+void Fu1995Engine::setOrigin(glm::dvec2 origin) {
+  origin_ = origin;
+  model_->ground = [world = world_, origin](S x, S y) {
+    return fixed(world->ground(origin.x + x.value(), origin.y + y.value()));
+  };
+}
+
+void Fu1995Engine::followAircraft() {
+  auto &m = *model_;
+  glm::dvec2 origin = origin_;
+  for (int i = 0; i < 2; ++i) {
+    const double at = m.body.s[i].x.value();
+    if (std::abs(at) <= kOriginReach) continue;
+    const double moved = std::round(at);
+    origin[i] += moved;
+    m.body.s[i].x -= fixed(moved);
+    m.lastGood.s[i].x -= fixed(moved);
+  }
+  if (origin != origin_) setOrigin(origin);
+}
+
+void Fu1995Engine::feelAir(fu1995::Model<S> &m) const {
+  const glm::dvec3 at(origin_.x + m.eval.x[0].value(),
+                      origin_.y + m.eval.x[1].value(), m.eval.x[2].value());
+  const glm::vec3 air = airAt(*world_, at);
+  for (int i = 0; i < 3; ++i) m.wind[i] = fixed(air[i]);
+  // Looking for thermals, the game works the air's density out again, for this
+  // height, where 0x39274 took the height the step began at.
+  if (weather() && at.z > weather()->liftFrom()) m.atmosphere(m.eval.x[2]);
+}
+
+// The game puts the aircraft just above the ground, its propeller standing,
+// and runs a frame of 10 s (0x616F5).
+void Fu1995Engine::settle() {
+  auto &m = *model_;
+  m.body.s[11].v = m.engineSpeed = S{};
+  m.brakeLeft = m.brakeRight = true;
+  for (int i = 0; i < int(10 * 65536 / kStepRaw) && !m.crashed; ++i)
+    m.step(S::fromRaw(kStepRaw));
 }
 
 void Fu1995Engine::step(const Controls &c, float) {
@@ -167,19 +235,38 @@ void Fu1995Engine::step(const Controls &c, float) {
   auto position = [](float v) {
     return int(std::lround(std::clamp(v, -1.f, 1.f) * 127.f));
   };
-  const int lever = int(std::lround(std::clamp(c.throttle, 0.f, 1.f) * 127.f));
+  const int set = int(std::lround(std::clamp(c.throttle, 0.f, 1.f) * 127.f));
+  if (set != closedLever_) closedLever_ = -1;
+  const int lever = closedLever_ < 0 ? set : 0;
+  if (lever > 0) parked_ = false;
+  m.brakeLeft = parked_ || c.brakeLeft > 0.5f; // on or off, in the game
+  m.brakeRight = parked_ || c.brakeRight > 0.5f;
   m.controls(position(elevatorInput(c)), position(c.roll), position(c.rudder),
              lever);
   m.step(S::fromRaw(kStepRaw));
+  followAircraft();
   state_.time += kStepRaw / 65536.0;
   publish();
-  const double ground = world_->ground(state_.position.x, state_.position.y);
-  if (state_.position.z <= ground) {
-    state_.position.z = ground;
-    state_.onGround = true;
-    state_.crashed = true;
+  if (m.noseStruck) closedLever_ = set;
+  CrashCause cause = m.crashed ? CrashCause::Spin : m.failure();
+  const bool inAir = breakups_.air != Breakups::Air::Never;
+  const bool byGround =
+      cause == CrashCause::Ground || (cause == CrashCause::Spin && m.touching);
+  if (cause != CrashCause::None && !(byGround ? breakups_.ground : inAir)) {
+    // It holds. One that spun too fast flies on from its last sound attitude.
+    cause = CrashCause::None;
+    m.crashed = 0;
   }
-  if (m.crashed) state_.crashed = true;
+  if (!inAir) state_.loadShare = state_.speedShare = 0.f; // nor does it creak
+  if (cause == CrashCause::None) return;
+  if (cause != CrashCause::Spin && m.overstressed()) m.tumble();
+  publish();
+  state_.crashed = true;
+  state_.cause = cause;
+  // As the game leaves them: no load, no speed through the air, no engine.
+  state_.load = state_.airspeed = 0.f;
+  state_.loadShare = state_.speedShare = 0.f;
+  if (!isGlider(m.aircraft)) state_.rpm = 0.f;
 }
 
 void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
@@ -208,6 +295,8 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
                   : float(b.s[11].v.value() * kRpmPerRadPerSecond);
   state.load = float(m.aero.load.value());
   state.airspeed = float(m.aero.air[0].value());
+  state.loadShare = float(m.loadShare().value());
+  state.speedShare = float(m.speedShare().value());
   // The eye takes half of each spring (0x38144): slot 7 to the right, slot 8
   // up.
   state.head = glm::vec3(float((S::fromRaw(0x8000) * b.s[7].x).value()), 0.f,
@@ -216,7 +305,11 @@ void Fu1995Engine::stateOf(const fu1995::Model<fufixed::Fixed16> &m,
 
 void Fu1995Engine::publish() {
   stateOf(*model_, state_);
-  state_.onGround = false;
+  state_.position.x += origin_.x;
+  state_.position.y += origin_.y;
+  state_.onGround = model_->touching != 0;
+  state_.wheelsDown = model_->touching & 7u; // points 0 to 2
+  state_.wheelsMoving = model_->sliding & 7u;
 }
 
 } // namespace fuengine

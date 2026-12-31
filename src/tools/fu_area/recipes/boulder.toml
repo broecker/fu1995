@@ -1,0 +1,32 @@
+# Boulder: the Flatirons, the foothills up to about Nederland, and the plains.
+name = "Boulder"
+region = "Colorado"
+airport = "Boulder Municipal"
+airfield = [40.039095, -105.226234] # latitude, longitude
+elevation_feet = 5288
+
+columns = 39 # tiles of 768 m
+rows = 18
+tiles_west = 33 # of the airfield
+tiles_north = 4
+photo_pixels = 256 # per tile: 3 m each
+
+photo = "naip"
+heights = "usgs"
+season = "summer"
+sun = [156, 46] # degrees from north and up, from the photo's shadows and its date
+remove_sunlight = true
+
+# The ends are the runways', as OurAirports has them. Every runway is levelled to
+# the first one's middle height.
+[[runways]]
+ends = [[40.039089, -105.233467], [40.039101, -105.219002]] # 08, 26
+width = 23 # metres
+
+[[runways]] # the gliders'
+ends = [[40.039639, -105.233358], [40.039639, -105.218714]]
+width = 15
+
+[start]
+runway = [40.03909, -105.2329, 90] # latitude, longitude, heading
+taxiway = [40.03855, -105.21986, 270]

@@ -1,10 +1,11 @@
 // Runs FLIGHT.EXE's own code, natively, on a DOSBox memory dump.
 //
-// A development tool for porting the flight model (docs/REVERSE_ENGINEERING.md,
-// step 5): the dump is mapped at its linear addresses in a 64-bit Linux
-// process, and the game's 32-bit routines are called in compatibility mode
-// (code selector 0x23), so their integer and x87 arithmetic is the CPU's own.
-// Nothing of the game is built in: the code and data come from the dump.
+// A development tool for porting the flight model (docs/FLIGHT_MODEL.md,
+// "How it is checked"): the dump is mapped at its linear addresses in a
+// 64-bit Linux process, and the game's 32-bit routines are called in
+// compatibility mode (code selector 0x23), so their integer and x87
+// arithmetic is the CPU's own. Nothing of the game is built in: the code and
+// data come from the dump.
 #pragma once
 #include <cstdint>
 #include <string>

@@ -1,7 +1,6 @@
 # Flight Unlimited's flight model
 
-What `FLIGHT.EXE` does to fly the aircraft, as found for the port
-(see [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md) for the plan). Addresses are
+What `FLIGHT.EXE` does to fly the aircraft, as found for the port. Addresses are
 those of the file image, as in [FORMATS.md](FORMATS.md). In a running game add
 0x21D000 to code addresses and 0x201000 to data addresses.
 
@@ -136,6 +135,118 @@ It doesn't stop: its divide-error handler (exception 0, installed at `0x8C62B`:
 0xFFFFFFFF. It counts them at `0x1403BC`: over 117,000 in one session at full throttle.
 The oracle does the same (`fixDivide`), and so does `Fixed16`'s division.
 
+## The undercarriage (`0x662CC`)
+
+Called from the aerodynamics, it adds a force and moments. It does nothing while the
+aircraft's centre is higher than twice 0x19D67C (its longest arm) over the ground; more
+than 0.5 m under the ground, the centre is put back on it and the sinking speed × −0.1.
+
+Eight points (0x19D6AC, 16 bytes each: x aft, y right, z up, kind), which `0x42CC0` works
+out from what each aircraft's routine sets: 0 the tail wheel (kind 2), 1 and 2 the right and
+left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing tips (kind
+0). The Grob's two wheels are on its centreline. A point touches once it is less than *h* =
+0.15 m (body + 0x64) above the ground, *d* being how much less:
+
+- the depth counts up to 10 *h*; deeper than 20 *h* (10 *h* at the lower "Plane Strength": 0x73A35)
+  sets the flag "too deep" (0x1AA2FC);
+- the point's velocity is ω × r + v, each part limited to ±20 m/s;
+- up: 800 d − 80 v<sub>z</sub>; drag: −15 v, turned into body axes;
+- the tail wheel's drag is × 2 sin along and × 2 cos across, of 0x19D780 × the rudder;
+- a main wheel's is × 0.2 along and × 4 across; with its brake on (0x1396B8 right,
+  0x1396B4 left) × 5 both, if the drag along is under 10;
+- the moments r × F are × 0.9; on tow (0x19D504) the mains' are × 0.1 (not ported);
+- the nose touching stops the engine: lever and engine speed 0;
+- a point that moves at over 1 m/s is marked (0x1AA288 + 16 × point), which the frame turns
+  into the [tires' squeal](FORMATS.md#sound-effects-hdgenpilesoundfxres--known).
+
+The drag goes with the speed, so nothing holds an aircraft quite still: with both brakes on
+and the lever closed, the game's creep at 0.1 to 0.2 m/s, the Sukhoi at 0.6 m/s once its
+propeller has turned.
+
+**Runways in other directions** (ours, not the game's). The ±20 m/s limit counts east-west
+and north-south apart. The game's runways run east-west, so it only ever cuts the speed
+along them; on a runway at an angle it cuts the two parts unevenly, and the drag pulls the
+wheels aside. In custom areas (`World::anyRunwayDirection`) the limit counts along and
+across the nose instead, which on an east-west runway comes to the same. The game's own
+areas keep its arithmetic.
+
+**Far from the corner.** 16.16 metres end at 32,768, and a custom area can be larger. The
+engine counts x and y from a point it moves along with the aircraft, by whole metres. Only
+sums and the ground's height use x and y, so this changes no bit of the results.
+
+**Ground.** The terrain query (`0x602A4`, `0x9EF60`) takes the plane of one of the two
+triangles of each 12 m square; they meet along the diagonal from its north-east to its
+south-west corner. `fu::TerrainArea::heightAt` does the same (interpolating the
+four corners would be up to 2.7 m off in Springfield). The drawn terrain is split along the
+other diagonal, so off the flat airfields a wheel can stand a little above or in it.
+
+**The drawn wheels.** The springs give a lot: standing, the contact points are up to 0.3 m
+in the ground. The game draws the model at the body's own position (`0x1950C`), so with
+the dumps' models the Decathlon's main wheels stand 0.35 m in the runway and its tail wheel
+0.15 m; the Pitts's just touch it, its tail 0.24 m above. The game presumably paints the
+airplane over the ground, which hides it. fuview's renderer has a depth buffer, so
+flight_unlimited lifts and tilts the drawn airplane, not the flight model's, until no wheel
+is under the ground (`fu::DrawnWheels`).
+
+**Wrecks.** The frame crashes the aircraft (`0x30E14`) if a point that isn't a wheel touches
+while one is too deep (`0x3773C`), or from the load, see the next section.
+
+**Starting on the ground.** The world's set-up (`0x616F5`) puts the aircraft just above the
+ground and runs one frame of 10 s, in which it settles on its wheels. While the engine is
+off (0x1396A4) both brakes are on. The port keeps them on until the throttle opens.
+
+## What breaks the aircraft
+
+Each frame checks, on the ground and in the air (`0x377F7` to `0x3795C`):
+
+- the load over a limit × margin, for pulling and for pushing;
+- if that does not break it, the gauge's airspeed (2.2306 × m/s along the nose) over the airspeed limit ×
+  0.86 × margin.
+
+The limits are at 0x19D600 + 12 i, the margin is 1.8, the Sukhoi's 1.6:
+
+| | limits: g, g, airspeed | breaks at |
+|---|---|---|
+| Extra | 10, −10, 230 | 18 g, −18 g, 160 m/s |
+| Decathlon | 6, −5, 180 | 10.8 g, −9 g, 125 m/s |
+| Pitts | 6, −4, 210 | 10.8 g, −7.2 g, 146 m/s |
+| Sukhoi | 12, −12, 237.84 | 19.2 g, −19.2 g, 147 m/s |
+| Grob | 6.5, −5.3, 135 | 11.7 g, −9.5 g, 94 m/s |
+
+That is with "Plane Strength" (Options menu, 0x1895F0, set by `0x73A24`) at 1, as the game
+starts and as all our dumps have it. At 0 the margins are 1.5 and 1.3, and a contact point
+may go down half as deep. The port has both. `flight_unlimited` starts with the stricter one,
+which was asked for, and can also turn off break-ups in the air and on the ground
+(`Breakups`), which the game can't: an aircraft that spins too fast then flies on from its last
+sound attitude.
+
+An aircraft that breaks this way turns by at least 0.5 rad/s in pitch and 0.1 in yaw
+(`0x7DA34`). One that rolls faster than 20 rad/s (the glider 10) breaks too, back in its last
+sound attitude and turning by 5 rad/s at most (`0x7D71C`). The game has no damage short of
+this: no bent wing, no flap or gear torn off, no engine that fails from overspeed.
+
+`Fu1995Engine` reports the cause (`CrashCause`) and how close it is (`loadShare`,
+`speedShare`). `SimpleEngine` crashes only on the ground.
+
+## The wreck
+
+The aircraft becomes the pieces of its resource `0x1a9a` + index
+([FORMATS.md](FORMATS.md#pieces-of-a-wreck--known)), each where it was and moving as it did
+there (`0x30AD8`). Each is a box of at least 0.3 m half size, a mass of 80 and an inverse
+inertia of 0.02 whatever its size (`0x2FBAC`), integrated as the aircraft (`0x7CCFC`):
+
+- it falls at 7 m/s², with drags of 0.1 v and 0.05 ω;
+- each corner under the ground (from 0.15 m over it) is pushed up by 800 × depth − 80 × speed,
+  and rubs with 15 × speed, 75 along the ground. The depth counts up to 1.35 m, and deeper
+  than that is the knock that is heard.
+
+From the cockpit the pilot rides on the first piece for half a second (0x138EF4, 0x138EF8),
+then the view goes outside, to all of the wreck. Nothing starts by itself afterwards.
+
+`Fu1995Wreck.h` is the port, to the bit; `Wreckage` runs it for a flight, whichever engine
+flew. Ours: the camera's distance and angle, and that the smoke stops. Not ported: collisions
+with objects (`0x78F58`), as there are none yet.
+
 ## The frame's controls (`0x36BB4`)
 
 The joystick: roll, pitch and rudder positions −127..127 (0x13969C, 0x139698,
@@ -148,9 +259,8 @@ The joystick: roll, pitch and rudder positions −127..127 (0x13969C, 0x139698,
 each limited to ±|127 × its gain|. The keyboard instead drives second-order filters
 (0x189610–0x189624) whose values are added; the port leaves that to the host. The
 aerodynamics get sin and cos of −rudder (0x18A178), −elevator (0x18A180) and
-aileron (0x18A188). The frame also checks the structural limits (0x19D600 + 12 i:
-load in g and airspeed, warnings from 70 % and 85 %), drives the gray-out and black-out
-(0x18A168, see [HUMAN_FACTORS.md](HUMAN_FACTORS.md)) and starts the crash (`0x30E14`); the port reports only the crash.
+aileron (0x18A188). The frame also checks the structural limits (above), drives the gray-out and black-out
+(0x18A168, see [HUMAN_FACTORS.md](HUMAN_FACTORS.md)) and starts the crash (`0x30E14`).
 
 ## The parameters
 
@@ -184,6 +294,10 @@ its globals lie in the DOS edition. The parameters it gives are the same to the 
 five aircraft, so that edition flies alike as far as they go; its flight model's code has
 not been compared.
 
+A later pressing of the DOS CD has a newer build (see [FORMATS.md](FORMATS.md#flightexe)).
+There the set-up and the whole flight model, as listed in the status table, are the same
+instruction for instruction, only moved: `0x42D70` is its `0x42CC0`.
+
 The tables, for each surface (six strips, each a horseshoe vortex):
 
 - `0x40B90` (group 1), `0x4099C` (groups 2, 4 and 5) and `0x40D38` (group 3) lay out
@@ -210,14 +324,24 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | propeller | 0x742FC | yes | bit-exact, 300 steps |
 | frame: joystick, sub-steps | 0x36BB4 | yes | bit-exact, 300 frames, several stick positions |
 | parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
-| undercarriage | 0x662CC | not yet (only reached near the ground) | |
-| wind, thermals | 0x17038, 0x171A4 | even wind only (zero in the dumps) | |
-| keyboard filter, limits, crash | 0x36BB4, 0x30E14 | not yet | |
+| undercarriage | 0x662CC | yes, but the tow | bit-exact, 361,000 random calls, 292,000 of them on the ground |
+| ground height | 0x602A4 | yes | within 0.3 mm at 100,000 points |
+| crash on the ground | 0x3773C | yes, both strengths | read, not compared |
+| load and airspeed limits | 0x377F7 | yes, both strengths | same verdict in 2,000 random checks |
+| the turn as it breaks | 0x7DA34, 0x7D71C | yes | bit-exact, 200 random ones |
+| the wreck | 0x30AD8, 0x2FBAC | yes | bit-exact, 100 wrecks, 24,100 steps |
+| wind, thermals | 0x17038, 0x171A4 | yes, see [WEATHER.md](WEATHER.md) | bit-exact, 150,000 and 50,000 points |
+| keyboard filter | 0x36BB4 | not yet | |
+
+Still to do: run `validate()` (`fuengine/Validation.h`, `fu_engine_cli validate`) over all
+the game's recordings for `fu1995`, `simple` and `ballistic`. `fu1995` should follow them
+far more closely than `simple`; what is left over is what the recordings do not hold.
 
 `Fu1995Engine` (id `fu1995`) wraps the model for `FlightEngine`: a step of 0x7AE
 (0.03 s), the stick at −127..127 from `Controls`, the attitude from the quaternion
 (normalised: the game's drifts to about 0.99), body rates and the gauges' values. It
-starts from any `AircraftState`; touching the ground ends the flight until the
-undercarriage is ported. `AircraftState::head` carries the head (slots 7 and 8, halved
+starts from any `AircraftState`; one standing on the ground settles first, as the game's
+does. The contact points are among the parameters, so a parameters file made before the
+undercarriage was ported has to be made again. `AircraftState::head` carries the head (slots 7 and 8, halved
 as the game's eye takes them); flight_unlimited's cockpit view adds it to the eye. At 4.4 g
 the eye sits about 5 cm low.

@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <ranges>
 
 #include <imgui.h>
 #include <imgui_impl_sdl2.h>
@@ -162,12 +163,19 @@ void FlightPanel::newFrame() {
   ImGui::NewFrame();
 }
 
-void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
+void FlightPanel::build(Flight &f, const FrameTimes &times) {
   const size_t slot = frames_++ % kHistory;
-  renderHistory_[slot] = static_cast<float>(renderMs);
+  renderHistory_[slot] = static_cast<float>(times.render());
   loadHistory_[slot] = f.now.load / kGameGravity;
 
   newFrame();
+  if (const double t = ImGui::GetTime(); t >= memoryDue_) {
+    memoryDue_ = t + 1.;
+    memoryNow_ = sampleMemory(f);
+    if (memorySamples_ == 0) memoryFirst_ = memoryNow_;
+    memoryHistory_[memorySamples_++ % kHistory] = {memoryNow_.parts,
+                                                   memoryNow_.other()};
+  }
 
   // The windows keep their order meanwhile: none takes the focus when it is
   // back (NoFocusOnAppearing).
@@ -180,8 +188,12 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
   board_.reset(); // it was read; the next may have another size
 
   // Over the picture, panel or not.
+  std::string crash = fuengine::crashText(f.now.cause);
+  for (char &c : crash)
+    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  crash += "  (R restarts)";
   const char *banner = !f.engineError.empty() ? "THIS ENGINE CAN'T FLY"
-                       : f.now.crashed        ? "CRASHED  (R restarts)"
+                       : f.now.crashed        ? crash.c_str()
                        : f.physics->paused    ? "PAUSED  (P)"
                                               : nullptr;
   if (banner) {
@@ -221,22 +233,9 @@ void FlightPanel::build(Flight &f, double renderMs, double frameMs) {
       physics(f);
       camera(f);
       human(f);
-      performance(f, renderMs, frameMs);
+      weather(f);
+      performance(f, times);
       graphics(f);
-      if (ImGui::CollapsingHeader("Keys")) {
-        ImGui::TextUnformatted(
-            "arrows: stick (up pushes forward)   Z / X: rudder\n"
-            "= / -: throttle (the glider: airbrakes)\n"
-            "1 ... 9, 0: throttle 10 ... 100 %\n"
-            "PgUp / PgDn: trim nose up / down (stays)\n"
-            "I J K L: look while held   drag: look / turn   wheel: zoom\n"
-            "C: view   Home or double-click: look ahead\n"
-            "R: restart   P: pause   M: sound   PrtSc: screenshot\n"
-            "T: start the lesson, start it over, or take over from the "
-            "demo\n"
-            "F1: panel   F2: lesson   F3: flight path   F4: notepad\n"
-            "Esc: pause, settings, the controls, back to the menu");
-      }
     }
     ImGui::End();
   }
@@ -335,6 +334,8 @@ void FlightPanel::endFlight() {
   status_.clear();
   lessonError_.clear();
   logShown_ = 0;
+  memorySamples_ = 0;
+  memoryDue_ = 0;
 }
 
 namespace {
@@ -841,7 +842,8 @@ void FlightPanel::sound(Flight &f) {
       "M toggles. As the game plays it: the engine's two loops, each\n"
       "pitched by the RPM it was recorded at and cross-faded around\n"
       "1300 RPM, and the wind, louder with the airspeed (the glider's\n"
-      "also higher). The time scale pitches the engine.");
+      "also higher). The time scale pitches the engine. The tires roll\n"
+      "(on the disc, but unused by the game) and squeal at touchdown.");
   ImGui::SameLine();
   float volume = f.mixer->masterGain();
   ImGui::SetNextItemWidth(150);
@@ -853,11 +855,13 @@ void FlightPanel::sound(Flight &f) {
                 f.engineLoops.lowRate, f.engineLoops.lowGain * 100.f,
                 f.engineLoops.highRate, f.engineLoops.highGain * 100.f);
   ImGui::Text("wind: x %.2f at %.0f%%", f.wind.rate, f.wind.gain * 100.f);
+  if (f.tires.rollGain > 0)
+    ImGui::Text("tires: x %.2f at %.0f%%", f.tires.rollRate,
+                f.tires.rollGain * 100.f);
 }
 
 void FlightPanel::physics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Physics")) return;
 
   const fuengine::EngineInfo engine = f.physics->engine();
   ImGui::BeginDisabled(f.demonstrating()); // nothing to switch: a replay
@@ -890,7 +894,7 @@ void FlightPanel::physics(Flight &f) {
   const fuengine::AircraftState &s = f.now;
   const Readout r = f.readout();
   ImGui::Text("t %.1f s, %s", s.time,
-              s.crashed    ? "crashed"
+              s.crashed    ? fuengine::crashText(s.cause)
               : s.onGround ? "on the ground"
                            : "flying");
   if (r.altimeterFeet)
@@ -902,6 +906,9 @@ void FlightPanel::physics(Flight &f) {
               r.airspeed, r.airspeed * 1.9438f, r.groundSpeed, r.climb);
   ImGui::Text("heading %03.0f°, pitch %+.0f°, bank %+.0f°", r.heading, r.pitch,
               r.bank);
+  if (s.loadShare > 0 || s.speedShare > 0)
+    ImGui::Text("of what breaks it: load %.0f %%, airspeed %.0f %%",
+                s.loadShare * 100, s.speedShare * 100);
   ImGui::Text("angle of attack %+.1f°, sideslip %+.1f°", r.alpha, r.beta);
   ImGui::SetItemTooltip("Sideslip > 0: the air comes from the right.");
   ImGui::Text("turning: pitch %+.0f, roll %+.0f, yaw %+.0f °/s", r.rates.x,
@@ -1006,8 +1013,105 @@ void FlightPanel::camera(Flight &f) {
   if (ImGui::Button("screenshot")) status_ = "wrote " + f.screenshot();
 }
 
+void breakupControls(fuengine::Breakups &b) {
+  using Air = fuengine::Breakups::Air;
+  struct Choice {
+    Air air;
+    const char *name, *what;
+  };
+  static constexpr Choice kChoices[] = {
+      {Air::Strict, "strict (1.5 x)",
+       "The game's stricter setting: 1.5 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.3), and it takes less on the ground too."},
+      {Air::Normal, "normal (1.8 x)",
+       "What the game starts with: 1.8 times what the airplane is built for\n"
+       "breaks it (the Sukhoi 1.6)."},
+      {Air::Never, "never breaks",
+       "No load and no speed breaks it, and it doesn't creak."},
+  };
+  const char *name = "";
+  for (const Choice &c : kChoices)
+    if (c.air == b.air) name = c.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("plane strength", name)) {
+    for (const Choice &c : kChoices) {
+      if (ImGui::Selectable(c.name, c.air == b.air)) b.air = c.air;
+      ImGui::SetItemTooltip("%s", c.what);
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::SetItemTooltip("How much load and speed the airplane takes in the "
+                        "air (engine fu1995)");
+  ImGui::Checkbox("breaks when it hits the ground", &b.ground);
+}
+
+bool weatherControls(const fuweather::WeatherRegistry &weathers,
+                     std::string &id, fuweather::Conditions &c) {
+  const std::string idBefore = id;
+  const fuweather::Conditions before = c;
+  std::string name = id.empty() ? "automatic" : id;
+  for (const auto &info : weathers.weathers())
+    if (info.id == id) name = info.name;
+  ImGui::SetNextItemWidth(220);
+  if (ImGui::BeginCombo("weather", name.c_str())) {
+    if (ImGui::Selectable("automatic", id.empty())) id.clear();
+    ImGui::SetItemTooltip("The game's own in its areas, Custom in yours.");
+    for (const auto &info : weathers.weathers()) {
+      if (ImGui::Selectable(info.name.c_str(), info.id == id)) id = info.id;
+      ImGui::SetItemTooltip("%s", info.description.c_str());
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::BeginDisabled(id == fuweather::NoWeather::kId);
+  const auto choice = [](const char *label, auto &value, int count) {
+    ImGui::SetNextItemWidth(220);
+    if (!ImGui::BeginCombo(label, fuweather::windName(value))) return;
+    for (int i = 0; i < count; ++i) {
+      const auto v = static_cast<std::decay_t<decltype(value)>>(i);
+      if (ImGui::Selectable(fuweather::windName(v), v == value)) value = v;
+    }
+    ImGui::EndCombo();
+  };
+  choice("wind strength", c.wind, fuweather::kWindStrengths);
+  ImGui::SetItemTooltip("breeze 5 mph, moderate 10, strong 15, full 20");
+  choice("wind blows to the", c.windTo, fuweather::kWindDirections);
+  ImGui::EndDisabled();
+  return id != idBefore || c != before;
+}
+
+void FlightPanel::weather(Flight &f) {
+  if (!ImGui::CollapsingHeader("Weather")) return;
+  std::string id = f.weatherChoice;
+  fuweather::Conditions c = f.conditions;
+  if (weatherControls(f.weathers, id, c)) f.setWeather(id, c);
+  if (f.weatherChoice.empty())
+    ImGui::TextDisabled("now: %s", f.weather->info().name.c_str());
+  const auto bearing = [](double x, double y) {
+    const double a = glm::degrees(std::atan2(x, y));
+    return static_cast<int>(std::lround(a < 0 ? a + 360 : a)) % 360;
+  };
+  const glm::vec3 air = f.air();
+  ImGui::Text("here: %.1f m/s to %03d, rising %+.1f m/s",
+              glm::length(glm::vec2(air)), bearing(air.x, air.y), air.z);
+  const glm::dvec2 at(f.now.position);
+  std::vector<fuweather::Thermal> thermals = f.weather->thermals(at);
+  // The nearest first; a large area has dozens.
+  std::ranges::sort(thermals, {}, [&](const fuweather::Thermal &t) {
+    return glm::length(t.position - at);
+  });
+  constexpr size_t kListed = 5;
+  for (const fuweather::Thermal &t : thermals | std::views::take(kListed)) {
+    const glm::dvec2 to = t.position - at;
+    ImGui::Text("thermal: %4.1f km to %03d, %.0f m wide, up to %.0f m/s",
+                glm::length(to) / 1000, bearing(to.x, to.y), 2 * t.radius,
+                t.strength);
+  }
+  if (thermals.size() > kListed)
+    ImGui::TextDisabled("and %zu further away", thermals.size() - kListed);
+}
+
 void FlightPanel::human(Flight &f) {
-  if (!ImGui::CollapsingHeader("Pilot", ImGuiTreeNodeFlags_DefaultOpen)) return;
+  if (!ImGui::CollapsingHeader("Pilot")) return;
   const std::string id = f.human->info().id;
   ImGui::SetNextItemWidth(200);
   if (ImGui::BeginCombo("human factors", f.human->info().name.c_str())) {
@@ -1031,14 +1135,57 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
                       f.now.head.z * 100.f);
+  breakupControls(f.breakups);
 }
 
-void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
-  if (!ImGui::CollapsingHeader("Performance")) return;
+// Where the frame's time goes: a bar of the stages, one after the other, and
+// their names and times.
+void FlightPanel::stages(const FrameTimes &times) {
+  constexpr ImU32 kColors[kFrameStages] = {
+      IM_COL32(0x80, 0x80, 0x80, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
+      IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
+      IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0x98, 0x87, 0xef, 255),
+      IM_COL32(0x50, 0x50, 0x58, 255)};
+  const double frame = times.frame();
+  if (frame <= 0) return;
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const ImVec2 at = ImGui::GetCursorScreenPos(), size(310, 14);
+  float x = at.x;
+  for (size_t i = 0; i < kFrameStages; ++i) {
+    const double ms = times.ms(static_cast<FrameStage>(i));
+    const float next = x + size.x * static_cast<float>(ms / frame);
+    draw->AddRectFilled({x, at.y}, {next, at.y + size.y}, kColors[i]);
+    x = next;
+  }
+  ImGui::Dummy(size);
+  if (!ImGui::BeginTable("##stages", 2, ImGuiTableFlags_SizingFixedFit)) return;
+  const float square = ImGui::GetFontSize() * 0.6f;
+  for (size_t i = 0; i < kFrameStages; ++i) {
+    const auto stage = static_cast<FrameStage>(i);
+    ImGui::TableNextColumn();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float y = p.y + (ImGui::GetTextLineHeight() - square) / 2;
+    draw->AddRectFilled({p.x, y}, {p.x + square, y + square}, kColors[i]);
+    ImGui::Dummy({square, square});
+    ImGui::SameLine();
+    ImGui::TextUnformatted(frameStageName(stage));
+    if (stage == FrameStage::Present)
+      ImGui::SetItemTooltip("Mostly the wait for the display's next refresh:\n"
+                            "time to spare, not work.");
+    ImGui::TableNextColumn();
+    ImGui::Text("%5.1f ms", times.ms(stage));
+  }
+  ImGui::EndTable();
+}
+
+void FlightPanel::performance(Flight &f, const FrameTimes &times) {
+  if (!ImGui::CollapsingHeader("Performance", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   const FrameStats &st = f.renderer.stats();
   ImGui::Text("%dx%d: render %.1f ms, frame %.1f ms (%.0f fps)",
-              f.renderer.width(), f.renderer.height(), renderMs, frameMs,
-              frameMs > 0 ? 1000.0 / frameMs : 0.0);
+              f.renderer.width(), f.renderer.height(), times.render(),
+              times.frame(), times.frame() > 0 ? 1000.0 / times.frame() : 0.0);
+  stages(times);
   const size_t n = std::min(frames_, kHistory);
   float peak = 1.f;
   for (size_t i = 0; i < n; ++i) peak = std::max(peak, renderHistory_[i]);
@@ -1091,10 +1238,131 @@ void FlightPanel::performance(Flight &f, double renderMs, double frameMs) {
       ImGui::SetItemTooltip("Threads nobody named.");
     }
   }
+  if (memorySamples_ &&
+      ImGui::TreeNodeEx("Memory", ImGuiTreeNodeFlags_DefaultOpen)) {
+    memory();
+    ImGui::TreePop();
+  }
+}
+
+namespace {
+
+// By MemoryPart, then what is left over.
+constexpr ImU32 kMemoryColors[kMemoryParts + 1] = {
+    IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
+    IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
+    IM_COL32(0x0a, 0xac, 0x23, 255), IM_COL32(0x98, 0x87, 0xef, 255),
+    IM_COL32(0x80, 0x80, 0x80, 255)};
+
+double megabytes(size_t bytes) { return static_cast<double>(bytes) / 1048576.; }
+
+} // namespace
+
+// What takes the memory: the parts stacked over the last minutes, and each
+// one's size now and what it has grown by since the flight began.
+void FlightPanel::memory() {
+  const MemorySample &now = memoryNow_;
+  if (now.process.valid)
+    ImGui::Text("%.0f MB in use, %.0f MB at most", megabytes(now.total()),
+                megabytes(now.process.peak));
+  else
+    ImGui::Text("%.0f MB in the parts below", megabytes(now.total()));
+
+  // The graph: a column for each sample, the newest at the right.
+  const auto part = [](const MemoryPoint &p, size_t i) {
+    return i < kMemoryParts ? p.parts[i] : p.other;
+  };
+  const size_t n = std::min(memorySamples_, kHistory);
+  const auto sample = [&](size_t age) -> const MemoryPoint & {
+    return memoryHistory_[(memorySamples_ - 1 - age) % kHistory];
+  };
+  size_t most = 1;
+  for (size_t age = 0; age < n; ++age) {
+    size_t sum = 0;
+    for (size_t i = 0; i <= kMemoryParts; ++i) sum += part(sample(age), i);
+    most = std::max(most, sum);
+  }
+  const ImVec2 size(310, 80), at = ImGui::GetCursorScreenPos();
+  const float bottom = at.y + size.y, right = at.x + size.x,
+              step = size.x / kHistory,
+              scale = size.y / (static_cast<float>(most) * 1.1f);
+  ImGui::InvisibleButton("##memory", size);
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, ImVec2(right, bottom),
+                      ImGui::GetColorU32(ImGuiCol_FrameBg));
+  for (size_t age = 0; age < n; ++age) {
+    // On whole pixels, so that no gaps show between the columns.
+    const float x = std::floor(right - static_cast<float>(age) * step),
+                left = std::floor(right - static_cast<float>(age + 1) * step);
+    float y = bottom;
+    for (size_t i = 0; i <= kMemoryParts; ++i) {
+      const float top = y - static_cast<float>(part(sample(age), i)) * scale;
+      draw->AddRectFilled(ImVec2(left, top), ImVec2(x, y), kMemoryColors[i]);
+      y = top;
+    }
+  }
+  if (ImGui::IsItemHovered()) {
+    const float x = ImGui::GetIO().MousePos.x;
+    const size_t age = static_cast<size_t>(std::max(0.f, (right - x) / step));
+    if (age < n && ImGui::BeginTooltip()) {
+      draw->AddLine(ImVec2(x, at.y), ImVec2(x, bottom), IM_COL32_WHITE);
+      const MemoryPoint &p = sample(age);
+      size_t sum = 0;
+      for (size_t i = 0; i <= kMemoryParts; ++i) sum += part(p, i);
+      ImGui::Text("%zu s ago: %.0f MB", age, megabytes(sum));
+      for (size_t i = kMemoryParts + 1; i-- > 0;)
+        if (part(p, i))
+          ImGui::Text("%7.1f  %s", megabytes(part(p, i)),
+                      i < kMemoryParts
+                          ? memoryPartName(static_cast<MemoryPart>(i))
+                          : "other");
+      ImGui::EndTooltip();
+    }
+  }
+
+  if (!ImGui::BeginTable("parts", 3, ImGuiTableFlags_SizingFixedFit)) return;
+  ImGui::TableSetupColumn("part");
+  ImGui::TableSetupColumn("MB now");
+  ImGui::TableSetupColumn("since the start");
+  ImGui::TableHeadersRow();
+  const auto row = [&](size_t i, const char *name, const char *tip,
+                       size_t bytes, size_t before) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    const float line = ImGui::GetTextLineHeight(), box = line * 0.7f;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float y = p.y + (line - box) * 0.5f;
+    draw->AddRectFilled(ImVec2(p.x, y), ImVec2(p.x + box, y + box),
+                        kMemoryColors[i], 2.f);
+    ImGui::Dummy(ImVec2(box, line));
+    ImGui::SameLine();
+    ImGui::TextUnformatted(name);
+    if (tip) ImGui::SetItemTooltip("%s", tip);
+    ImGui::TableNextColumn();
+    ImGui::Text("%7.1f", megabytes(bytes));
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("%+8.1f", megabytes(bytes) - megabytes(before));
+  };
+  // The graph's order, from the top down.
+  if (now.process.valid)
+    row(kMemoryParts, "other",
+        "The program itself, SDL, the menu's pictures, and memory that was\n"
+        "freed but not given back to the system.",
+        now.other(), memoryFirst_.other());
+  for (size_t i = kMemoryParts; i-- > 0;) {
+    const MemoryPart p = static_cast<MemoryPart>(i);
+    row(i, memoryPartName(p),
+        p == MemoryPart::DrawnTerrain
+            ? "The meshes of the tiles in view, or lately in view."
+            : nullptr,
+        now.parts[i], memoryFirst_.parts[i]);
+  }
+  ImGui::EndTable();
 }
 
 void FlightPanel::graphics(Flight &f) {
-  if (!ImGui::CollapsingHeader("Graphics")) return;
+  if (!ImGui::CollapsingHeader("Graphics", ImGuiTreeNodeFlags_DefaultOpen))
+    return;
   RenderOptions &r = f.render;
   ImGui::Checkbox("lighting", &r.lighting);
   ImGui::SameLine();
@@ -1107,11 +1375,21 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("fluffy smoke", &r.smokePuffs);
   ImGui::SetItemTooltip("Smoke as textured cloud puffs; off: plain quads, "
                         "faster.");
+  ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
+  ImGui::SameLine();
+  ImGui::Checkbox("on the ground", &r.shadowOnGround);
   ImGui::Checkbox("frustum culling", &r.culling);
   ImGui::SameLine();
   ImGui::Checkbox("backface culling", &r.backfaceCulling);
   ImGui::SameLine();
   ImGui::Checkbox("tint levels", &r.showLods);
+  ImGui::Checkbox("draw by tiles", &r.tiled);
+  ImGui::SetItemTooltip("Each processor core draws whole tiles of the picture. "
+                        "Off: one triangle\nafter the other. Both give the "
+                        "same picture.");
+  ImGui::BeginDisabled(!r.lighting);
+  ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
+  ImGui::EndDisabled();
   ImGui::SetNextItemWidth(310);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                      "full detail within %.2f tiles",

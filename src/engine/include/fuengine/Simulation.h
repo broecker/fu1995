@@ -48,6 +48,16 @@ public:
   // state with it.
   void setSetup(AircraftSetup setup);
 
+  // What may wreck the aircraft, whichever engine flies it; also in flight.
+  void setBreakups(const Breakups &breakups);
+  const Breakups &breakups() const { return breakups_; }
+
+  // The weather, whichever engine flies in it; also in flight. Null: still air.
+  void setWeather(std::shared_ptr<const fuweather::Weather> weather);
+  const std::shared_ptr<const fuweather::Weather> &weather() const {
+    return weather_;
+  }
+
   bool running() const { return engine_ != nullptr; }
   // The current engine's info; throws std::logic_error if none.
   const EngineInfo &engine() const;
@@ -81,6 +91,8 @@ private:
 
   const EngineRegistry &registry_;
   AircraftSetup setup_;
+  Breakups breakups_;
+  std::shared_ptr<const fuweather::Weather> weather_;
   std::unique_ptr<FlightEngine> engine_;
   double pending_ = 0; // seconds asked for and not yet simulated
   bool keep_ = false;

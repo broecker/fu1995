@@ -1,0 +1,54 @@
+# Wānaka: the southern half of its lake, and the mountains west up to Treble Cone.
+name = "Wānaka"
+region = "Otago"
+airport = "Wānaka Airport"
+airfield = [-44.722091, 169.246287] # latitude, longitude
+elevation_feet = 1142
+
+columns = 46 # tiles of 768 m
+rows = 27
+tiles_west = 39 # of the airfield
+tiles_north = 21
+photo_pixels = 256 # per tile: 3 m each
+
+# The survey of 2025-2026 is sharper, but has haze and seams.
+photo = "linz:otago/otago_2017-2019_0.3m"
+heights = ["linz-lidar", "linz-contours"] # the scans cover the town, the airfield and the Cardrona valley
+season = "summer"
+sun = [37, 40] # degrees from north and up, measured from the photo's shadows
+remove_sunlight = true
+
+# The ends are the runways', as OurAirports has them. Every runway is levelled to
+# the first one's middle height.
+[[runways]]
+ends = [[-44.718078, 169.241285], [-44.726122, 169.251371]] # 11, 29
+width = 30 # metres
+
+[[runways]] # grass
+ends = [[-44.719778, 169.245505], [-44.725702, 169.252912]]
+width = 30
+
+[start]
+runway = [-44.71835, 169.24163, 139] # latitude, longitude, heading
+taxiway = [-44.724307, 169.248229, 45]
+
+# The survey took several days. The west has a sun around noon ...
+[[other_suns]]
+sun = [342, 47]
+outline = [
+    [-44.5743, 168.8663], [-44.5748, 169.1467], [-44.5907, 169.1447], [-44.6149, 169.1360],
+    [-44.6191, 169.1253], [-44.6190, 169.1137], [-44.6266, 169.1031], [-44.6315, 169.0972],
+    [-44.6356, 169.0866], [-44.6632, 169.0575], [-44.6722, 169.0497], [-44.6929, 169.0486],
+    [-44.6949, 169.0302], [-44.7025, 169.0302], [-44.7115, 169.0166], [-44.7211, 169.0039],
+    [-44.7232, 168.9991], [-44.7267, 169.0039], [-44.7322, 169.0068], [-44.7363, 169.0029],
+    [-44.7398, 168.9864], [-44.7494, 168.9893], [-44.7653, 168.9931], [-44.7650, 168.8650],
+]
+
+# ... and the mountains around Roys Peak a low one. What is in the first outline isn't in this.
+[[other_suns]]
+sun = [37, 28]
+outline = [[-44.6907, 168.9799], [-44.6908, 169.0564], [-44.7655, 169.0561], [-44.7653, 168.9795]]
+
+[[other_suns]] # up to the Cardrona valley
+sun = [37, 33]
+outline = [[-44.6908, 169.0564], [-44.6909, 169.1300], [-44.7656, 169.1299], [-44.7655, 169.0561]]

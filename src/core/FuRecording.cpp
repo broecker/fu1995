@@ -22,37 +22,50 @@ glm::vec3 fixed3(ByteView b, size_t off) {
 } // namespace
 
 Recording Recording::parse(ByteView data, const std::string &name) {
-  if (data.size() < kHeaderSize + kBlockSize ||
-      (data.size() - kHeaderSize) % kBlockSize != 0)
+  const bool old = !data.empty() && data[0] == kOldVersion;
+  const size_t headerSize = old ? kOldHeaderSize : kHeaderSize,
+               slotSize = old ? kOldSlotSize : kSlotSize,
+               blockSize = kSlots * slotSize + 8;
+  if (data.size() < headerSize + blockSize ||
+      (data.size() - headerSize) % blockSize != 0)
     throw FormatError(name + ": not a recording (size " +
-                      std::to_string(data.size()) + " is not 18 + n * 4008)");
+                      std::to_string(data.size()) + " is not " +
+                      std::to_string(headerSize) + " + n * " +
+                      std::to_string(blockSize) + ")");
   Recording r;
   r.name = name;
-  std::copy_n(data.begin(), kHeaderSize, r.header.begin());
-  if (r.header[0] != 1)
-    throw FormatError(name + ": recording version " +
-                      std::to_string(r.header[0]) + " not supported");
-  const ByteView head = data.first(kHeaderSize);
-  r.area = readI32(head, 1);
-  const auto aircraft = aircraftFromIndex(readI32(head, 5));
-  r.width = readI32(head, 10);
-  r.depth = readI32(head, 14);
-  if (r.area < 0 || r.area > 255 || !aircraft || r.width < 0 || r.depth < 0 ||
-      r.width > 4096 || r.depth > 4096)
+  std::copy_n(data.begin(), headerSize, r.header.begin());
+  if (old) {
+    r.complete = false;
+    r.area = readI32(data, 4);
+  } else {
+    if (r.header[0] != 1)
+      throw FormatError(name + ": recording version " +
+                        std::to_string(r.header[0]) + " not supported");
+    const ByteView head = data.first(kHeaderSize);
+    r.area = readI32(head, 1);
+    const auto aircraft = aircraftFromIndex(readI32(head, 5));
+    r.width = readI32(head, 10);
+    r.depth = readI32(head, 14);
+    if (!aircraft || r.width < 0 || r.depth < 0 || r.width > 4096 ||
+        r.depth > 4096)
+      throw FormatError(name + ": bad recording header");
+    r.aircraft = *aircraft;
+  }
+  if (r.area < 0 || r.area > 255)
     throw FormatError(name + ": bad recording header");
-  r.aircraft = *aircraft;
 
-  const size_t blocks = (data.size() - kHeaderSize) / kBlockSize;
+  const size_t blocks = (data.size() - headerSize) / blockSize;
   for (size_t k = 0; k < blocks; ++k) {
-    const ByteView block = data.subspan(kHeaderSize + k * kBlockSize);
-    const int firstStatus = readI32(block, kSlots * kSlotSize);
-    const int lastSample = readI32(block, kSlots * kSlotSize + 4);
+    const ByteView block = data.subspan(headerSize + k * blockSize);
+    const int firstStatus = readI32(block, kSlots * slotSize);
+    const int lastSample = readI32(block, kSlots * slotSize + 4);
     if (lastSample < -1 || lastSample >= kSlots || firstStatus < 0 ||
         firstStatus > kSlots || firstStatus <= lastSample)
       throw FormatError(name + ": block " + std::to_string(k) +
                         " has bad slot counts");
     for (int i = 0; i <= lastSample; ++i) {
-      const size_t o = static_cast<size_t>(i) * kSlotSize;
+      const size_t o = static_cast<size_t>(i) * slotSize;
       RecordingSample s;
       s.time = fixed(block, o);
       s.position = fixed3(block, o + 4);
@@ -61,14 +74,18 @@ Recording Recording::parse(ByteView data, const std::string &name) {
         s.axes[a] = glm::length(axis) > 0 ? glm::normalize(axis) : axis;
       }
       s.velocity = fixed3(block, o + 52);
-      for (int c = 0; c < 3; ++c) s.controls[c] = fixed(block, o + 64 + 4 * c);
-      s.rpm = fixed(block, o + 76);
+      if (!old) {
+        for (int c = 0; c < 3; ++c)
+          s.controls[c] = fixed(block, o + 64 + 4 * c);
+        s.rpm = fixed(block, o + 76);
+      }
       r.samples.push_back(s);
     }
     for (int i = firstStatus; i < kSlots; ++i) {
-      const size_t o = static_cast<size_t>(i) * kSlotSize;
+      const size_t o = static_cast<size_t>(i) * slotSize;
       RecordingStatus st;
-      for (int v = 0; v < 20; ++v) st.raw[v] = readI32(block, o + 4 * v);
+      for (size_t v = 0; v < slotSize / 4; ++v)
+        st.raw[v] = readI32(block, o + 4 * v);
       st.time = st.raw[0] / 65536.f;
       r.status.push_back(st);
     }
@@ -181,7 +198,8 @@ bool Recording::matches(const TerrainArea &area) const {
          std::abs(d - area.rows * TerrainOptions::kGameTileSize) < 1.f;
 }
 
-glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
+namespace {
+template <typename Vec> Vec toArea(const TerrainArea &area, const Vec &game) {
   const float k = area.tileSize / TerrainOptions::kGameTileSize;
   // A height step is 3 * heightUnit game metres; the mesh makes it
   // heightStep, so altitudes keep their place relative to the ground.
@@ -189,6 +207,15 @@ glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
       area.heightUnit > 0 ? area.heightStep / (3.f * area.heightUnit) : k;
   return {game.x * k - area.columns * area.tileSize * 0.5f, game.z * kz,
           -game.y * k - area.rows * area.tileSize * 0.5f};
+}
+} // namespace
+
+glm::vec3 gameToArea(const TerrainArea &area, const glm::vec3 &game) {
+  return toArea(area, game);
+}
+
+glm::dvec3 gameToAreaPrecise(const TerrainArea &area, const glm::dvec3 &game) {
+  return toArea(area, game);
 }
 
 float replayHeightOffset(const std::string &name, float highestGround) {

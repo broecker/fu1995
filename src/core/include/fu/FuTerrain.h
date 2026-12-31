@@ -22,6 +22,8 @@
 // (1.0 ... 2.0 per area). TerrainOptions can override both.
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -48,12 +50,56 @@ struct TerrainOptions {
                       // between neighbours drawn at different levels
 };
 
-// One tile of an area, with its meshes from full detail (lods[0]) down.
+// One tile of an area: what its meshes are made from, not the meshes, which
+// take some 50 times the memory (TerrainArea::tileMesh() makes one).
 struct TerrainTile {
+  std::string name; // "CAT00LG tile 3"
   int index = 0, column = 0, row = 0;
-  Bounds bounds; // all levels, skirts included
-  std::vector<Mesh> lods;
+  Bounds bounds;              // all levels, skirts included
+  std::vector<float> heights; // kTileSamples squared, as in TileSource
+  float skirtDepth = 0;       // 0: no skirts
+  // The detail levels, from full detail down: each one's photo, if there is
+  // one, and its average colour.
+  std::vector<Material> levels;
 };
+
+// A tile's heights are 65x65 samples, the edge rows shared with the
+// neighbours; its detail levels go down to 2x2.
+inline constexpr int kTileSamples = 65, kTileLods = 7;
+
+// What a tile's meshes are made from, whatever file it comes from.
+struct TileSource {
+  std::string areaName; // for the names of the meshes
+  int index = 0;
+  std::vector<float>
+      heights; // kTileSamples squared, in metres, north row first
+  // The photo for a detail level, 0 the finest; null for none.
+  std::function<std::shared_ptr<Image>(int lod)> photo;
+};
+
+// The part of a detail level's mesh that is the same for every tile: the
+// vertices' texture coordinates, and three vertices for each triangle,
+// counter-clockwise seen from the front.
+struct TileGrid {
+  std::vector<Uv> uvs;
+  std::vector<uint32_t> triangles;
+};
+TileGrid tileGrid(int lod, bool skirts);
+// How many triangles that is.
+size_t tileTriangleCount(int lod, bool skirts);
+// The part that differs, in the same order: where the vertices are, for a tile
+// centred on `offset` (skirts as in buildTileMesh).
+std::vector<glm::vec3> tilePositions(const std::vector<float> &heights, int lod,
+                                     float tileSize, glm::vec3 offset,
+                                     float skirtDepth);
+// One detail level of a tile centred on `offset`, draped with its photo.
+// `skirtDepth` > 0 hangs strips of that depth below its edges.
+Mesh buildTileMesh(const TileSource &tile, int lod, float tileSize,
+                   glm::vec3 offset, float skirtDepth);
+// The largest gap between a tile's full-detail edge and the same edge at the
+// first `lodCount` levels, in the unit of the heights: the crack a neighbour
+// at another level could leave there.
+float tileEdgeGap(const std::vector<float> &heights, int lodCount);
 
 // Where an aircraft starts on the runway (scenery resource 0x0807, the first
 // two 24-byte records): tile column and row, texel x and y in the tile, and a
@@ -64,12 +110,22 @@ struct StartPosition {
   float headingX = 0, headingY = 0; // unit vector
 };
 
-// Scenery resource 0x0807: the start positions and the airfield's elevation
+// Where a thermal can stand (the other ten records of 0x0807): the place as
+// above, then the size and the strength of its lift (docs/WEATHER.md).
+struct ThermalPlace {
+  float x = 0, y = 0; // game metres
+  float core = 0;     // m; the lift reaches five times as far
+  float strength = 0; // m/s, in the middle
+};
+
+// Scenery resource 0x0807: the start positions, the thermals' places and the airfield's elevation
 // above sea level, which sets the altimeter (FLIGHT.EXE 0x60F79).
 struct AirfieldInfo {
   static constexpr size_t kStarts = 2;
-  StartPosition starts[kStarts];
-  int elevationFeet = 0; // +0x124, as stored
+  StartPosition starts[kStarts]; // the taxiway's, then the runway's
+  static constexpr size_t kThermals = 10;
+  std::vector<ThermalPlace> thermals; // those inside the area
+  int elevationFeet = 0;              // +0x124, as stored
 };
 
 // The game's altimeter (0x4FC98 with the reference set at 0x60F79): feet =
@@ -113,13 +169,22 @@ struct TerrainArea {
                                              : 1.f;
   }
 
+  // Adds the next tile, row by row from the north-west, with its first `lods`
+  // detail levels. The grid and tileSize must be set.
+  void addTile(const TileSource &source, int lods, float skirtDepth);
+  // A tile of this area at one of its detail levels, in place.
+  Mesh tileMesh(const TerrainTile &tile, int lod) const;
+
   Bounds bounds() const;
   size_t lodCount() const {
-    return tiles.empty() ? 0 : tiles.front().lods.size();
+    return tiles.empty() ? 0 : tiles.front().levels.size();
   }
   // Ground height at (x, z) from the full-detail tiles; nullopt outside the
   // area.
   std::optional<float> heightAt(float x, float z) const;
+  // Sets the altimeter so that it reads the field's elevation at its first
+  // start position, as the game does. Not where there is no ground.
+  void setAltimeter(const AirfieldInfo &field);
 
   // Beyond its edges the game continues an area mirrored, so the ground
   // seems endless: the neighbouring copies are reflected, and the edge rows
@@ -136,6 +201,12 @@ struct TerrainArea {
   std::pair<int, int> cellAt(float x, float z) const;
   // Ground height at (x, z) anywhere on the mirrored grid.
   std::optional<float> heightAtMirrored(float x, float z) const;
+  // Metres between the full-detail heights.
+  float sampleSpacing() const;
+  // Unit normal of the ground at (x, z) on the mirrored grid, from the heights
+  // `spacing` metres to each side. Tiles agree along the edge they share, and
+  // so do an area and its reflection. Straight up where there are no heights.
+  glm::vec3 normalAt(float x, float z, float spacing) const;
 };
 
 // Detail level for a tile seen from `eye`: 0 while the eye is within `distance`
@@ -172,7 +243,7 @@ public:
   static constexpr uint16_t kAirfield = 0x0807; // AirfieldInfo
   static constexpr uint16_t kFirstTile = 0x0908;
   static constexpr uint16_t kTileStride = 19;
-  static constexpr int kLods = 7, kMips = 9;
+  static constexpr int kLods = kTileLods, kMips = 9;
   static constexpr int kMaxAreaLods = 6; // 65, 33, 17, 9, 5, 3 samples
 
   explicit Scenery(ResFile res); // throws FormatError
@@ -218,14 +289,40 @@ public:
 
 private:
   const ResEntry &entry(int tile, int offset) const;
-  Mesh buildTile(int tile, const IndexedImage &heights, int lod,
-                 const TerrainOptions &o, glm::vec3 offset,
-                 float skirtDepth) const;
+  // The tile's heights in units of `unit` metres per step, and its photos. It
+  // reads from this object, so it must not outlive it.
+  TileSource tileSource(int tile, float unit) const;
 
   ResFile res_;
   Palette palette_{};
   int columns_ = 0, rows_ = 0, tiles_ = 0;
   float heightUnit_ = 1.f;
 };
+
+// An area ready to fly over, whatever file it comes from.
+// Where an area has lakes.
+struct WaterMask {
+  int width = 0, height = 0; // cells, the north row first; 0: not known
+  float cell = 0;            // game metres
+  std::vector<bool> water;
+  // At a point in game metres; false outside the area.
+  bool at(double x, double y) const {
+    const double column = x / cell, row = -y / cell;
+    return column >= 0 && row >= 0 && column < width && row < height &&
+           water[size_t(row) * size_t(width) + size_t(column)];
+  }
+};
+
+struct LoadedArea {
+  std::shared_ptr<const TerrainArea> terrain;
+  std::optional<AirfieldInfo> airfield; // where to start, if it is known
+  float highestGround = 0; // game metres, whole (Scenery::highestGround)
+  bool custom = false;     // not one of the game's
+  // Towards the sun in the photos, in world space (a unit vector); nothing: the
+  // game's sun.
+  std::optional<glm::vec3> sunDirection;
+  WaterMask lakes; // custom areas only
+};
+LoadedArea loadArea(const Scenery &scenery);
 
 } // namespace fu

@@ -192,6 +192,7 @@ constexpr int kWingStrips = 4;           // on each side
 constexpr float kWingDragZero = 0.007f;  // profile drag of the wing
 constexpr float kStallBlend = 14 * kDeg; // from attached to separated flow
 constexpr float kShielding = 0.8f; // lift lost at the root, flow fully across
+constexpr float kBraking = 0.2f;   // a wheel's friction with its brake on
 constexpr float kPropEfficiency = 0.8f;
 constexpr float kEngineLag = 0.7f;   // seconds to follow the throttle
 constexpr float kIdleThrust = 0.03f; // of what is available
@@ -515,7 +516,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   }
 
   // The air, seen from the aircraft.
-  const glm::vec3 air = glm::transpose(R) * (s.velocity - w.wind);
+  const glm::vec3 air = glm::transpose(R) * (s.velocity - airAt(w, s.position));
   const float airspeed = glm::length(air);
   alpha_ = airspeed > 0.5f ? std::atan2(-air.z, air.y) : 0.f;
   beta_ = airspeed > 0.5f ? std::asin(std::clamp(air.x / airspeed, -1.f, 1.f))
@@ -547,6 +548,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
   };
   const float weight = a.mass * w.gravity;
   s.onGround = false;
+  s.wheelsDown = s.wheelsMoving = 0;
   for (const Contact &contact : contacts) {
     const glm::vec3 arm = R * contact.at;
     const glm::dvec3 p = s.position + glm::dvec3(arm);
@@ -554,8 +556,14 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     if (depth <= 0) continue;
     s.onGround = true;
     const glm::vec3 vp = s.velocity + R * glm::cross(omega, contact.at);
-    if (contact.wheel ? vp.z < -kHardLanding : glm::length(vp) > kScrapeSpeed)
+    if (breakups_.ground &&
+        (contact.wheel ? vp.z < -kHardLanding : glm::length(vp) > kScrapeSpeed))
       s.crashed = true;
+    if (contact.wheel) {
+      const unsigned bit = contact.at.y < 0 ? 1u : contact.at.x > 0 ? 2u : 4u;
+      s.wheelsDown |= bit;
+      if (std::hypot(vp.x, vp.y) > 1.f) s.wheelsMoving |= bit;
+    }
     // A spring that carries its share of the weight at its sag, damped.
     const float k = contact.share * weight / contact.sag;
     const float damping = 1.4f * std::sqrt(k * a.mass * contact.share);
@@ -568,7 +576,11 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     const glm::vec3 across(along.y, -along.x, 0.f);
     const float vAlong = glm::dot(vp, along), vAcross = glm::dot(vp, across);
     // A wreck's wheels don't roll any more.
-    const float rolling = s.crashed ? 0.6f : contact.rolling;
+    // Brakes add less than would tip it onto its nose.
+    const float brake = contact.wheel && contact.at.y > 0
+                            ? (contact.at.x < 0 ? c.brakeLeft : c.brakeRight)
+                            : 0.f;
+    const float rolling = s.crashed ? 0.6f : contact.rolling + kBraking * brake;
     const glm::vec3 f =
         glm::vec3(0, 0, normal) -
         normal *
@@ -609,7 +621,7 @@ void SimpleEngine::step(const Controls &controls, float dt) {
     s.rpm = 0.f;
   else
     s.rpm = scale.idleRpm + (scale.fullRpm - scale.idleRpm) * engineSpeed_;
-  s.airspeed = glm::dot(s.velocity - w.wind, s.axes[1]);
+  s.airspeed = glm::dot(s.velocity - airAt(w, s.position), s.axes[1]);
   s.time += dt;
 }
 

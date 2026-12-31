@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -20,8 +21,12 @@
 #include "fuengine/ReplayEngine.h"
 #include "fuengine/SimpleEngine.h"
 #include "fuhuman/NoHumanFactors.h"
+#include "fuweather/CustomWeather.h"
 #ifdef FUVIEW_HAS_FIXES
 #include "fu/GameFixes.h"
+#endif
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
 #endif
 
 namespace fu {
@@ -33,13 +38,8 @@ constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr float kEyeHeight = 0.35f; // without a cockpit model
+constexpr double kInWreck = 0.5;    // s the pilot sees a crash from inside
 constexpr int kStringSegments = 5;  // of the glider's yaw string
-
-#ifdef FUVIEW_HAS_FIXES
-constexpr bool kFixes = true;
-#else
-constexpr bool kFixes = false;
-#endif
 
 // Model space of a decoded aircraft (x right wing, y up, z towards the tail)
 // to the area, for a position and axes (columns: right, forward, up).
@@ -85,45 +85,56 @@ std::shared_ptr<TerrainArea> makeDemoArea() {
       p[2] = dark ? 64 : 82;
       p[3] = 255;
     }
-  const Material ground{"placeholder", Rgba{102, 135, 73}, texture};
-  for (int row = 0; row < a->rows; ++row)
-    for (int column = 0; column < a->columns; ++column) {
-      TerrainTile t;
-      t.index = row * a->columns + column;
-      t.column = column;
-      t.row = row;
-      for (int lod = 0; lod < 5; ++lod) { // 65, 33, 17, 9, 5 samples
-        const int n = 64 / (1 << lod) + 1;
-        const float step = 1.f / static_cast<float>(n - 1);
-        Mesh m;
-        m.name = a->name;
-        m.materials.push_back(ground);
-        for (int j = 0; j < n; ++j)
-          for (int i = 0; i < n; ++i) {
-            const float x = -half + (column + i * step) * tile,
-                        z = -half + (row + j * step) * tile;
-            m.addVertex({x, hills(x, z), z});
-          }
-        const auto uv = [&](int i, int j) { return Uv(i * step, j * step); };
-        for (int j = 0; j + 1 < n; ++j)
-          for (int i = 0; i + 1 < n; ++i) {
-            const auto v = static_cast<uint32_t>(j * n + i), right = v + 1,
-                       below = v + static_cast<uint32_t>(n);
-            Triangle tri;
-            tri.material = 0;
-            tri.v = {v, below, right};
-            tri.uv = {uv(i, j), uv(i, j + 1), uv(i + 1, j)};
-            m.triangles.push_back(tri);
-            tri.v = {right, below, below + 1};
-            tri.uv = {uv(i + 1, j), uv(i, j + 1), uv(i + 1, j + 1)};
-            m.triangles.push_back(tri);
-          }
-        t.bounds.extend(m.bounds());
-        t.lods.push_back(std::move(m));
-      }
-      a->tiles.push_back(std::move(t));
-    }
+  const int tiles = a->columns * a->rows;
+  for (int index = 0; index < tiles; ++index) {
+    const int column = index % a->columns, row = index / a->columns;
+    TileSource t;
+    t.areaName = a->name;
+    t.index = index;
+    t.photo = [&](int) { return texture; };
+    constexpr float step = 1.f / (kTileSamples - 1);
+    for (int j = 0; j < kTileSamples; ++j)
+      for (int i = 0; i < kTileSamples; ++i)
+        t.heights.push_back(hills(-half + (column + i * step) * tile,
+                                  -half + (row + j * step) * tile));
+    a->addTile(t, TerrainOptions{}.lodCount, 0.f);
+  }
   return a;
+}
+
+// The area `args` names: one of the game's, whose names come first, or a custom
+// one, whether or not the menu shows those. Without the game its own areas are
+// the placeholder hills, for which `terrain` is null. Throws if there is none.
+LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
+  const std::string file = sceneryFileName(args.area);
+  if (files && files->find(file))
+    return loadArea(Scenery(files->openRes(file)));
+  const bool known = !sceneryDisplayName(file).empty();
+#ifdef FUVIEW_HAS_AREAS
+  const auto folder = args.areas.empty()
+                          ? areas::defaultFolder()
+                          : std::optional<std::filesystem::path>(args.areas);
+  if (!known && folder)
+    if (const auto custom = areas::findArea(*folder, args.area)) {
+      LoadedArea area = areas::loadArea(*custom);
+      std::printf("%s: photos and heights: %s\n", custom->name.c_str(),
+                  custom->credit.empty() ? "source not named"
+                                         : custom->credit.c_str());
+      return area;
+    }
+#endif
+  if (!files && known) return {};
+  throw std::runtime_error(
+      "no area \"" + args.area + "\"" +
+      (files ? " (" + file + " is not in the data; " : " (") +
+      "areas: denali, sugarloaf, sedona, springfield, skybryce, dinan or 0..5; "
+      "with the Windows 95 disc also frontroyal, glacier, newhampshire, "
+      "bordeaux, california or 6..10"
+#ifdef FUVIEW_HAS_AREAS
+      "; or a custom area" +
+      (folder ? " in " + folder->string() : "")
+#endif
+      + ")");
 }
 
 // The placeholder aircraft, turned to fly nose first in the game's model
@@ -159,6 +170,11 @@ View parseView(const std::string &arg) {
   throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
 }
 
+bool hasWheels(const std::string &engine) {
+  return engine == fuengine::SimpleEngine::kId ||
+         engine == fuengine::Fu1995Engine::kId;
+}
+
 std::string defaultEngine(Aircraft a) {
   fuengine::fu1995::Parameters<fufixed::Fixed16> params;
   return fuengine::Fu1995Engine::findParameters(a, params, nullptr)
@@ -184,6 +200,20 @@ const char *viewName(View v) {
     break;
   }
   return "cockpit";
+}
+
+const char *strengthName(fuengine::Breakups::Air a) {
+  using Air = fuengine::Breakups::Air;
+  return a == Air::Strict ? "strict" : a == Air::Normal ? "normal" : "never";
+}
+
+fuengine::Breakups::Air parseStrength(const std::string &arg) {
+  using Air = fuengine::Breakups::Air;
+  for (const Air a : {Air::Strict, Air::Normal, Air::Never})
+    if (arg == strengthName(a)) return a;
+  throw std::runtime_error("the limits in the air: strict, normal or never, "
+                           "not " +
+                           arg);
 }
 
 Physics::Physics(const fuengine::EngineRegistry &engines,
@@ -216,11 +246,24 @@ void Physics::setThreaded(bool on) {
     thread_->setPaused(paused);
     thread_->setTimeScale(timeScale);
     thread_->keepSteps(true);
+    thread_->setBreakups(sim_.breakups());
+    thread_->setWeather(sim_.weather());
     thread_->start(id, s);
   } else {
     thread_.reset();
     sim_.start(id, s);
   }
+}
+
+void Physics::setBreakups(const fuengine::Breakups &b) {
+  if (b == sim_.breakups()) return;
+  sim_.setBreakups(b);
+  if (thread_) thread_->setBreakups(b);
+}
+
+void Physics::setWeather(std::shared_ptr<const fuweather::Weather> weather) {
+  sim_.setWeather(weather);
+  if (thread_) thread_->setWeather(std::move(weather));
 }
 
 int Physics::update(const fuengine::Controls &controls, double seconds) {
@@ -254,14 +297,45 @@ Flight::Flight(FlightArgs a)
     : args(std::move(a)), renderer(a.resolution_w, a.resolution_h) {
   render = flightRendering();
   render.lensFlare = args.lensFlare;
+  breakups = args.breakups;
   fuengine::registerBuiltinEngines(engines);
   fuhuman::registerBuiltinHumanFactors(humans);
+  fuweather::registerBuiltinWeather(weathers);
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
 }
 
 void Flight::setHuman(const std::string &id) {
   human = humans.create(id);
   human->reset();
+}
+
+void Flight::setFixes(bool on) {
+#ifdef FUVIEW_HAS_FIXES
+  fixBugs = on;
+  altimeter = on ? fixes::altimeter(*area) : area->altimeter;
+#else
+  (void)on;
+  altimeter = area->altimeter;
+#endif
+}
+
+void Flight::setWeather(const std::string &id, const fuweather::Conditions &c) {
+  std::unique_ptr<fuweather::Weather> next =
+      weathers.create(!id.empty()   ? id
+                      : customArea_ ? fuweather::CustomWeather::kId
+                                    : fuweather::Fu1995Weather::kId);
+  next->reset(place_, c);
+  weather = std::move(next);
+  weatherChoice = id;
+  conditions = c;
+  // The student's, not the recording of a demo.
+  if (Physics *p = demonstrating() ? student_.physics.get() : physics.get())
+    p->setWeather(weather);
+}
+
+glm::vec3 Flight::air() const {
+  if (demonstrating()) return glm::vec3(0.f); // recordings don't tell
+  return world->wind + weather->air(now.position);
 }
 
 void Flight::setResolution(int width, int height) {
@@ -277,6 +351,10 @@ void Flight::rest() {
 }
 
 void Flight::draw() {
+  // Set for every picture: `render` is also what the settings keep.
+  const RenderOptions usual = flightRendering();
+  render.sunDirection = photoSun.value_or(usual.sunDirection);
+  render.lightDirection = photoSun.value_or(usual.lightDirection);
   renderer.render(camera, render);
   // Real time, also while paused: it helps to look around.
   const SunView &sun = renderer.sun();
@@ -285,9 +363,21 @@ void Flight::draw() {
 }
 
 Image Flight::picture() const {
-  Image image = renderer.image();
-  if (!previewing()) fuhuman::applyVision(image, human->vision());
+  Image image;
+  picture(image);
   return image;
+}
+
+void Flight::picture(Image &into) const {
+  const fuhuman::Vision vision =
+      previewing() ? fuhuman::Vision{} : human->vision();
+  if (vision.clear())
+    renderer.image(into);
+  else
+    renderer.image(into, [&vision](Image &picture, const glm::ivec2 &first,
+                                   const glm::ivec2 &last) {
+      fuhuman::applyVision(picture, vision, first, last);
+    });
 }
 
 void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
@@ -295,7 +385,17 @@ void Flight::loadAircraft(const GameFiles &files, Aircraft which) {
   RiggedModel outside = models.loadRigged(aircraftModel(which));
   exterior = std::move(outside.mesh);
   exteriorRest = exterior.positions;
+  wheels = DrawnWheels(exteriorRest);
   rig = std::make_shared<const ModelRig>(std::move(outside.rig));
+  parts.clear();
+  pieces = {};
+  try {
+    parts = models.parts(which);
+    for (const ModelPart &p : parts) appendMesh(pieces, p.mesh);
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no pieces for a crash: %s\n", e.what());
+    parts.clear();
+  }
   eyeOffset = glm::vec3(0.f);
   eyeHeight = kEyeHeight;
   try {
@@ -342,8 +442,21 @@ void Flight::showAircraft(Aircraft which) {
     return;
   }
   // The renderer has the old ones.
-  const bool inside = cockpitShown_;
-  renderer.setActor(inside && !cockpit.positions.empty() ? cockpit : exterior);
+  showModel(true);
+  renderer.setOutside(exterior);
+}
+
+void Flight::showModel(bool again) {
+  const Shown want = wrecked()               ? Shown::Pieces
+                     : view == View::Cockpit ? Shown::Cockpit
+                                             : Shown::Exterior;
+  if (want == shown_ && !again) return;
+  shown_ = want;
+  renderer.setActor(want == Shown::Pieces ? pieces
+                    : want == Shown::Cockpit && !cockpit.positions.empty()
+                        ? cockpit
+                        : exterior);
+  renderer.setActorInCockpit(want == Shown::Cockpit);
 }
 
 void Flight::load() {
@@ -359,29 +472,28 @@ void Flight::load() {
   glm::vec2 startPoint{0.f}, heading{0.f, 1.f}; // game metres; north
   bool overRunway = false;
   const bool onField = args.startAt != StartAt::Air && args.lesson < 0;
-  if (onField && args.data.empty())
-    throw std::runtime_error("the placeholder hills have no airfield");
-  if (onField && args.engine.empty()) args.engine = fuengine::SimpleEngine::kId;
-  if (onField && args.engine != fuengine::SimpleEngine::kId)
-    throw std::runtime_error("only the textbook engine has wheels so far; "
-                             "starts on the ground need it");
+  if (onField && !args.engine.empty() && !hasWheels(args.engine))
+    throw std::runtime_error("the " + args.engine +
+                             " engine has no wheels: it can't start on the "
+                             "ground");
   const auto t0 = std::chrono::steady_clock::now();
-  if (args.data.empty()) {
+  std::unique_ptr<const GameFiles> data;
+  if (!args.data.empty()) data = std::make_unique<GameFiles>(args.data);
+  LoadedArea loaded = args.loaded ? *args.loaded : findArea(args, data.get());
+  args.loaded.reset(); // the flight has what it needs of it
+  if (onField && !loaded.terrain)
+    throw std::runtime_error("the placeholder hills have no airfield");
+  if (onField && !loaded.airfield)
+    throw std::runtime_error("this area doesn't say where its airfield is");
+  area = loaded.terrain ? std::move(loaded.terrain) : makeDemoArea();
+  highestGround = loaded.highestGround; // as the game takes it
+  if (!data) {
     demo = true;
-    area = makeDemoArea();
     exterior = demoAircraft();
     lesson.loadPlaceholders();
     pickAircraft();
   } else {
-    const GameFiles files(args.data);
-    const std::string file = sceneryFileName(args.area);
-    if (!files.find(file))
-      throw std::runtime_error(
-          "no area \"" + args.area + "\" (" + file +
-          " is not in the data; areas: denali, sugarloaf, sedona, "
-          "springfield, skybryce, dinan or 0..5; with the Windows 95 disc "
-          "also frontroyal, glacier, newhampshire, bordeaux, california or "
-          "6..10)");
+    const GameFiles &files = *data;
     // Whatever engine flies first: the panel can switch to fu1995 later.
     try {
       fuengine::Fu1995Engine::setGame(files);
@@ -391,27 +503,6 @@ void Flight::load() {
     }
     lesson.load(files);
     pickAircraft();
-    if (onField && isGlider(aircraft))
-      throw std::runtime_error("the glider needs a tow from the ground, and "
-                               "there is no tow plane yet");
-    const Scenery scenery(files.openRes(file));
-    area = std::make_shared<const TerrainArea>(scenery.area());
-    // Over the first start position on the runway, along the runway: towards
-    // the second, which is at its other end.
-    if (const auto info = scenery.airfield()) {
-      const StartPosition &a = info->starts[0], &b = info->starts[1];
-      startPoint = {a.x, a.y};
-      overRunway = true;
-      const glm::vec2 along(b.x - a.x, b.y - a.y);
-      if (glm::length(along) > 1.f) heading = glm::normalize(along);
-      if (onField) { // the game's places (0x60908)
-        const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
-        startPoint = {p.x, p.y};
-        const glm::vec2 faces(p.headingX, p.headingY);
-        if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
-      }
-    }
-
     loadAircraft(files, aircraft);
     try {
       stickPictures = fu::stickPictures(files);
@@ -425,7 +516,6 @@ void Flight::load() {
     } catch (const std::exception &e) {
       std::fprintf(stderr, "%s: drawing our own\n", e.what());
     }
-    highestGround = scenery.highestGround(); // as the game takes it
     // The sounds; the flight goes on without them.
     sound = args.sound;
     try {
@@ -444,12 +534,28 @@ void Flight::load() {
       std::fprintf(stderr, "no instructor's voice: %s\n", e.what());
     }
   }
+  if (onField && isGlider(aircraft))
+    throw std::runtime_error("the glider needs a tow from the ground, and "
+                             "there is no tow plane yet");
+  // Over the first start position on the runway, along the runway: towards the
+  // second, which is at its other end.
+  if (loaded.airfield) {
+    const StartPosition &a = loaded.airfield->starts[0],
+                        &b = loaded.airfield->starts[1];
+    startPoint = {a.x, a.y};
+    overRunway = true;
+    const glm::vec2 along(b.x - a.x, b.y - a.y);
+    if (glm::length(along) > 1.f) heading = glm::normalize(along);
+    if (onField) { // the game's places (0x60908)
+      const StartPosition &p = args.startAt == StartAt::Taxiway ? a : b;
+      startPoint = {p.x, p.y};
+      const glm::vec2 faces(p.headingX, p.headingY);
+      if (glm::length(faces) > 0.5f) heading = glm::normalize(faces);
+    }
+  }
   exteriorRest = exterior.positions;
-#ifdef FUVIEW_HAS_FIXES
-  altimeter = fixes::altimeter(*area);
-#else
-  altimeter = area->altimeter;
-#endif
+  wheels = DrawnWheels(exteriorRest);
+  setFixes(args.fixBugs);
   if (!overRunway)
     startPoint = {area->columns * TerrainOptions::kGameTileSize * 0.5f,
                   -area->rows * TerrainOptions::kGameTileSize * 0.5f};
@@ -457,11 +563,9 @@ void Flight::load() {
   // Well above the terrain: over the highest ground of the whole area.
   float highest = -1e30f;
   for (const TerrainTile &t : area->tiles)
-    if (!t.lods.empty())
-      for (const glm::vec3 &p : t.lods.front().positions)
-        highest = std::max(highest, p.y);
+    for (const float h : t.heights) highest = std::max(highest, h);
   highest *= area->gameHeightScale();
-  if (demo) highestGround = highest;
+  if (highestGround == 0) highestGround = highest; // the placeholder hills
 
   const glm::vec3 forward(heading, 0.f), up(0.f, 0.f, 1.f);
   const float speed =
@@ -478,7 +582,10 @@ void Flight::load() {
                   : scaling.idleRpm +
                         (scaling.fullRpm - scaling.idleRpm) * startThrottle;
 
-  world = fuengine::worldFromArea(area);
+  const auto ground = fuengine::worldFromArea(area);
+  photoSun = loaded.sunDirection;
+  ground->anyRunwayDirection = loaded.custom;
+  world = ground;
   if (onField) {
     const glm::vec2 p = startPoint;
     start = fuengine::standing(aircraft, {p, world->ground(p.x, p.y)}, forward);
@@ -487,15 +594,34 @@ void Flight::load() {
   physics = std::make_unique<Physics>(engines,
                                       fuengine::AircraftSetup{aircraft, world});
   if (args.engine.empty()) args.engine = defaultEngine(aircraft);
-  physics->start(args.engine, start); // throws for an unknown engine
+  place_.groundHeight = [ground](double x, double y) {
+    return ground->ground(x, y);
+  };
+  place_.size = glm::dvec2(area->columns, area->rows) *
+                double(TerrainOptions::kGameTileSize);
+  if (loaded.airfield)
+    for (const ThermalPlace &t : loaded.airfield->thermals)
+      place_.sites.push_back({{t.x, t.y}, t.core, t.strength});
+  place_.glider = isGlider(aircraft);
+  // The same picture each time without a window; else another day.
+  place_.seed = args.headless ? 1 : std::random_device{}();
+  if (!loaded.lakes.water.empty())
+    place_.water = [lakes = std::make_shared<const WaterMask>(loaded.lakes)](
+                       double x, double y) { return lakes->at(x, y); };
+  const glm::vec3 sun = photoSun.value_or(flightRendering().sunDirection);
+  place_.sun = {sun.x, -sun.z, sun.y}; // from world space
+  customArea_ = loaded.custom;
+  setWeather(args.weather, args.conditions); // throws, naming those there are
+  physics->start(args.engine, start);        // throws for an unknown engine
   engineError = engineProblem(args.engine);
   if (!engineError.empty())
     std::fprintf(stderr, "flight_unlimited: %s\n", engineError.c_str());
 
   renderer.setTerrain(area);
   renderer.setActor(exterior);
+  renderer.setOutside(exterior);
   renderer.setMarker(lessonArrow());
-  cockpitShown_ = false;
+  shown_ = Shown::Exterior;
   camera.sceneRadius = std::max(area->bounds().radius(), 1.f);
   setView(startView);
   restart();
@@ -667,7 +793,7 @@ void Flight::startDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -684,7 +810,7 @@ void Flight::endDemo() {
   loadMin = loadMax = 1;
   rest();
   snap_ = true;
-  smoke.clear();
+  clearSmoke();
   trail.clear();
   place(0.f);
 }
@@ -714,11 +840,16 @@ void Flight::startOver(float above, bool hush) {
   using fuengine::ControlAxis;
   for (ControlAxis a :
        {ControlAxis::Roll, ControlAxis::Pitch, ControlAxis::Rudder,
-        ControlAxis::ViewYaw, ControlAxis::ViewPitch})
+        ControlAxis::ViewYaw, ControlAxis::ViewPitch, ControlAxis::BrakeLeft,
+        ControlAxis::BrakeRight})
     input.set(a, 0.f);
   input.set(ControlAxis::Throttle, startThrottle);
   controls = input.update(0.f);
   now = physics->state();
+  wreck.clear();
+  crashHeard_ = false;
+  stress = {};
+  tires = {};
   steps = 0;
   loadMin = loadMax = 1;
   rest();
@@ -738,6 +869,7 @@ void Flight::update(float dt) {
     return;
   }
   controls = input.update(dt);
+  physics->setBreakups(breakups);
   steps = physics->update(controls, dt);
   now = physics->state();
   std::vector<fuengine::FlownStep> flown = physics->takeSteps();
@@ -759,6 +891,7 @@ void Flight::update(float dt) {
     human->feel(s.state.load, static_cast<float>(s.state.time - feltTime_));
     feltTime_ = s.state.time;
   }
+  updateWreck(dt);
   unseen_ += dt;
   // Real time, also while paused: it helps to look around.
   trailTurn = std::fmod(trailTurn + dt, glm::two_pi<float>());
@@ -772,7 +905,7 @@ void Flight::update(float dt) {
     loadMax = std::max(loadMax, g);
   }
   if (previewing()) orbitYaw = std::fmod(orbitYaw + 15.f * dt, 360.f);
-  updateSmoke(dt); // before place(), which hands the particles over
+  updateParticles(dt); // before place(), which hands the particles over
   place(dt);
   updateSound();
   updateVoice();
@@ -780,6 +913,20 @@ void Flight::update(float dt) {
     handOver();
   else if (lesson.takeDemo())
     goOn([this] { startDemo(); });
+}
+
+void Flight::updateWreck(float dt) {
+  const double seconds = physics->paused ? 0.0 : dt * physics->timeScale;
+  stressed_ += static_cast<float>(seconds);
+  // One that never flew, for want of parameters, isn't there to break.
+  if (!now.crashed || demonstrating() || !engineError.empty()) return;
+  if (!wreck.empty()) {
+    knocked_ += wreck.advance(seconds);
+    return;
+  }
+  std::vector<fuengine::Wreckage::Part> boxes;
+  for (const ModelPart &p : parts) boxes.push_back({p.halfSize, p.center});
+  wreck.start(boxes, now, world);
 }
 
 void Flight::handOver() {
@@ -855,6 +1002,58 @@ void Flight::updateSound() {
   }
   wind = windMix(aircraft, now.airspeed); // along the nose
   drive(wind_, kWindSound, wind.rate, wind.gain);
+
+  // Heard once, over the time compression too.
+  auto once = [&](Mixer::VoiceId &voice, uint16_t id, float rate, float gain) {
+    mixer->stop(voice);
+    try {
+      voice = mixer->play(sounds->sound(id), {rate, gain, 0.f, false});
+    } catch (const std::exception &) {
+      voice = Mixer::kNoVoice;
+    }
+  };
+  const float passed = std::exchange(stressed_, 0.f);
+  if (now.crashed)
+    stress = {};
+  else
+    stress.update(aircraft, now.loadShare, now.speedShare, passed);
+  if (stress.creak)
+    once(creak_, kLoadSound, 1.f, stress.load);
+  else if (stress.load > 0)
+    mixer->set(creak_, {1.f, stress.load, 0.f, false});
+  else
+    mixer->stop(creak_);
+  if (stress.speed > 0) {
+    drive(rattle_, kSpeedSound, 1.f, stress.speed);
+  } else {
+    mixer->stop(rattle_);
+    rattle_ = Mixer::kNoVoice;
+  }
+  if (now.crashed)
+    tires = {};
+  else
+    tires.update(now.wheelsDown, now.wheelsMoving,
+                 glm::length(glm::vec2(now.velocity)), passed);
+  for (size_t i = 0; i < squeals_.size(); ++i)
+    if (tires.squeal[i] > 0)
+      once(squeals_[i], kSquealSound, 1.f, tires.squeal[i]);
+  if (tires.rollGain > 0) {
+    drive(roll_, kRollSound, tires.rollRate, tires.rollGain);
+  } else {
+    mixer->stop(roll_);
+    roll_ = Mixer::kNoVoice;
+  }
+  const bool crashed = now.crashed && engineError.empty() && !demonstrating();
+  if (crashed && !crashHeard_) once(crash_, kCrashSound, 1.f, 1.f);
+  crashHeard_ = crashed;
+  // The game's ten, each a little higher now and then (0x2f73c).
+  for (int hard = std::exchange(knocked_, 0); hard > 0; --hard)
+    for (Mixer::VoiceId &voice : knocks_) {
+      if (mixer->playing(voice)) continue;
+      const uint16_t id = kKnockSounds[chance_() % kKnockSounds.size()];
+      once(voice, id, 1.f + 0.05f * static_cast<float>(chance_() % 10), 1.f);
+      break;
+    }
 }
 
 void Flight::stopSound() {
@@ -862,14 +1061,37 @@ void Flight::stopSound() {
     mixer->stop(engineLow_);
     mixer->stop(engineHigh_);
     mixer->stop(wind_);
+    mixer->stop(creak_);
+    mixer->stop(rattle_);
+    mixer->stop(crash_);
+    mixer->stop(roll_);
+    for (const Mixer::VoiceId voice : squeals_) mixer->stop(voice);
+    for (const Mixer::VoiceId voice : knocks_) mixer->stop(voice);
   }
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
+  creak_ = rattle_ = crash_ = roll_ = Mixer::kNoVoice;
+  squeals_.fill(Mixer::kNoVoice);
+  knocks_.fill(Mixer::kNoVoice);
 }
 
-void Flight::updateSmoke(float dt) {
+fuengine::AircraftState Flight::drawn() const {
+  fuengine::AircraftState s = now;
+  if (!s.crashed && world)
+    wheels.stand(s.position, s.axes,
+                 [this](double x, double y) { return world->ground(x, y); });
+  return s;
+}
+
+void Flight::clearSmoke() {
+  particles.clear(SmokeTrail::kKind);
+  smoke.restart();
+}
+
+void Flight::updateParticles(float dt) {
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
-  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
-  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+  const fuengine::AircraftState shown = drawn();
+  const glm::vec3 p = gameToArea(*area, glm::vec3(shown.position));
+  const glm::mat4 m = aircraftMatrix(p, shown.axes, k);
 
   std::vector<glm::vec3> emitters;
   if (rig && !rig->empty())
@@ -879,16 +1101,58 @@ void Flight::updateSmoke(float dt) {
   // In simulated time: frozen while paused, faster under time compression.
   const float simDt =
       physics->paused ? 0.f : dt * static_cast<float>(physics->timeScale);
-  smoke.update(simDt, emitters, emitSmoke, power);
+  particles.update(simDt);
+  smoke.update(particles, simDt, emitters, emitSmoke && !wrecked(), power,
+               gameDirection(air()));
+
+  std::vector<ThermalPlumes::Source> sources;
+  for (const fuweather::Thermal &t :
+       weather->reflections(glm::dvec2(now.position))) {
+    const glm::dvec3 foot(t.position, t.base);
+    sources.push_back({glm::vec3(gameToAreaPrecise(*area, foot)),
+                       gameDirection(world->wind + weather->air(foot))});
+  }
+  plumes.update(particles, simDt, sources);
+}
+
+void Flight::placeWreck(float k) {
+  std::vector<glm::vec3> positions;
+  positions.reserve(pieces.positions.size());
+  for (size_t i = 0; i < parts.size() && i < wreck.pieces().size(); ++i) {
+    const fuengine::Wreckage::Piece &piece = wreck.pieces()[i];
+    const glm::vec3 p(gameToAreaPrecise(*area, piece.position) -
+                      glm::dvec3(camera.origin));
+    const glm::mat4 m = aircraftMatrix(p, piece.axes, k);
+    for (const glm::vec3 &v : parts[i].mesh.positions)
+      positions.push_back(glm::vec3(m * glm::vec4(v, 1.f)));
+  }
+  positions.resize(pieces.positions.size());
+  renderer.setActorTransform(glm::mat4(1.f), true);
+  renderer.setActorPositions(positions);
 }
 
 void Flight::place(float dt) {
+  if (wrecked()) { // as the game does (0x138EF4)
+    const fuengine::Wreckage::Piece pilots = wreck.pilots();
+    now.position = pilots.position;
+    now.axes = pilots.axes;
+    now.velocity = now.angularVelocity = glm::vec3(0.f);
+    now.load = now.airspeed = now.rpm = 0.f;
+    if (isGlider(aircraft)) now.rpm = fuengine::ControlScaling::kLeverMax;
+  }
+  showModel();
   const float k = area->tileSize / TerrainOptions::kGameTileSize;
-  const glm::vec3 p = gameToArea(*area, glm::vec3(now.position));
-  const glm::mat4 m = aircraftMatrix(p, now.axes, k);
+  // Everything around the airplane is placed from the whole metre next to it:
+  // far out in a large area a float is too coarse, and the cockpit shook.
+  const glm::vec3 lastEye = camera.origin + camera.eye(); // in the area
+  const fuengine::AircraftState shown = drawn();
+  const glm::dvec3 at = gameToAreaPrecise(*area, shown.position);
+  camera.origin = glm::vec3(glm::round(at));
+  const glm::vec3 p(at - glm::dvec3(camera.origin));
+  const glm::mat4 m = aircraftMatrix(p, shown.axes, k);
   // The control surfaces as the game draws them for these values.
   const std::array<float, 3> surfaces{now.elevator, now.aileron, now.rudder};
-  const std::vector<float> parts = aircraftParameters(
+  const std::vector<float> moved = aircraftParameters(
       aircraft, std::span<const float, 3>(surfaces), now.rpm, now.load);
   // Mirrored terrain reaches past the area: keep the window in view.
   camera.viewRange =
@@ -912,17 +1176,19 @@ void Flight::place(float dt) {
   }
   renderer.setMarkerTransform(arrow, errors.has_value());
 
-  if (smoke.hasActiveParticles()) {
-    renderer.setSmoke(smoke.getParticles(camera.eye(), glm::vec3(0, 1, 0),
-                                         render.smokePuffs));
-  } else {
-    renderer.setSmoke(std::nullopt);
-  }
+  renderer.setParticles(
+      particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
 
-  if (view == View::Cockpit) {
-    const bool model = !cockpit.positions.empty();
-    renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
-                               model);
+  if (wrecked()) placeWreck(k);
+  if (seenFrom() == View::Cockpit) {
+    const bool model = !cockpit.positions.empty() && !wrecked();
+    if (!wrecked())
+      renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
+                                 model);
+    if (render.shadowOnGround && !wrecked())
+      renderer.setOutsideTransform(m, rig && !rig->empty()
+                                          ? rig->posed(exteriorRest, moved)
+                                          : exteriorRest);
     // The head as the engine swings it, in the model's axes (right, up, back).
     const glm::vec3 sway = headMotion
                                ? glm::vec3(now.head.x, now.head.z, -now.head.y)
@@ -931,7 +1197,7 @@ void Flight::place(float dt) {
     if (model) {
       std::vector<glm::vec3> positions =
           cockpitRig && !cockpitRig->empty()
-              ? cockpitRig->posed(cockpitRest, parts)
+              ? cockpitRig->posed(cockpitRest, moved)
               : cockpitRest;
       if (yawString) {
         // From the aircraft's axes (right, forward, up) to the model's.
@@ -939,7 +1205,7 @@ void Flight::place(float dt) {
           return glm::vec3(b.x, b.z, -b.y);
         };
         const glm::vec3 speed =
-            glm::transpose(now.axes) * (now.velocity - world->wind);
+            glm::transpose(now.axes) * (now.velocity - air());
         stringFlow.follow(yawString->airflow(local(speed),
                                              local(now.angularVelocity),
                                              eyeOffset),
@@ -961,7 +1227,7 @@ void Flight::place(float dt) {
       const auto z = static_cast<float>(now.position.z);
       in.altitude =
           altimeter ? altimeter->feet(z) : z * Altimeter::kFeetPerMetre;
-      in.asGame = !kFixes; // the game's unit slips, unless fixed
+      in.asGame = !fixBugs; // the game's unit slips, unless fixed
       if (needles)
         paintNeedles(*panelImage, panelClean, *panel, in);
       else
@@ -991,16 +1257,23 @@ void Flight::place(float dt) {
     return;
   }
 
-  renderer.setActorTransform(m, true);
-  if (rig && !rig->empty())
-    renderer.setActorPositions(rig->posed(exteriorRest, parts));
+  if (!wrecked()) renderer.setActorTransform(m, true);
+  if (rig && !rig->empty() && !wrecked())
+    renderer.setActorPositions(rig->posed(exteriorRest, moved));
   camera.pose.reset();
   camera.target = p;
-  if (view == View::Chase) {
+  // All the pieces in the picture, from wherever it was seen last.
+  float clear = 0.f;
+  if (wrecked()) {
+    camera.target = glm::vec3(gameToAreaPrecise(*area, wreck.middle()) -
+                              glm::dvec3(camera.origin));
+    clear = std::max(5.f, 2.5f * wreck.spread());
+  }
+  if (view != View::Orbit) {
     // Behind the aircraft: along its heading, eased (kept while it points
     // straight up or down).
     const glm::vec3 f = gameDirection(now.axes[1]);
-    if (f.x * f.x + f.z * f.z > 1e-4f) {
+    if ((!wrecked() || snap_) && f.x * f.x + f.z * f.z > 1e-4f) {
       const float want = glm::degrees(std::atan2(-f.x, -f.z));
       const float diff = std::fmod(want - chaseYaw + 540.f, 360.f) - 180.f;
       chaseYaw += snap_ || dt <= 0 ? diff : diff * std::min(1.f, dt * 3.f);
@@ -1008,11 +1281,20 @@ void Flight::place(float dt) {
     }
     camera.yaw = chaseYaw + chaseLook - keyYaw;
     camera.pitch = std::clamp(chasePitch - keyPitch, -89.f, 89.f);
-    camera.distance = chaseDistance * k;
+    camera.distance = std::max(chaseDistance, clear) * k;
   } else {
     camera.yaw = orbitYaw - keyYaw;
     camera.pitch = std::clamp(orbitPitch - keyPitch, -89.f, 89.f);
-    camera.distance = orbitDistance * k;
+    camera.distance = std::max(orbitDistance, clear) * k;
+  }
+  if (wrecked()) { // it ends low: over the hills around, not under them
+    const glm::dvec3 middle = wreck.middle();
+    const auto buried = [&] { // the area's z runs south
+      const glm::vec3 from = (camera.eye() - camera.target) / k;
+      const double x = middle.x + from.x, y = middle.y - from.z;
+      return middle.z + from.y < world->ground(x, y) + 2.0;
+    };
+    while (camera.pitch < 85.f && buried()) camera.pitch += 2.f;
   }
   snap_ = false;
 }
@@ -1020,12 +1302,7 @@ void Flight::place(float dt) {
 void Flight::setView(View v) {
   view = v;
   const bool inside = v == View::Cockpit;
-  if (inside != cockpitShown_) {
-    renderer.setActor(inside && !cockpit.positions.empty() ? cockpit
-                                                           : exterior);
-    cockpitShown_ = inside;
-  }
-  renderer.setActorInCockpit(inside);
+  showModel();
   if (!inside) camera.pose.reset();
   snap_ = true;
 }
@@ -1046,8 +1323,14 @@ void Flight::setPreview(bool on) {
   previewed_.reset();
 }
 
+View Flight::seenFrom() const {
+  return view == View::Cockpit && wrecked() && wreck.time() >= kInWreck
+             ? View::Chase
+             : view;
+}
+
 void Flight::turn(float dx, float dy) {
-  switch (view) {
+  switch (seenFrom()) {
   case View::Cockpit: // drag right: look right; down: look down
     lookYaw = std::clamp(lookYaw + dx * 0.3f, -180.f, 180.f);
     lookPitch = std::clamp(lookPitch - dy * 0.3f, -90.f, 90.f);
@@ -1064,7 +1347,7 @@ void Flight::turn(float dx, float dy) {
 }
 
 void Flight::zoom(float factor) {
-  switch (view) {
+  switch (seenFrom()) {
   case View::Cockpit:
     fov = std::clamp(fov * factor, 20.f, 110.f);
     break;
@@ -1086,7 +1369,8 @@ void Flight::lookAhead() {
 Readout Flight::readout() const {
   Readout r;
   const glm::mat3 &ax = now.axes;
-  const glm::vec3 air = glm::transpose(ax) * (now.velocity - world->wind);
+  r.wind = this->air();
+  const glm::vec3 air = glm::transpose(ax) * (now.velocity - r.wind);
   const float speed = glm::length(air);
   const auto z = static_cast<float>(now.position.z);
   r.aboveGround = z - world->ground(now.position.x, now.position.y);

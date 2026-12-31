@@ -25,8 +25,8 @@
 namespace fuengine {
 
 namespace keys {
-inline constexpr int kA = 4, kD = 7, kE = 8, kI = 12, kJ = 13, kK = 14, kL = 15,
-                     kQ = 20, kS = 22, kW = 26, kX = 27, kZ = 29;
+inline constexpr int kA = 4, kB = 5, kD = 7, kE = 8, kI = 12, kJ = 13, kK = 14,
+                     kL = 15, kQ = 20, kS = 22, kW = 26, kX = 27, kZ = 29;
 inline constexpr int k1 = 30, k0 = 39; // the digit row: 1 ... 9, then 0
 inline constexpr int kMinus = 45, kEquals = 46;
 inline constexpr int kComma = 54, kPeriod = 55;
@@ -107,7 +107,8 @@ class ControlMapper {
 public:
   // Arrow keys: stick (up pushes it forward). Z / X: rudder left / right.
   // = / -: throttle up / down; 1 ... 9, 0: throttle 10 ... 90 %, 100 %.
-  // PageUp / PageDown: trim nose down / up, held. I / K / J / L: look up /
+  // PageUp / PageDown: trim nose down / up, held. B: both brakes; , / .: the
+  // left / right one. I / K / J / L: look up /
   // down / left / right.
   // A layout of our own, not the game's.
   static ControlMapper defaultKeyboard();

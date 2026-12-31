@@ -48,6 +48,35 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 
 - Palettes are 768 bytes: 256 RGB triples with **8 bits** per channel (not 6-bit VGA values).
 - Row 0 is the top row of the image.
+- **Which palette is a picture's** isn't written anywhere in a file. `FuContents.cpp`
+  goes by the order of the ids: as many palettes as pictures right after them belong to
+  them one by one; a picture between palettes uses the one before it, except where the
+  two after a palette are followed by another (`0x124`–`0x127` in `SCRNRES.RES`), when
+  each uses the nearer. The pictures look right with these rules; that is all there is to
+  prove them.
+
+## Fonts: `BMFONT.RES`, `FONTRES.RES` — known
+
+The LG 2D library's `grs_font`, as in System Shock. Implemented in `LgFont.cpp`.
+
+| offset | field |
+|---|---|
+| 0 | u16: 0 = one bit a pixel, `0xcccc` = a byte a pixel (0 = see-through) |
+| 36, 38 | i16 first and last character |
+| 72, 76 | u32 where the characters' columns and the pixels are |
+| 80, 82 | u16 bytes a row, rows |
+
+All characters are side by side in one picture. The columns are a u16 a character and one
+more: character c goes from column c up to column c + 1.
+
+`FONTRES.RES` `0x96` is another kind: 75 letters made of lines, a compound resource of its
+own. Each is u8 points, u8 lines, u8 77, 8 bytes of 0, then the points as two floats
+(0…1, y down) and the lines as two u8, the points they join. What draws them is
+**unknown**.
+
+`fu_res check DATA` reads every file of a CD, says what kinds there are, and lists what
+can't be read; `fu_res pictures DATA FILE OUT` writes a file's pictures and fonts as PNGs.
+The viewer's *Files* tab shows them all.
 
 ## Models: `CDROM/GENPILE/MODELRES.RES`
 
@@ -57,9 +86,9 @@ i16 w, i16 h, u16 row, u8 log2 w, u8 log2 h        -> 16 bytes, then row*h indic
 |---|---|
 | `0x1a90`–`0x1a94` | the five aircraft: `EXTRAsi`, `decathl`, `pitts`, `sukhoi`, `grob` |
 | `0x1a95`–`0x1a99` | the aircraft seen from the cockpit (`BODY`, `body`, `boob02`), see below |
-| `0x1a9a`–`0x1a9e` | per aircraft, a different layout: a count (19 for the Extra), a table of offsets, then named parts (`a0lflap`, …): perhaps the flight model's surfaces — **unknown** |
+| `0x1a9a`–`0x1a9e` | per aircraft, the pieces it breaks into in a crash, see [below](#pieces-of-a-wreck--known) |
 | `0x1a9f`–`0x1ac2` | wireframe, ghost and detail variants, lower-detail cockpits (`0x1aa9`–`0x1aad`); hangar furniture |
-| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list |
+| `0x1af4 + (model − 0x1a90)` | compound: a zero-terminated `u32` list of texture ids for that model. A tmap's texture index `t` refers to entry `t` of this list. For the tables `0x1aae`, `0x1ac0` and `0x1ac1` the list runs on into further items |
 | `0x1b58`… | 134 texture bitmaps (`grs_bitmap`) |
 | texture id + 200 (`0x1c20`…) | the palette for each texture |
 | `0x1ac7` item 0 | the "vcolor" table: `u16` RGB triples terminated by `0xffff`. It has 28 entries: 0 = white, 1 = black, 16 = (12,12,120), 17 = (252,0,0), 19 = (219,0,0), 20 = (239,221,30), … |
@@ -140,6 +169,26 @@ Unlimited ships revision 1.38 of it, which adds opcodes 40–50 to the System Sh
 | 50 | lit normal | 28 | |
 
 - UVs are 16.16 fixed values normalised to 0..1, with v = 0 on the bitmap's top row.
+### Pieces of a wreck — known
+
+`0x1a9a` + aircraft: u16 count, (count + 1) × u32 offsets from the start of the resource
+(the last is its end), then the pieces: 19 for the Extra, Decathlon and Sukhoi, 18 for the
+Pitts, 13 for the Grob. Each is a model without the first ten bytes of its header, so it
+starts with its name (`a0lflap`); add 10 to these offsets for a whole model's:
+
+| offset | content |
+|---|---|
+| `0x00` | name, 8 characters |
+| `0x08` | fix[3], the box around it, upper corner: half its size |
+| `0x14` | fix[3], lower corner |
+| `0x2c` | fix[3], the middle of the piece in the aircraft (x aft, y right, z up) |
+| `0x38` | radius |
+| `0x5e` | vectors and program, as in a whole model |
+
+The points are measured from the middle of the piece. The textures are listed at `0x1afe` +
+aircraft. The crash (`0x2F4A0`) loads them; how they fall is in
+[FLIGHT_MODEL.md](FLIGHT_MODEL.md#the-wreck). `ModelLibrary::parts()` reads them.
+
 ### Cockpit models — mostly known
 
 `0x1a95` + aircraft is the aircraft as seen from its cockpit, and `0x1aa9` + aircraft a
@@ -275,9 +324,12 @@ aileron, rudder at sample offsets 64, 68 and 72; > 0 pitches up, rolls left and 
 
 ## Scenery: `CDROM/CATS/CATxxLG.RES`, `CATxxSM.RES` — mostly known
 
-There are six scenery areas, one per `LG` file. The game names its files `catxxyy.res`:
-`xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is an exact copy of the 3×3 tiles
-around the area's airfield, which is the centre tile.
+There are six scenery areas on the DOS edition's CD and eleven on the
+[Windows 95 edition's](#the-windows-95-edition), one per `LG` file. The game names its files
+`catxxyy.res`: `xx` is the area and `yy` is `LG` or `SM`. Each `SM` file is a copy of the
+3×3 tiles around the area's airfield, which is the centre tile. The copies are exact, except
+that some pixels of CAT07's photos (tiles 21, 28 and 29) and some heights of CAT09 (tiles 10
+and 19) differ.
 
 | file | location | airfield | grid (columns × rows) | tiles | airfield tile (centre of the SM copy) | header value 5 |
 |---|---|---|---|---|---|---|
@@ -287,6 +339,11 @@ around the area's airfield, which is the centre tile.
 | CAT03LG | Springfield, Vermont | Hartness State Airport | 8 × 6 | 48 | 19 | 1.5 |
 | CAT04LG | Sky Bryce, Virginia | Sky Bryce Airport | 5 × 9 | 45 | 22 | 1.0 |
 | CAT05LG | Dinan, France | Dinan-Trélivan Airfield | 8 × 7 | 56 | 28 | 1.0 |
+| CAT06LG (Windows 95) | Front Royal, Virginia | not identified (the game's ROY) | 5 × 9 | 45 | 22 | 1.6 |
+| CAT07LG (Windows 95) | Glacier, Alaska | not identified (GLC) | 8 × 6 | 48 | 28 | 1.6 |
+| CAT08LG (Windows 95) | New Hampshire | not identified (SCR) | 9 × 5 | 45 | 21 | 1.6 |
+| CAT09LG (Windows 95) | Bordeaux, France | not identified | 9 × 5 | 45 | 20 | 1.6 |
+| CAT10LG (Windows 95) | California | not identified (DKW) | 5 × 9 | 45 | 17 | 1.75 |
 | CATnnSM | as its LG file | | 3 × 3 | 9 | 4 | as its LG file |
 
 **Airfield description: resource 2055 = 0x0807 (type 55, 312 bytes) — partly known.**
@@ -298,7 +355,11 @@ Every LG and SM file has one, almost identical between the two. Read by
   record 1, facing its heading (west). In game metres: x = column × 768 + texel x × 3,
   y = −(row × 768 + texel y × 3). The SM files hold the same positions in their own
   3×3 grid. In every area both start positions lie on flat runway at the same height.
-  Records 2–11 carry other pairs (e.g. (63, 4), (90, 7)): not yet known.
+  Records 2–11 are places for a thermal, and their values the radius of its core in metres
+  and its strength in m/s (e.g. (63, 4), (90, 7)); see [WEATHER.md](WEATHER.md). The six areas
+  of the DOS edition have cores of 15 to 100 m and 3 to 10 m/s. The five of the Windows 95 one
+  have narrow, strong ones, 7 to 10 m and 7 to 10 m/s, and fewer than ten: the records left over
+  have a tile far outside the area (about −47) and zeros, so they don't count.
 - +0x124 (i32) is the airfield's elevation in feet, which world set-up copies into the
   altimeter reference (`0x60F79` reads `[[0x1AA17C] + 0x10] + 0x124`). The reference
   ground is the terrain height under start position 0 (the same under 1; Sugarloaf 362.25 m and
@@ -310,18 +371,26 @@ Every LG and SM file has one, almost identical between the two. Read by
   where the others have 0: a data error. A dump at Springfield confirmed 51 in the world
   object, with the reference ground at z = 279.0 m, so altitude = z − 263.5 m and the
   altimeter reads 526 ft too low everywhere in that area (about 51 ft on the runway).
-- +0x128 and +0x12C differ between the LG and SM files (Sugarloaf 320, 1102 and 357,
-  813): perhaps the airfield's position in that file's grid.
+  The five areas of the Windows 95 edition hold 0, so there the altimeter shows the height
+  over the runway.
+- +0x128 and +0x12C are the lowest and the highest ground in the file, in whole metres
+  (Sugarloaf 320 and 1102; its SM file 357 and 813). The lessons use the second
+  (`[[0x1AA17C] + 0x13C]`).
 - The fixes library (`src/fixes`, optional) lists Springfield's elevation among the
-  game's bugs, and the viewer uses 577 ft unless its fixes are switched off.
+  game's bugs, and both programs use 577 ft unless their fixes are switched off.
 
 **Location names — known.** The files themselves don't name the areas, but the screens do:
-- `ENGPILE/SCRNRES.RES` holds "Greetings from…" screens, six on the DOS edition's CD, ids `0x5dd`…`0x5e2`. In order
-  they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan.
-- Postcards (`0x1d6a`…`0x1d6e`) name the same places and describe their airfields. For
+- `ENGPILE/SCRNRES.RES` holds a "Greetings from…" screen for each area, ids `0x5dd` +
+  area. In order they name Denali, Sugarloaf, Sedona, Springfield, Skybryce and Dinan, and on
+  the Windows 95 edition's CD also Front Royal, Glacier, New Hampshire, Bordeaux and
+  California.
+- That edition's short names of the areas (`STRINGS.RES` `0x22c`, lines 11–15) are ROY (VA),
+  GLC (AK), SCR (NH), Bordeaux and DKW (CA) for the five. They look like airfield codes, but
+  the real airfields aren't identified.
+- Postcards (`0x1d6a`…`0x1d6e`) name the first five places and describe their airfields. For
   example, Sedona's airport "sits astride a mesa", and Denali's is the "McKinley camp
   ranger station and airfield".
-- Each area's airfield photo matches the real airport:
+- The airfield photos of the first six areas match the real airports:
   - Sedona's runway sits on the mesa top.
   - Springfield has its two crossing runways.
   - Sky Bryce's strip is in a forested river valley.
@@ -337,10 +406,10 @@ The table below describes CAT00LG; the other files differ only in their counts.
 | app0 `0x0800` | palette |
 | app1 | a 65792-byte table (256×257 — a shading table?) |
 | app2 | four 256-byte tables |
-| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04 and 210 in CAT05); `s` (16.16, 1.0 to 2.0, table above) is the **height unit: one height step is `s` texels, i.e. 3·`s` m** — **known**, see Scale below |
-| app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`) |
+| app3 `0x0808` | five i32 values `(columns, rows, n, 0, s)`: the tile grid; `n` = the number of 16×16 grids (248, or 120 in CAT04, 210 in CAT05 and none in CAT06 to CAT10); `s` (16.16, 1.0 to 2.0, table above) is the **height unit: one height step is `s` texels, i.e. 3·`s` m** — **known**, see Scale below |
+| app4 | compound bitmaps: 77 tiles × 7 LOD heightmaps (65² … 2²); 248 16×16 grids; three 64×64; one 256×256 (`0x0806`). CAT06 to CAT10 have only the heightmaps and the 256×256 |
 | app5 | 693 textures = 77 tiles × 9 mip levels (256² … 1²) — aerial photography |
-| app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; other values on every tile in CAT04 and CAT05 (meaning unknown there) |
+| app6 | 77 four-byte values, one per tile: 256 on the airfield's row of three tiles in CAT00, CAT02 and CAT03, and on the airfield tile in CAT01; in CAT04 every tile has 128 and in CAT05 218, with 256 more on the airfield tile and on the airfield's row of three; 16 on every tile in CAT06 to CAT10 (what the values under 256 mean is unknown) |
 | app7 `0x0807` | 312 bytes = 26 × 12-byte records |
 
 - Each tile has 19 consecutive ids, starting with its app6 value at `0x0908 + 19·t`:
@@ -349,7 +418,7 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - `+17` and `+18` unused (no resources).
 - **Layout — known:** tiles are stored row by row. Tile `t` is at column `t % columns`,
   row `t / columns`.
-  - Neighbouring tiles share their edge row of heights exactly. All six areas have zero
+  - Neighbouring tiles share their edge row of heights exactly. All eleven areas have zero
     difference across every seam, and the photos continue across the seams.
   - (An earlier version of these notes said that no simple arrangement fits. That was a
     misreading of `research/tile_order.py`, whose output shows a zero difference for the
@@ -361,7 +430,8 @@ The table below describes CAT00LG; the other files differ only in their counts.
 - **Also known:**
   - A heightmap's rows line up with its photo's rows: snow and bare rock sit on the high
     ground.
-  - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps.
+  - Heights are 8-bit. CAT00 uses 71…248, and a single tile spans at most 106 steps. The
+    widest range is CAT10's, 2…254.
 - **Implementation:** `src/core/FuTerrain.cpp`.
   - A tile becomes a grid of 64×64 quads with its 256² photo. An area places the tiles
     with x east and z south; row 0 is north (confirmed by the recordings).
@@ -370,11 +440,13 @@ The table below describes CAT00LG; the other files differ only in their counts.
   - The game works in metres. A texel is **3 m**, so a tile (256 texels) is **768 m** and a
     height sample (every 4 texels) 12 m apart. One height step is **3·`s` m**, with `s` from
     the header: 6 m in Denali, 5.25 m in Sugarloaf, 3.75 m in Sedona, 4.5 m in
-    Springfield, 3 m in Sky Bryce and Dinan.
+    Springfield, 3 m in Sky Bryce and Dinan, 5.25 m in California and 4.8 m in the other
+    four areas of the Windows 95 edition.
   - FLIGHT.EXE sets the world scale once: `mov edx, 0x30000` (3.0) stored to the global at
     `0x1AA12E` (code at `0x6021C`, file `0xD2AC0`). The terrain height query at `0x602A4`
     (file `0xD2B48`) divides x and −y by that global, looks up the height, and multiplies
-    the result by it again. See [FLIGHT.EXE](#flightexe).
+    the result by it again. Between the samples it takes the plane of one of the square's
+    two triangles ([FLIGHT_MODEL.md](FLIGHT_MODEL.md#the-undercarriage-0x662cc)). See [FLIGHT.EXE](#flightexe).
   - The recordings confirm it. Every tow plane starts parked on its runway with its
     altitude exactly 3·`s` × the raw height under it, plus 0.9–1.3 m (the height of the
     aircraft's reference point above its wheels). The aircraft models are also in metres
@@ -428,19 +500,19 @@ its area.
 | files | count | what | name in FLIGHT.EXE |
 |---|---|---|---|
 | `RECORD/DEMO.00`…`DEMO.36` | 37 | the lessons' demonstrations: `DEMO.nn` is lesson nn's (`0x75d54`, "YO! Lesson number"), e.g. the landing (03, 176 s) and flight fundamentals (34, 121 s); 02, 32, 35 and 36 are one 20 s placeholder (02 and 32 are the games). They fly where the airplane is, except the landing, which starts on the runway (see below) | `demo.0%d` / `demo.%d` |
-| `RECORD/TOWPLANE.0`…`.5` | 6 | one tow-plane flight per area (number = area), 3.5–5.5 min | `towplane.%d` |
+| `RECORD/TOWPLANE.0`…`.5` (`.10` in the Windows 95 edition) | 6 (11) | one tow-plane flight per area (number = area), 3.5–5.5 min; the five more 1.5–2.5 min, Front Royal's in the Sukhoi | `towplane.%d` |
 | `RECORD/PLANE.TOW` | 1 | an older tow path (Extra, Sedona airfield tiles) | — |
 | `RECORD/REC3.11`…`RECD.11` | 11 | saved flights: `rec<flight>.<log>` in hex (flights 3…13 of pilot log 0x11) | `rec%x.%x`, listed with `rec*.%x` |
 | `GENPILE/HOOPnnnG.REC` | 48 | hoop-course ghosts, 20 s – 2.5 min | ("hoop ghost") |
 | `GENPILE/SUPER.0`…`SUPER.4` | 5 | long, low flights (75 s – 5 min, below 1,600 m) over five of the six areas, in all aircraft but the Grob; their use is **unknown** | `superman.cc`? |
-| `RECORD/SUPER.DMO` | 1 | another format (version byte 2, 6424 bytes) — **unknown** | `superman.cc`? |
+| `RECORD/SUPER.DMO` | 1 | 27 s over Denali, in an older layout, see below; its use is **unknown** | `superman.cc`? |
 
 **Layout.** An 18-byte header, then blocks of 4008 bytes:
 
 | offset | type | meaning |
 |---|---|---|
 | 0 | u8 | version: 1 |
-| 1 | u32 | area 0…5 (CAT*nn*) |
+| 1 | u32 | area 0…5, or to 10 in the Windows 95 edition (CAT*nn*) |
 | 5 | u32 | aircraft 0…4: Extra 300S, Decathlon, Pitts S-2B, Sukhoi Su-31, Grob G103 Twin II (models `0x1A90` + n; the Grob's recordings have no engine RPM) |
 | 9 | u8 | 0 |
 | 10 | u32 | width of the terrain it was recorded on, in 128 m units (6 per tile) |
@@ -469,6 +541,11 @@ two hold stale data from earlier flights. Most blocks have one status record, in
 
 **Status record:** 20 × i32 starting with the time (`fix`), as a "status change". The
 rest is a raw snapshot that holds values which look like heap addresses — **unknown**.
+
+**`SUPER.DMO`** is alike but shorter: the header is u32 version (2) and u32 0, likely the
+area; a slot is 64 bytes, the sample's first 16 values, without the controls and the RPM; so
+a block is 3208 bytes, its two i32 at `+3200`. It has two blocks. The aircraft isn't
+named, nor the terrain's size. The velocities agree with the positions.
 
 **Terrain size and older layouts.** The header's size names the terrain the flight was
 recorded on.
@@ -604,7 +681,8 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
 | `0x4c0` | wind rush | channel 5, looped, for every aircraft (`0x1da5a`, `fu::windMix`); volume = mph × 127 / 300, out of 127, with mph the airspeed getter's whole miles per hour (`0x4fc44`, passed in at `0x1ddca`); for the glider (which has no engine sounds) rate = 0.8 + mph / 500, for the others 0, which leaves the sample at its own rate (`0xa8784` skips a zero rate) |
 | `0x4c1`, `0x4c2` | a dog barking | replace the two engine loops when the config file sets `woof` |
 | `0x4c6`, `0x4c9`–`0x4d1` | ten short sounds (creaks?) | table `0x138efc`: one at random (`0x2f73c`) on channel 7, rate 1 + random 0..0.45, at most three at once, at least 1 s apart; triggered at `0x30279` when some value jumps by more than 9× |
-| `0x4d9` | tire squeal | three times in a table at `0x13a788` |
+| `0x4d9` | tire squeal | once, at its own rate, when the tail wheel starts to move over the ground at more than 1 m/s (`0x62478`–`0x624d9`, once a frame); not while `0x138ef0` is set. See below |
+| `0x4da` | tires rolling | not at all, it seems: nothing found that names it, in either DOS `FLIGHT.EXE` or the Windows 95 one |
 
 - **Engine mix** (`0x1d810`, `fu::engineMix`): both loops play together, the RPM
   clamped to at least 100.
@@ -623,14 +701,29 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   - `0x86920(x0, x1, y0, y1, x)` is a general ease: y0 below x0, y1 above x1, and
     y1 + (y0 − y1) · ((x1 − x) / (x1 − x0))² between. `0x8696c` calls it with x mirrored
     (x0 + x1 − x).
-- Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4c8` a
-  crash, `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
+- **The airframe** (`0x1D704`): `0x4e5` when the load passes 70 % of what breaks it, once each
+  time, at a volume of (share − 0.7) · 2 + 0.6; `0x4e6`, looped, when the airspeed passes
+  85 %, at (share − 0.85) · 4 + 0.4. Gains 1.13 and 1, the glider's 0.9 and 0.7. Afterwards
+  they fade, by 70 % and 95 % a second. See `StressMix`.
+- **The tires.** The undercarriage marks each of its eight points that moves over the ground at
+  more than 1 m/s (`0x1AA288` + 16 × point, see
+  [the flight model](FLIGHT_MODEL.md#the-undercarriage-0x662cc)). The frame goes through the
+  points; a mark that wasn't there in the last frame (`0x1AA1C0`) plays the point's sound from
+  the table at `0x13a788`: `0x4d9` for the first three, the tail wheel and the two main
+  wheels, and nothing for the rest. But `0x62494` lets only point 0 through, so the main wheels
+  are silent, and the tail wheel squeals at a touchdown and also as a take-off run begins. The
+  1996 DOS build (`0x62724`, table `0x13b170`) and the Windows 95 one do the same. `fu::TireMix` keeps that and
+  adds, for flight_unlimited, the main wheels' squeal at touchdown and the rolling sound.
+- **A crash** plays `0x4c8` (`0x2F4A0`). A piece that hits the ground hard plays one of ten
+  (`0x2F73C`, table at `0x138EFC`), up to 45 % faster at random, three at once at most.
+- Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
-  and `0x4d8` high RPM?, `0x4da` taxiing (tires rolling?), `0x4db` the stall horn, `0x4dc`
+  and `0x4d8` high RPM?, `0x4db` the stall horn, `0x4dc`
   a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
-  arcade cabinet, `0x4e5` the glider's wing bending, `0x4e6` high load?. Unknown:
+  arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.
-- `FBOSOUND.RES` (the hangar) is not yet looked at.
+- `FBOSOUND.RES`: 18 sounds (`0x578`–`0x589`) in the same `MOVI` format, heard from
+  outside in [the FBO](#the-fbo).
 
 ## Instructor's voice: `CDROM/xxxPILE/AUDINSTR.RES` — format known
 
@@ -1337,7 +1430,7 @@ What a button does (`0x56d08`):
 | Id | Layout |
 |---|---|
 | `0x438` + 6 × group | the boards with the lessons, 8 of them (`0x57744`); how the last, `0x462`, is reached is not known yet. `0x468` is the mark for a passed lesson |
-| `0x469`, `0x470` | the maps: America, and Europe with area 5 (by area at `0x139902`, `0x577a0`) |
+| `0x469`, `0x470` | the maps: America, and Europe with area 5, and 9 in the Windows 95 edition (by area at `0x139902`, `0x577a0`) |
 | `0x47e` + aircraft | the magazine's pages; only pictures. Their buttons are `0x484`–`0x488`, that is +1 to +5 of `0x483` |
 | `0x477`, `0x489`, `0x490`, `0x499`, `0x4a2` | others, not looked at |
 
@@ -1356,11 +1449,155 @@ memory dumps. With the real file the screens look right.
 An aircraft on the ground starts at the airfield's record 0 (taxiway) or 1 (runway) of
 scenery resource `0x0807`, facing as the record says (`0x60908`).
 
+## The FBO
+
+The room the player walks around in, the game's main menu. Mostly **known**: the scene
+files parse to the last byte but two, and rooms drawn from them look right. The code was
+read in the Windows 95 edition's `FLIGHT.EXE`; its addresses here are marked W. The code is
+in `fbomain.c`, `fbophys.c` and `fbopipe.c`, C rather than the C++ of the rest.
+`research/fbo.py` lists a scene, `src/core/FuFbo.cpp` reads the rooms, and
+`src/viewer/FboView.cpp` draws them, with a depth buffer and the view outside all around.
+Walking in them (`src/core/FboWalk.cpp`) is our own.
+
+### Files
+
+- `CDROM/GENPILE/FBOnnRES.RES`: one per area, `nn` the area in **octal** (W`0x454761`), so
+  `FBO10RES` to `FBO12RES` are areas 8 to 10. Areas 0 to 5 each have a room of their own.
+  Areas 6 to 10 (Windows 95) reuse Dinan's; only one wall texture (`0x23`, and its small
+  copy `0x54`) differs.
+
+  | Id | Holds |
+  |---|---|
+  | `0x14` | the scene, below |
+  | `0x15`… | 256 × 256 bitmaps for the walls, floors and ceilings, light and shadows painted in |
+  | `0x46`… | the same at 128 × 128 |
+  | `0x9b` | the palette |
+  | `0xa0` | 32768 bytes, likely the palette index for each 15-bit colour |
+
+- The furniture and props are models in `MODELRES.RES`. `0x1a2c + 2 × area` there is loaded
+  with the room (W`0x45485a`), likely a colour table for the room's palette.
+- `TERR4.RES`: the view outside, bitmap `0x283c + 2 × area`, palette at + 1.
+- `HD/GENPILE/FBORECnn.RAW` (`nn` the area in decimal here): a recorded walk, 23 bytes a step: u8, i32 time, fix position[3],
+  u16 angles[3]. Springfield's (`03`) is the guided tour, whose captions are strings `0x25a`;
+  the others are stubs of one to seven steps. The time's unit is unknown.
+
+### Scene (W`0x452d7c`)
+
+```
+fix start[3], u16 angles[3]      where the player stands at first; the last angle is the heading
+u16 cubes, then for each:
+    i32 x, y, z                  its corner, in cubes (z is always 0)
+    u16 walls, then for each:    a side without a wall is open
+        u16 side                 0 north (y + 1), 1 south, 2 east (x + 1), 3 west, 4 ceiling, 5 floor
+        u16 see-through          1: colour 0 shows what is outside
+        u16 texture              resource id
+    u16 objects                  always 0
+fix size[2]                      for objects of kind 1, which no room has
+objects of 31 bytes, up to 20, until a kind of 3:
+    u16 kind                     0 = a model
+    u8  group                    4 the airplanes, 0x28 the table (drawn first in its cube), ...
+    u32 model                    resource id in MODELRES.RES
+    u8  action                   as its place in the list, 255 for none
+    fix position[3]              of the model's origin, which is its middle
+    u16 heading
+    u8  flags[5]                 see below
+    fix scale                    0.025 for the airplanes
+```
+
+- One cube is one unit, z is up, the eye is at 0.6177. A heading of h turns counterclockwise
+  seen from above; 0 looks along +y: ahead is (−sin h, cos h) (W`0x4543c8`). Models are
+  turned by their heading the same way, in their own axes, and not mirrored.
+- Texture u runs left to right and v top to bottom on a wall seen from inside. On the floor
+  u is x and v is 1 − y; on the ceiling u is 1 − x and v is 1 − y.
+- Flags, in the file's order: 0 and 1 choose how it is lit and drawn (`flight_unlimited`
+  lights those with 0, the globe and the airplanes, and leaves the others as painted); 2 an extra turn, only
+  the airplanes; 3 can be clicked; 4 turns while looked at, only the airplanes.
+
+### Drawing
+
+- The cubes of a 5 × 5 grid are drawn from the farthest to the one the player is in, each
+  one's walls and then its objects by distance (W`0x456de8`, `0x455a20`); no depth buffer.
+  The field of view is 70° (W`0x457043`).
+- First comes the view outside, as a flat strip of the panorama, 70° of its 360°, stretched
+  over the picture (W`0x456e24`). The windows' panes are colour 0, so it shows there.
+- What the player looks at is brighter, an airplane turns, and its label shows below the
+  picture.
+
+### Objects
+
+The code goes by an object's **place in the list** (W`0x4552b4`), so every room has the same
+first 13. An object can be picked if the line of sight goes through its box; of several, the
+nearest; of none, one that is within about 4° (W`0x4534d0`). The labels are strings `0x259`.
+
+| Place | Model | What | Label: "Click to…" | Click (W) | Double click (W) |
+|---|---|---|---|---|---|
+| 0 | `0x1abc` | globe | Travel Elsewhere | the map (`0x4762d0`) | the same |
+| 1 | `0x1abd` | metal panel | Fly a Hoop Course | the courses (`0x4637cc`) | straight to the last one, likely |
+| 2 | `0x1abf` | whiteboard | Take a Lesson | the boards, layout `0x438` + 6 × group | straight to the last lesson, likely |
+| 3 | `0x1ab9` | shelf of books | Use your Logbook | layout `0x477` (`0x480280`) | `0x44673c`, not looked at |
+| 4–8 | `0x1aa4`–`0x1aa8` | model airplanes | Fly the Extra, … | the magazine's page (`0x4ac7ec`) | fly it at once |
+| 9 | `0x1abe` | exit sign | Quit | leave the game | the same |
+| 10 | `0x1aba` | fuse box | Change Options | the options (`0x460530`) | the same |
+| 11 | `0x1ab8` | "Choke" vending machine | (none) | opens a can, sound `0x4dd` | the same |
+| 12 | `0x1abb` | arcade cabinet | View Credits | the credits (`0x485274`) | the same |
+| 13 | `0x1abe` | Dinan's second exit sign | Quit | leave, in area 5 only | the same |
+
+The rest is furniture. Some of it is out of place, which `tidyFboScene()` puts right:
+
+- The vending machine can be clicked in areas 0, 1, 4 and up. In Springfield it is sunk into
+  the wall up to its front, in Sedona it stands half outside the room, behind a table, and in
+  neither can it be clicked. `flight_unlimited` pulls the one out and moves the other to the
+  south-east corner.
+- Sugarloaf's airplanes are 0.03 lower than their table's top.
+- Sedona's table, `0x1ac0`, has each of its faces twice, once for each side. Only the ones the
+  game shows have proper texture coordinates (`removeDoubles()`).
+
+The globe is a joint of its model (parameter 0), so it turns in its stand; that it does while
+looked at, and the airplanes' shadows, are ours.
+
+### Sounds
+
+- From outside (W`0x423350`): when the last has ended, 2 to 10 whole seconds and a fraction
+  pass, then one of `FBOSOUND.RES`'s first 16 (`0x578`–`0x587`) plays, at random but none of
+  the last two, at 30 to 100 % of the volume. In some case that hasn't been found out (setting
+  `0x13` is 1), `0x588` or `0x589` comes instead, about every fifth time. By their lengths and
+  a player's memory the first ones are barking dogs (`0x579` is `SOUNDFX`'s `0x4c2`
+  again) and `0x57b`–`0x581`, in stereo, airplanes flying by.
+- The arcade cabinet, when the player is within one cube (W`0x4550b0`): whenever it is silent,
+  each frame has a chance of 3 in 16 to start one of `0x4de`–`0x4e4`, louder the nearer.
+- The vending machine's `0x4dd` is both the can coming out and its opening.
+
+### The arcade cabinet
+
+Two fighters on its screen, texture `0x1bcb` of model `0x1abb`, 64 × 64, painted anew each
+frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
+
+- Pictures: `MODELRES.RES` `0x2711`, six of 27 × 27 in runs, with the header of the screens'
+  bitmaps; 0 to 2 are the left fighter's, 3 to 5 the right one's.
+- Moves: 13 lists in `FLIGHT.EXE`, pointers at W`0x56af8c`, the lists from W`0x56abd0`: 0 to 8,
+  11, 12, 9, 10. A step is 6 bytes: i8 dx (towards the other), i8 dy, u8 picture of the left
+  fighter, u8 of the right one, u8 strike, u8 how open to one; picture 255 ends the list.
+- The rules (W`0x49d318`), every second frame: x is kept within 4 to 33 and y within 8 to 25.
+  After a move, half of the time and always against one in move 8 or higher any move comes
+  next, else one of the first five. If they are closer than 13, each loses the other's strike
+  × its own openness / 4 of its 100 health, and flies back for a quarter of that + 3 steps.
+  Whoever has none left is gone for 50 frames, then starts again; the other goes on.
+- Health is red on white in row 3, columns 3 to 26 and 37 to 60.
+- The left one can be played with keys (W`0x49d750`), which `flight_unlimited` can't yet. The
+  game's frame rate isn't known; ours is 30 a second.
+
+### Walking (W`0x454e2c`)
+
+- The mouse's distance from the middle of the picture steers: sideways turns, up and down
+  walks. With a button held, sideways steps sideways instead, likely.
+- Walls stop the player, and of the objects only the airplanes do, by their boxes with a
+  margin of 1/16, which keeps one off the table (W`0x45613c`, list at W`0x5690e1`).
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
   palette at id + 1.
-- `FBO*.RES` — hangar scenes.
+- `FBO*.RES`, `FBOREC*.RAW` — the FBO's rooms, see [The FBO](#the-fbo).
 - `CDROM/xxxPILE/SCRNRES.RES` — 30 MB a language: the game's still screens, mostly
   640 × 480 with a palette each, in the format of the notepad's picture. The ids below are
   read from FLIGHT.EXE's code; `0x123`, `0x612`–`0x62a` and `0x1ce9` have not been
@@ -1369,30 +1606,41 @@ scenery resource `0x0807`, facing as the record says (`0x60908`).
   | Id | Screen |
   |---|---|
   | `0x5e5` + lesson | shown while the lesson loads |
-  | `0x5dd` + area | the area's postcard |
+  | `0x5dd` + area | the area's postcard, "Greetings from ...". `flight_unlimited` shows it while that area's FBO loads |
   | `0x609`–`0x610` | general pages shown while something loads |
   | `0x612`–`0x614`, `0x616`–`0x618`, `0x61a`–`0x61e`, `0x620`–`0x624`, `0x626`–`0x62a` | the pages about aircraft 0–4; the game shows one at random while a flight loads (`0x5b91c`; first ids at `0x139920`, last at `0x13992a`) |
+  | `0x125`, `0x126` | the welcome to the FBO, for a first start |
+  | `0x186a`–`0x186f` | pictures with the help's callouts |
+  | `0x1da7`… | the credits |
   | `0x1ce9` | the first screen (`0x102ec`), taken to be the company's logo: a plain bitmap, its palette is `0x1ce8`. Sound effect `0x4d4` starts with it (`0x101be`) |
   | `0x123` | the second, taken to be the title: likewise, its palette is `0x122`. It shows while the FBO loads, with sound effect `0x4d2` (`0x3c3d8`) |
   | `0x1d7f`–`0x1d92` | the notepads, see above |
+- `GENPILE/COKRES.RES` — flat pictures of the cockpits, which the game's 3D cockpits seem to
+  have replaced: 20 pictures (`0x2743`–`0x2756`) with their palettes, 20 more (`0x276b`–
+  `0x277e`) likewise, and the gauges with their rectangles (`0x2793`–`0x27a6`).
+- `GENPILE/JELLO.RES` — the developers' hidden credits: rooms, faces and names.
+- `LAYRES.RES` — captions: a u16, then for each two `fix` (x, y) and a text that ends
+  with 0, until an x of −1.
 - `RECORD/*`, `GENPILE/HOOP*.REC` — flight recordings, see above.
 - `GENPILE/HOOP*.DAT` — hoop courses, see above.
-- `GENPILE/FBOREC0*.RAW` — not yet looked at.
 
 ## The Windows 95 edition
 
 Its CD (volume `FLIGHT95`, 1996) has the files of the DOS edition's, in the same formats
 and under the same names, with these differences:
 
-- Five more sceneries, `CAT06` to `CAT10`, each with its tow plane's path (`TOWPLANE.6` to
-  `.10`). Their "Greetings from…" screens (`0x5e3`–`0x5e7`) name Front Royal, Glacier, New
-  Hampshire, Bordeaux and California, and the short names (`STRINGS.RES` `0x22c`, lines
-  11–15) are ROY (VA), GLC (AK), SCR (NH), Bordeaux and DKW (CA). Which airfields they are
-  isn't known. Their elevation (+0x124) is 0, so the altimeter shows the height over the
-  runway.
+- Five more sceneries, `CAT06` to `CAT10`: Front Royal, Glacier, New Hampshire, Bordeaux and
+  California. They are in the tables under
+  [Scenery](#scenery-cdromcatscatxxlgres-catxxsmres--mostly-known), and each has its tow
+  plane's path (`TOWPLANE.6` to `.10`).
 - The maps in `PANEL4.RES` have buttons for them, Bordeaux on the map of Europe.
-- The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`.
-- No `GENPILE/SUPER.0` to `.4`.
+- The screens shown while a lesson loads start at `0x5ea` in `SCRNRES.RES`, not `0x5e5`, and the photos of the airplanes
+  are 5 further on too (`0x617`, not `0x612`). This is so in the English file only, which also has
+  other greetings pictures, airplanes instead of the developers in the FBOs. The French and German
+  files are numbered as on the DOS CD and have its pictures, with the English words;
+  `flight_unlimited` takes the first six areas' from there unless its fixes are switched off
+  (`windows95-greetings` in `src/fixes`).
+- No `GENPILE/SUPER.0` to `.4`; the DOS CD of November 1996 lacks them too.
 - `GERPILE/AUDINSTR.RES` is cut short, at 19 of 60 MB or more, before the list of its
   resources: no German speech. (Seen in one image of the CD, whose checksum was right.)
 - `FLIGHT.ICO`, the program's icon, and an installer.
@@ -1403,7 +1651,13 @@ and under the same names, with these differences:
 
 ## FLIGHT.EXE
 
-Addresses here and in the code are the DOS edition's, unless they say otherwise.
+Addresses here and in the code are the first DOS edition's, unless they say otherwise.
+
+- **Builds known:** 2,358,231 bytes (DOS); 1,699,645 bytes (DOS, dated 1996-01-30, on a CD
+  mastered in November 1996, volume `dosflt`); 2,107,270 bytes
+  ([Windows 95](#the-windows-95-edition)). The newer DOS one has the lesson tables byte for byte,
+  `0x9c4` further on (the debriefs `0x9d0`), and its flight model's code is the same. The
+  programs tell the builds apart by their size.
 
 - Built with Watcom C and bound to the DOS/4GW extender.
 - The LE header is at file offset `0x37b5c`. The LE data-pages offset is relative to the

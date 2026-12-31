@@ -18,6 +18,7 @@
 #include "fu/FuRecording.h"
 #include "fu/FuTerrain.h"
 #include "fuengine/Controls.h"
+#include "fuengine/CrashCause.h"
 
 namespace fuengine {
 
@@ -53,10 +54,19 @@ struct AircraftState {
   // leave it at zero.
   glm::vec3 head{0.f};
   bool onGround = false; // something of it touches the ground
-  // It hit the ground other than on its wheels, or too hard. An engine
-  // keeps simulating the wreck; what happens next is the program's call
-  // (a reset() with a fresh state flies again).
+  // The wheels on the ground, a bit each: 1 the tail wheel (the glider's rear
+  // one), 2 the right main wheel, 4 the left; and those of them that move over
+  // it at more than 1 m/s. 0 from a recording, which doesn't hold them.
+  unsigned wheelsDown = 0, wheelsMoving = 0;
+  // It is wrecked, and `cause` says by what (None from an engine that doesn't
+  // know). An engine may keep simulating the wreck or stop it where it is;
+  // what happens next is the program's call (a reset() with a fresh state
+  // flies again, fuengine::Wreckage lets the pieces fall).
   bool crashed = false;
+  CrashCause cause = CrashCause::None;
+  // The load and the airspeed as shares of those that break the aircraft:
+  // over 1 it does. 0 from an engine without such limits.
+  float loadShare = 0, speedShare = 0;
 };
 
 // The game's control values for a pilot's input and back, per aircraft.
@@ -103,6 +113,10 @@ struct World {
   glm::vec3 wind{0.f};       // m/s, the air's velocity over the ground
   float gravity = 9.8f;      // m/s²; the game's value (0x9CCCC in 16.16)
   float airDensity = 1.225f; // kg/m³, sea level
+
+  // Runways may run in any direction. The game's all run east-west, and its
+  // wheels swerve on others; the fu1995 engine changes them if this is set.
+  bool anyRunwayDirection = false;
 
   float ground(double x, double y) const {
     return groundHeight ? groundHeight(x, y) : 0.f;

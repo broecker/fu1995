@@ -13,8 +13,11 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "fu/ConfigFile.h"
+#include "fu/FindGame.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuFlightTrail.h"
 #include "fu/FuLayout.h"
@@ -22,6 +25,10 @@
 #include "fu/FuLessons.h"
 #include "fu/FuScreens.h"
 #include "fu/FuSmoke.h"
+#include "fu/FuThermals.h"
+#include "fu/FuWheels.h"
+#include "fu/GameData.h"
+#include "fu/IsoImage.h"
 #include "fu/LeImage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
@@ -293,6 +300,46 @@ void testGrade() {
 }
 
 // The arrow points against the errors: where to go, not where it is.
+// The drawn wheels are lifted out of the ground, by as much as each is in it.
+void testDrawnWheels() {
+  // Viewer axes: x right, y up, z towards the tail. The first two are the
+  // propeller's, lower than the wheels.
+  const std::vector<glm::vec3> model{
+      {0.5f, -1.9f, -2.4f}, {-0.5f, -1.9f, -2.4f}, {0, 0, 0},
+      {1.2f, -1.7f, -0.4f}, {-1.2f, -1.7f, -0.4f}, {0, -0.8f, 5.4f},
+      {4.9f, 0.5f, 0},      {-4.9f, 0.5f, 0}};
+  const DrawnWheels wheels{model};
+  const auto ground = [](double, double) { return 100.f; };
+  const auto height = [&](size_t i, const glm::dvec3 &p, const glm::mat3 &a) {
+    const glm::vec3 &v = model[i];
+    return p.z + (a * glm::vec3(v.x, -v.z, v.y)).z - 100;
+  };
+  // Nose up as it stands, heading west, all three wheels in the ground.
+  const float up = 0.12f, c = std::cos(up), s = std::sin(up);
+  const glm::mat3 stands(glm::vec3(0, 1, 0), glm::vec3(-c, 0, s),
+                         glm::vec3(s, 0, c));
+  glm::dvec3 p(1000, 2000, 101.33);
+  glm::mat3 a = stands;
+  CHECK(height(3, p, a) < -0.25 && height(5, p, a) < -0.05);
+  wheels.stand(p, a, ground);
+  for (const size_t i : {3, 4, 5}) CHECK(std::abs(height(i, p, a)) < 0.02);
+  CHECK(p.x == 1000 && p.y == 2000);
+  CHECK(std::abs(glm::determinant(a) - 1) < 1e-4f);
+  // One wheel in: that one is lifted.
+  p.z = 101.7, a = stands;
+  a[0] = glm::normalize(glm::vec3(0, 1, -0.2f)), a[2] = glm::cross(a[0], a[1]);
+  CHECK(height(3, p, a) < -0.1 && height(4, p, a) > 0.1);
+  wheels.stand(p, a, ground);
+  CHECK(std::abs(height(3, p, a)) < 0.03);
+  // Above the ground nothing moves; without wheels neither.
+  p.z = 102.5, a = stands;
+  wheels.stand(p, a, ground);
+  CHECK(p.z == 102.5 && a == stands);
+  p.z = 100;
+  DrawnWheels().stand(p, a, ground);
+  CHECK(p.z == 100 && a == stands);
+}
+
 void testFlightTrail() {
   FlightTrail trail;
   CHECK(trail.crumbs().empty());
@@ -579,6 +626,21 @@ void testLayout() {
   CHECK(layoutAction({3, 0, 0, 0}).kind == Kind::None);
 }
 
+void testMapPlaces() {
+  // Cities, and where they are in the maps' pictures.
+  const auto near = [](double latitude, double longitude, int map, float x,
+                       float y) {
+    const auto p = placeOnMap(latitude, longitude);
+    return p && p->map == map && std::hypot(p->x - x, p->y - y) < 5;
+  };
+  CHECK(near(41.88, -87.63, 0, 414.5f, 133));             // Chicago
+  CHECK(near(29.95, -90.07, 0, 394.5f, 292.5f));          // New Orleans
+  CHECK(near(52.52, 13.4, 1, 458.3f, 166));               // Berlin
+  CHECK(near(45.76, 4.84, 1, 320, 331.7f));               // Lyon
+  CHECK(!placeOnMap(-33.9, 151.2) && !placeOnMap(90, 0)); // Sydney, the pole
+  CHECK(!placeOnMap(63, -151)); // Denali: on Alaska's own map
+}
+
 void testBriefingPlayer() {
   Movie m;
   for (int i = 0; i < 5; ++i) m.frames.push_back({float(i) * 2, {}});
@@ -612,6 +674,17 @@ void testBriefingPlayer() {
   CHECK(threw);
 }
 
+// A trail with its particles, as a program has them.
+struct Smoke {
+  ParticleSystem particles;
+  SmokeTrail trail;
+  void update(float dt, std::span<const glm::vec3> emitters, bool emitting,
+              float power = 0.f, const glm::vec3 &air = glm::vec3(0.f)) {
+    particles.update(dt);
+    trail.update(particles, dt, emitters, emitting, power, air);
+  }
+};
+
 void testSmoke() {
   // The glider has no engine; the others go from idle to full power.
   CHECK(exhaustPower(Aircraft::Grob, 2700.f) == 0.f);
@@ -621,9 +694,9 @@ void testSmoke() {
 
   // Two emitters, as on the glider's wing tips: one particle each.
   const glm::vec3 tips[] = {{-5, 0, 0}, {5, 0, 0}};
-  SmokeSystem smoke;
+  Smoke smoke;
   smoke.update(0.05f, tips, true);
-  Mesh m = smoke.getParticles(glm::vec3(0, 0, -50));
+  Mesh m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   CHECK(m.positions.size() == 8 && m.triangles.size() == 4);
   // Each starts near its emitter, not on it exactly.
   for (size_t q = 0; q < 2; ++q) {
@@ -636,12 +709,12 @@ void testSmoke() {
 
   // Paused: nothing ages or is emitted.
   smoke.update(0.f, tips, true);
-  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   CHECK(m.positions.size() == 8);
 
   // Sorted back to front (by centre; a corner is within 3 m of it).
   for (int i = 0; i < 100; ++i) smoke.update(0.02f, tips, true);
-  m = smoke.getParticles(glm::vec3(0, 0, -50));
+  m = smoke.particles.mesh(glm::vec3(0, 0, -50));
   for (size_t t = 2; t < m.triangles.size(); t += 2) {
     const glm::vec3 eye(0, 0, -50);
     CHECK(glm::distance(m.positions[m.triangles[t - 2].v[0]], eye) >=
@@ -650,28 +723,28 @@ void testSmoke() {
 
   // All gone after their lifetime, once emission stops.
   for (int i = 0; i < 100; ++i) smoke.update(0.1f, tips, false);
-  CHECK(!smoke.hasActiveParticles());
+  CHECK(smoke.particles.empty());
 
   // Full power: darker fresh smoke than at idle.
   const glm::vec3 nose[] = {{0, 0, 0}};
-  SmokeSystem idle, full;
+  Smoke idle, full;
   idle.update(0.2f, nose, true, 0.f);
   full.update(0.2f, nose, true, 1.f);
   idle.update(0.2f, nose, false, 0.f);
   full.update(0.2f, nose, false, 1.f);
-  const Rgba a = idle.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
-  const Rgba b = full.getParticles(glm::vec3(0, 0, -50)).triangles[0].color;
+  const Rgba a = idle.particles.mesh(glm::vec3(0, 0, -50)).triangles[0].color;
+  const Rgba b = full.particles.mesh(glm::vec3(0, 0, -50)).triangles[0].color;
   CHECK(b.r < a.r && b.g < a.g && b.b < a.b);
   CHECK(b.a > a.a); // and denser
 
   // Spawned along the path, however long the frame: 10 m in one update
   // lays particles all the way, not one at the end.
-  SmokeSystem moving;
+  Smoke moving;
   glm::vec3 at[] = {{0, 0, 0}};
   moving.update(0.01f, at, true);
   at[0].x = 10;
   moving.update(0.1f, at, true);
-  m = moving.getParticles(glm::vec3(5, 0, -50));
+  m = moving.particles.mesh(glm::vec3(5, 0, -50));
   const size_t laid = m.triangles.size() / 2;
   CHECK(laid >= 8 && laid <= 12);
   float minX = 1e9f, maxX = -1e9f;
@@ -683,13 +756,13 @@ void testSmoke() {
   // A jump (a replay looping) lays no trail across it.
   at[0].x = 5000;
   moving.update(0.01f, at, true);
-  CHECK(moving.getParticles(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
+  CHECK(moving.particles.mesh(glm::vec3(5, 0, -50)).triangles.size() / 2 ==
         laid + 1);
 
   // Without puffs: the same particles as plain, smaller, untextured quads.
-  m = moving.getParticles(glm::vec3(5, 0, -50));
+  m = moving.particles.mesh(glm::vec3(5, 0, -50));
   const Mesh plain =
-      moving.getParticles(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
+      moving.particles.mesh(glm::vec3(5, 0, -50), glm::vec3(0, 1, 0), false);
   CHECK(plain.materials.empty() &&
         plain.triangles.size() == m.triangles.size());
   CHECK(plain.triangles[0].material == -1);
@@ -698,8 +771,8 @@ void testSmoke() {
 
   // The puffs: textured from the shared atlas, empty at the cell corners,
   // dense in the middle.
-  CHECK(m.materials.size() == 1 && m.materials[0].texture == smokeTexture());
-  const Image &puffs = *smokeTexture();
+  CHECK(m.materials.size() == 1 && m.materials[0].texture == puffTexture());
+  const Image &puffs = *puffTexture();
   CHECK(puffs.width == puffs.height && puffs.width % 2 == 0);
   const int cell = puffs.width / 2;
   for (int k = 0; k < 4; ++k) {
@@ -708,6 +781,77 @@ void testSmoke() {
     CHECK(puffs.pixel(x0 + cell - 1, y0 + cell - 1)[3] == 0);
     CHECK(puffs.pixel(x0 + cell / 2, y0 + cell / 2)[3] > 128);
   }
+
+  // It drifts with the air, once that has taken it along.
+  Smoke drifting;
+  drifting.update(0.01f, nose, true, 0.f, {0, 2, 0});
+  for (int i = 0; i < 100; ++i) drifting.update(0.05f, nose, false);
+  const glm::vec3 gone = drifting.particles.particles()[0].position;
+  CHECK(gone.y > 7.f && gone.y < 10.f && std::abs(gone.x) < 1.f);
+}
+
+void testThermalPlumes() {
+  ParticleSystem system;
+  ThermalPlumes plumes;
+  const ThermalPlumes::Source two[] = {{{0, 100, 0}, {5, 0, 0}},
+                                       {{9000, 0, 0}, {0, 0, 0}}};
+  // Paused: nothing.
+  plumes.update(system, 0.f, two);
+  CHECK(system.empty());
+  size_t most = 0;
+  for (int i = 0; i < 6000; ++i) {
+    system.update(1 / 60.f);
+    plumes.update(system, 1 / 60.f, two);
+    most = std::max(most, system.count(ThermalPlumes::kKind, 0));
+  }
+  // About 0.7 a second for 20 to 22 seconds, and never more than 20.
+  CHECK(most > 10 && most <= ThermalPlumes::kMost);
+  for (const Particle &p : system.particles()) {
+    const float rise = p.position.y - (p.source ? 0.f : 100.f);
+    // 105 m/s, less and less.
+    CHECK(rise <= 105.f * p.age + 0.1f && rise > 85.f * p.age - 0.1f);
+    CHECK(p.age < p.life && p.life >= 20.f && p.life < 22.5f);
+    // The wind takes them along a little.
+    if (!p.source) CHECK(p.position.x >= 0 && p.position.x < 5 * p.age);
+  }
+  // Wide at the top, but never over the whole screen.
+  const Particle *old = &system.particles()[0];
+  for (const Particle &p : system.particles())
+    if (p.age > old->age) old = &p;
+  ParticleSystem one;
+  one.add(*old);
+  const auto width = [&](float away, bool puffs) {
+    const Mesh m = one.mesh(old->position + glm::vec3(away, 0, 0),
+                            glm::vec3(0, 1, 0), puffs);
+    CHECK(m.materials.size() == 1 && m.triangles.size() == 2);
+    CHECK(m.materials[0].texture == discTexture()); // whatever the smoke
+    return glm::distance(m.positions[0], m.positions[3]);
+  };
+  CHECK(width(5000, false) > 80 && width(5000, false) < 101);
+  CHECK(width(10, false) < 7);
+  CHECK(width(5000, true) == width(5000, false));
+  // Not from far away, and with smoke each has its own texture.
+  CHECK(one.mesh(old->position + glm::vec3(10001, 0, 0)).triangles.empty());
+  one.add({.kind = &SmokeTrail::kKind, .position = old->position, .age = 1});
+  const Mesh both = one.mesh(old->position + glm::vec3(5000, 0, 0));
+  CHECK(both.materials.size() == 2 && both.triangles.size() == 4);
+  for (const Triangle &t : both.triangles)
+    CHECK(both.materials[size_t(t.material)].texture ==
+          (t.uv[2] == Uv(1, 1) || t.uv[1] == Uv(1, 1) ? discTexture()
+                                                      : puffTexture()));
+
+  // A reflection changes places, with its puffs.
+  const size_t there = system.count(ThermalPlumes::kKind, 1);
+  ThermalPlumes::Source moved[] = {two[0], two[1]};
+  moved[1].position.x -= 18000;
+  plumes.update(system, 0.f, moved);
+  CHECK(system.count(ThermalPlumes::kKind, 1) == there);
+  for (const Particle &p : system.particles())
+    CHECK((p.source == 1) == (p.position.x < -8000));
+  // Switched off: gone at once; smoke stays.
+  system.add({.kind = &SmokeTrail::kKind});
+  plumes.update(system, 0.f, {});
+  CHECK(system.particles().size() == 1);
 }
 
 // A made-up DOS/4GW program: a bound extender in front (its own MZ header),
@@ -840,8 +984,11 @@ void testConfigFile() {
   // What it doesn't know stays, notes too.
   std::ofstream(file) << "# mine\n  sound=no \r\nnonsense\nother = a = b\n";
   updateConfig(file, {{"sound", "yes"}, {"volume", "0.5"}});
-  std::ifstream in(file);
-  const std::string text{std::istreambuf_iterator<char>(in), {}};
+  std::string text;
+  { // closed again: Windows doesn't delete an open file
+    std::ifstream in(file);
+    text.assign(std::istreambuf_iterator<char>(in), {});
+  }
   CHECK(text == "# mine\nsound = yes\nnonsense\nother = a = b\n"
                 "volume = 0.5\n");
   CHECK(readConfig(file).at("other") == "a = b");
@@ -866,6 +1013,211 @@ void testConfigFile() {
   CHECK(configFolder() == fs::path("/home/someone/.config/fu1995"));
   unsetenv("HOME");
   CHECK(!configFolder());
+#else
+  for (const auto &own : {configFolder(), dataFolder()})
+    CHECK(own && own->filename() == "fu1995" &&
+          fs::is_directory(own->parent_path()));
+  CHECK(configFolder() != dataFolder());
+#endif
+  fs::remove_all(folder);
+}
+
+// How many sectors a file takes on a CD.
+size_t cdSectors(const Bytes &contents) {
+  return (contents.size() + 2047) / 2048;
+}
+
+// A CD image with these files in its root folder.
+void writeIso(const fs::path &file,
+              const std::vector<std::pair<std::string, Bytes>> &files) {
+  constexpr size_t kSector = 2048, kRoot = 17;
+  size_t sectors = kRoot + 1;
+  for (const auto &[name, contents] : files) sectors += cdSectors(contents);
+  Bytes iso(sectors * kSector);
+  auto put32 = [&](size_t at, size_t v) {
+    for (int i = 0; i < 4; ++i) iso[at + i] = static_cast<uint8_t>(v >> 8 * i);
+  };
+  const size_t volume = 16 * kSector;
+  iso[volume] = 1;
+  std::memcpy(&iso[volume + 1], "CD001", 5);
+  iso[volume + 129] = kSector >> 8;
+  put32(volume + 156 + 2, kRoot);
+  put32(volume + 156 + 10, kSector);
+  size_t record = kRoot * kSector, sector = kRoot + 1;
+  for (const auto &[name, contents] : files) {
+    const size_t length = (33 + name.size() + 1) & ~size_t{1};
+    iso[record] = static_cast<uint8_t>(length);
+    put32(record + 2, sector);
+    put32(record + 10, contents.size());
+    iso[record + 32] = static_cast<uint8_t>(name.size());
+    std::memcpy(&iso[record + 33], name.data(), name.size());
+    std::copy(contents.begin(), contents.end(), iso.begin() + sector * kSector);
+    sector += cdSectors(contents);
+    record += length;
+  }
+  std::ofstream(file, std::ios::binary)
+      .write(reinterpret_cast<const char *>(iso.data()), iso.size());
+}
+
+// The same with everything that is in a sector, as in a .bin.
+void writeBin(const fs::path &file, const fs::path &iso, uint8_t mode) {
+  const Bytes data = readFile(iso.string());
+  std::ofstream out(file, std::ios::binary);
+  for (size_t at = 0; at < data.size(); at += 2048) {
+    Bytes sector(2352, 0xee); // around the data nothing that should be read
+    std::fill_n(sector.begin(), 12, uint8_t{0xff});
+    sector[0] = sector[11] = 0;
+    sector[15] = mode;
+    std::copy_n(data.begin() + at, 2048,
+                sector.begin() + (mode == 1 ? 16 : 24));
+    out.write(reinterpret_cast<const char *>(sector.data()), sector.size());
+  }
+}
+
+void testRawImages() {
+  const fs::path folder = fs::temp_directory_path() / "fuview_bin_test";
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  // Longer than is read at once, ending inside a sector.
+  Bytes large(150 * 2048 + 77);
+  for (size_t i = 0; i < large.size(); ++i)
+    large[i] = uint8_t(i * 7 + i / 2048);
+  writeIso(folder / "cd.iso",
+           {{"SMALL.TXT;1", Bytes{'h', 'i'}}, {"LARGE.RES;1", large}});
+  const auto same = [&](const fs::path &file) {
+    if (!IsoImage::looksLikeIso(file.string())) return false;
+    const GameFiles files(file.string());
+    return files.fileCount() == 2 &&
+           files.read("/SMALL.TXT") == Bytes{'h', 'i'} &&
+           files.read("/LARGE.RES") == large;
+  };
+  CHECK(same(folder / "cd.iso"));
+  for (const uint8_t mode : {1, 2}) {
+    writeBin(folder / "Cd One.BIN", folder / "cd.iso", mode);
+    CHECK(same(folder / "Cd One.BIN"));
+  }
+
+  // A sheet names it, on Windows and with its folder there; or in other case.
+  const auto cue = [&](const std::string &text) {
+    std::ofstream(folder / "cd.cue", std::ios::binary) << text;
+    return folder / "cd.cue";
+  };
+  CHECK(same(cue("FILE \"Cd One.BIN\" BINARY\n  TRACK 01 MODE1/2352\n")));
+  CHECK(same(cue("\xEF\xBB\xBF"
+                 "file \"C:\\Discs\\cd one.bin\" binary\r\n"
+                 "  track 01 mode2/2352\r\n    INDEX 01 00:00:00\r\n")));
+  CHECK(same(cue("REM first music\nFILE music.wav WAVE\n  TRACK 01 AUDIO\n"
+                 "FILE cd.iso BINARY\n  TRACK 02 MODE1/2048\n")));
+  const auto refused = [](const fs::path &file) {
+    try {
+      const GameFiles files(file.string());
+    } catch (const std::runtime_error &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused(cue("FILE \"gone.bin\" BINARY\n  TRACK 01 MODE1/2352\n")));
+  CHECK(refused(cue("FILE \"cd.iso\" BINARY\n  TRACK 01 AUDIO\n")));
+  CHECK(refused(cue("nothing")));
+
+  // Music where a file should be, and one cut short.
+  const fs::path bin = folder / "Cd One.BIN";
+  {
+    std::fstream f(bin, std::ios::binary | std::ios::in | std::ios::out);
+    f.seekp(100 * 2352);
+    f.write("music, music", 12);
+  }
+  const auto unreadable = [&] {
+    try {
+      const IsoImage image(bin.string());
+      image.read(*image.find("LARGE.RES"));
+    } catch (const FormatError &) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(unreadable());
+  writeBin(bin, folder / "cd.iso", 1);
+  CHECK(!unreadable());
+  fs::resize_file(bin, 160 * 2352);
+  CHECK(unreadable());
+  fs::remove_all(folder);
+}
+
+void testFindGame() {
+  const fs::path folder = fs::temp_directory_path() / "fuview_find_test";
+  fs::remove_all(folder);
+  CHECK(!findGameImage({folder}));          // no such folder
+  fs::create_directories(folder / "d.iso"); // a folder, whatever its name
+  auto exe = [](const char *kind) {
+    Bytes b(256);
+    b[0x3c] = 0x80;
+    std::memcpy(&b[0x80], kind, 2);
+    return b;
+  };
+  const Bytes scenery(16);
+  auto found = [&] {
+    const auto image = findGameImage({folder});
+    return image ? fs::path(image->path).filename().string() +
+                       (image->windows95 ? " 95" : " DOS")
+                 : "";
+  };
+
+  // Not the game: another disc, no disc, one cut short, another name.
+  writeIso(folder / "a.iso", {{"README.TXT;1", scenery}});
+  std::ofstream(folder / "b.iso") << "nothing";
+  writeIso(folder / "c.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  fs::resize_file(folder / "c.iso", 19 * 2048);
+  writeIso(folder / "e.img",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  CHECK(found() == "");
+
+  writeIso(folder / "g.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("LE")}});
+  writeIso(folder / "f.iso",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("LE")}});
+  CHECK(found() == "f.iso DOS");
+  writeIso(folder / "z.ISO",
+           {{"CAT00LG.RES;1", scenery}, {"FLIGHT.EXE;1", exe("PE")}});
+  CHECK(found() == "z.ISO 95"); // before the others
+
+  // The Windows 95 disc's goes first from a later folder too.
+  fs::create_directories(folder / "95");
+  fs::rename(folder / "z.ISO", folder / "95" / "z.ISO");
+  CHECK(found() == "f.iso DOS");
+  CHECK(findGameImage({folder, folder / "95"})->windows95);
+  // As a .bin.
+  writeBin(folder / "e.Bin", folder / "95" / "z.ISO", 1);
+  CHECK(found() == "e.Bin 95");
+  fs::remove(folder / "e.Bin");
+#ifndef _WIN32
+  // Links to it, one without the ending, and one to nothing.
+  fs::create_symlink("nowhere.iso", folder / "a-link.iso");
+  fs::create_symlink("95/z.ISO", folder / "link");
+  CHECK(found() == "link 95");
+#endif
+
+  const auto own = programFolders();
+  CHECK(!own.empty() && fs::is_directory(own.at(0)));
+#ifndef _WIN32
+  // In an AppImage: where that file is, and the link it was started through.
+  // Inherited from another one: not.
+  const fs::path image = folder / "95" / "flight.AppImage";
+  const fs::path link = folder / "flight";
+  std::ofstream(image) << "an AppImage";
+  fs::create_symlink(image, link);
+  setenv("APPIMAGE", image.c_str(), 1);
+  setenv("APPDIR", own.back().parent_path().c_str(), 1);
+  setenv("ARGV0", image.c_str(), 1);
+  CHECK((programFolders() == std::vector{folder / "95"}));
+  setenv("ARGV0", link.c_str(), 1);
+  CHECK((programFolders() == std::vector{folder, folder / "95"}));
+  setenv("ARGV0", "/some/other", 1);
+  CHECK((programFolders() == std::vector{folder / "95"}));
+  setenv("APPDIR", (own.back() / "elsewhere").c_str(), 1);
+  CHECK(programFolders() == own);
+  for (const char *name : {"APPIMAGE", "APPDIR", "ARGV0"}) unsetenv(name);
 #endif
   fs::remove_all(folder);
 }
@@ -881,16 +1233,21 @@ int main() {
   testRejectsGarbage();
   testMeshRoundTrip();
   testSmoke();
+  testThermalPlumes();
   testGrade();
   testFlightTrail();
+  testDrawnWheels();
   testLessonArrow();
   testStickPictures();
   testScreenPicture();
   testLayout();
   testLeImage();
   testPeImage();
+  testMapPlaces();
   testBriefingPlayer();
   testConfigFile();
+  testRawImages();
+  testFindGame();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

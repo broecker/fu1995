@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 namespace fu {
@@ -45,7 +46,8 @@ GameFiles::GameFiles(const std::string &path) : source_(path) {
     for (const auto &e : iso_->entries())
       if (!e.directory) add(e.path);
   } else {
-    throw std::runtime_error(path + ": not a directory or an ISO 9660 image");
+    throw std::runtime_error(
+        path + ": not a folder or a CD image (.iso, .bin or .cue)");
   }
 }
 
@@ -82,6 +84,27 @@ Bytes GameFiles::read(const std::string &path) const {
     return iso_->read(*e);
   }
   return readFile(path);
+}
+
+Bytes GameFiles::head(const std::string &path, size_t count) const {
+  if (iso_) {
+    const IsoEntry *e = iso_->find(path);
+    if (!e) throw std::runtime_error(path + ": not on the CD image");
+    IsoEntry start = *e;
+    start.size = static_cast<uint32_t>(std::min<size_t>(e->size, count));
+    return iso_->read(start);
+  }
+  std::ifstream file(path, std::ios::binary);
+  if (!file) throw std::runtime_error("cannot open " + path);
+  Bytes out(count);
+  file.read(reinterpret_cast<char *>(out.data()),
+            static_cast<std::streamsize>(count));
+  out.resize(static_cast<size_t>(file.gcount()));
+  return out;
+}
+
+std::string GameFiles::where(const std::string &path) const {
+  return iso_ ? path + " in " + source_ : path;
 }
 
 std::vector<std::string> GameFiles::list(const std::string &folder) const {

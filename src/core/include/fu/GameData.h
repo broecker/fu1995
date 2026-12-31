@@ -18,12 +18,14 @@ namespace fu {
 
 class GameFiles {
 public:
-  // A directory or an ISO 9660 image; throws std::runtime_error if neither.
+  // A directory or a CD image (IsoImage.h); throws std::runtime_error if neither.
   explicit GameFiles(const std::string &path);
 
   const std::string &source() const { return source_; }
   bool isIso() const { return iso_ != nullptr; }
   size_t fileCount() const { return byName_.size(); }
+  // Every file, in the order of the CD or the folder.
+  const std::vector<std::string> &paths() const { return paths_; }
 
   // Path of the file called `name` (case-insensitive), if present. When several
   // files share the name, the one with the shortest path wins.
@@ -36,6 +38,11 @@ public:
   // Every file of that name.
   std::vector<std::string> findAll(const std::string &name) const;
   Bytes read(const std::string &path) const;
+  // Its first bytes, at most `count`.
+  Bytes head(const std::string &path, size_t count) const;
+  // Where that file is, for messages: a path of find()'s, and the image if it
+  // is in one.
+  std::string where(const std::string &path) const;
   // Paths of the files directly inside folders called `folder` (case-
   // insensitive, e.g. "RECORD"), sorted by file name.
   std::vector<std::string> list(const std::string &folder) const;

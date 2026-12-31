@@ -1,0 +1,28 @@
+# The Upper Engadin around Samedan, from St. Moritz to La Punt.
+name = "Samedan"
+region = "Graubünden"
+airport = "Engadin Airport"
+airfield = [46.5341, 9.88411] # latitude, longitude
+elevation_feet = 5600
+
+columns = 12 # tiles of 768 m
+rows = 12
+tiles_west = 6 # of the airfield
+tiles_north = 6
+photo_pixels = 512 # per tile: 1.5 m each
+
+photo = "swisstopo"
+heights = "swisstopo"
+season = "summer"
+sun = [155, 45] # degrees from north and up, measured from the photo's shadows
+remove_sunlight = true
+
+# The ends are the runway's, as OurAirports has them. Every runway is levelled to
+# the first one's middle height.
+[[runways]]
+ends = [[46.527025, 9.878102], [46.541489, 9.889842]] # 03, 21
+width = 40 # metres
+
+[start]
+runway = [46.5275, 9.87849, 29] # latitude, longitude, heading
+taxiway = [46.539875, 9.890016, 29]

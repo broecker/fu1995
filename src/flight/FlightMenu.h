@@ -1,18 +1,25 @@
 #pragma once
-// flight_unlimited's screens outside the flight: the menu it starts with, until
-// the game's hangar (its FBO) takes over that job, and the pause screen.
+// flight_unlimited's screens outside the flight: the menu it starts with, and
+// the pause screen.
 //
 //   logo    for a moment, at the program's start
-//   menu    free flight   the magazine's page about an aircraft, a flight
+//   loading the title before the first FBO, "Greetings from ..." before that of
+//           another area
+//   FBO     the game's room to walk around in: what is in it opens the screens
+//           below. Without the game's data, or switched off: a list instead
+//   list    free flight   the magazine's page about an aircraft, a flight
 //           lessons       the boards with the lessons, the lesson's own
 //                         whiteboard, the lesson
 //           map           the area to fly over
 //           options       settings and controls
+//           credits       whose game, photos and heights are loaded
 //
 // The magazine, the boards and the maps are the game's, or ours without its data. The
 // FBO sign on any screen goes back to the top. Both are drawn inside an
 // ImGui frame, over the whole window.
 
+#include <array>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -23,11 +30,17 @@
 
 #include "BoardView.h"
 #include "ControlsPage.h"
+#include "FboView.h"
 #include "Flight.h"
 #include "GraphicsPreview.h"
 #include "LayoutView.h"
 #include "Settings.h"
+#include "fu/FuSound.h"
+#include "fu/GameData.h"
 #include "fu/ResFile.h"
+#ifdef FUVIEW_HAS_AREAS
+#include "fu/CustomAreas.h"
+#endif
 
 namespace fu {
 
@@ -35,10 +48,12 @@ namespace fu {
 struct MenuContext {
   explicit MenuContext(const FlightArgs &a) : settings(a) {
     fuhuman::registerBuiltinHumanFactors(humans);
+    fuweather::registerBuiltinWeather(weathers);
   }
 
   Settings settings;
   fuhuman::HumanFactorsRegistry humans; // to pick from
+  fuweather::WeatherRegistry weathers;
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
   Pads pads;
   std::shared_ptr<Mixer> mixer; // null without sound
@@ -60,6 +75,7 @@ public:
   void build(float dt); // seconds since the last
 
   // Back at the top, e.g. after a flight; `problem` says why one didn't start.
+  // That is the FBO, or the list if there is none or it is switched off.
   void open(const std::string &problem = "");
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
@@ -69,11 +85,45 @@ public:
   std::set<int> demosSeen, lessonsTried;
 
 private:
-  enum class Screen { Logo, Top, Aircraft, Lessons, Map, Board, Options };
+  enum class Screen {
+    Logo,
+    Loading,
+    Fbo,
+    Top, // the list
+    Aircraft,
+    Lessons,
+    Map,
+    Board,
+    Options,
+    Credits
+  };
 
   void go(Screen s);
-  void back(); // one screen up
+  void back();         // one screen up
+  Screen home() const; // the FBO or the list
   void top();
+  void loadFbo(const GameFiles &files);
+  bool enterFbo();    // the room of the area; false if there is none
+  void showLoading(); // the picture of the area
+  void loading(float dt);
+  bool outsideLoads() const; // the terrain outside the FBO
+  // A custom area's: what is outside is its terrain, which loads meanwhile.
+  void enterCustomFbo();
+  // Shows what has loaded; `wait`: until the picked one has.
+  void updateOutside(bool wait = false);
+  // The one picked, if its FBO shows it, for a flight there; else null.
+  std::shared_ptr<const LoadedArea> loadedArea();
+  void fbo(float dt);
+  void walkFbo(float dt);        // as the keys and sticks are held
+  void aimFbo(float x, float y); // at a place in the window
+  void clickFbo();
+  bool againFbo(const SDL_Event &e); // the second click of a double click
+  void fboSounds(float dt);
+  std::string fboLabel(int place) const;
+  // Drops the library if it can't.
+  Mixer::VoiceId play(std::unique_ptr<SoundLibrary> &from, uint16_t sound,
+                      float gain = 1);
+  void holdMouse(bool hold); // hidden, and it turns the head
   void layoutScreen(float bar);
   template <class Theirs, class Ours>
   Selection select(Theirs theirs, Ours ours);
@@ -83,16 +133,26 @@ private:
   void lessonBoard();
   void map();
   void options(float dt);
+  void credits();
   void preview(float dt);            // beside the graphics settings
   void flightChoices(bool lesson);   // the aircraft (a lesson's), area, view
   void turn(int by);                 // to another aircraft, or lesson board
   void showAircraft(int focus = -1); // -1: on "fly now"
   void showLessons();
   void showMap();
-  int area() const;                  // 0 ... 5
-  int lessonIndex(int number) const; // -1: not there
-  void press(int button);            // of the layout that shows
-  void quiet();                      // the start's sound
+  int area() const;             // 0 ... 10; -1: none of the game's
+  std::string areaName() const; // of the one picked
+  bool hasAirfield() const;     // that one, to start on
+  // Looks for custom areas, or forgets them, as the options say.
+  void updateAreas();
+  void customAreaCombo();
+  void addCustomAreas(Selection &s);        // to the map that shows
+  void customAreaNote();                    // about the one picked, on the map
+  std::optional<int> customAreaMap() const; // the map it is on
+  bool mapDue() const;                      // there is something to pick on it
+  int lessonIndex(int number) const;        // -1: not there
+  void press(int button);                   // of the layout that shows
+  void quiet();                             // the start's sound
   void openLesson(int index);
   void act(BoardView::Action action);
   void launch(int lesson, StartAt at = StartAt::Air); // -1: a free flight
@@ -117,12 +177,51 @@ private:
   std::optional<Aircraft> lessonPlane_; // null: each lesson's own
   int group_ = 0;                       // of the lessons
   int map_ = 0;                         // of the areas
-  Screen mapFrom_ = Screen::Top;        // where the map goes back to
-  FlightLesson lessons_; // the list and the whiteboards; none is flown
+#ifdef FUVIEW_HAS_AREAS
+  std::vector<areas::AreaInfo> areas_;       // the custom ones
+  const areas::AreaInfo *customArea() const; // the one picked; null: another
+  // The same, also one that only the command line named. Throws FormatError.
+  std::optional<areas::AreaInfo> pickedArea() const;
+#endif
+  Screen mapFrom_ = Screen::Top; // where the map goes back to
+  FlightLesson lessons_;         // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;
   BoardView boardView_;
   Screen screen_ = Screen::Top;
-  bool fresh_ = true; // the menu was just opened
+  std::unique_ptr<FboView> fbo_; // null: only the list
+  std::unique_ptr<GameFiles> fboFiles_;
+  std::unique_ptr<SoundLibrary> effects_, outside_; // null: none
+  std::vector<std::string> fboLabels_;
+#ifdef FUVIEW_HAS_AREAS
+  struct AreaLoad {
+    std::string id;
+    std::future<std::shared_ptr<const LoadedArea>> area;
+  };
+  std::vector<AreaLoad> loads_; // also of areas picked before, until they end
+  std::string outsideId_;       // the area that is outside, or loads
+  FboPlace outsidePlace_;
+#endif
+  std::string fboArea_; // the area whose FBO was entered last; empty: none
+  PictureTexture loadingPicture_;
+  bool loadingTitle_ = false;   // the title instead
+  int loadingShown_ = 0;        // frames
+  bool loadingEntered_ = false; // the room is there
+  float loadingLeft_ = 0;       // s that it shows at least
+  Image fboImage_;
+  PictureTexture fboPicture_;
+  std::string fboMessage_;   // about what can't be opened
+  float fboMessageLeft_ = 0; // s
+  float fboHelpLeft_ = 12;   // s; the keys are shown
+  // The arcade cabinet's noise and what is heard from outside, and the seconds
+  // to the next after they end.
+  Mixer::VoiceId fboArcadeVoice_ = Mixer::kNoVoice;
+  Mixer::VoiceId fboOutsideVoice_ = Mixer::kNoVoice;
+  float fboArcadeIn_ = 0, fboOutsideIn_ = 4;
+  std::array<uint16_t, 2> fboHeard_{};         // the last from outside
+  int fboClicked_ = -1;                        // the object, for a double click
+  Uint32 fboClickedAt_ = 0;                    // SDL's ms
+  bool mouseHeld_ = false, mouseFree_ = false; // free: asked for with Esc
+  bool fresh_ = true;                          // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;
   int launchShown_ = 0; // frames
@@ -130,6 +229,7 @@ private:
   std::unique_ptr<Flight> preview_;
   std::string previewOf_, previewProblem_;
   bool previewDue_ = false; // it was said that it loads
+  Image previewImage_;
   PictureTexture previewPicture_;
   FrameRate previewRate_;
   bool quit_ = false;

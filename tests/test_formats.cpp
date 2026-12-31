@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -17,8 +18,12 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include "fu/FboWalk.h"
+#include "fu/FuArcade.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuCockpit.h"
+#include "fu/FuContents.h"
+#include "fu/FuFbo.h"
 #include "fu/FuHoops.h"
 #include "fu/FuInstructor.h"
 #include "fu/FuLayout.h"
@@ -30,6 +35,7 @@
 #include "fu/FuStrings.h"
 #include "fu/FuTerrain.h"
 #include "fu/GameData.h"
+#include "fu/LgFont.h"
 #include "fu/LgImage.h"
 #include "fuinstructor/Fu1995Analyzer.h"
 
@@ -420,6 +426,44 @@ void testModel() {
   }
 }
 
+// An aircraft's pieces: models without their first ten bytes.
+void testParts() {
+  Bytes model = buildModel();
+  Writer box;
+  box.vec(1.5, 0.5, 0.25);
+  std::copy(box.b.begin(), box.b.end(), model.begin() + 0x12);
+  Writer center;
+  center.vec(2, -3, 0.5);
+  std::copy(center.b.begin(), center.b.end(), model.begin() + 0x36);
+  const Bytes cut(model.begin() + 10, model.end());
+  Writer list;
+  const uint32_t first = 2 + 3 * 4, size = static_cast<uint32_t>(cut.size());
+  list.u16(2);
+  for (uint32_t i = 0; i < 3; ++i) list.u32(first + i * size);
+  list.append(cut);
+  list.append(cut);
+  const auto library = [](const Bytes &parts) {
+    ResBuilder rb;
+    rb.add(ModelLibrary::kFirstParts + 2, 0, parts);
+    return ModelLibrary(ResFile::fromBytes(rb.build()));
+  };
+  const auto parts = library(list.b).parts(Aircraft::Pitts);
+  CHECK(parts.size() == 2);
+  for (const ModelPart &p : parts) {
+    CHECK(p.name == "testobj" && p.mesh.triangles.size() == 3);
+    CHECK(near(p.halfSize, {1.5f, 0.5f, 0.25f}) &&
+          near(p.center, {2, -3, 0.5f}));
+  }
+  CHECK(throwsFormatError([&] { library(list.b).parts(Aircraft::Extra); }));
+  for (size_t n = 0; n < list.b.size(); n += 7) { // cut short
+    const Bytes some(list.b.begin(), list.b.begin() + n);
+    CHECK(throwsFormatError([&] { library(some).parts(Aircraft::Pitts); }));
+  }
+  Bytes bad = list.b;
+  bad[6 + 3] = 0xff; // a piece far outside
+  CHECK(throwsFormatError([&] { library(bad).parts(Aircraft::Pitts); }));
+}
+
 // Heights are i + 2j + tile, or with `continuous` a ramp over the whole area so
 // that neighbouring tiles share their edges as in the game.
 Bytes scenery(int columns, int rows, bool continuous = false,
@@ -433,6 +477,12 @@ Bytes scenery(int columns, int rows, bool continuous = false,
                                   {0, 1, 128, 0, 0x10000, 0}};
     for (const auto &r : starts)
       for (int32_t v : r) w.u32(static_cast<uint32_t>(v));
+    // A place for a thermal, and one outside the area.
+    const int32_t thermals[2][6] = {{0, 1, 10, 20, 33 << 16, 4 << 16},
+                                    {3, 0, 0, 0, 33 << 16, 4 << 16}};
+    for (const auto &r : thermals)
+      for (int32_t v : r) w.u32(static_cast<uint32_t>(v));
+    for (int i = 0; i < 8 * 6; ++i) w.u32(0xFFFFFFFF); // the rest unused
     w.b.resize(0x124, 0);
     w.u32(1234);
     w.b.resize(312, 0);
@@ -555,6 +605,10 @@ void testAirfield() {
         near(info->starts[0].headingY, -1.f));
   CHECK(near(info->starts[1].x, 128 * 3.f) && near(info->starts[1].y, -768.f));
   CHECK(near(info->starts[1].headingX, 1.f));
+  CHECK(info->thermals.size() == 1);
+  CHECK(near(info->thermals[0].x, 30.f) && near(info->thermals[0].y, -828.f));
+  CHECK(near(info->thermals[0].core, 33.f) &&
+        near(info->thermals[0].strength, 4.f));
 
   // The reference ground is under start 0: texel (64, 32) of tile (1, 1) is
   // sample (80, 72) of the continuous heights, (80 + 72) / 2 = 76 steps of
@@ -836,6 +890,52 @@ void testYawString() {
   CHECK(pixels > 1.f && pixels < 1.5f);
 }
 
+// An area built from heights in metres rather than from a scenery file.
+void testAreaFromHeights() {
+  // A slope in quarter metres, 1 m per sample going east, on 2 x 1 tiles.
+  auto source = [](int index) {
+    TileSource t;
+    t.areaName = "MADEUP";
+    t.index = index;
+    for (int j = 0; j < kTileSamples; ++j)
+      for (int i = 0; i < kTileSamples; ++i)
+        t.heights.push_back(1700.25f + index * 64 + i + (j % 2) * 0.5f);
+    t.photo = [](int lod) {
+      auto photo = std::make_shared<Image>();
+      photo->width = photo->height = 512 >> lod;
+      photo->rgba.assign(size_t(photo->width) * photo->height * 4, 128);
+      return photo;
+    };
+    return t;
+  };
+  TerrainArea a;
+  a.columns = 2;
+  a.rows = 1;
+  a.tileSize = 768;
+  for (int t = 0; t < 2; ++t) a.addTile(source(t), 3, 5.f);
+  CHECK(a.tiles.size() == 2 && a.lodCount() == 3);
+  CHECK(a.tiles[1].column == 1 && a.tiles[1].row == 0);
+  CHECK(a.tileMesh(a.tiles[1], 2).name == "MADEUP tile 1 LOD2");
+  CHECK(a.tiles[1].levels[1].texture->width == 256);
+  CHECK(a.bounds().min.x == -768 && a.bounds().max.x == 768);
+  CHECK(a.bounds().min.y == 1695.25f && a.bounds().max.y == 1828.75f);
+  CHECK(a.heightAt(-768, -384) == 1700.25f);
+  CHECK(a.heightAt(12, -384) == 1765.25f);
+  // The north edge is straight. The west edge zigzags by half a metre, which
+  // the coarser levels, taking every second sample, leave out.
+  CHECK(tileEdgeGap(source(0).heights, 1) == 0);
+  CHECK(tileEdgeGap(source(0).heights, 3) == 0.5f);
+  bool threw = false;
+  try {
+    TileSource broken = source(0);
+    broken.heights.pop_back();
+    a.addTile(broken, 1, 0);
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  CHECK(threw && a.tiles.size() == 2);
+}
+
 void testArea() {
   Scenery sc(ResFile::fromBytes(scenery(2, 2, true), "CATAREA.RES"));
   TerrainOptions o;
@@ -853,12 +953,14 @@ void testArea() {
   CHECK(t3.column == 1 && t3.row == 1);
   for (int lod = 0; lod < 3; ++lod) {
     const size_t n = 64 / (1u << lod) + 1;
-    CHECK(t3.lods[lod].positions.size() == n * n + 4 * n);
-    CHECK(t3.lods[lod].triangles.size() == 2 * (n - 1) * (n - 1) + 8 * (n - 1));
+    const Mesh m = a.tileMesh(t3, lod);
+    CHECK(m.positions.size() == n * n + 4 * n);
+    CHECK(m.triangles.size() == 2 * (n - 1) * (n - 1) + 8 * (n - 1));
+    CHECK(tileTriangleCount(lod, true) == m.triangles.size());
   }
-  CHECK(near(t3.lods[0].positions[0], {0.f, (64 + 64) / 2.f, 0.f}));
-  CHECK(near(t3.lods[0].positions[64 * 65 + 64],
-             {640.f, (128 + 128) / 2.f, 640.f}));
+  const Mesh full = a.tileMesh(t3, 0);
+  CHECK(near(full.positions[0], {0.f, (64 + 64) / 2.f, 0.f}));
+  CHECK(near(full.positions[64 * 65 + 64], {640.f, (128 + 128) / 2.f, 640.f}));
   const Bounds b = a.bounds();
   CHECK(near(b.min.x, -640.f) && near(b.max.x, 640.f) &&
         near(b.min.z, -640.f) && near(b.max.z, 640.f));
@@ -866,7 +968,8 @@ void testArea() {
 
   // Counter-clockwise is the front: the ground faces up, and each skirt faces
   // away from the tile.
-  for (const Mesh &m : t3.lods) {
+  for (int lod = 0; lod < 3; ++lod) {
+    const Mesh m = a.tileMesh(t3, lod);
     const size_t n = static_cast<size_t>(
         std::lround(std::sqrt(m.positions.size() + 4.0)) - 2);
     const size_t ground = 2 * (n - 1) * (n - 1);
@@ -890,12 +993,12 @@ void testArea() {
   // heights).
   for (int lod = 0; lod < 3; ++lod) {
     const int n = 64 / (1 << lod) + 1;
+    const Mesh west = a.tileMesh(a.tiles[0], lod),
+               east = a.tileMesh(a.tiles[1], lod);
     bool same = true;
     for (int j = 0; j < n; ++j) {
-      const glm::vec3 &l =
-          a.tiles[0].lods[lod].positions[static_cast<size_t>(j) * n + (n - 1)];
-      const glm::vec3 &r =
-          a.tiles[1].lods[lod].positions[static_cast<size_t>(j) * n];
+      const glm::vec3 &l = west.positions[static_cast<size_t>(j) * n + (n - 1)];
+      const glm::vec3 &r = east.positions[static_cast<size_t>(j) * n];
       same = same && near(l, r);
     }
     CHECK(same);
@@ -907,6 +1010,20 @@ void testArea() {
   CHECK(a.heightAt(-625.f, -640.f) &&
         near(*a.heightAt(-625.f, -640.f), 0.5f)); // halfway between 0 and 1
   CHECK(!a.heightAt(700.f, 0.f) && !a.heightAt(0.f, -641.f));
+  // Within a square it is the plane of one of two triangles, as in the game:
+  // of its corners toward -x and -z, or of the opposite one, and both the rest.
+  {
+    fu::TerrainArea b = a;
+    auto &h = b.tiles[0].heights;
+    h[0] = 1, h[1] = 5, h[65] = 3, h[66] = 27;
+    const float s = b.sampleSpacing();
+    const auto at = [&](float u, float v) {
+      return *b.heightAt(-640.f + u * s, -640.f + v * s);
+    };
+    CHECK(near(at(0.25f, 0.25f), 1 + 0.25f * 4 + 0.25f * 2));
+    CHECK(near(at(0.5f, 0.5f), 4.f));
+    CHECK(near(at(0.75f, 0.75f), 27 - 0.25f * 24 - 0.25f * 22));
+  }
 
   // Mirrored grid: the area itself, then reflected copies on every side.
   auto cell = [&](int c, int r) { return a.mirrorCell(c, r); };
@@ -929,7 +1046,10 @@ void testArea() {
 
   // Without skirts the tiles are bare grids.
   o.skirts = false;
-  CHECK(sc.area(o).tiles[0].lods[0].triangles.size() == 2 * 64 * 64);
+  {
+    const TerrainArea bare = sc.area(o);
+    CHECK(bare.tileMesh(bare.tiles[0], 0).triangles.size() == 2 * 64 * 64);
+  }
 
   // Level selection: full detail inside the distance, one level coarser per
   // doubling.
@@ -946,9 +1066,9 @@ void testArea() {
 
   // appendMesh remaps vertices and materials.
   Mesh merged;
-  appendMesh(merged, a.tiles[0].lods[2]);
-  appendMesh(merged, a.tiles[1].lods[2]);
-  const Mesh &second = a.tiles[1].lods[2];
+  appendMesh(merged, a.tileMesh(a.tiles[0], 2));
+  appendMesh(merged, a.tileMesh(a.tiles[1], 2));
+  const Mesh second = a.tileMesh(a.tiles[1], 2);
   CHECK(merged.positions.size() == 2 * second.positions.size() &&
         merged.materials.size() == 2);
   const Triangle &last = merged.triangles.back();
@@ -1097,6 +1217,9 @@ void testRecording() {
   a.tileSize = 1536.f;
   a.heightStep = 7.5f;
   CHECK(near(gameToArea(a, {768, -768, 30}), {-3072, 60, -5376}));
+  // Finer than a float, which has steps of 2 mm at 16 km.
+  CHECK(std::abs(gameToAreaPrecise(a, {16500.0001, -768, 30}).x -
+                 (33000.0002 - 4608)) < 1e-6);
   std::swap(a.columns, a.rows);
   CHECK(!r.matches(a));
   CHECK(near(r.origin(a), {0, 0, 0}));
@@ -1112,8 +1235,10 @@ void testRecording() {
 
   // Not recordings.
   Bytes bad = w.b;
-  bad[0] = 2;
+  bad[0] = 2; // the size is another version's
   CHECK(throwsFormatError([&] { Recording::parse(bad, "SUPER.DMO"); }));
+  bad[0] = 3;
+  CHECK(throwsFormatError([&] { Recording::parse(bad, "new"); }));
   CHECK(throwsFormatError([] { Recording::parse(Bytes(100, 0), "short"); }));
   Bytes counts = w.b;
   counts[18 + 4004] = 60; // last sample slot past the block
@@ -1259,6 +1384,53 @@ void testVoc() {
   CHECK(soundName(0x4af).empty() && soundName(0x4e7).empty());
 
   // The engine loops' cross-fade. Extra: across 715..1885 RPM.
+  // The airframe creaks from 70 % of the load, once each time, and rattles
+  // from 85 % of the speed.
+  StressMix stress;
+  stress.update(Aircraft::Extra, 0.69f, 0.84f, 0.02f);
+  CHECK(stress.load == 0 && stress.speed == 0 && !stress.creak);
+  stress.update(Aircraft::Extra, 0.75f, 0.9f, 0.02f);
+  CHECK(stress.creak && near(stress.load, 0.7f * 1.13f, 1e-3f) &&
+        near(stress.speed, 0.6f, 1e-3f));
+  stress.update(Aircraft::Extra, 0.8f, 1.2f, 0.02f);
+  CHECK(!stress.creak && stress.speed == 1);
+  stress.update(Aircraft::Extra, 0.f, 0.f, 0.02f);
+  CHECK(stress.load > 0.8f && stress.speed > 0.9f && stress.speed < 1);
+  for (int i = 0; i < 600; ++i) stress.update(Aircraft::Extra, 0, 0, 0.02f);
+  CHECK(stress.load == 0 && stress.speed == 0);
+
+  // The tires. The tail wheel squeals whenever it starts to move, as in the
+  // game; a main wheel only when it comes down from the air.
+  CHECK(soundName(kSquealSound) == "tire squeal" &&
+        soundName(kRollSound) == "tires rolling");
+  const auto squeals = [](const TireMix &t) {
+    return (t.squeal[0] > 0 ? 1 : 0) | (t.squeal[1] > 0 ? 2 : 0) |
+           (t.squeal[2] > 0 ? 4 : 0);
+  };
+  TireMix t;
+  t.update(7, 0, 0.2f, 0.02f); // parked
+  CHECK(squeals(t) == 0 && t.rollGain == 0);
+  t.update(7, 7, 1.5f, 0.02f); // the take-off run begins
+  CHECK(squeals(t) == 1 && t.squeal[0] == 1 && t.rollGain > 0);
+  for (int i = 0; i < 100; ++i) t.update(7, 7, 15, 0.02f);
+  CHECK(squeals(t) == 0 && near(t.rollGain, 0.25f, 1e-3f) &&
+        near(t.rollRate, 0.9f));
+  t.update(0, 0, 30, 0.02f); // a hop
+  CHECK(squeals(t) == 0 && t.rollGain > 0 && t.rollGain < 0.25f);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 0);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 30, 0.02f);
+  CHECK(t.rollGain == 0);
+  t.update(2, 2, 30, 0.02f); // lands on the right wheel, then the left
+  CHECK(squeals(t) == 2);
+  t.update(6, 6, 30, 0.02f);
+  CHECK(squeals(t) == 4);
+  t.update(7, 7, 20, 0.02f);
+  CHECK(squeals(t) == 1);
+  for (int i = 0; i < 50; ++i) t.update(0, 0, 1, 0.02f);
+  t.update(6, 0, 0.5f, 0.02f); // set down without speed
+  CHECK(squeals(t) == 0);
+
   EngineMix e = engineMix(Aircraft::Extra, 400);
   CHECK(near(e.lowRate, 1) && near(e.highRate, 0.75f)); // the high loop's floor
   CHECK(near(e.lowGain, 50 / 127.f) && e.highGain == 0);
@@ -1288,6 +1460,520 @@ void testVoc() {
         near(windMix(Aircraft::Grob, 0).rate, 0.8f));
 }
 
+// Two cubes side by side, open to each other: walls all around, a window in
+// the west, a box to click on in the second one's east half and one behind the
+// east wall.
+Bytes fboScene() {
+  Writer w;
+  w.vec(0.5, 0.5, 0.625);
+  w.u16(0);
+  w.u16(0);
+  w.u16(0xc000); // to the east
+  w.u16(2);
+  for (uint32_t x : {0u, 1u}) {
+    w.u32(x);
+    w.u32(0);
+    w.u32(0);
+    w.u16(5);
+    for (uint16_t side : {0, 1, x == 0 ? 3 : 2, 4, 5}) {
+      w.u16(side);
+      w.u16(side == 3);
+      w.u16(0x15 + side);
+    }
+    w.u16(0);
+  }
+  w.fix(1);
+  w.fix(1);
+  for (double x : {1.75, 2.5}) {
+    w.u16(0);
+    w.u8(4);
+    w.u32(0x1aa4);
+    w.u8(0);
+    w.vec(x, 0.5, 0.5);
+    w.u16(0x4000);
+    for (uint8_t flag : {1, 0, 0, 1, 1}) w.u8(flag);
+    w.fix(0.5);
+  }
+  w.u16(3);
+  return w.b;
+}
+
+void testArcade() {
+  // Standing still, a step to and fro, then moves of one step that all strike
+  // from the ninth on. The tenth is the twelfth in the file.
+  Bytes exe(7, 0x55);
+  const auto add = [&](std::initializer_list<uint8_t> step) {
+    exe.insert(exe.end(), step);
+  };
+  for (int i = 0; i < 13; ++i) {
+    if (i == 1)
+      add({1, 0, 0, 0, 0, 5});
+    else if (i < 9)
+      add({0, 0, 0, 0, 0, 5});
+    else
+      add({uint8_t(i == 11 ? 0xff : 0), 0, 2, 1, 9, 9});
+    add({0, 0, 0xff, 0xff, 0, 0});
+  }
+  const std::vector<ArcadeMove> moves = arcadeMoves(exe);
+  CHECK(moves.size() == 13 && moves[1][0].dx == 1 && moves[9][0].dx == -1);
+  CHECK((moves[12][0].frame == std::array<uint8_t, 2>{2, 1}));
+  for (size_t n = 0; n + 6 < exe.size(); ++n)
+    CHECK(throwsFormatError([&] { arcadeMoves(ByteView(exe).first(n)); }));
+
+  ArcadePictures pictures;
+  pictures.background = Image(64, 64);
+  pictures.fighters.assign(6, Image(27, 27));
+  int seed = 1;
+  const auto dice = [&] { return seed = (seed * 75 + 74) % 65537; };
+  ArcadeFight fight(moves, pictures, dice);
+  CHECK(fight.fighters()[0].x == 8 && fight.fighters()[1].x == 29);
+  int wins = 0;
+  bool over = false;
+  for (int i = 0; i < 5000; ++i) {
+    fight.step();
+    int standing = 0;
+    for (const ArcadeFight::Fighter &f : fight.fighters()) {
+      standing += f.health > 0;
+      CHECK(f.health >= 0 && f.health <= 100 && f.y >= 8 && f.y <= 25);
+    }
+    wins += standing < 2 && !over;
+    over = standing < 2;
+  }
+  CHECK(wins > 2 && wins < 200); // it goes on after each
+  Image screen;
+  fight.draw(screen);
+  CHECK(screen.width == 64 && screen.pixel(3, 3)[0] == 255);
+}
+
+void testFboTidy() {
+  // A table and, sunk into it, an airplane at place 4; a machine at 11.
+  FboScene s;
+  s.objects.resize(13);
+  std::vector<Bounds> bounds(13);
+  bounds[4].extend({-1, -2, -1});
+  bounds[4].extend({1, 1, 1});
+  bounds[12].extend({-2, -1, -1});
+  bounds[12].extend({2, 1, 1});
+  s.objects[4].scale = 0.1f;
+  s.objects[4].position = {1.5f, 0.5f, 1.15f}; // its bottom at 0.95
+  s.objects[12].heading = 1.570796f;           // its long side is now along x
+  s.objects[12].position = {0, 0, 0};
+  FboScene other = s;
+  tidyFboScene(s, 0, bounds);
+  CHECK(near(s.objects[4].position, {1.5f, 0.5f, 1.2f}));
+  CHECK(s.objects[11].clickable && near(s.objects[11].position, {0, 0, 0}));
+  other.objects[4].position = {0.5f, 1.5f, 1.15f}; // beside it
+  tidyFboScene(other, 2, bounds);
+  CHECK(near(other.objects[4].position, {0.5f, 1.5f, 1.15f}));
+  CHECK(other.objects[11].position.x > 2);
+
+  // One face with a picture and one without, both ways round; one alone.
+  Mesh m;
+  for (const glm::vec3 &p :
+       {glm::vec3(0, 0, 0), {1, 0, 0}, {0, 1, 0}, {0, 0, 1}})
+    m.addVertex(p);
+  const Uv at(0.5f, 0.5f);
+  m.triangles.push_back({{0, 1, 2}, {}, 0, {at, at, at}});
+  m.triangles.push_back({{2, 1, 0}, {}, 0, {Uv(0, 0), Uv(1, 0), Uv(1, 1)}});
+  m.triangles.push_back({{0, 1, 3}, {}, 0, {at, at, at}});
+  removeDoubles(m);
+  CHECK(m.triangles.size() == 2 && m.triangles[0].uv[1] == Uv(1, 0));
+}
+
+void testFbo() {
+  CHECK(fboFileName(2) == "FBO02RES.RES");
+  CHECK(fboFileName(8) == "FBO10RES.RES");
+  const Bytes data = fboScene();
+  const FboScene s = parseFboScene(data);
+  CHECK(near(s.start, {0.5f, 0.5f, 0.625f}) && near(s.heading, 4.712389f));
+  CHECK(s.cubes.size() == 2 && s.cubes[1].x == 1);
+  CHECK(s.cubes[0].walls.size() == 5);
+  CHECK(s.cubes[0].walls[2].side == FboWall::West &&
+        s.cubes[0].walls[2].seeThrough && s.cubes[0].walls[2].texture == 0x18);
+  CHECK(!s.cubes[0].walls[0].seeThrough);
+  CHECK(s.objects.size() == 2);
+  const FboObject &o = s.objects[0];
+  CHECK(o.group == 4 && o.model == 0x1aa4 && o.lit && o.clickable && o.turns);
+  CHECK(near(o.position, {1.75f, 0.5f, 0.5f}) && near(o.scale, 0.5f) &&
+        near(o.heading, 1.570796f));
+  // Cut short anywhere, and with a side that there isn't.
+  for (size_t n = 0; n < data.size(); ++n)
+    CHECK(throwsFormatError([&] { parseFboScene(ByteView(data).first(n)); }));
+  Bytes bad = data;
+  bad[34] = 6;
+  CHECK(throwsFormatError([&] { parseFboScene(bad); }));
+
+  // The model's own axes, turned a quarter: its x, the viewer's z, is where
+  // the scene's y was.
+  const glm::vec3 p(fboObjectMatrix(o) * glm::vec4(0, 0, 1, 1));
+  CHECK(near(p, fboToViewer({1.75f, 1.f, 0.5f})));
+
+  // The room's mesh: ten sides, their pictures the right way up and round.
+  FboRoom room;
+  room.scene = s;
+  for (const FboCube &c : s.cubes)
+    for (const FboWall &w : c.walls)
+      room.textures[w.texture] = std::make_shared<Image>(2, 2);
+  const Mesh mesh = fboRoomMesh(room);
+  CHECK(mesh.triangles.size() == 20);
+  const Triangle &north = mesh.triangles[0];
+  CHECK(north.uv[0] == Uv(0, 0) && north.uv[1] == Uv(1, 0) &&
+        north.uv[2] == Uv(1, 1));
+  CHECK(near(mesh.positions[north.v[0]], fboToViewer({0, 1, 1})) &&
+        near(mesh.positions[north.v[2]], fboToViewer({1, 1, 0})));
+
+  // Walking: to the box and not through it, nor through the walls.
+  Bounds box;
+  box.extend({-0.2f, -1.f, -0.2f});
+  box.extend({0.2f, 1.f, 0.2f});
+  const std::vector<Bounds> bounds(2, box);
+  // It is place 0, the globe; the one outside is place 1.
+  FboWalk walk(s, bounds);
+  CHECK(near(walk.direction(), {1, 0, 0}));
+  CHECK(walk.lookedAt() == 0);
+  for (int i = 0; i < 300; ++i) walk.walk(1, 0, 0.02f);
+  CHECK(walk.eye().x > 1.4f && walk.eye().x < 1.65f); // the box's side
+  FboWalk away(s, bounds);
+  away.look(3.14159f, 0); // to the west
+  CHECK(away.lookedAt() == -1 && away.lookedAt({1, 0, 0}) == 0);
+  for (int i = 0; i < 50; ++i) away.walk(1, 1, 0.1f); // into the corner
+  CHECK(away.eye().x > 0.1f && away.eye().x < 0.2f && away.eye().y > 0.8f &&
+        away.eye().y < 0.9f);
+  // Even in one long frame.
+  FboWalk far(s, bounds);
+  far.look(1.5708f, 0);
+  far.walk(1, 0, 10.f);
+  CHECK(far.eye().y > 0.5f && far.eye().y < 0.9f);
+  // What the wall hides can't be clicked.
+  FboScene hidden = s;
+  hidden.objects[0].clickable = false;
+  CHECK(FboWalk(hidden, bounds).lookedAt() == -1);
+  // A near miss counts, up to 4 degrees.
+  Bounds small;
+  small.extend(glm::vec3(-0.01f));
+  small.extend(glm::vec3(0.01f));
+  FboWalk miss(s, std::vector<Bounds>(2, small));
+  miss.look(0, -0.1f); // the box is 0.0997 down
+  CHECK(miss.lookedAt() == 0);
+  miss.look(0.05f, 0);
+  CHECK(miss.lookedAt() == 0);
+  miss.look(0.05f, 0);
+  CHECK(miss.lookedAt() == -1);
+}
+
+void testCustomFbo() {
+  // A floor of 4 x 4 units around the origin with a wall across it at y = 1,
+  // from the floor up, a sill to step over at y = -1, and three anchors: an
+  // airplane on a table, the exit sign at the wall and a globe of its own.
+  constexpr float kQuarter = 1.5707963f;
+  FboRoom room;
+  room.scene.start = {0, 0, kFboEye};
+  const auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
+    room.scene.solid.push_back({a, b, c});
+    room.scene.solid.push_back({a, c, d});
+  };
+  quad({-2, -2, 0}, {2, -2, 0}, {2, 2, 0}, {-2, 2, 0});
+  quad({-2, 1, 0}, {2, 1, 0}, {2, 1, 1}, {-2, 1, 1});
+  quad({-2, -1, 0}, {2, -1, 0}, {2, -1, 0.04f}, {-2, -1, 0.04f});
+  for (const glm::vec3 &p : {glm::vec3(-2, 0, -2), {2, 0, 2}})
+    room.painted.addVertex(p);
+  CHECK(std::string(fboPlaceName(4)) == "extra" && !*fboPlaceName(13));
+  room.anchors[4].position = {1, 0, 0.3f};
+  room.anchors[4].heading = kQuarter; // the nose to the west
+  room.anchors[4].scale = 2;
+  room.anchors[9].position = {0, 1, 0.8f};
+  room.anchors[9].heading = 2 * kQuarter; // to the south
+  room.anchors[0].position = {-1, 0, 0};
+  for (const glm::vec3 &p : {glm::vec3(0), {0, 1, 0}, {1, 0, 0}})
+    room.anchors[0].mesh.addVertex(p);
+  room.anchors[0].mesh.triangles.push_back({{0, 1, 2}, {}, -1, {}});
+
+  // Without the game only the one of its own is there.
+  furnishFbo(room, nullptr);
+  CHECK(room.scene.objects.size() == kFboPlaces);
+  for (size_t i = 0; i < kFboPlaces; ++i)
+    CHECK(room.scene.objects[i].missing == (i != 0));
+
+  FboScene usual;
+  usual.objects.resize(kFboPlaces);
+  usual.objects[4].model = 0x44;
+  usual.objects[4].scale = 0.5f;
+  usual.objects[9].model = 0x99;
+  furnishFbo(room, &usual);
+  const FboObject &plane = room.scene.objects[4], &sign = room.scene.objects[9];
+  CHECK(!plane.missing && plane.model == 0x44 && near(plane.scale, 1.f));
+  CHECK(room.scene.objects[1].missing && room.scene.objects[0].model == 0);
+
+  std::vector<Bounds> bounds(kFboPlaces);
+  bounds[4].extend({-0.1f, -0.2f, -0.1f});
+  bounds[4].extend({0.1f, 0.1f, 0.1f});
+  bounds[9].extend({-0.1f, -0.1f, -0.2f}); // the viewer's axes
+  bounds[9].extend({0.1f, 0.1f, 0.2f});
+  bounds[0] = room.anchors[0].mesh.bounds();
+  placeOnAnchors(room, bounds);
+  CHECK(near(plane.position, {1, 0, 0.5f})); // it stands on the table
+  // The sign's back is just before the wall, its middle at the anchor's height.
+  float back = -9, front = 9;
+  for (const float x : {-0.1f, 0.1f})
+    for (const float z : {-0.2f, 0.2f}) {
+      // The viewer's x is north.
+      const float y = (fboObjectMatrix(sign) * glm::vec4(x, 0, z, 1)).x;
+      back = std::max(back, y);
+      front = std::min(front, y);
+    }
+  CHECK(back < 1.f && back > 0.99f && front < 0.85f);
+  CHECK(near(sign.position.z, 0.8f));
+
+  // One walks up to the wall, over the sill, and sees no further than the wall.
+  FboWalk walk(room.scene, bounds);
+  CHECK(walk.lookedAt({1, 0, 0}) == 4 ||
+        walk.lookedAt(glm::normalize(glm::vec3(1, 0, 0.5f - kFboEye))) == 4);
+  for (int i = 0; i < 300; ++i) walk.walk(1, 0, 0.02f);
+  CHECK(walk.eye().y > 0.8f && walk.eye().y < 0.95f);
+  FboWalk south(room.scene, bounds);
+  south.look(2 * kQuarter, 0);
+  for (int i = 0; i < 100; ++i) south.walk(1, 0, 0.02f);
+  CHECK(south.eye().y < -1.05f);
+  room.scene.objects[4].position = {0, 1.5f, kFboEye}; // behind the wall
+  CHECK(FboWalk(room.scene, bounds).lookedAt() != 4);
+
+  // In an area that is level at 50 m: its floor is 3 m over the ground, and
+  // its north looks to the east.
+  TerrainArea area;
+  area.columns = area.rows = 1;
+  area.tileSize = TerrainOptions::kGameTileSize;
+  TileSource tile;
+  tile.heights.assign(size_t(kTileSamples) * kTileSamples, 50.f);
+  tile.photo = [](int) { return nullptr; };
+  area.addTile(tile, 1, 0.f);
+  const FboPlace place{{300, -200}, {1, 0}, 3.f};
+  const glm::mat4 m = fboInArea(room, area, place);
+  const glm::vec3 middle(m * glm::vec4(fboToViewer({0, 0, 0}), 1));
+  const glm::vec3 want = gameToArea(area, {300, -200, 0});
+  CHECK(near(middle.x, want.x) && near(middle.z, want.z));
+  CHECK(std::abs(middle.y - 53) < 0.01f);
+  const glm::vec3 north(m * glm::vec4(fboToViewer({0, 1, 0}), 0));
+  CHECK(glm::distance(north, gameDirection({kFboUnit, 0, 0})) < 0.001f);
+
+  // One of the game's looks where its windows are.
+  FboScene cubes;
+  cubes.cubes.push_back({0, 0, 0, {{FboWall::East, true, 1}}});
+  CHECK(near(fboFront(cubes), -kQuarter));
+}
+
+// SUPER.DMO's kind of recording: 64 bytes a slot, no controls.
+void testOldRecording() {
+  Writer w;
+  const auto fix = [&](float v) { w.u32(uint32_t(int32_t(v * 65536))); };
+  w.u32(2);
+  w.u32(3); // the area
+  for (int i = 0; i < 50; ++i) {
+    fix(0.25f * float(i));
+    for (float p : {100.f + float(i), -50.f, 700.f}) fix(p);
+    for (float a : {1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f}) fix(a);
+    for (float v : {4.f, 0.f, 0.f}) fix(v);
+  }
+  w.u32(49); // the first status record
+  w.u32(47); // the last sample
+  CHECK(w.b.size() == 8 + 3208);
+  const Recording r = Recording::parse(w.b, "SUPER.DMO");
+  CHECK(!r.complete && r.area == 3 && r.width == 0);
+  CHECK(r.samples.size() == 48 && r.status.size() == 1);
+  CHECK(near(r.samples[2].position, {102, -50, 700}));
+  CHECK(near(r.samples[2].velocity, {4, 0, 0}) && near(r.endTime(), 11.75f));
+  w.b.pop_back();
+  CHECK(throwsFormatError([&] { Recording::parse(w.b, "SUPER.DMO"); }));
+}
+
+// Two letters, 'A' two pixels wide and 'B' three.
+Bytes smallFont(bool coloured) {
+  Writer w;
+  w.u16(coloured ? 0xcccc : 0);
+  w.b.resize(36);
+  w.u16('A');
+  w.u16('B');
+  w.b.resize(72);
+  w.u32(84);
+  w.u32(90);
+  w.u16(coloured ? 5 : 1); // bytes a row
+  w.u16(2);
+  for (int at : {0, 2, 5}) w.u16(uint16_t(at));
+  if (coloured)
+    for (int v : {1, 0, 2, 2, 2, 0, 1, 0, 0, 2}) w.u8(uint8_t(v));
+  else
+    for (int v : {0b10111000, 0b01001000}) w.u8(uint8_t(v));
+  return w.b;
+}
+
+void testFonts() {
+  Palette palette{};
+  palette[1] = {200, 0, 0, 255};
+  palette[2] = {0, 100, 0, 255};
+  for (const bool coloured : {false, true}) {
+    const LgFont f = decodeFont(smallFont(coloured));
+    CHECK(f.first == 'A' && f.last == 'B' && f.height == 2);
+    CHECK(f.width('A') == 2 && f.width('B') == 3 && f.width('C') == 0);
+    const Image sheet = fontSheet(f, palette);
+    CHECK(sheet.pixel(0, 0)[0] == (coloured ? 200 : 255));
+    CHECK(sheet.pixel(1, 0)[3] == 0 && sheet.pixel(1, 1)[3] == 255);
+    // B is in the second cell, each 3 + 2 wide.
+    CHECK(sheet.pixel(5, 0)[1] == (coloured ? 100 : 255));
+    CHECK(sheet.pixel(5, 1)[3] == 0 && sheet.pixel(7, 1)[3] == 255);
+  }
+  Bytes bad = smallFont(true);
+  bad.pop_back();
+  CHECK(throwsFormatError([&] { decodeFont(bad); }));
+  bad = smallFont(true);
+  bad[86] = 200; // B starts outside
+  CHECK(throwsFormatError([&] { decodeFont(bad); }));
+
+  Writer w; // a letter of one line, from corner to corner
+  for (int v : {2, 1, 77}) w.u8(uint8_t(v));
+  w.u32(0);
+  w.u32(0);
+  for (uint32_t v : {0u, 0u, 0x3f800000u, 0x3f800000u}) w.u32(v);
+  w.u8(0);
+  w.u8(1);
+  const auto letters = decodeStrokeFont(w.b);
+  CHECK(letters.size() == 1 && letters[0].lines.size() == 1);
+  CHECK(strokeSheet(letters).pixel(20, 20)[3] == 255);
+  w.b.back() = 2; // no such point
+  CHECK(throwsFormatError([&] { decodeStrokeFont(w.b); }));
+}
+
+// A resource file of plain and compound resources.
+struct TestResource {
+  uint16_t id;
+  uint8_t flags, type;
+  Bytes data;
+};
+Bytes resourceFile(const std::vector<TestResource> &resources) {
+  Writer w;
+  for (const char c : std::string("LG Res File v2\r\n")) w.u8(uint8_t(c));
+  w.b.resize(128);
+  for (const TestResource &r : resources) {
+    w.b.insert(w.b.end(), r.data.begin(), r.data.end());
+    w.b.resize((w.b.size() + 3) / 4 * 4);
+  }
+  const auto dir = uint32_t(w.b.size());
+  for (int i = 0; i < 4; ++i) w.b[size_t(124 + i)] = uint8_t(dir >> (8 * i));
+  w.u16(uint16_t(resources.size()));
+  w.u32(128);
+  for (const TestResource &r : resources) {
+    const auto size = uint32_t(r.data.size());
+    w.u16(r.id);
+    for (int i = 0; i < 3; ++i) w.u8(uint8_t(size >> (8 * i)));
+    w.u8(r.flags);
+    for (int i = 0; i < 3; ++i) w.u8(uint8_t(size >> (8 * i)));
+    w.u8(r.type);
+  }
+  return w.b;
+}
+
+Bytes onePixel(uint8_t index) { // a bitmap of 1 x 1
+  Writer w;
+  w.u32(0);
+  w.u8(2);
+  w.u8(0);
+  for (int v : {0, 1, 1, 1, 0}) w.u16(uint16_t(v));
+  w.u8(index);
+  return w.b;
+}
+
+void testContents() {
+  const auto palette = [](uint8_t red) {
+    Bytes b(768, 0);
+    b[3 * 7] = red; // colour 7
+    return b;
+  };
+  Writer words;
+  words.u16(2);
+  for (uint32_t at : {14u, 17u, 20u}) words.u32(at);
+  for (const char c : {'H', 'i', '\0', 'y', 'o', '\0'}) words.u8(uint8_t(c));
+  const ResourceContents c(ResFile::fromBytes(
+      resourceFile({
+          {0x20, 0, 0, palette(20)}, // one before two pictures, one after
+          {0x21, 0, 0, onePixel(7)},
+          {0x22, 0, 0, onePixel(7)},
+          {0x23, 0, 0, palette(23)},
+          {0x30, 0, 0, onePixel(7)}, // two pictures, then theirs
+          {0x31, 0, 0, onePixel(7)},
+          {0x32, 0, 0, palette(32)},
+          {0x33, 0, 0, palette(33)},
+          {0x40, 2, 1, words.b},
+          {0x41, 0, 0, Bytes{1, 2, 3}},
+          {0x42, 0, 3, Bytes{1, 2, 3}}, // no font
+      }),
+      "TEST.RES"));
+  const auto &all = c.contents();
+  CHECK(all.size() == 11);
+  const auto red = [&](size_t at) { return int(c.picture(at).rgba[0]); };
+  CHECK(red(1) == 20 && red(2) == 23);
+  CHECK(red(4) == 32 && red(5) == 33);
+  CHECK(all[0].kind == ContentKind::Palette && c.picture(0).width == 256);
+  CHECK(all[8].kind == ContentKind::Strings &&
+        c.text(8) == (std::vector<std::string>{"Hi", "yo"}));
+  CHECK(all[9].kind == ContentKind::Unknown && c.text(9).size() == 1);
+  CHECK(all[10].kind == ContentKind::Unknown && !all[10].note.empty());
+  CHECK(throwsFormatError([&] { c.picture(8); }));
+  CHECK(throwsFormatError([&] { c.sound(0); }));
+  CHECK(throwsFormatError([&] { c.picture(99); }));
+
+  const auto info = [](const char *name, const Bytes &head) {
+    return fileInfo(name, head).kind;
+  };
+  CHECK(info("/HD/RECORD/REC3.11", {1, 0, 0}) == FileKind::Recording);
+  CHECK(info("/HD/RECORD/SUPER.DMO", {2, 0, 0}) == FileKind::Recording);
+  CHECK(info("/README.FU", {'H', 'i', '\r', '\n'}) == FileKind::Text);
+  CHECK(info("/A.EXE", {'M', 'Z', 0}) == FileKind::Known);
+  CHECK(info("/A.B", {0, 1, 2}) == FileKind::Unknown);
+  CHECK(textLines(Bytes{'a', '\r', '\n', '\n', 'b', 0x1a, 'c'}) ==
+        (std::vector<std::string>{"a", "", "b"}));
+}
+
+// Everything on the CD is of a known kind and can be read, the pictures and
+// fonts to the last one.
+void testAllContents(const GameFiles &files) {
+  int resources = 0, pictures = 0;
+  for (const std::string &path : files.paths()) {
+    const Bytes head = files.head(path, 512);
+    const FileInfo info = fileInfo(path, head);
+    if (info.kind == FileKind::Unknown) {
+      std::fprintf(stderr, "%s: of no known kind\n", path.c_str());
+      ++failures;
+    }
+    if (info.kind != FileKind::Resources) continue;
+    std::optional<ResourceContents> c;
+    try {
+      c.emplace(ResFile::fromBytes(files.read(path), path));
+    } catch (const FormatError &) {
+      // The German speech on the Windows 95 edition's CD is cut short.
+      CHECK(path.find("GERPILE") != std::string::npos &&
+            path.find("AUDINSTR") != std::string::npos);
+      continue;
+    }
+    for (size_t i = 0; i < c->contents().size(); ++i) {
+      const Content &what = c->contents()[i];
+      ++resources;
+      try {
+        if (what.kind == ContentKind::Unknown) throw FormatError("unknown");
+        const bool picture = what.kind == ContentKind::Picture;
+        if (picture || what.kind == ContentKind::Palette ||
+            what.kind == ContentKind::Font)
+          for (int k = 0; k < (picture ? what.items : 1); ++k, ++pictures)
+            CHECK(!c->picture(i, k).rgba.empty());
+        if (what.kind == ContentKind::Strings ||
+            what.kind == ContentKind::Rectangles)
+          CHECK(!c->text(i).empty());
+      } catch (const FormatError &e) {
+        std::fprintf(stderr, "%s %04x: %s\n", path.c_str(), what.id, e.what());
+        ++failures;
+      }
+    }
+  }
+  std::printf("  %d resources, %d pictures\n", resources, pictures);
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -1296,6 +1982,7 @@ void testGameData() {
     return;
   }
   GameFiles files(data);
+  testAllContents(files);
   ModelLibrary lib(files.openRes("MODELRES.RES"));
   CHECK(lib.models().size() == 46);
   CHECK(lib.colorTable().size() == 28);
@@ -1314,6 +2001,23 @@ void testGameData() {
   for (Aircraft a : kAllAircraft)
     CHECK(lib.load(aircraftModel(a)).triangles.size() ==
           size_t(expected[aircraftIndex(a)]));
+  // The pieces they break into make up the whole.
+  const size_t pieces[5] = {19, 19, 18, 19, 13};
+  for (Aircraft a : kAllAircraft) {
+    const auto parts = lib.parts(a);
+    CHECK(parts.size() == pieces[aircraftIndex(a)]);
+    glm::vec3 low(1e9f), high(-1e9f);
+    for (const ModelPart &p : parts) {
+      CHECK(!p.name.empty() && !p.mesh.triangles.empty());
+      low = glm::min(low, p.center - p.halfSize);
+      high = glm::max(high, p.center + p.halfSize);
+      for (const Triangle &t : p.mesh.triangles)
+        CHECK((t.color != Rgba{255, 0, 255}));
+    }
+    const Bounds whole = lib.load(aircraftModel(a)).bounds();
+    CHECK(near(high.y - low.y, whole.max.x - whole.min.x, 0.3f));
+    CHECK(near(high.x - low.x, whole.max.z - whole.min.z, 1.f));
+  }
   // The Windows 95 edition's CD has everything the DOS one's has, and five more
   // sceneries.
   const bool windows = files.find(sceneryFileName("6")).has_value();
@@ -1335,6 +2039,10 @@ void testGameData() {
     const auto info = sc.airfield(), smallInfo = small.airfield();
     CHECK(info && smallInfo);
     if (info && smallInfo) {
+      CHECK(info->thermals.size() >= 3); // the game picks three
+      for (const ThermalPlace &t : info->thermals)
+        CHECK(t.core >= (s < kDosSceneryCount ? 15 : 7) && t.core <= 100 &&
+              t.strength >= 3 && t.strength <= 10);
       CHECK(info->elevationFeet == elevations[s] &&
             smallInfo->elevationFeet == elevations[s]);
       // The SM file's start positions are in its own 3x3 grid, around the
@@ -1483,22 +2191,27 @@ void testGameData() {
                 aircraftName(a), eye->x, eye->y, eye->z, height);
   }
 
-  // Recordings: everything in RECORD but SUPER.DMO decodes, and each tow
+  // Recordings: everything in RECORD decodes, and each tow
   // plane starts parked on its area's runway: on the ground of the mesh.
   int recordings = 0;
   for (const std::string &path : files.list("RECORD")) {
     const bool super = path.find("SUPER.DMO") != std::string::npos ||
                        path.find("super.dmo") != std::string::npos;
-    try {
-      const Recording r = Recording::parse(files.read(path), path);
-      CHECK(!super && r.area < sceneries);
-      ++recordings;
-    } catch (const FormatError &) {
-      CHECK(super);
+    const Recording r = Recording::parse(files.read(path), path);
+    CHECK(r.complete == !super && r.area < sceneries);
+    if (super) {
+      CHECK(r.samples.size() == 96 && near(r.endTime(), 27.07f, 0.01f));
+      // The velocities are those of the positions.
+      for (size_t i = 1; i < r.samples.size(); ++i) {
+        const RecordingSample &a = r.samples[i - 1], &b = r.samples[i];
+        CHECK(near((b.position - a.position) / (b.time - a.time),
+                   (a.velocity + b.velocity) / 2.f, 4.f));
+      }
     }
+    ++recordings;
   }
   // 37 demos, 11 saved flights, and PLANE.TOW and one a scenery to tow.
-  const int kept = 37 + 11 + 1 + sceneries;
+  const int kept = 37 + 11 + 1 + sceneries + 1; // and SUPER.DMO
   CHECK(recordings == kept);
   int hoops = 0;
   for (const std::string &path : files.list("GENPILE"))
@@ -1517,16 +2230,13 @@ void testGameData() {
     if (path.find("SUPER.") == std::string::npos &&
         path.find("super.") == std::string::npos)
       continue;
-    try {
-      const Recording r = Recording::parse(files.read(path), path);
-      CHECK(r.area < 6 && !isGlider(r.aircraft) && r.samples.size() > 300);
-      ++supers;
-    } catch (const FormatError &) {
-      // SUPER.DMO
-    }
+    const Recording r = Recording::parse(files.read(path), path);
+    if (!r.complete) continue; // SUPER.DMO
+    CHECK(r.area < 6 && !isGlider(r.aircraft) && r.samples.size() > 300);
+    ++supers;
   }
-  CHECK(supers == (windows ? 0 : 5));
-  CHECK(listed == kept + 1 + 48 + supers); // with SUPER.DMO
+  CHECK(supers == 0 || (supers == 5 && !windows)); // the first DOS CD's
+  CHECK(listed == kept + 48 + supers);
   for (int s = 0; s < sceneries; ++s) {
     const std::string name = "TOWPLANE." + std::to_string(s);
     const Recording r = Recording::parse(files.read(*files.find(name)), name);
@@ -2036,6 +2746,56 @@ void testGameData() {
       const Image img = firstPicture(screens, which);
       CHECK(img.width == 640 && img.height == 480);
     }
+    // The Windows 95 CD's French and German files are numbered as the DOS one's.
+    const bool more = windows && &l == &kInstructorLanguages[0];
+    for (const Aircraft a : kAllAircraft)
+      CHECK(airplanePhoto(screens, a, more).width == 640);
+    for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
+      CHECK(greetingsPicture(screens, area).width == 640);
+  }
+
+  // The FBO's rooms: whatever can be clicked in the list's first places is
+  // what the menu takes it for, and the player starts inside.
+  {
+    const ModelLibrary models(files.openRes("MODELRES.RES"));
+    for (int area = 0; area < sceneries; ++area) {
+      const FboRoom room = loadFboRoom(files, area);
+      const auto &objects = room.scene.objects;
+      CHECK(room.outside && room.outside->width == 800);
+      CHECK(objects.size() >= 14 && !room.textures.empty());
+      if (objects.size() < 14) continue;
+      constexpr uint16_t kFirst[] = {0x1abc, 0x1abd, 0x1abf, 0x1ab9, 0x1aa4,
+                                     0x1aa5, 0x1aa6, 0x1aa7, 0x1aa8, 0x1abe,
+                                     0x1aba, 0x1ab8, 0x1abb};
+      for (size_t i = 0; i < std::size(kFirst); ++i)
+        CHECK(objects[i].model == kFirst[i]);
+      for (size_t i = 0; i < objects.size(); ++i) {
+        CHECK(!objects[i].clickable ||
+              fboAction(i).kind != FboAction::Kind::None);
+        CHECK(!models.load(objects[i].model).triangles.empty());
+      }
+      const glm::vec3 at = room.scene.start;
+      CHECK(std::any_of(room.scene.cubes.begin(), room.scene.cubes.end(),
+                        [&](const FboCube &c) {
+                          return at.x > c.x && at.x < c.x + 1 && at.y > c.y &&
+                                 at.y < c.y + 1;
+                        }));
+    }
+    const auto path = files.find("ENGPILE", StringLibrary::kFile);
+    CHECK(path && StringLibrary(ResFile::fromBytes(files.read(*path)))
+                          .get(kFboLabels, 0) == "Click to Travel Elsewhere");
+    std::printf("  FBO: %d rooms\n", sceneries);
+
+    // Its sounds, and the arcade cabinet's fight.
+    const SoundLibrary outside(files.openRes(kFboSounds));
+    for (int id = kFboFirstSound; id <= kFboLastSound; ++id)
+      CHECK(outside.sound(static_cast<uint16_t>(id))->frames() > 0);
+    ArcadeFight fight(arcadeMoves(files.read(*files.find("FLIGHT.EXE"))),
+                      arcadePictures(files), [] { return 0; });
+    Image screen;
+    fight.step();
+    fight.draw(screen);
+    CHECK(screen.width == 64 && screen.height == 64);
   }
 
   // The selection screens (PANEL4.RES).
@@ -2142,16 +2902,25 @@ int main() {
   using namespace fu;
   testBitmap();
   testModel();
+  testParts();
   testScenery();
   testArea();
+  testAreaFromHeights();
   testAirfield();
   testHoops();
+  testFbo();
+  testCustomFbo();
+  testFboTidy();
+  testArcade();
   testCockpitPanels();
   testYawString();
   testRecording();
   testVoc();
   testStrings();
   testMovi();
+  testOldRecording();
+  testFonts();
+  testContents();
   testGameData();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
