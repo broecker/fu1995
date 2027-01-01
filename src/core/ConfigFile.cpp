@@ -88,6 +88,7 @@ std::optional<fs::path> dataFolder() {
 }
 
 std::optional<fs::path> flightsFolder() {
+  if (const char *own = std::getenv("FU1995_FLIGHTS"); own && *own) return fs::path(own);
   const auto folder = dataFolder();
   return folder ? std::optional(*folder / "flights") : std::nullopt;
 }
