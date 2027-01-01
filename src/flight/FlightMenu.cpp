@@ -409,23 +409,75 @@ Image mapPin() {
   return img;
 }
 
-// The picture with a bullseye on it, as the game marks the area it is in.
+constexpr int kBullseye = 36; // across, as on the game's map of America
+
+// What is at a point of the bullseye, seen from its middle, where the dart is
+// in: nothing beside both.
+std::optional<Rgba> bullseyeAt(float x, float y) {
+  // Along the dart from its point, and across it, to the lower right.
+  constexpr float kX = 0.745f, kY = -0.667f;
+  const float along = x * kX + y * kY, across = y * kX - x * kY;
+  const float side = std::abs(across), back = along - 0.9f * side;
+  if (side < 5 && back > 20.5f && back < 25) // two feathers, like a V
+    return side < 0.7f                 ? Rgba{143, 97, 67, 255}
+           : side > 3.2f || across > 2 ? Rgba{254, 233, 76, 255}
+                                       : Rgba{248, 146, 42, 255};
+  if (along > 9 && along < 23) { // the body, thick in front
+    const float half = 4.8f - 0.29f * (along - 9);
+    if (side < half) {
+      const bool shaded = across > 0.45f * half,
+                 band = (along > 9.8f && along < 11.4f) ||
+                        (along > 13 && along < 14.8f);
+      if (band)
+        return shaded ? Rgba{248, 146, 42, 255} : Rgba{254, 233, 76, 255};
+      return shaded                  ? Rgba{103, 108, 105, 255}
+             : across < -0.4f * half ? Rgba{180, 219, 217, 255}
+                                     : Rgba{150, 199, 200, 255};
+    }
+  }
+  if (along > 0 && along <= 9 &&
+      side < (along > 7.5f ? 3.6f : 0.9f)) // the needle
+    return Rgba{80, 98, 94, 255};
+  const float r = std::hypot(x, y);
+  if (r > kBullseye / 2) return std::nullopt;
+  const bool white = int(r / (kBullseye / 2) * 5) % 2 == 1,
+             shadow = x > 1.5f && std::abs(y - 0.16f * x) < 1 + 0.18f * x;
+  if (shadow) return white ? Rgba{126, 136, 133, 255} : Rgba{154, 20, 19, 255};
+  return white ? Rgba{242, 243, 243, 255} : Rgba{198, 24, 60, 255};
+}
+
+// The picture with a bullseye and a dart in it, as the game marks the area it
+// is in. The dart may reach past the picture on the right, and is then the
+// only thing there.
 Image bullseye(const Image &picture) {
-  constexpr int kSize = 36;
-  Image img(std::max(picture.width, kSize), std::max(picture.height, kSize));
-  const int left = (img.width - picture.width) / 2,
+  constexpr int kRight = 26, kAbove = 24; // of the middle, for the dart
+  const int wide = std::max(picture.width, kBullseye);
+  Image img(std::max(wide, wide / 2 + kRight),
+            std::max(picture.height, 2 * kAbove));
+  const int left = (wide - picture.width) / 2,
             top = (img.height - picture.height) / 2;
   for (int y = 0; y < picture.height; ++y)
     std::copy_n(picture.pixel(0, y), size_t(picture.width) * 4,
                 img.pixel(left, top + y));
+  constexpr int kFine = 4; // points a pixel, each way, for smooth edges
   for (int y = 0; y < img.height; ++y)
     for (int x = 0; x < img.width; ++x) {
-      const float r =
-          std::hypot(x + 0.5f - img.width * 0.5f, y + 0.5f - img.height * 0.5f);
-      if (r > kSize / 2) continue;
-      const bool white = int(r / (kSize / 2) * 5) % 2 == 1;
-      fill(img, x, y, x + 1, y + 1,
-           white ? Rgba{250, 245, 240, 255} : Rgba{195, 20, 45, 255});
+      int sum[3] = {}, hits = 0;
+      for (int i = 0; i < kFine * kFine; ++i) {
+        const auto c =
+            bullseyeAt(x + (i % kFine + 0.5f) / kFine - wide * 0.5f,
+                       y + (i / kFine + 0.5f) / kFine - img.height * 0.5f);
+        if (!c) continue;
+        sum[0] += c->r, sum[1] += c->g, sum[2] += c->b, ++hits;
+      }
+      if (!hits) continue;
+      uint8_t *p = img.pixel(x, y);
+      const float over = float(hits) / (kFine * kFine),
+                  under = p[3] / 255.f * (1 - over), all = over + under;
+      for (int k = 0; k < 3; ++k)
+        p[k] = uint8_t(
+            std::lround((float(sum[k]) / hits * over + p[k] * under) / all));
+      p[3] = uint8_t(std::lround(all * 255));
     }
   return img;
 }
@@ -927,11 +979,14 @@ void FlightMenu::addCustomAreas(Selection &s) {
     b.down = pressedIcon(icon);
     b.chosen = bullseye(b.up);
     const Image &shown = &a == customArea() ? b.chosen : b.up;
-    b.left = std::clamp(int(std::lround(x - shown.width * 0.5f)), 0,
+    // Without what the dart needs on the right: the name stays where it is.
+    const int wide = &shown == &b.chosen ? std::max(b.up.width, kBullseye)
+                                         : b.up.width;
+    b.left = std::clamp(int(std::lround(x - wide * 0.5f)), 0,
                         s.layout.picture.width - shown.width);
     b.top = std::clamp(int(std::lround(y - shown.height * 0.5f)), 0,
                        s.layout.picture.height - shown.height);
-    b.right = b.left + shown.width, b.bottom = b.top + shown.height;
+    b.right = b.left + wide, b.bottom = b.top + shown.height;
     // Numbered on from the game's.
     b.action = {LayoutAction::Kind::Area, kSceneryCount + int(i)};
     s.layout.buttons.push_back(std::move(b));
