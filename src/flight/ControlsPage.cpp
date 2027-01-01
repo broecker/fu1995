@@ -514,7 +514,7 @@ void drawGamepad(const PadBindings &pad, float high) {
   label(press, "right stick press", false, 164, p(436, 150));
 }
 
-// What the device is, to set all of its axes at once.
+// What the device is, to set all of it at once.
 void stickKindCombo(Pad &pad) {
   using fuengine::StickKind;
   constexpr std::pair<StickKind, const char *> kKinds[] = {
@@ -524,7 +524,7 @@ void stickKindCombo(Pad &pad) {
       {StickKind::None, "nothing"}};
   const char *now = "your own";
   for (const auto &[kind, name] : kKinds)
-    if (fuengine::stickDefaults(kind, pad.joystick) == pad.axes) now = name;
+    if (fuengine::stickDefaults(kind, pad.joystick) == pad.setup) now = name;
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Used as");
   ImGui::SameLine();
@@ -532,7 +532,7 @@ void stickKindCombo(Pad &pad) {
   if (!ImGui::BeginCombo("##used as", now)) return;
   for (const auto &[kind, name] : kKinds)
     if (ImGui::Selectable(name, name == now)) {
-      pad.axes = fuengine::stickDefaults(kind, pad.joystick);
+      pad.setup = fuengine::stickDefaults(kind, pad.joystick);
       pad.changed = true;
     }
   ImGui::EndCombo();
@@ -556,6 +556,75 @@ void stickAxisCombo(Pad &pad, fuengine::StickAxis &axis) {
   ImGui::EndCombo();
 }
 
+// What a button does, or a hat pushed one way, to pick; it lights up while
+// `down`.
+void stickButton(Pad &pad, const std::string &name, bool down,
+                 fuengine::ButtonAction &action) {
+  using fuengine::ButtonAction;
+  const auto label = [](ButtonAction a) {
+    return a == ButtonAction::None ? "nothing" : fuengine::buttonActionName(a);
+  };
+  const auto control = fuengine::buttonControl(action);
+  const ImU32 color =
+      down ? IM_COL32(245, 225, 120, 255)
+      : action == ButtonAction::None
+          ? IM_COL32(48, 50, 56, 255)
+          : groupColor(control ? groupOf(*control) : Group::Program);
+  const float em = ImGui::GetFontSize(), wide = em * 5.2f,
+              high = ImGui::GetFrameHeight();
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, {at.x + wide, at.y + high}, color, 3.f);
+  centred(draw, em * 0.9f, {at.x + wide * 0.5f, at.y + high * 0.5f},
+          down ? IM_COL32(20, 20, 20, 255) : IM_COL32_WHITE, name);
+  ImGui::Dummy({wide, high});
+  ImGui::SameLine(0, em * 0.3f);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##does", label(action), ImGuiComboFlags_HeightLarge))
+    return;
+  for (int i = 0; i < fuengine::kButtonActionCount; ++i) {
+    const auto a = ButtonAction(i);
+    if (a == ButtonAction::Pause) ImGui::Separator(); // the program's
+    if (!ImGui::Selectable(label(a), a == action)) continue;
+    action = a;
+    pad.changed = true;
+  }
+  ImGui::EndCombo();
+}
+
+// All of them, side by side as they fit.
+void stickButtons(Pad &pad) {
+  auto &[axes, buttons, hats] = pad.setup;
+  if (buttons.empty() && hats.empty()) return;
+  const float em = ImGui::GetFontSize();
+  const int columns =
+      std::max(1, int(ImGui::GetContentRegionAvail().x / (em * 16.f)));
+  if (!ImGui::BeginTable("##buttons", columns,
+                         ImGuiTableFlags_SizingStretchSame))
+    return;
+  for (int i = 0; i < int(buttons.size()); ++i) {
+    ImGui::TableNextColumn();
+    ImGui::PushID(i);
+    stickButton(pad, "button " + std::to_string(i + 1),
+                SDL_JoystickGetButton(pad.joystick, i) != 0, buttons[i]);
+    ImGui::PopID();
+  }
+  ImGui::PushID("hats");
+  for (int i = 0; i < int(hats.size()); ++i) {
+    ImGui::TableNextColumn();
+    ImGui::PushID(i);
+    const std::string number =
+        hats.size() > 4 ? std::to_string(i / 4 + 1) + " " : "";
+    stickButton(pad, "hat " + number + fuengine::hatDirectionName(i % 4),
+                (SDL_JoystickGetHat(pad.joystick, i / 4) &
+                 fuengine::hatMask(i % 4)) != 0,
+                hats[i]);
+    ImGui::PopID();
+  }
+  ImGui::PopID();
+  ImGui::EndTable();
+}
+
 // Where an axis is, from the middle.
 void axisBar(float value, ImU32 color) {
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -571,20 +640,8 @@ void axisBar(float value, ImU32 color) {
   ImGui::Dummy({wide, high});
 }
 
-// A joystick SDL has no layout for: what each axis does, to change.
-void drawStick(Pad &pad) {
-  stickKindCombo(pad);
-  const auto bound = fuengine::stickBindings(pad.joystick, pad.axes);
-  if (!bound.keys.empty()) {
-    bool hat = false, trigger = false;
-    for (const auto &b : bound.keys)
-      (fuengine::keys::keySource(b.key).hat >= 0 ? hat : trigger) = true;
-    ImGui::SameLine(0, ImGui::GetFontSize() * 1.5f);
-    ImGui::TextDisabled("%s", hat && trigger
-                                  ? "The hat looks around, the trigger brakes."
-                              : hat ? "The hat looks around."
-                                    : "The trigger brakes.");
-  }
+void stickAxes(Pad &pad) {
+  if (pad.setup.axes.empty()) return;
   if (!ImGui::BeginTable("##axes", 4, ImGuiTableFlags_SizingStretchProp))
     return;
   const float em = ImGui::GetFontSize();
@@ -592,8 +649,8 @@ void drawStick(Pad &pad) {
   ImGui::TableSetupColumn("");
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 7.f);
-  for (int i = 0; i < int(pad.axes.size()); ++i) {
-    fuengine::StickAxis &axis = pad.axes[i];
+  for (int i = 0; i < int(pad.setup.axes.size()); ++i) {
+    fuengine::StickAxis &axis = pad.setup.axes[i];
     ImGui::PushID(i);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
@@ -612,6 +669,13 @@ void drawStick(Pad &pad) {
     ImGui::PopID();
   }
   ImGui::EndTable();
+}
+
+// A joystick SDL has no layout for: what it does, to change.
+void drawStick(Pad &pad) {
+  stickKindCombo(pad);
+  stickAxes(pad);
+  stickButtons(pad);
 }
 
 } // namespace

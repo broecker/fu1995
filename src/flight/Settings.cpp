@@ -157,7 +157,7 @@ ConfigValues Settings::values() const {
           std::string(text, std::to_chars(text, text + sizeof text, value).ptr);
     }
   });
-  for (const auto &[device, axes] : joysticks) out[kJoystick + device] = axes;
+  for (const auto &[device, text] : joysticks) out[kJoystick + device] = text;
   return out;
 }
 
@@ -228,7 +228,7 @@ void Settings::read(const ConfigValues &values,
   });
   for (const auto &[name, text] : values) {
     if (!name.starts_with(kJoystick)) continue;
-    if (fuengine::parseStickAxes(text))
+    if (fuengine::parseStickSetup(text, {}))
       joysticks[name.substr(kJoystick.size())] = text;
     else
       std::fprintf(stderr, "settings: %s can't be \"%s\"\n", name.c_str(),

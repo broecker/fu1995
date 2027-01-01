@@ -80,7 +80,7 @@ void openStick(int deviceIndex) {
       SDL_IsGameController(deviceIndex)
           ? fuengine::gamepadDefaults(deviceIndex, s.id)
           : fuengine::stickBindings(
-                j, fuengine::stickDefaults(fuengine::stickKind(j), j));
+                s.id, fuengine::stickDefaults(fuengine::stickKind(j), j));
   if (!defaults.axes.empty() || !defaults.keys.empty()) {
     for (const auto &b : defaults.axes)
       std::printf("        bound axis %d -> %s\n", b.axis,

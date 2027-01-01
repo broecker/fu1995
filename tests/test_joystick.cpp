@@ -52,8 +52,10 @@ const Controls &pump(ControlMapper &input, bool paused = false) {
 
 void testStick(SDL_Joystick *stick) {
   CHECK(stickKind(stick) == StickKind::Stick);
-  const StickAxes axes = stickDefaults(StickKind::Stick, stick);
-  CHECK(stickText(axes) == "roll, pitch, rudder, throttle");
+  const StickSetup setup = stickDefaults(StickKind::Stick, stick);
+  CHECK(stickText(setup) ==
+        "roll, pitch, rudder, throttle; brakes, none, none, none, none, none; "
+        "look up, look right, look down, look left");
   // Where it is before it is bound: left, and the lever pushed forward.
   SDL_JoystickSetVirtualAxis(stick, 0, -32768);
   SDL_JoystickSetVirtualAxis(stick, 3, -32768);
@@ -62,7 +64,7 @@ void testStick(SDL_Joystick *stick) {
   CHECK(input.controls().roll == 0);
   input.set(ControlAxis::Throttle, 0.25f);
   input.update(0.f);
-  input.bind(stickBindings(stick, axes));
+  input.bind(stickBindings(SDL_JoystickInstanceID(stick), setup));
   readAxes(input, stick);
   Controls c = input.update(0.f);
   CHECK(c.roll == -1);

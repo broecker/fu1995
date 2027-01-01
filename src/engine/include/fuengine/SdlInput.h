@@ -269,13 +269,9 @@ inline StickKind stickKind(SDL_Joystick *joystick) {
   return stickKind(name ? name : "", SDL_JoystickNumAxes(joystick),
                    SDL_JoystickNumButtons(joystick));
 }
-inline StickAxes stickDefaults(StickKind kind, SDL_Joystick *joystick) {
+inline StickSetup stickDefaults(StickKind kind, SDL_Joystick *joystick) {
   const char *name = SDL_JoystickName(joystick);
-  return stickDefaults(kind, name ? name : "", SDL_JoystickNumAxes(joystick));
-}
-inline DeviceBindings stickBindings(SDL_Joystick *joystick,
-                                    const StickAxes &axes) {
-  return stickBindings(SDL_JoystickInstanceID(joystick), axes,
+  return stickDefaults(kind, name ? name : "", SDL_JoystickNumAxes(joystick),
                        SDL_JoystickNumButtons(joystick),
                        SDL_JoystickNumHats(joystick));
 }

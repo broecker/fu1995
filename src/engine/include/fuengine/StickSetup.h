@@ -26,22 +26,68 @@ struct StickAxis {
 };
 using StickAxes = std::vector<StickAxis>; // by the device's axis number
 
+// What a button does, or a direction of a hat. Up to kPause they move a control
+// while held, which is the ControlMapper's. The others happen once when it is
+// pressed, and are for the program to do.
+enum class ButtonAction {
+  None,
+  Brakes, // both
+  BrakeLeft,
+  BrakeRight,
+  TrimUp, // the nose
+  TrimDown,
+  ThrottleUp,
+  ThrottleDown,
+  RudderLeft,
+  RudderRight,
+  LookUp,
+  LookDown,
+  LookLeft,
+  LookRight,
+  Pause,
+  View,
+  LookAhead,
+  ReleaseTow,
+  Smoke,
+  Lesson,
+  Restart,
+  Record,
+  Screenshot,
+  Sound,
+};
+inline constexpr int kButtonActionCount = int(ButtonAction::Sound) + 1;
+// "brakes", "trim nose up", "change view" ...
+const char *buttonActionName(ButtonAction a);
+// The control it moves (of both brakes, the left); nothing for the program's.
+std::optional<ControlAxis> buttonControl(ButtonAction a);
+using StickButtons = std::vector<ButtonAction>;
+
+struct StickSetup {
+  StickAxes axes;
+  StickButtons buttons; // by the device's button number
+  StickButtons hats;    // four for each: up, right, down, left
+  bool operator==(const StickSetup &) const = default;
+};
+
 // By its name, which says "pedals" or "throttle" for most that are. One with
 // fewer than two axes or without a button isn't taken for a stick: some
 // keyboards and mice show up as joysticks too.
 StickKind stickKind(std::string_view name, int axes, int buttons);
-// The axes of such a device. The order of the twist grip and the throttle
-// depends on the model, which the name tells for some.
-StickAxes stickDefaults(StickKind kind, std::string_view name, int axes);
+// What such a device does. The order of the twist grip and the throttle depends
+// on the model, which the name tells for some. A stick looks around with its
+// first hat and brakes with its first button, the trigger.
+StickSetup stickDefaults(StickKind kind, std::string_view name, int axes,
+                         int buttons, int hats);
 
-// "roll, pitch, rudder, -throttle, none": a minus for reversed.
-std::string stickText(const StickAxes &axes);
-// Nothing if that isn't such a text.
-std::optional<StickAxes> parseStickAxes(std::string_view text);
+// "roll, pitch, -throttle, none; brakes, pause; look up, ...": the axes, with a
+// minus for reversed, the buttons and the hats.
+std::string stickText(const StickSetup &setup);
+// Nothing if that isn't such a text. What it leaves out is as in `base`, and so
+// is how many of each there are.
+std::optional<StickSetup> parseStickSetup(std::string_view text,
+                                          StickSetup base);
 
-// To a ControlMapper. What has the stick itself (roll or pitch) also looks
-// around with its first hat and brakes with its first button, the trigger.
-DeviceBindings stickBindings(int device, const StickAxes &axes, int buttons,
-                             int hats);
+// To a ControlMapper. Not what the buttons do that is the program's.
+DeviceBindings stickBindings(int device, const StickSetup &setup);
 
 } // namespace fuengine

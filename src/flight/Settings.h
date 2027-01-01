@@ -47,7 +47,7 @@ struct Settings {
   // The flight's windows (FlightPanel).
   bool panel = false, lessonWindow = false;
   bool trailInLesson = true, trailInFlight = false, notepad = true;
-  // What the axes of a joystick do that isn't a gamepad (fuengine::stickText),
+  // What a joystick does that isn't a gamepad (fuengine::stickText),
   // by the device (Pad::key). Only those the player has set up.
   std::map<std::string, std::string> joysticks;
 

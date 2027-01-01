@@ -385,8 +385,10 @@ private:
   void updateSticks();
   void removePad(SDL_JoystickID id);
   void event(const SDL_Event &e);
-  void flightEvent(const SDL_Event &e);
+  void flightEvent(const SDL_Event &e, const fuengine::StickButtons &pressed);
   void key(const SDL_KeyboardEvent &e);
+  fuengine::StickButtons stickPressed(const SDL_Event &e);
+  void perform(fuengine::ButtonAction action);
   void act(PauseScreen::Action action);
   void drawFlight(float dt);
   void drawMenu(float dt);
@@ -516,21 +518,22 @@ void Window::addPad(int deviceIndex) {
     if (flight_) flight_->input.bind(defaults);
   } else {
     pad.key = joystickKey(pad.joystick, context_.pads);
-    pad.axes = fuengine::stickDefaults(fuengine::stickKind(pad.joystick),
-                                       pad.joystick);
+    pad.setup = fuengine::stickDefaults(fuengine::stickKind(pad.joystick),
+                                        pad.joystick);
+    for (int i = 0; i < SDL_JoystickNumHats(pad.joystick); ++i)
+      pad.hats.push_back(SDL_JoystickGetHat(pad.joystick, i));
     const auto &picked = context_.settings.joysticks;
     if (const auto it = picked.find(pad.key); it != picked.end())
-      if (auto axes = fuengine::parseStickAxes(it->second)) {
-        axes->resize(pad.axes.size()); // as many as it has
-        pad.axes = std::move(*axes);
-      }
+      if (auto setup = fuengine::parseStickSetup(it->second, pad.setup))
+        pad.setup = std::move(*setup);
     bindStick(pad);
   }
   context_.pads[id] = pad;
 }
 
 void Window::bindStick(const Pad &pad) {
-  const auto bindings = fuengine::stickBindings(pad.joystick, pad.axes);
+  const auto bindings =
+      fuengine::stickBindings(SDL_JoystickInstanceID(pad.joystick), pad.setup);
   for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
     if (!input) continue;
     input->unbindDevice(SDL_JoystickInstanceID(pad.joystick));
@@ -544,7 +547,7 @@ void Window::updateSticks() {
   for (auto &[id, pad] : context_.pads) {
     if (!pad.changed) continue;
     pad.changed = false;
-    context_.settings.joysticks[pad.key] = fuengine::stickText(pad.axes);
+    context_.settings.joysticks[pad.key] = fuengine::stickText(pad.setup);
     bindStick(pad);
   }
 }
@@ -577,21 +580,51 @@ void Window::event(const SDL_Event &e) {
   default:
     break;
   }
+  const fuengine::StickButtons pressed = stickPressed(e);
   if (flight_)
-    flightEvent(e);
+    flightEvent(e, pressed);
   else
     menu_->event(e);
 }
 
-void Window::flightEvent(const SDL_Event &e) {
+// What the buttons and hats of a joystick that isn't a gamepad are to do, of
+// those this event presses.
+fuengine::StickButtons Window::stickPressed(const SDL_Event &e) {
+  fuengine::StickButtons out;
+  if (e.type == SDL_JOYBUTTONDOWN) {
+    const auto it = context_.pads.find(e.jbutton.which);
+    if (it == context_.pads.end()) return out;
+    const auto &buttons = it->second.setup.buttons;
+    if (e.jbutton.button < buttons.size())
+      out.push_back(buttons[e.jbutton.button]);
+  } else if (e.type == SDL_JOYHATMOTION) {
+    const auto it = context_.pads.find(e.jhat.which);
+    if (it == context_.pads.end() || e.jhat.hat >= it->second.hats.size())
+      return out;
+    Pad &pad = it->second;
+    const Uint8 before = std::exchange(pad.hats[e.jhat.hat], e.jhat.value);
+    for (int d = 0; d < 4; ++d)
+      if (e.jhat.value & ~before & fuengine::hatMask(d))
+        out.push_back(pad.setup.hats[e.jhat.hat * 4 + d]);
+  }
+  return out;
+}
+
+void Window::flightEvent(const SDL_Event &e,
+                         const fuengine::StickButtons &pressed) {
+  using fuengine::ButtonAction;
   Flight &f = *flight_;
   if (pause_.isOpen()) {
     fuengine::handleSdlRelease(f.input, e);
     if (e.type == SDL_MOUSEBUTTONUP) dragging_ = false;
-    act(pause_.event(e));
+    act(std::ranges::count(pressed, ButtonAction::Pause)
+            ? PauseScreen::Action::Resume
+            : pause_.event(e));
     return;
   }
   if (panel_->briefingEvent(f, e)) return;
+  if (!f.briefing)
+    for (const ButtonAction action : pressed) perform(action);
   switch (e.type) {
   case SDL_WINDOWEVENT: // focus lost: every key let go
   case SDL_KEYUP:       // always, so that no key sticks
@@ -633,11 +666,55 @@ void Window::flightEvent(const SDL_Event &e) {
 }
 
 // The program's own keys; ControlsPage.cpp shows them.
+// What the keys and a joystick's buttons both can do.
+void Window::perform(fuengine::ButtonAction action) {
+  using fuengine::ButtonAction;
+  Flight &f = *flight_;
+  switch (action) {
+  case ButtonAction::Pause:
+    pause_.open(f);
+    break;
+  case ButtonAction::View:
+    f.nextView();
+    break;
+  case ButtonAction::LookAhead:
+    f.lookAhead();
+    break;
+  case ButtonAction::ReleaseTow:
+    f.releaseTow();
+    break;
+  case ButtonAction::Smoke:
+    f.emitSmoke = !f.emitSmoke;
+    break;
+  case ButtonAction::Lesson:
+    panel_->startLesson(f);
+    break;
+  case ButtonAction::Restart:
+    f.restart();
+    break;
+  case ButtonAction::Record:
+    if (f.recorder.recording())
+      f.stopRecording();
+    else
+      f.startRecording();
+    break;
+  case ButtonAction::Screenshot:
+    f.screenshot();
+    break;
+  case ButtonAction::Sound:
+    f.sound = !f.sound;
+    break;
+  default: // the ControlMapper's
+    break;
+  }
+}
+
 void Window::key(const SDL_KeyboardEvent &e) {
+  using fuengine::ButtonAction;
   Flight &f = *flight_;
   switch (e.keysym.sym) {
   case SDLK_ESCAPE:
-    pause_.open(f);
+    perform(ButtonAction::Pause);
     break;
   case SDLK_F1:
     context_.settings.panel = !context_.settings.panel;
@@ -653,37 +730,34 @@ void Window::key(const SDL_KeyboardEvent &e) {
       context_.settings.notepad = !context_.settings.notepad;
     break;
   case SDLK_F5:
-    if (f.recorder.recording())
-      f.stopRecording();
-    else
-      f.startRecording();
+    perform(ButtonAction::Record);
     break;
   case SDLK_SPACE:
-    f.releaseTow();
+    perform(ButtonAction::ReleaseTow);
     break;
   case SDLK_t:
-    panel_->startLesson(f);
+    perform(ButtonAction::Lesson);
     break;
   case SDLK_c:
-    f.nextView();
+    perform(ButtonAction::View);
     break;
   case SDLK_r:
-    f.restart();
+    perform(ButtonAction::Restart);
     break;
   case SDLK_o:
-    f.emitSmoke = !f.emitSmoke;
+    perform(ButtonAction::Smoke);
     break;
   case SDLK_p:
     f.physics->paused = !f.physics->paused;
     break;
   case SDLK_PRINTSCREEN:
-    f.screenshot();
+    perform(ButtonAction::Screenshot);
     break;
   case SDLK_m:
-    f.sound = !f.sound;
+    perform(ButtonAction::Sound);
     break;
   case SDLK_HOME:
-    f.lookAhead();
+    perform(ButtonAction::LookAhead);
     break;
   default:
     break;

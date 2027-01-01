@@ -281,7 +281,8 @@ void testSticks() {
   CHECK(stickKind("Rudder Pedals", 0, 0) == StickKind::None);
 
   const auto text = [](StickKind kind, const char *name, int axes) {
-    return stickText(stickDefaults(kind, name, axes));
+    const std::string all = stickText(stickDefaults(kind, name, axes, 0, 0));
+    return all.substr(0, all.find(';'));
   };
   CHECK(text(StickKind::Stick, "Logitech Extreme 3D", 4) ==
         "roll, pitch, rudder, throttle");
@@ -296,17 +297,32 @@ void testSticks() {
   CHECK(text(StickKind::None, "", 2) == "none, none");
 
   // As text and back.
-  const StickAxes axes = {
-      {Roll}, {Pitch, true}, {}, {Throttle}, {ViewYaw, true}};
-  CHECK(stickText(axes) == "roll, -pitch, none, throttle, -view yaw");
-  CHECK(parseStickAxes(stickText(axes)) == axes);
-  CHECK(parseStickAxes("roll,-pitch , none,throttle,-view yaw") == axes);
-  for (const char *bad :
-       {"", "roll,", "stick", "roll pitch", "-none", "- roll"})
-    CHECK(!parseStickAxes(bad));
+  StickSetup setup = stickDefaults(StickKind::Stick, "", 5, 4, 1);
+  CHECK(stickText(setup) ==
+        "roll, pitch, rudder, throttle, none; brakes, none, none, none; "
+        "look up, look right, look down, look left");
+  const StickSetup defaults = setup;
+  setup.axes = {{Roll}, {Pitch, true}, {}, {Throttle}, {ViewYaw, true}};
+  const char *const axesOnly = "roll,-pitch , none,throttle,-view yaw";
+  CHECK(parseStickSetup(axesOnly, defaults) == setup);
+  setup.buttons[1] = ButtonAction::TrimUp;
+  setup.buttons[2] = ButtonAction::Pause;
+  setup.hats[keys::kHatDown] = ButtonAction::View;
+  CHECK(parseStickSetup(stickText(setup), defaults) == setup);
+  // As many as the device has, whatever the text says.
+  CHECK(parseStickSetup("roll", defaults) == defaults);
+  CHECK(parseStickSetup(stickText(setup), {}) == StickSetup{});
+  for (const char *bad : {"roll,", "stick", "roll pitch", "-none", "- roll",
+                          "roll; fire", "; brakes,", ";; look", ";;;"})
+    CHECK(!parseStickSetup(bad, defaults));
+  for (int i = 0; i < kButtonActionCount; ++i) { // each has a name of its own
+    StickSetup one{{}, {ButtonAction(i)}, {}};
+    CHECK(parseStickSetup(stickText(one), {{}, {ButtonAction::None}, {}}) ==
+          one);
+  }
 
   ControlMapper m = ControlMapper::defaultKeyboard();
-  m.bind(stickBindings(7, axes, 2, 1));
+  m.bind(stickBindings(7, setup));
   m.setAxis(7, 0, 1.f);
   m.setAxis(7, 1, 1.f);
   m.setAxis(7, 2, 1.f);  // does nothing
@@ -326,11 +342,21 @@ void testSticks() {
   m.setKey(keys::buttonCode(7, 0), true);
   c = m.update(1.f);
   CHECK(c.viewPitch == 1 && c.viewYaw == -1);
-  CHECK(c.brakeLeft == 1 && c.brakeRight == 1);
+  CHECK(c.brakeLeft == 1 && c.brakeRight == 1 && c.trim == 0);
+  // What was picked: the trim, which stays. The program's moves no control.
+  m.releaseAll();
+  m.setKey(keys::buttonCode(7, 1), true);
+  m.setKey(keys::buttonCode(7, 2), true);
+  m.setKey(keys::hatCode(7, 0, keys::kHatDown), true);
+  const float trim = m.update(0.2f).trim;
+  CHECK(trim > 0);
+  m.releaseAll();
+  c = m.update(1.f);
+  CHECK(c.trim == trim && c.viewPitch == 0 && c.brakeLeft == 0);
 
   // Pedals brake only when pressed, and have no trigger.
   const DeviceBindings pedals =
-      stickBindings(3, {{BrakeLeft}, {BrakeRight}, {Rudder}}, 4, 1);
+      stickBindings(3, stickDefaults(StickKind::Pedals, "", 3, 4, 1));
   CHECK(pedals.axes.size() == 3 && pedals.keys.empty());
   ControlMapper feet;
   feet.bind(pedals);
