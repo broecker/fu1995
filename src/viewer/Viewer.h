@@ -35,6 +35,7 @@ struct Args {
   std::string data;      // game folder or CD image
   std::string areas;     // the custom areas' folder; empty: the usual one
   std::string area, fbo; // the areas to open first: the ground, and the FBO
+  std::string replay;    // and the recording to play
   bool headless = false;
   std::string out = "fu_viewer.png"; // the image --headless writes
 };
@@ -57,6 +58,8 @@ struct Settings {
 // A flight recording being replayed over its area.
 struct Replay {
   std::string name;
+  std::string source;      // what startReplay() was given
+  std::string areaKey;     // the scene item it is flown over
   Recording track;         // unwrapped against its area
   int wraps = 0;           // jumps the game made at the world's edge
   bool leavesArea = false; // flies over the mirrored copies
@@ -313,12 +316,17 @@ struct Viewer {
     if (auto h = groundAt(camera.target)) camera.target.y = *h;
   }
 
-  // Replays a recording from the catalog: opens its area and puts the
-  // aircraft there (Viewer.cpp). Throws if there is no such recording.
+  // Replays a recording from the catalog (GameCatalog::recording()): opens its
+  // area and puts the aircraft there (Viewer.cpp). Throws if there is no such
+  // recording, or its area isn't here.
   void startReplay(const std::string &name, float startTime = -1);
   // Follows the replayed demo's lesson with `analyzer` (again).
   void analyzeLesson(Replay &r);
   void stopReplay();
+  // Whether its area is on screen.
+  bool replayShown() const {
+    return replay && item().area && item().key == replay->areaKey;
+  }
   // The engine's two loops and the wind, playing while a replay runs on
   // screen (and there is a sound device). The glider has only the wind.
   Mixer::VoiceId engineLow = Mixer::kNoVoice, engineHigh = Mixer::kNoVoice,

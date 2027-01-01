@@ -547,6 +547,12 @@ area; a slot is 64 bytes, the sample's first 16 values, without the controls and
 a block is 3208 bytes, its two i32 at `+3200`. It has two blocks. The aircraft isn't
 named, nor the terrain's size. The velocities agree with the positions.
 
+**Our own.** `flight_unlimited` writes the same format (`Recording::write`), with a sample
+every 0.05 s, no status records, and the rotation at unit length. A flight over an area that
+isn't the game's has area −1; its file's name starts with the area's id
+(`boulder-20261230-101146.rec`), and it is only replayed over that area and if the terrain's size is
+the same.
+
 **Terrain size and older layouts.** The header's size names the terrain the flight was
 recorded on.
 - All REC*, all TOWPLANE.* and most demos match today's areas: their ground contacts sit

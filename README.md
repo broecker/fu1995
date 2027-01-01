@@ -168,8 +168,8 @@ trim stays where it is left), B holds both wheel brakes, `,` and `.` the
 left and right one, and I J K L look around while held. C changes
 the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
-window, F3 the view of the flight path, F4 the notepad. Only the last two show by themselves, 
-in lessons. Drag to look or turn the camera, the wheel zooms.
+window, F3 the view of the flight path, F4 the notepad (those two show by themselves in
+lessons), F5 records the flight. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -231,6 +231,22 @@ the glider. *Normal* is what the game starts with, 1.8 times: 18 g or 160 m/s, a
 94 m/s. From 70 % of the load it creaks and from 85 % of the speed it rattles; the panel
 shows both shares. Break-ups in the air and those on the ground can each be turned off
 (`--breaks never`, `--no-ground-crash`).
+
+### Recordings
+
+F5 (or "record" in the panel's Recordings section, or `--record`) records the flight in the
+game's own format, until F5 again, a crash, a restart or the flight's end. The files go to
+`~/.local/share/fu1995/flights` (`$XDG_DATA_HOME/fu1995/flights`; `%LOCALAPPDATA%\fu1995\flights`
+on Windows), named after the area and the time. The section lists those made over the area you
+are in: click one to replay it, in the aircraft it was flown in, while your own flight waits.
+`--replay FILE` starts with one.
+
+`fu_viewer` plays them too: they come first in its *Flight recordings* tab, next to the game's,
+each over the area it was flown over. `--replay` takes a file, the name of one in that folder, or
+one of the game's (`DEMO.03`).
+
+"start as the tow plane" (`--start towplane`) puts the airplane on the runway a rope's length
+(50 m) ahead of where the glider stands, to record a tow. There is no tow for the glider yet.
 
 ### Lessons
 

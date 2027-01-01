@@ -52,7 +52,7 @@ Recording Recording::parse(ByteView data, const std::string &name) {
       throw FormatError(name + ": bad recording header");
     r.aircraft = *aircraft;
   }
-  if (r.area < 0 || r.area > 255)
+  if ((r.area < 0 && (old || r.area != kOtherArea)) || r.area > 255)
     throw FormatError(name + ": bad recording header");
 
   const size_t blocks = (data.size() - headerSize) / blockSize;
@@ -96,6 +96,50 @@ Recording Recording::parse(ByteView data, const std::string &name) {
   std::stable_sort(r.status.begin(), r.status.end(), byTime);
   r.computeLoads();
   return r;
+}
+
+Bytes Recording::write() const {
+  if (!complete)
+    throw FormatError(name + ": this kind of recording can't be written");
+  if (samples.empty()) throw FormatError(name + ": no samples to write");
+  Bytes out;
+  const auto put = [&](int32_t v) {
+    for (int shift = 0; shift < 32; shift += 8)
+      out.push_back(static_cast<uint8_t>(static_cast<uint32_t>(v) >> shift));
+  };
+  const auto fix = [&](float v) {
+    const double f = std::round(v * 65536.0);
+    if (!(std::abs(f) < 2147483648.0)) // nor a NaN
+      throw FormatError(name + ": " + std::to_string(v) +
+                        " is too large for a recording");
+    put(static_cast<int32_t>(f));
+  };
+  const auto fix3 = [&](const glm::vec3 &v) {
+    for (int i = 0; i < 3; ++i) fix(v[i]);
+  };
+  out.push_back(1);
+  put(area);
+  put(aircraftIndex(aircraft));
+  out.push_back(0);
+  put(width);
+  put(depth);
+  for (size_t from = 0; from < samples.size(); from += kSlots) {
+    const size_t count = std::min<size_t>(kSlots, samples.size() - from);
+    const size_t start = out.size();
+    for (size_t i = from; i < from + count; ++i) {
+      const RecordingSample &s = samples[i];
+      fix(s.time);
+      fix3(s.position);
+      for (int a = 0; a < 3; ++a) fix3(s.axes[a]);
+      fix3(s.velocity);
+      for (float c : s.controls) fix(c);
+      fix(s.rpm);
+    }
+    out.resize(start + kSlots * kSlotSize, 0);
+    put(kSlots); // no status records
+    put(static_cast<int32_t>(count) - 1);
+  }
+  return out;
 }
 
 void Recording::computeLoads() {
@@ -196,6 +240,21 @@ bool Recording::matches(const TerrainArea &area) const {
   const float w = width * kSizeUnit, d = depth * kSizeUnit;
   return std::abs(w - area.columns * TerrainOptions::kGameTileSize) < 1.f &&
          std::abs(d - area.rows * TerrainOptions::kGameTileSize) < 1.f;
+}
+
+bool Recording::belongsTo(const TerrainArea &over, int number,
+                          const std::string &id) const {
+  if (!matches(over) || area != number) return false;
+  return number != kOtherArea || isNamedAfter(id);
+}
+
+bool Recording::isNamedAfter(const std::string &id) const {
+  const std::string file = name.substr(name.find_last_of("/\\") + 1);
+  const auto same = [](unsigned char a, unsigned char b) {
+    return std::tolower(a) == std::tolower(b);
+  };
+  return !id.empty() && file.size() > id.size() && file[id.size()] == '-' &&
+         std::equal(id.begin(), id.end(), file.begin(), same);
 }
 
 namespace {

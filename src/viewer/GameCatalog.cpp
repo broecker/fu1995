@@ -7,6 +7,8 @@
 #include <functional>
 #include <stdexcept>
 
+#include "fu/ConfigFile.h"
+
 namespace fu::viewer {
 
 GameCatalog::GameCatalog(const std::string &data, const std::string &areas)
@@ -284,14 +286,76 @@ const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
     try {
       auto r = std::make_shared<const Recording>(
           Recording::parse(files().read(path), name));
-      recordingList_->push_back(
-          {name, r->area, r->aircraft, r->endTime() - r->startTime()});
+      recordingList_->push_back({name, sceneryName(r->area), r->aircraft,
+                                 r->endTime() - r->startTime(), ""});
       recordings_[name] = std::move(r);
     } catch (const FormatError &e) {
       std::fprintf(stderr, "%s\n", e.what());
     }
   }
   return *recordingList_;
+}
+
+const std::vector<GameCatalog::RecordingInfo> &GameCatalog::flights() const {
+  if (!flights_) refreshFlights();
+  return *flights_;
+}
+
+void GameCatalog::refreshFlights() const {
+  namespace fs = std::filesystem;
+  std::map<fs::path, FlightFile> files;
+  for (const fs::path &path : flightFiles()) {
+    std::error_code noTime, noSize;
+    FlightFile f;
+    f.written = fs::last_write_time(path, noTime);
+    f.size = fs::file_size(path, noSize);
+    if (noTime || noSize) continue; // gone again
+    const auto known = flightFiles_.find(path);
+    if (known != flightFiles_.end() && known->second.written == f.written &&
+        known->second.size == f.size) {
+      f.info = known->second.info;
+    } else {
+      try {
+        const Recording r =
+            Recording::parse(readFile(path.string()), path.filename().string());
+        const Area *area = areaOf(r);
+        const std::string where =
+            area ? area->name
+            : r.area == Recording::kOtherArea
+                ? "(not here)"
+                : std::string(sceneryName(r.area)) + " (not here)";
+        f.info = RecordingInfo{r.name, where, r.aircraft,
+                               r.endTime() - r.startTime(), path.string()};
+      } catch (const std::exception &e) {
+        std::fprintf(stderr, "flight left out: %s\n", e.what());
+      }
+    }
+    files.emplace(path, std::move(f));
+  }
+  flightFiles_ = std::move(files);
+
+  std::vector<const FlightFile *> sorted;
+  for (const auto &[path, f] : flightFiles_)
+    if (f.info) sorted.push_back(&f);
+  std::stable_sort(sorted.begin(), sorted.end(),
+                   [](const FlightFile *a, const FlightFile *b) {
+                     return a->written > b->written;
+                   });
+  flights_.emplace();
+  for (const FlightFile *f : sorted) flights_->push_back(*f->info);
+}
+
+const GameCatalog::Area *GameCatalog::areaOf(const Recording &r) const {
+  const Area *found = nullptr;
+  for (const Area &a : areas_) {
+    if (r.area != Recording::kOtherArea) {
+      if (a.index == r.area) return &a;
+    } else if (a.index < 0 && r.isNamedAfter(a.file) &&
+               (!found || a.file.size() > found->file.size())) {
+      found = &a; // the longest: an id may have a '-' itself
+    }
+  }
+  return found;
 }
 
 std::shared_ptr<const Recording>
@@ -306,7 +370,16 @@ GameCatalog::recording(const std::string &name) const {
       c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     if (k == upper) return r;
   }
-  return nullptr;
+  std::filesystem::path file = name;
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(file, error)) {
+    const auto folder = flightsFolder();
+    if (!folder) return nullptr;
+    file = *folder / name;
+    if (!std::filesystem::is_regular_file(file, error)) return nullptr;
+  }
+  return std::make_shared<const Recording>(
+      Recording::parse(readFile(file.string()), file.filename().string()));
 }
 
 std::optional<HoopCourse>

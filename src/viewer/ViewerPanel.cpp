@@ -17,16 +17,6 @@
 
 namespace fu::viewer {
 
-namespace {
-
-// A replay whose area is on screen: the camera can move with it.
-bool replayShown(const Viewer &v) {
-  return v.replay && v.item().area &&
-         v.item().area->index == v.replay->track.area;
-}
-
-} // namespace
-
 ViewerPanel::ViewerPanel(SDL_Window *window, SDL_Renderer *renderer)
     : renderer_(renderer) {
   IMGUI_CHECKVERSION();
@@ -126,7 +116,7 @@ void ViewerPanel::scene(Viewer &v) {
 void ViewerPanel::gameData(Viewer &v) {
   const GameCatalog &cat = *v.catalog;
   enum Tab { kObjects, kAreas, kFbos, kRecordings };
-  const bool replaying = replayShown(v);
+  const bool replaying = v.replayShown();
   const std::string shown = v.item().key + (replaying ? "+replay" : "");
   int open = -1;
   if (shown != shownKey_) {
@@ -990,7 +980,7 @@ void ViewerPanel::camera(Viewer &v) {
     }
     return;
   }
-  if (replayShown(v)) {
+  if (v.replayShown()) {
     struct Mode {
       CameraMode mode;
       const char *name, *tip;
@@ -1121,38 +1111,46 @@ void ViewerPanel::controlSurfaces(Viewer &v) {
   if (changed) v.applyControls();
 }
 
-// Flight recordings (RECORD/*): pick one to replay it over its area.
+// Flight recordings, the user's and the game's (RECORD/*): pick one to replay
+// it over its area.
 void ViewerPanel::recordings(Viewer &v) {
   if (!v.catalog) return;
-  const auto &list = v.catalog->recordings();
-  if (list.empty()) {
-    ImGui::TextDisabled("no recordings in the game data");
-    return;
-  }
-
-  const std::string current = v.replay ? v.replay->name : "";
-  ImGui::SetNextItemWidth(300);
-  if (ImGui::BeginCombo("##recordings",
-                        v.replay ? current.c_str() : "(choose a recording)")) {
-    for (size_t i = 0; i < list.size(); ++i) {
-      const auto &r = list[i];
-      char label[128];
-      std::snprintf(label, sizeof label, "%-10s %-11s %-18s %4.0f s",
-                    r.name.c_str(), sceneryName(r.area),
+  const GameCatalog &cat = *v.catalog;
+  const std::string current = v.replay ? v.replay->source : "";
+  const auto entries = [&](const std::vector<GameCatalog::RecordingInfo> &list,
+                           const char *format) {
+    for (const auto &r : list) {
+      const std::string &source = r.path.empty() ? r.name : r.path;
+      char label[256];
+      std::snprintf(label, sizeof label, format, r.name.c_str(), r.area.c_str(),
                     aircraftName(r.aircraft), r.duration);
-      ImGui::PushID(static_cast<int>(i));
-      if (ImGui::Selectable(label, r.name == current)) {
+      ImGui::PushID(source.c_str());
+      if (ImGui::Selectable(label, source == current)) {
         try {
           // Recorded tracks leave the defined boundary. Let's mirror the
           // terrain.
           v.settings.render.mirror = true;
-          v.startReplay(r.name);
+          v.startReplay(source);
           status_.clear();
         } catch (const std::exception &e) {
           status_ = e.what();
         }
       }
       ImGui::PopID();
+    }
+  };
+  ImGui::SetNextItemWidth(300);
+  if (ImGui::BeginCombo("##recordings", v.replay ? v.replay->name.c_str()
+                                                 : "(choose a recording)")) {
+    // A flight may have been recorded since.
+    if (ImGui::IsWindowAppearing()) cat.refreshFlights();
+    ImGui::SeparatorText("Your flights");
+    if (cat.flights().empty())
+      ImGui::TextDisabled("none yet: F5 in flight_unlimited records one");
+    entries(cat.flights(), "%-32s %-22s %-18s %4.0f s");
+    if (!cat.recordings().empty()) {
+      ImGui::SeparatorText("The game's");
+      entries(cat.recordings(), "%-10s %-11s %-18s %4.0f s");
     }
     ImGui::EndCombo();
   }
@@ -1165,10 +1163,10 @@ void ViewerPanel::recordings(Viewer &v) {
     return;
   }
 
-  if (!v.item().area || v.item().area->index != r.track.area) {
+  if (!v.replayShown()) {
     ImGui::TextDisabled("its area is not shown");
     ImGui::SameLine();
-    if (ImGui::Button("show it")) v.startReplay(r.name, r.time);
+    if (ImGui::Button("show it")) v.startReplay(std::string(r.source), r.time);
     return;
   }
 

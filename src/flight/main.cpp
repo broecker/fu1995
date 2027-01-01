@@ -8,6 +8,7 @@
 //             [--breaks LIMITS] [--no-ground-crash] [--no-fixes]
 //             [--weather ID] [--wind STRENGTH[,TO]]
 //             [--lesson N [--analyzer ID] [--no-briefing] [--no-demo]]
+//             [--record] [--replay FILE]
 //             [--fly] [--headless [--seconds S] [--out FILE]]
 //
 // It starts with a menu (FlightMenu.h); --lesson and --fly go straight into
@@ -58,6 +59,7 @@ void usage() {
       "                 [--weather ID] [--wind STRENGTH[,TO]]\n"
       "                 [--lesson N [--analyzer ID] [--no-briefing] "
       "[--no-demo]]\n"
+      "                 [--record] [--replay FILE]\n"
       "                 [--fly] [--headless [--seconds S] [--out FILE]]\n"
       "                 [--resolution WIDTHxHEIGHT] [--scale N]\n"
       "\n"
@@ -97,7 +99,9 @@ void usage() {
       "                 (default 300), over the runway and along it\n"
       "  --start PLACE  air (default), runway or taxiway, standing there "
       "(engine\n"
-      "                 fu1995 or simple, not the glider, not in a lesson)\n"
+      "                 fu1995 or simple, not the glider, not in a lesson);\n"
+      "                 towplane: on the runway, where the glider's tow plane "
+      "waits\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
       "  --view V       cockpit (default), chase or orbit\n"
@@ -132,6 +136,8 @@ void usage() {
       "  --no-demo      without the instructor's demonstration first\n"
       "  --fly          straight into the air, without the menu first (so does "
       "--lesson)\n"
+      "  --record       record the flight from the start, as F5 does\n"
+      "  --replay FILE  fly a recording made over this area first\n"
       "  --version      print the version and quit\n"
       "  --headless     fly without a window, hands off, then render one "
       "image\n"
@@ -160,7 +166,8 @@ void usage() {
       "left / right one), I J K L = look while\n"
       "held, C = view, R = restart, P = pause, M = sound, PrtSc = screenshot,\n"
       "T = start the lesson over, or take over from its demo, F1 = panel, F2 = "
-      "lesson, F3 = flight path, F4 = notepad, Esc = pause: settings, the "
+      "lesson, F3 = flight path, F4 = notepad, F5 = record the flight, Esc = "
+      "pause: settings, the "
       "controls, back to the menu. Mouse: "
       "drag to look or turn the camera, wheel\n"
       "to zoom, double-click to look ahead. With the game's data and a sound\n"
@@ -211,8 +218,10 @@ bool parse(int argc, char **argv, FlightArgs &a) {
         a.startAt = StartAt::Runway;
       else if (place == "taxiway")
         a.startAt = StartAt::Taxiway;
+      else if (place == "towplane")
+        a.startAt = StartAt::Towplane;
       else
-        throw std::runtime_error("--start: air, runway or taxiway");
+        throw std::runtime_error("--start: air, runway, taxiway or towplane");
     } else if (s == "--view")
       a.view = next();
     else if (s == "--human")
@@ -250,7 +259,12 @@ bool parse(int argc, char **argv, FlightArgs &a) {
       a.demo = false;
     else if (s == "--fly")
       a.menu = false;
-    else if (s == "--headless")
+    else if (s == "--record")
+      a.record = true;
+    else if (s == "--replay") {
+      a.replay = next();
+      a.menu = false;
+    } else if (s == "--headless")
       a.headless = true;
     else if (s == "--seconds")
       a.seconds = std::clamp(number(), 0.f, 3600.f);
@@ -316,6 +330,7 @@ int runHeadless(Flight &f) {
   const long frames = std::lround(f.args.seconds / frame);
   for (long i = 0; i < frames; ++i) f.update(frame);
   const auto t0 = std::chrono::steady_clock::now();
+  f.stopRecording();
   f.draw();
   const double ms = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - t0)
@@ -591,6 +606,12 @@ void Window::key(const SDL_KeyboardEvent &e) {
   case SDLK_F4:
     if (f.lesson.active()) // the only time it shows
       context_.settings.notepad = !context_.settings.notepad;
+    break;
+  case SDLK_F5:
+    if (f.recorder.recording())
+      f.stopRecording();
+    else
+      f.startRecording();
     break;
   case SDLK_t:
     panel_->startLesson(f);

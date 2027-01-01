@@ -2,7 +2,7 @@
 // models, scenery and flight recordings.
 //
 //   fu_viewer [--data DATA] [--areas FOLDER] [--area AREA] [--fbo AREA]
-//             [--headless [--out FILE]]
+//             [--replay RECORDING] [--headless [--out FILE]]
 //
 // With game data it opens on the five aircraft; everything else is chosen in
 // the window's panel. Without it, it shows placeholder demo content.
@@ -32,13 +32,17 @@ namespace {
 void usage() {
   std::printf(
       "usage: fu_viewer [--data DATA] [--areas FOLDER] [--area AREA]\n"
-      "                 [--fbo AREA] [--headless [--out FILE]]\n"
+      "                 [--fbo AREA] [--replay RECORDING]\n"
+      "                 [--headless [--out FILE]]\n"
       "\n"
       "  --data DATA   the game: its CD image or a folder with the CD's "
       "files;\n"
       "                without it, placeholder demo content\n"
       "  --area AREA   open this area: sedona, 2, or a custom one's name\n"
       "  --fbo AREA    open the FBO of this area\n"
+      "  --replay RECORDING  play this one: a file, one of the flights you\n"
+      "                recorded in flight_unlimited, or one of the game's "
+      "(DEMO.03)\n"
 #ifdef FUVIEW_HAS_AREAS
       "  --areas FOLDER  custom areas are here, not where flight_unlimited "
       "has\n"
@@ -79,6 +83,8 @@ bool parse(int argc, char **argv, Args &a) {
       a.area = next();
     else if (s == "--fbo")
       a.fbo = next();
+    else if (s == "--replay")
+      a.replay = next();
 #ifdef FUVIEW_HAS_AREAS
     else if (s == "--areas")
       a.areas = next();
@@ -125,6 +131,10 @@ void openWanted(Viewer &v) {
   if (!v.args.fbo.empty()) {
     const std::string file = find(v.args.fbo);
     v.open(GameCatalog::fboKey(file), [&] { return v.catalog->fbo(file); });
+  }
+  if (!v.args.replay.empty()) {
+    v.settings.render.mirror = true; // as the panel does
+    v.startReplay(v.args.replay);
   }
 }
 

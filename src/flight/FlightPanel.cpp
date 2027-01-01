@@ -223,6 +223,20 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
     }
   }
 
+  if (f.recorder.recording() || f.replaying()) {
+    char text[64];
+    const double t = f.replaying() ? f.now.time : f.recorder.seconds();
+    std::snprintf(text, sizeof text, "%s %d:%02d",
+                  f.replaying() ? "REPLAY" : "REC  (F5)",
+                  static_cast<int>(t) / 60, static_cast<int>(t) % 60);
+    ImDrawList *draw = ImGui::GetForegroundDrawList();
+    const ImVec2 size = ImGui::CalcTextSize(text);
+    const ImVec2 at(ImGui::GetIO().DisplaySize.x - size.x - 12, 10);
+    draw->AddText(ImVec2(at.x + 1, at.y + 1), IM_COL32(0, 0, 0, 200), text);
+    draw->AddText(
+        at, f.replaying() ? IM_COL32_WHITE : IM_COL32(255, 90, 70, 255), text);
+  }
+
   if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
@@ -230,6 +244,7 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
                      ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoFocusOnAppearing)) {
       flight(f);
+      recordings(f);
       physics(f);
       camera(f);
       human(f);
@@ -269,6 +284,73 @@ void FlightPanel::flight(Flight &f) {
   if (!status_.empty()) {
     ImGui::PushTextWrapPos(420);
     ImGui::TextUnformatted(status_.c_str());
+    ImGui::PopTextWrapPos();
+  }
+}
+
+void FlightPanel::recordings(Flight &f) {
+  if (!ImGui::CollapsingHeader("Recordings")) {
+    recordedListed_ = false;
+    return;
+  }
+  const auto attempt = [&](auto &&what) {
+    try {
+      what();
+      f.recordingNote.clear();
+    } catch (const std::exception &e) {
+      f.recordingNote = e.what();
+    }
+  };
+  const bool recording = f.recorder.recording();
+  if (f.replaying()) {
+    if (ImGui::Button("stop the replay")) f.stopReplay();
+    ImGui::SetItemTooltip("Your own flight goes on where it was.");
+  } else {
+    ImGui::BeginDisabled(f.demonstrating());
+    if (ImGui::Button(recording ? "stop and save" : "record")) {
+      if (recording)
+        f.stopRecording();
+      else
+        f.startRecording();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Records the flight in the game's format (F5).\n"
+                          "A crash or a restart ends it, too.");
+  }
+  ImGui::SameLine();
+  const std::string problem = f.towplaneProblem();
+  ImGui::BeginDisabled(!problem.empty());
+  if (ImGui::Button("start as the tow plane"))
+    attempt([&] { f.startAsTowplane(); });
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", problem.empty()
+                                ? "On the runway, a rope's length (50 m) "
+                                  "ahead of where the glider stands."
+                                : problem.c_str());
+
+  // Read again when one may have come.
+  if (!recordedListed_ || (recordedWas_ && !recording)) {
+    recorded_ = f.recordedFlights();
+    recordedListed_ = true;
+  }
+  recordedWas_ = recording;
+  if (recorded_.empty())
+    ImGui::TextDisabled("none of this area yet");
+  else if (ImGui::BeginListBox(
+               "##recorded",
+               ImVec2(320,
+                      ImGui::GetTextLineHeightWithSpacing() *
+                          (std::min<size_t>(recorded_.size(), 6) + 0.5f)))) {
+    for (const auto &file : recorded_)
+      if (ImGui::Selectable(file.stem().string().c_str()))
+        attempt([&] { f.replay(file); });
+    ImGui::EndListBox();
+    ImGui::SetItemTooltip("Click one to replay it.");
+  }
+  if (!f.recordingNote.empty()) {
+    ImGui::PushTextWrapPos(420);
+    ImGui::TextUnformatted(f.recordingNote.c_str());
     ImGui::PopTextWrapPos();
   }
 }
@@ -329,6 +411,7 @@ bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
 }
 
 void FlightPanel::endFlight() {
+  recordedListed_ = recordedWas_ = false;
   board_.reset();
   menuWanted_ = false;
   status_.clear();

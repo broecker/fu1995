@@ -14,6 +14,7 @@ add_library(fuview_engine STATIC
     SimulationThread.cpp
     BallisticEngine.cpp
     ReplayEngine.cpp
+    FlightRecorder.cpp
     SimpleEngine.cpp
     Fu1995Engine.cpp
     Fu1995SetUp.cpp
