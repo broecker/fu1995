@@ -16,6 +16,7 @@ heights = "swisstopo"
 season = "summer"
 sun = [155, 45] # degrees from north and up, measured from the photo's shadows
 remove_sunlight = true
+towplane = "samedan-towplane.rec" # recorded in flight_unlimited
 
 # The ends are the runway's, as OurAirports has them. Every runway is levelled to
 # the first one's middle height.

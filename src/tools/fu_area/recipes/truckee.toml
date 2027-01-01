@@ -18,6 +18,7 @@ sun = [156, 49] # degrees from north and up, from the photo's shadows and its da
 remove_sunlight = true
 map_offset = [2, 10] # out of the way of the game's California
 even_lakes = true # Tahoe's photos are full of glare
+towplane = "truckee-towplane.rec" # recorded in flight_unlimited
 
 # The ends are the runways', as OurAirports has them. Every runway is levelled to
 # the first one's middle height.
