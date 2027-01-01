@@ -19,6 +19,7 @@
 // ImGui frame, over the whole window.
 
 #include <array>
+#include <filesystem>
 #include <future>
 #include <map>
 #include <memory>
@@ -202,6 +203,7 @@ private:
   std::vector<AreaLoad> loads_; // also of areas picked before, until they end
   std::string outsideId_;       // the area that is outside, or loads
   FboPlace outsidePlace_;
+  std::filesystem::file_time_type outsideWritten_; // its file, as it was read
 #endif
   std::string fboArea_; // the area whose FBO was entered last; empty: none
   PictureTexture loadingPicture_;

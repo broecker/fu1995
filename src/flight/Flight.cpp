@@ -120,9 +120,7 @@ LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
   if (!known && folder)
     if (const auto custom = areas::findArea(*folder, args.area)) {
       LoadedArea area = areas::loadArea(*custom);
-      std::printf("%s: photos and heights: %s\n", custom->name.c_str(),
-                  custom->credit.empty() ? "source not named"
-                                         : custom->credit.c_str());
+      std::printf("%s\n", areas::describe(*custom).c_str());
       return area;
     }
 #endif

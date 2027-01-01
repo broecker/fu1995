@@ -380,6 +380,13 @@ std::optional<Image> readLoadingPicture(const AreaInfo &info) {
   return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
 }
 
+std::string describe(const AreaInfo &info) {
+  return info.displayName() + ": " + info.path.string() + ", " +
+         (info.towplane ? "with" : "without") + " a tow plane (" +
+         kTowplaneFile + ")\n  photos and heights: " +
+         (info.credit.empty() ? "source not named" : info.credit);
+}
+
 std::shared_ptr<const Recording> readTowplane(const AreaInfo &info) {
   if (!info.towplane) return nullptr;
   try {

@@ -193,8 +193,7 @@ GameCatalog::customArea(const areas::AreaInfo &info) const {
   if (loaded) return loaded;
   loaded = std::make_shared<const LoadedArea>(areas::loadArea(info));
   custom_[info.id] = loaded;
-  std::printf("%s: photos and heights: %s\n", info.displayName().c_str(),
-              info.credit.empty() ? "source not named" : info.credit.c_str());
+  std::printf("%s\n", areas::describe(info).c_str());
   return loaded;
 }
 #endif

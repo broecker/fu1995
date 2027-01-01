@@ -88,6 +88,10 @@ std::optional<FboRoom> loadFbo(const AreaInfo &area);
 // taxiway's start, looking at the runway, else in the middle of the area.
 FboPlace fboPlace(const AreaInfo &area);
 
+// For the terminal, when it is loaded: the file it is from, whether there is a
+// tow plane in it, and whose photos and heights it has.
+std::string describe(const AreaInfo &area);
+
 // Its towplane.rec; null if there is none. Named "<id>-towplane.rec", so that
 // Recording::isNamedAfter() knows it. Throws FormatError, also if it isn't of
 // this terrain or doesn't start where a tow plane stands, within 100 m of
