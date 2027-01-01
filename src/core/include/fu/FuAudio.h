@@ -21,8 +21,8 @@
 namespace fu {
 
 // What a voice belongs to, each with a volume of its own.
-enum class SoundGroup { Effects, Speech };
-inline constexpr size_t kSoundGroups = 2;
+enum class SoundGroup { Effects, Speech, Vario };
+inline constexpr size_t kSoundGroups = 3;
 
 struct VoiceSettings {
   float rate = 1.f; // playback speed: 2 is twice as fast, an octave up
@@ -78,7 +78,7 @@ private:
   std::vector<Voice> voices_;
   VoiceId next_ = 1;
   float master_ = 1.f;
-  std::array<float, kSoundGroups> groups_{1.f, 1.f};
+  std::array<float, kSoundGroups> groups_{1.f, 1.f, 1.f};
 };
 
 } // namespace fu

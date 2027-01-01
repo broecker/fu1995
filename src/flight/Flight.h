@@ -295,6 +295,7 @@ struct Flight {
   bool sound = true;
   EngineMix engineLoops; // what the engine's loops play at (the panel)
   WindMix wind;          // and the wind
+  VarioMix vario;        // the glider's variometer
   StressMix stress;      // the airframe near its limits
   TireMix tires;         // the wheels on the ground
   // The instructor's lines in a lesson, in English (AUDINSTR.RES); null
@@ -427,7 +428,7 @@ private:
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice, creak_ = Mixer::kNoVoice,
                  rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice,
-                 roll_ = Mixer::kNoVoice;
+                 roll_ = Mixer::kNoVoice, varioVoice_ = Mixer::kNoVoice;
   std::array<Mixer::VoiceId, 3> squeals_{}; // of each wheel
   std::array<Mixer::VoiceId, 3> knocks_{};  // of the pieces on the ground
   std::minstd_rand chance_;                 // which knock, and its pitch

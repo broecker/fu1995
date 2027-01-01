@@ -1159,6 +1159,18 @@ void Flight::updateSound() {
     }
   };
   const float passed = std::exchange(stressed_, 0.f);
+  if (isGlider(aircraft) && !now.crashed && !wrecked()) {
+    vario.update(now.velocity.z, passed,
+                 passed / std::max(float(physics->timeScale), 0.01f));
+    const VoiceSettings tone{vario.rate, vario.gain, 0.f, true,
+                             SoundGroup::Vario};
+    if (!mixer->set(varioVoice_, tone))
+      varioVoice_ = mixer->play(varioTone(), tone);
+  } else {
+    mixer->stop(varioVoice_);
+    varioVoice_ = Mixer::kNoVoice;
+    vario = {};
+  }
   if (now.crashed)
     stress = {};
   else
@@ -1211,11 +1223,12 @@ void Flight::stopSound() {
     mixer->stop(rattle_);
     mixer->stop(crash_);
     mixer->stop(roll_);
+    mixer->stop(varioVoice_);
     for (const Mixer::VoiceId voice : squeals_) mixer->stop(voice);
     for (const Mixer::VoiceId voice : knocks_) mixer->stop(voice);
   }
   engineLow_ = engineHigh_ = wind_ = Mixer::kNoVoice;
-  creak_ = rattle_ = crash_ = roll_ = Mixer::kNoVoice;
+  creak_ = rattle_ = crash_ = roll_ = varioVoice_ = Mixer::kNoVoice;
   squeals_.fill(Mixer::kNoVoice);
   knocks_.fill(Mixer::kNoVoice);
 }

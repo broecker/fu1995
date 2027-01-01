@@ -183,18 +183,22 @@ the rolling are additions.
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
   scale, whether the physics runs on its own thread or is stepped from the frame loop,
-  and the sound: on or off, the volume, and what the loops are playing at.
+  and the sound: on or off, the volume, and what the loops are playing at. The glider's
+  variometer has a tone, which the game doesn't have: beeps while its needle is
+  up, higher and quicker the further, and a low steady tone while it is well down. Its volume is here and in
+  the options; at 0 it is off.
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), engine RPM, the controls and the control surfaces.
 - **Camera:** chase, orbit or cockpit (with the instruments' needles and the
   glider's yaw string, which trails to the side in a slip), and their distance,
-  angles or field of view. The cockpit eye sways with the g: with `fu1995` on the game's own
-  head springs, with `simple` on springs like them; a checkbox turns it off.
+  angles or field of view.
 - **Pilot:** the human factors, what flying does to your sight. `fu1995` is the game's own:
   over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.
-  The lens flare has a switch of its own. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
+  The lens flare has a switch of its own, and so has the head, which sways with the g in
+  the cockpit: with the `fu1995` flight engine on the game's own springs, with `simple` on
+  springs like them. See [HUMAN_FACTORS.md](docs/HUMAN_FACTORS.md).
   *Plane strength* and *breaks when it hits the ground* set what wrecks the airplane, see below.
 - **Weather:** how the air moves. `fu1995` is the game's own: thermals, which only the glider
   has, and a wind with a direction and a strength, which blows up and down the

@@ -932,6 +932,18 @@ void FlightPanel::sound(Flight &f) {
   ImGui::SetNextItemWidth(150);
   if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
     f.mixer->setMasterGain(settings_.volume = volume);
+  if (isGlider(f.aircraft)) {
+    float vario = f.mixer->groupGain(SoundGroup::Vario);
+    ImGui::SetNextItemWidth(150);
+    if (ImGui::SliderFloat("##vario", &vario, 0.f, 1.f, "vario %.2f"))
+      f.mixer->setGroupGain(SoundGroup::Vario, settings_.varioVolume = vario);
+    ImGui::SetItemTooltip(
+        "Goes with the variometer's needle: beeps while it is up,\n"
+        "higher and quicker the further, and a low steady tone from\n"
+        "1 m/s (2 knots) down. Not in the game.");
+    ImGui::SameLine();
+    ImGui::Text("%+.1f m/s", f.vario.climb);
+  }
   if (!f.sound || f.physics->paused) return;
   if (!isGlider(f.aircraft) && f.now.rpm > 0)
     ImGui::Text("engine loops: low x %.2f at %.0f%%, high x %.2f at %.0f%%",
@@ -1089,11 +1101,6 @@ void FlightPanel::camera(Flight &f) {
       ImGui::SameLine();
       ImGui::TextDisabled("(no cockpit model)");
     }
-    // The head the engine swings with the g (fu1995, simple; else zero).
-    ImGui::Checkbox("head moves with g", &f.headMotion);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
-                        f.now.head.z * 100.f);
     break;
   }
   if (ImGui::Button("look ahead")) f.lookAhead();
@@ -1217,6 +1224,12 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("gray %.0f %%  out %.0f %%  glare %.0f %%",
                       v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
+  // The head the engine swings with the g (fu1995, simple; else zero).
+  ImGui::Checkbox("the head moves with the g", &f.headMotion);
+  ImGui::SetItemTooltip("In the cockpit view.");
+  ImGui::SameLine();
+  ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
+                      f.now.head.z * 100.f);
   breakupControls(f.breakups);
 }
 
