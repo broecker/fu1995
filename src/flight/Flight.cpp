@@ -1014,7 +1014,7 @@ void Flight::updateSound() {
   };
   const float passed = std::exchange(stressed_, 0.f);
   if (isGlider(aircraft) && !now.crashed && !wrecked()) {
-    vario.update(now.time, now.position.z, now.airspeed,
+    vario.update(now.velocity.z, passed,
                  passed / std::max(float(physics->timeScale), 0.01f));
     const VoiceSettings tone{vario.rate, vario.gain, 0.f, true,
                              SoundGroup::Vario};

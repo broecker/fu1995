@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -165,24 +164,22 @@ private:
 };
 
 // The glider's variometer, heard as pilots have it today; the game has only the
-// needle. Beeps while it climbs, higher and quicker the faster, a low steady
-// tone while it sinks faster than a glider does in still air, and nothing in
-// between. What counts is height and speed together ("total energy"), so
-// trading one for the other, as in pulling up, isn't taken for rising air.
+// needle. Beeps while the needle is up, higher and quicker the further, a low
+// steady tone while it is further down than in a glide through still air, and
+// nothing in between. Like the needle it goes by the height alone, so pulling
+// up beeps too.
 struct VarioMix {
   // m/s: beeps from here up, the low tone from there down.
-  static constexpr float kClimb = 0.2f, kSink = -1.5f;
-  float climb = 0;          // m/s, smoothed
+  static constexpr float kClimb = 0.2f, kSink = -1.f;
+  float climb = 0;          // m/s, smoothed a little
   float rate = 1, gain = 0; // of varioTone(), looped
 
-  // The height (m) and the airspeed (m/s) at `time` simulated seconds;
-  // `realDt` seconds have really passed since the last ones.
-  void update(double time, double height, float airspeed, float realDt);
+  // The needle's climb (m/s), `dt` simulated seconds after the last one, which
+  // took `realDt` seconds to pass.
+  void update(float verticalSpeed, float dt, float realDt);
 
 private:
-  double time_ = 0;              // of the last ones
-  std::optional<double> energy_; // theirs, as a height
-  float beep_ = 0;               // 0..1, how far into a beep and its pause
+  float beep_ = 0; // 0..1, how far into a beep and its pause
 };
 // A soft tone of 500 Hz to loop.
 std::shared_ptr<const Sound> varioTone();

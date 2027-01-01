@@ -855,9 +855,9 @@ void FlightPanel::sound(Flight &f) {
     if (ImGui::SliderFloat("##vario", &vario, 0.f, 1.f, "vario %.2f"))
       f.mixer->setGroupGain(SoundGroup::Vario, settings_.varioVolume = vario);
     ImGui::SetItemTooltip(
-        "Beeps while the glider gains height, higher and quicker the\n"
-        "faster; a low steady tone in sinking air. Speed traded for\n"
-        "height doesn't count. Not in the game.");
+        "Goes with the variometer's needle: beeps while it is up,\n"
+        "higher and quicker the further, and a low steady tone from\n"
+        "1 m/s (2 knots) down. Not in the game.");
     ImGui::SameLine();
     ImGui::Text("%+.1f m/s", f.vario.climb);
   }

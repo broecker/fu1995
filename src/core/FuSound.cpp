@@ -224,26 +224,10 @@ WindMix windMix(Aircraft aircraft, float speed) {
   return w;
 }
 
-void VarioMix::update(double time, double height, float airspeed,
-                      float realDt) {
-  constexpr float kGravity = 9.81f;
-  constexpr float kSmooth = 0.8f;              // seconds
-  constexpr float kPossible = 60.f;            // m/s; more is another place
+void VarioMix::update(float verticalSpeed, float dt, float realDt) {
+  constexpr float kSmooth = 0.2f; // seconds, to keep with the needle
   constexpr float kBeep = 0.35f, kLow = 0.22f; // loudness, a guess
-  const double energy = height + airspeed * airspeed / (2 * kGravity);
-  const double dt = energy_ ? time - time_ : 0;
-  if (dt > 0) {
-    const auto speed = static_cast<float>((energy - *energy_) / dt);
-    if (std::abs(speed) < kPossible)
-      climb +=
-          (speed - climb) * (1 - std::exp(static_cast<float>(-dt) / kSmooth));
-    else
-      climb = 0;
-  } else if (dt < 0) { // the flight starts again
-    climb = 0;
-  }
-  time_ = time;
-  energy_ = energy;
+  climb += (verticalSpeed - climb) * (1 - std::exp(-dt / kSmooth));
   if (climb >= kClimb) {
     // Up to about 1,400 Hz and 7 beeps a second, at 6 m/s.
     const float strong = std::min(climb, 6.f);
