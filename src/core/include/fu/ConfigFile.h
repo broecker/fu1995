@@ -23,7 +23,8 @@ std::optional<std::filesystem::path> configFolder();
 //   Windows   %LOCALAPPDATA%\fu1995
 std::optional<std::filesystem::path> dataFolder();
 
-// The flights recorded by flight_unlimited, in the data folder's "flights".
+// The flights recorded by flight_unlimited, in the data folder's "flights",
+// or the folder that $FU1995_FLIGHTS names.
 std::optional<std::filesystem::path> flightsFolder();
 // The recordings in it (*.rec), in no order; empty if there is no folder.
 std::vector<std::filesystem::path> flightFiles();
