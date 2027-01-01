@@ -339,7 +339,11 @@ class Build(unittest.TestCase):
 
     def test_recipes(self):
         for path in (HERE / "recipes").glob("*.toml"):
-            area.Recipe.load(path)
+            recipe = area.Recipe.load(path)
+            if recipe.towplane:  # over that area, by a powered airplane
+                number, aircraft, size, _ = area.read_recording(pathlib.Path(recipe.towplane).read_bytes())
+                self.assertEqual((number, size), (-1, (6 * recipe.columns, 6 * recipe.rows)))
+                self.assertLess(aircraft, len(area.TOWPLANES))
 
         def refused(old, new, why, name="test"):
             path = self.folder / f"{name}.toml"
