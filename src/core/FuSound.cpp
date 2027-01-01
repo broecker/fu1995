@@ -1,7 +1,9 @@
 #include "fu/FuSound.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace fu {
 
@@ -220,6 +222,41 @@ WindMix windMix(Aircraft aircraft, float speed) {
   // A rate of 0 leaves the sample at its own rate (0xa8784).
   if (isGlider(aircraft)) w.rate = 0.8f + mph / 500;
   return w;
+}
+
+void VarioMix::update(float verticalSpeed, float dt, float realDt) {
+  constexpr float kSmooth = 0.2f; // seconds, to keep with the needle
+  constexpr float kBeep = 0.35f, kLow = 0.22f; // loudness, a guess
+  climb += (verticalSpeed - climb) * (1 - std::exp(-dt / kSmooth));
+  if (climb >= kClimb) {
+    // Up to about 1,400 Hz and 7 beeps a second, at 6 m/s.
+    const float strong = std::min(climb, 6.f);
+    beep_ += realDt * (1.5f + 0.9f * strong);
+    beep_ -= std::floor(beep_);
+    rate = (600 + 130 * strong) / 500;
+    gain = beep_ < 0.5f ? kBeep : 0.f;
+  } else {
+    beep_ = 0;
+    const float strong = std::min(kSink - climb, 6.f);
+    if (strong >= 0) rate = (330 - 20 * strong) / 500;
+    gain = strong >= 0 ? kLow : 0.f;
+  }
+}
+
+std::shared_ptr<const Sound> varioTone() {
+  static const auto tone = [] {
+    auto s = std::make_shared<Sound>();
+    s->rate = 44100;
+    constexpr int kFrames = 441, kWaves = 5; // 500 Hz, without a seam
+    for (int i = 0; i < kFrames; ++i) {
+      const double a = 2 * std::numbers::pi * kWaves * i / kFrames;
+      // A little of the third overtone, to be heard over the wind.
+      s->samples.push_back(static_cast<int16_t>(
+          32767 * (0.8 * std::sin(a) + 0.2 * std::sin(3 * a))));
+    }
+    return std::shared_ptr<const Sound>(std::move(s));
+  }();
+  return tone;
 }
 
 void StressMix::update(Aircraft aircraft, float loadShare, float speedShare,

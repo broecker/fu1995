@@ -166,6 +166,53 @@ void testGroups() {
   CHECK(m.groupGain(SoundGroup::Effects) == 0.f);
 }
 
+void testVario() {
+  // `seconds` of flight at 60 pictures a second; how much of it is heard, and
+  // the beeps that start.
+  struct Heard {
+    float share = 0, rate = 0;
+    int starts = 0;
+  };
+  const auto fly = [](VarioMix &v, float climb, int seconds) {
+    Heard h;
+    for (int i = 0; i < 60 * seconds; ++i) {
+      const float before = v.gain;
+      v.update(climb, 1 / 60.f, 1 / 60.f);
+      if (v.gain > 0) {
+        h.share += 1.f / float(60 * seconds);
+        h.rate = v.rate;
+        h.starts += before == 0;
+      }
+    }
+    return h;
+  };
+  VarioMix v;
+  // A glider's own sink: nothing.
+  CHECK(fly(v, -0.7f, 10).share == 0);
+  // Beeps, half of the time; higher and more of them in a faster climb.
+  fly(v, 1, 3);
+  const Heard weak = fly(v, 1, 10);
+  CHECK(near(v.climb, 1) && std::abs(weak.share - 0.5f) < 0.05f);
+  CHECK(std::abs(weak.starts - 24) <= 1);
+  fly(v, 4, 3);
+  const Heard strong = fly(v, 4, 10);
+  CHECK(strong.starts > 2 * weak.starts - 1 && strong.rate > weak.rate);
+  // One low tone all the time.
+  fly(v, -3, 3);
+  const Heard sink = fly(v, -3, 5);
+  CHECK(sink.share > 0.99f && sink.starts == 0 && sink.rate < 0.7f);
+  // It keeps with the needle: pulled up out of a dive, it beeps in half a second.
+  for (int i = 0; i < 30; ++i) v.update(8, 1 / 60.f, 1 / 60.f);
+  CHECK(v.climb > 5 && v.rate > 2);
+  // No time passes: nothing changes.
+  const float climb = v.climb;
+  v.update(-8, 0, 0);
+  CHECK(v.climb == climb);
+  // The tone loops without a click.
+  const auto tone = varioTone();
+  CHECK(std::abs(tone->samples.front() - tone->samples.back()) < 4000);
+}
+
 void testStereo() {
   auto s = std::make_shared<Sound>();
   s->rate = 1000;
@@ -198,6 +245,7 @@ int main() {
   testLoop();
   testGainPan();
   testGroups();
+  testVario();
   testStereo();
   testMixing();
   if (failures) {

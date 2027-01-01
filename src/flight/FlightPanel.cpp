@@ -849,6 +849,18 @@ void FlightPanel::sound(Flight &f) {
   ImGui::SetNextItemWidth(150);
   if (ImGui::SliderFloat("##volume", &volume, 0.f, 1.f, "volume %.2f"))
     f.mixer->setMasterGain(settings_.volume = volume);
+  if (isGlider(f.aircraft)) {
+    float vario = f.mixer->groupGain(SoundGroup::Vario);
+    ImGui::SetNextItemWidth(150);
+    if (ImGui::SliderFloat("##vario", &vario, 0.f, 1.f, "vario %.2f"))
+      f.mixer->setGroupGain(SoundGroup::Vario, settings_.varioVolume = vario);
+    ImGui::SetItemTooltip(
+        "Goes with the variometer's needle: beeps while it is up,\n"
+        "higher and quicker the further, and a low steady tone from\n"
+        "1 m/s (2 knots) down. Not in the game.");
+    ImGui::SameLine();
+    ImGui::Text("%+.1f m/s", f.vario.climb);
+  }
   if (!f.sound || f.physics->paused) return;
   if (!isGlider(f.aircraft) && f.now.rpm > 0)
     ImGui::Text("engine loops: low x %.2f at %.0f%%, high x %.2f at %.0f%%",
