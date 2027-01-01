@@ -50,6 +50,7 @@ template <std::floating_point F> struct ScalarOps<F> {
   }
   static constexpr double value(F v) { return v; }
   static F sqrt(F v) { return v > 0 ? std::sqrt(v) : F(0); }
+  static F length(F x, F y, F z) { return std::sqrt(x * x + y * y + z * z); }
 };
 
 template <> struct ScalarOps<Fixed16> {
@@ -61,6 +62,10 @@ template <> struct ScalarOps<Fixed16> {
   // The game's fix_sqrt (0x93566): 8 fractional bits; 0 for v <= 0.
   static Fixed16 sqrt(Fixed16 v) {
     return Fixed16::fromRaw(lg::sqrtRaw(v.raw()));
+  }
+  // Of a vector (0x93788).
+  static Fixed16 length(Fixed16 x, Fixed16 y, Fixed16 z) {
+    return Fixed16::fromRaw(lg::vectorLength(x.raw(), y.raw(), z.raw()));
   }
 };
 
@@ -77,6 +82,9 @@ template <Scalar S> constexpr double scalarValue(S v) {
   return ScalarOps<S>::value(v);
 }
 template <Scalar S> S scalarSqrt(S v) { return ScalarOps<S>::sqrt(v); }
+template <Scalar S> S scalarLength(S x, S y, S z) {
+  return ScalarOps<S>::length(x, y, z);
+}
 
 // The game's angle functions in radians. 0x1B1C74 is 2 pi and 0x1B1C6C
 // 1 / (2 pi), both as 16.16.

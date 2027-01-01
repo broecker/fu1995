@@ -1148,6 +1148,10 @@ void ViewerPanel::recordings(Viewer &v) {
     if (cat.flights().empty())
       ImGui::TextDisabled("none yet: F5 in flight_unlimited records one");
     entries(cat.flights(), "%-32s %-22s %-18s %4.0f s");
+    if (!cat.towplanes().empty()) {
+      ImGui::SeparatorText("Tow planes of the custom areas");
+      entries(cat.towplanes(), "%-32s %-22s %-18s %4.0f s");
+    }
     if (!cat.recordings().empty()) {
       ImGui::SeparatorText("The game's");
       entries(cat.recordings(), "%-10s %-11s %-18s %4.0f s");

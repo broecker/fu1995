@@ -19,6 +19,7 @@
 #include <string>
 #include <utility>
 
+#include "fu/FuRecording.h"
 #include "fuengine/AircraftState.h"
 #include "fuengine/Breakups.h"
 #include "fuengine/Controls.h"
@@ -68,6 +69,14 @@ public:
     weather_ = std::move(weather);
   }
 
+  // The tow plane, flying as it was recorded: its time is the flight's. What
+  // hangs on its rope is towed until the rope breaks or the recording ends.
+  // Null: none, and a rope there was is let go. An engine without a rope heeds
+  // neither.
+  void setTow(std::shared_ptr<const fu::Recording> plane) {
+    tow_ = std::move(plane);
+  }
+
   // The state after the last reset() or step().
   virtual const AircraftState &state() const = 0;
 
@@ -78,9 +87,15 @@ protected:
     return weather_ ? world.wind + weather_->air(position) : world.wind;
   }
   const fuweather::Weather *weather() const { return weather_.get(); }
+  // Null, too, once its recording is over.
+  const fu::Recording *tow(double time) const {
+    return tow_ && !tow_->samples.empty() && time < tow_->endTime() ? tow_.get()
+                                                                    : nullptr;
+  }
 
 private:
   std::shared_ptr<const fuweather::Weather> weather_;
+  std::shared_ptr<const fu::Recording> tow_;
 };
 
 // The world of a setup, never null.

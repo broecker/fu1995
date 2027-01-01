@@ -120,9 +120,7 @@ LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
   if (!known && folder)
     if (const auto custom = areas::findArea(*folder, args.area)) {
       LoadedArea area = areas::loadArea(*custom);
-      std::printf("%s: photos and heights: %s\n", custom->name.c_str(),
-                  custom->credit.empty() ? "source not named"
-                                         : custom->credit.c_str());
+      std::printf("%s\n", areas::describe(*custom).c_str());
       return area;
     }
 #endif
@@ -243,6 +241,7 @@ void Physics::setThreaded(bool on) {
     thread_->keepSteps(true);
     thread_->setBreakups(sim_.breakups());
     thread_->setWeather(sim_.weather());
+    thread_->setTow(sim_.tow());
     thread_->start(id, s);
   } else {
     thread_.reset();
@@ -259,6 +258,11 @@ void Physics::setBreakups(const fuengine::Breakups &b) {
 void Physics::setWeather(std::shared_ptr<const fuweather::Weather> weather) {
   sim_.setWeather(weather);
   if (thread_) thread_->setWeather(std::move(weather));
+}
+
+void Physics::setTow(std::shared_ptr<const Recording> plane) {
+  sim_.setTow(plane);
+  if (thread_) thread_->setTow(std::move(plane));
 }
 
 int Physics::update(const fuengine::Controls &controls, double seconds) {
@@ -531,9 +535,12 @@ void Flight::load() {
       std::fprintf(stderr, "no instructor's voice: %s\n", e.what());
     }
   }
-  if (onField && isGlider(aircraft))
-    throw std::runtime_error("the glider needs a tow from the ground, and "
-                             "there is no tow plane yet");
+  customArea_ = loaded.custom;
+  if (onField && isGlider(aircraft)) {
+    if (args.startAt != StartAt::Runway)
+      throw std::runtime_error("the glider can only be towed from the runway");
+    loadTowplane(data.get(), loaded);
+  }
   // Over the first start position on the runway, along the runway: towards the
   // second, which is at its other end.
   if (loaded.airfield) {
@@ -612,8 +619,7 @@ void Flight::load() {
     place_.water = [lakes = std::make_shared<const WaterMask>(loaded.lakes)](
                        double x, double y) { return lakes->at(x, y); };
   const glm::vec3 sun = photoSun.value_or(flightRendering().sunDirection);
-  place_.sun = {sun.x, -sun.z, sun.y}; // from world space
-  customArea_ = loaded.custom;
+  place_.sun = {sun.x, -sun.z, sun.y};       // from world space
   setWeather(args.weather, args.conditions); // throws, naming those there are
   physics->start(args.engine, start);        // throws for an unknown engine
   engineError = engineProblem(args.engine);
@@ -653,7 +659,8 @@ void Flight::load() {
     from = args.startAt == StartAt::Taxiway    ? "on the taxiway"
            : args.startAt == StartAt::Towplane ? "on the runway, as the tow "
                                                  "plane"
-                                               : "on the runway";
+           : towplane_.track ? "on the runway, behind the tow plane"
+                             : "on the runway";
   else
     from += ", " + std::to_string(std::lround(args.height)) +
             " m above the highest ground (" +
@@ -685,6 +692,111 @@ std::string Flight::towplaneProblem() const {
   if (!demonstrating() && !engine.empty() && !hasWheels(engine))
     return "the " + engine + " engine has no wheels";
   return "";
+}
+
+void Flight::loadTowplane(const GameFiles *files, const LoadedArea &loaded) {
+  auto &t = towplane_;
+  t.track = loaded.towplane;
+  if (!t.track && files && !customArea_) {
+    const std::string name = "TOWPLANE." + std::to_string(areaNumber());
+    if (const auto path = files->find("RECORD", name)) {
+      auto r = std::make_shared<Recording>(
+          Recording::parse(files->read(*path), name));
+      r->unwrap();
+      t.track = std::move(r);
+    }
+  }
+  if (!t.track)
+    throw std::runtime_error("the glider needs a tow from the ground, and this "
+                             "area has no tow plane's flight (towplane.rec)");
+  if (files) {
+    RiggedModel m = ModelLibrary(files->openRes("MODELRES.RES"))
+                        .loadRigged(aircraftModel(t.track->aircraft));
+    t.mesh = std::move(m.mesh);
+    t.rig = std::make_shared<const ModelRig>(std::move(m.rig));
+  } else {
+    t.mesh = makeDemoAircraftModel();
+  }
+  t.rest = t.mesh.positions;
+  t.wheels = DrawnWheels(t.rest);
+  // The lowest point of the tail's end.
+  const float end = t.mesh.bounds().max.z;
+  t.tail = {0.f, 1e30f, end};
+  for (const glm::vec3 &p : t.rest)
+    if (p.z > end - 0.5f && p.y < t.tail.y) t.tail = {0.f, p.y, p.z};
+}
+
+void Flight::releaseTow() {
+  if (!now.towed || demonstrating()) return;
+  letGo_ = true;
+  physics->setTow(nullptr);
+}
+
+float Flight::ropeLength() const {
+  if (!towplane_.track) return 0.f;
+  const glm::dvec3 plane =
+      towplane_.track->at(static_cast<float>(towplane_.time)).position;
+  return static_cast<float>(glm::length(plane - now.position));
+}
+
+void Flight::updateTow(float dt, bool wasTowed) {
+  auto &t = towplane_;
+  if (!t.flies || demonstrating()) return;
+  // A wreck's time stands still, the tow plane doesn't.
+  if (!now.crashed)
+    t.time = now.time;
+  else if (!physics->paused)
+    t.time += dt * physics->timeScale;
+  if (t.time >= t.track->endTime()) t.flies = false;
+  if (!wasTowed || now.towed) return;
+  ropeGone_ = true;
+  towNote = letGo_        ? "you let go of the rope"
+            : now.crashed ? ""
+            : t.flies     ? "the rope broke"
+                          : "the tow plane is gone: the tow is over";
+}
+
+void Flight::placeTowplane(float k) {
+  auto &t = towplane_;
+  if (!t.flies || demonstrating()) {
+    if (std::exchange(t.shown, false)) renderer.setProps({});
+    return;
+  }
+  const RecordingSample s = t.track->at(static_cast<float>(t.time));
+  const auto ground = [this](double x, double y) {
+    return world->ground(x, y);
+  };
+  glm::dvec3 position = s.position;
+  glm::mat3 axes = s.axes;
+  t.wheels.stand(position, axes, ground);
+  const glm::mat4 place =
+      aircraftMatrix(glm::vec3(gameToAreaPrecise(*area, position)), axes, k);
+  Mesh seen = t.mesh;
+  if (t.rig && !t.rig->empty())
+    seen.positions =
+        t.rig->posed(t.rest, aircraftParameters(t.track->aircraft, s.controls,
+                                                s.rpm, s.load));
+  for (glm::vec3 &p : seen.positions) p = glm::vec3(place * glm::vec4(p, 1.f));
+  if (now.towed) {
+    // Straight, in eight pieces, from the glider's nose, as the game draws it
+    // (the pieces: 0x7B1A4).
+    constexpr int kPieces = 8;
+    const fuengine::AircraftState own = drawn();
+    const glm::vec3 from(
+        aircraftMatrix(glm::vec3(gameToAreaPrecise(*area, own.position)),
+                       own.axes, k) *
+        glm::vec4(0.f, -0.2f, -3.1f, 1.f)),
+        to(place * glm::vec4(t.tail, 1.f));
+    uint32_t last = seen.addVertex(from);
+    for (int i = 1; i <= kPieces; ++i) {
+      const uint32_t next =
+          seen.addVertex(glm::mix(from, to, float(i) / kPieces));
+      seen.lines.push_back({{last, next}, {225, 220, 205}});
+      last = next;
+    }
+  }
+  renderer.setProps(seen);
+  t.shown = true;
 }
 
 void Flight::startAsTowplane() {
@@ -971,6 +1083,11 @@ void Flight::startOver(float above, bool hush) {
         std::max(from.position.z, double(highestGround + above + kMargin));
   if (mixer && hush) instructorVoice.clear(*mixer); // of the try before
   engineError = engineProblem(physics->engine().id);
+  towplane_.flies = from.towed = towplane_.track && above <= 0;
+  towplane_.time = 0;
+  letGo_ = ropeGone_ = false;
+  towNote.clear();
+  physics->setTow(from.towed ? towplane_.track : nullptr);
   physics->start(physics->engine().id, from);
   input.releaseAll();
   using fuengine::ControlAxis;
@@ -1007,7 +1124,9 @@ void Flight::update(float dt) {
   controls = input.update(dt);
   physics->setBreakups(breakups);
   steps = physics->update(controls, dt);
+  const bool wasTowed = now.towed;
   now = physics->state();
+  updateTow(dt, wasTowed);
   std::vector<fuengine::FlownStep> flown = physics->takeSteps();
   if (demonstrating()) { // the stick is the instructor's, the look ours
     const auto instructors = [this](const fuengine::AircraftState &s) {
@@ -1201,6 +1320,7 @@ void Flight::updateSound() {
     mixer->stop(roll_);
     roll_ = Mixer::kNoVoice;
   }
+  if (std::exchange(ropeGone_, false)) once(rope_, kRopeSound, 1.f, 1.f);
   const bool crashed = now.crashed && engineError.empty() && !demonstrating();
   if (crashed && !crashHeard_) once(crash_, kCrashSound, 1.f, 1.f);
   crashHeard_ = crashed;
@@ -1334,6 +1454,7 @@ void Flight::place(float dt) {
                                       errors->noseRight));
   }
   renderer.setMarkerTransform(arrow, errors.has_value());
+  placeTowplane(k);
 
   renderer.setParticles(
       particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));

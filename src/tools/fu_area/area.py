@@ -7,6 +7,7 @@ import math
 import os
 import pathlib
 import re
+import struct
 import tomllib
 import unicodedata
 import zipfile
@@ -31,6 +32,8 @@ JPEG_QUALITY = 90
 JOIN = 400.0  # metres over which one source of heights turns into the next
 SMALLEST_LAKE = 5000.0  # square metres
 LARGE_LAKE = 1e6
+TOWPLANE = "towplane.rec"
+TOWPLANES = ("Extra 300S", "Decathlon", "Pitts S-2B", "Sukhoi Su-31")  # by the game's number
 
 # What --area already means (sceneryFileName in src/core/FuTerrain.cpp).
 GAME_AREAS = (
@@ -74,6 +77,7 @@ class Recipe:
     loading_picture: str = ""  # a .jpg or .png beside the recipe, shown while the area loads
     fbo: str = ""  # a glTF file beside the recipe, .glb: docs/CUSTOM_FBO.md
     fbo_height: float = 0.0  # of its floor over the ground, in metres
+    towplane: str = ""  # a flight recorded by flight_unlimited beside the recipe, .rec
     blend: float = 150.0  # metres from a level runway to the ground as it is
 
     @staticmethod
@@ -92,6 +96,8 @@ class Recipe:
                 recipe.loading_picture = str(path.parent / recipe.loading_picture)
             if recipe.fbo:
                 recipe.fbo = str(path.parent / recipe.fbo)
+            if recipe.towplane:
+                recipe.towplane = str(path.parent / recipe.towplane)
         except TypeError as e:
             raise AreaError(f"{path}: {str(e).replace('Recipe.__init__() ', '')}") from e
         recipe.check()
@@ -514,18 +520,75 @@ def pack(path, recipe, photo, heights, lakes, credit, date):
         if room[:4] != b"glTF":
             raise AreaError(f"{recipe.fbo} is not a binary glTF file (.glb)")
         files["fbo.glb"] = room
+    if recipe.towplane:
+        files[TOWPLANE] = pathlib.Path(recipe.towplane).read_bytes()
+    write_zip(path, files)
+
+
+def write_zip(path, files):
+    """Writes an area's files, if they fit together."""
     path = pathlib.Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_name(path.name + ".new")
     try:
         with zipfile.ZipFile(fresh, "w") as z:
             for name, data in files.items():
-                packing = zipfile.ZIP_DEFLATED if name == "area.conf" else zipfile.ZIP_STORED
-                z.writestr(name, data, packing)
+                small = name in ("area.conf", TOWPLANE)
+                z.writestr(name, data, zipfile.ZIP_DEFLATED if small else zipfile.ZIP_STORED)
         check(fresh)
         os.replace(fresh, path)
     finally:
         fresh.unlink(missing_ok=True)
+
+
+def add_towplane(path, recording):
+    """Puts the tow plane's flight into an area that is already made, in the
+    place of the one it has."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            files = {name: z.read(name) for name in z.namelist()}
+    except zipfile.BadZipFile as e:
+        raise AreaError(f"{path}: {e}") from e
+    files[TOWPLANE] = pathlib.Path(recording).read_bytes()
+    write_zip(path, files)
+
+
+def read_recording(data):
+    """A recording in the game's format (docs/FORMATS.md): the area's number, the
+    aircraft's, the size in the game's 128 m, and a row of seconds, x, y and
+    height for each sample."""
+    header, block, slots, slot = 18, 4008, 50, 80
+    if len(data) < header + block or (len(data) - header) % block or data[0] != 1:
+        raise AreaError(f"{TOWPLANE} is not a recorded flight")
+    number, aircraft, _, width, depth = struct.unpack_from("<iIBII", data, 1)
+    samples = []
+    for start in range(header, len(data), block):
+        last = struct.unpack_from("<i", data, start + 4004)[0]
+        if not 0 <= last < slots:
+            raise AreaError(f"{TOWPLANE} is damaged")
+        samples.append(np.frombuffer(data, "<i4", (last + 1) * slot // 4, start).reshape(-1, slot // 4))
+    return number, aircraft, (width, depth), np.concatenate(samples)[:, :4] / 65536
+
+
+def check_towplane(data, size, runway, ground):
+    """Whether a glider at the runway's start can be towed by this flight; what
+    there is to say about it. The simulator asks the same (readTowplane)."""
+    number, aircraft, recorded, samples = read_recording(data)
+    if number != -1 or recorded != tuple(6 * n for n in size):
+        raise AreaError(f"{TOWPLANE} was recorded over other terrain")
+    if aircraft >= len(TOWPLANES):
+        raise AreaError(f"{TOWPLANE} is a flight of the glider")
+    _, x, y, z = samples[0]
+    away = math.hypot(x - runway[0], y - runway[1])
+    if away > 100:
+        raise AreaError(f"{TOWPLANE} starts {away:.0f} m from the runway's start")
+    if abs(z - ground(x, y)) > 5:
+        raise AreaError(f"{TOWPLANE} starts {z - ground(x, y):.0f} m over the ground")
+    seconds = round(samples[-1, 0] - samples[0, 0])
+    return (
+        f"tow plane: {TOWPLANES[aircraft]}, starts {away:.0f} m from the glider, "
+        f"{seconds // 60}:{seconds % 60:02} min, up to {samples[:, 3].max() - z:,.0f} m over the runway"
+    )
 
 
 def read_conf(text):
@@ -551,6 +614,7 @@ def check(path):
             pixels = int(values["photo.pixels"])
             pictures = {n: Image.open(io.BytesIO(z.read(n))) for n in names if n.endswith((".png", ".jpg"))}
             packed = {i.filename: i.compress_size for i in z.infolist()}
+            towplane = z.read(TOWPLANE) if TOWPLANE in names else None
     except (KeyError, ValueError, OSError, zipfile.BadZipFile) as e:
         raise AreaError(f"{path}: {e}") from e
     photo = "photo.png" if "photo.png" in names else "photo.jpg"
@@ -584,6 +648,9 @@ def check(path):
     ]
     if "water.png" in names:
         report.append(f"lakes on {100 * (np.asarray(pictures['water.png']) > 0).mean():.1f}% of it")
+    if towplane is not None:
+        x, y, *_ = (float(v) for v in values["start.runway"].split())
+        report.append(check_towplane(towplane, (columns, rows), (x, y), lambda x, y: height_at(heights, x, y)))
     report.append("files: " + ", ".join(f"{n} {s / 1e6:.1f} MB" for n, s in packed.items()))
     report.append("credit: " + values["credit"])
     return report

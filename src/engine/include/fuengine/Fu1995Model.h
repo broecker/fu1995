@@ -5,8 +5,7 @@
 // the bit (research/oracle checks it against the game's own code).
 //
 // The wind and the thermals (0x17038, 0x171A4) are the weather's
-// (src/weather). Not ported yet: the keyboard's control filter, the glider's
-// tow.
+// (src/weather). Not ported yet: the keyboard's control filter.
 //
 // Addresses are those of the DOS executable's file image (see
 // docs/FORMATS.md); each member names the global it replaces. The hooks
@@ -89,6 +88,10 @@ template <fufixed::Scalar S> struct Model {
   bool tooDeep = false;
   // The nose touched, which stops the engine and closes the throttle.
   bool noseStruck = false;
+
+  // --- the tow (0x11A10) ---
+  bool towed = false;          // 0x19D504: on the rope
+  S towAt[3]{}, towSpeed[3]{}; // the tow plane, [0x1AA180] + 0xCF and + 0xFF
 
   // --- atmosphere (0x174B8) ---
   S density{};      // 0x18A16C
@@ -538,7 +541,42 @@ template <fufixed::Scalar S> struct Model {
                              t.k1acb21 * eval.v[10]);
     a.load = t.inverseMass * force[2];
     toWorld(force);
+    if (towed) pull();
     for (int i = 0; i < 3; ++i) omegaDot[i] = omegaDot[i] * t.inverseInertia[i];
+  }
+
+  // 0x11A10: what the rope's force is, times the way from the tow plane to the
+  // glider (its speed: the glider's less the tow plane's). A spring of 50 m,
+  // which pulls while the rope is shorter, and a damper, which does the towing:
+  // it pulls while the two move apart. Never more than 0: a rope doesn't push.
+  static S ropeForce(const S way[3], const S speed[3]) {
+    const S length = fufixed::scalarLength(way[0], way[1], way[2]);
+    const S damping =
+        fufixed::scalarSqrt(raw(0x500000) * raw(0x20000)) *
+        (way[0] * speed[0] + way[1] * speed[1] + way[2] * speed[2]) / length;
+    const S force =
+        raw(-0x20000) * (raw(0x320000) / length - raw(0x10000)) - damping;
+    return S{} < force ? S{} : force;
+  }
+
+  // 0x7280E: the rope, on the forces in world axes. It breaks when it pulls too
+  // hard to the side, up or down.
+  void pull() {
+    S f[3], speed[3];
+    for (int i = 0; i < 3; ++i) {
+      f[i] = eval.x[i] - towAt[i];
+      speed[i] = eval.v[i] - towSpeed[i];
+    }
+    const S k = ropeForce(f, speed);
+    for (int i = 0; i < 3; ++i) {
+      f[i] = k * f[i];
+      force[i] = force[i] + f[i];
+    }
+    toBody(f);
+    const S most = raw(0x12C0000), arm = raw(0x70000); // 300; 0x156A6C
+    if (most < abs(f[1]) || most < abs(f[2])) towed = false;
+    omegaDot[0] = omegaDot[0] + arm * f[2];
+    omegaDot[2] = omegaDot[2] + (-arm) * f[1];
   }
 
   // 0x662CC: the force (body axes) and the moments (pitch, roll, yaw) of what
@@ -657,6 +695,8 @@ template <fufixed::Scalar S> struct Model {
       moment[0] = moment[0] + share * (arm[1] * f[2] - arm[2] * f[1]);
       moment[1] = moment[1] + share * (arm[2] * f[0] - arm[0] * f[2]);
       moment[2] = moment[2] + share * (arm[0] * f[1] - arm[1] * f[0]);
+      if (towed && kind == one) // all there is so far; it keeps straight so
+        for (int i = 0; i < 3; ++i) moment[i] = raw(0x1999) * moment[i];
 
       if (one < abs(v[0]) || one < abs(v[1])) sliding |= 1u << k;
       if (k == 3) {

@@ -19,6 +19,7 @@
 // ImGui frame, over the whole window.
 
 #include <array>
+#include <filesystem>
 #include <future>
 #include <map>
 #include <memory>
@@ -142,7 +143,9 @@ private:
   void showMap();
   int area() const;             // 0 ... 10; -1: none of the game's
   std::string areaName() const; // of the one picked
-  bool hasAirfield() const;     // that one, to start on
+  bool hasAirfield() const;
+  bool hasTowplane()
+      const; // for the glider's start on the runway     // that one, to start on
   // Looks for custom areas, or forgets them, as the options say.
   void updateAreas();
   void customAreaCombo();
@@ -200,6 +203,7 @@ private:
   std::vector<AreaLoad> loads_; // also of areas picked before, until they end
   std::string outsideId_;       // the area that is outside, or loads
   FboPlace outsidePlace_;
+  std::filesystem::file_time_type outsideWritten_; // its file, as it was read
 #endif
   std::string fboArea_; // the area whose FBO was entered last; empty: none
   PictureTexture loadingPicture_;

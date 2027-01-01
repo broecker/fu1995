@@ -681,6 +681,8 @@ void FlightMenu::go(Screen s) {
   fresh_ = true;
   problem_.clear();
   if (s == Screen::Loading) showLoading();
+  // A file may have changed since: a tow plane put into an area.
+  if (s == Screen::Aircraft || s == Screen::Map) updateAreas();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
   if (s == Screen::Map) {
@@ -770,12 +772,17 @@ void FlightMenu::showAircraft(int focus) {
       s.notes[i].tip = args_.data.empty() && area() >= 0
                            ? "The placeholder hills have no airfield."
                            : "This area doesn't say where its airfield is.";
-    else if (isGlider(aircraft_))
-      s.notes[i].tip = "There is no tow plane for the glider yet.";
+    else if (isGlider(aircraft_) && !hasTowplane())
+      s.notes[i].tip = "This area has no tow plane for the glider.";
+    else if (isGlider(aircraft_) && a.start != LayoutAction::Start::Runway)
+      s.notes[i].tip = "The tow plane waits on the runway.";
     else if (!hasWheels(engine()))
       s.notes[i].tip = "Flown with the textbook engine: the one picked has no "
                        "wheels.";
-    s.notes[i].enabled = hasAirfield() && !isGlider(aircraft_);
+    s.notes[i].enabled =
+        hasAirfield() &&
+        (!isGlider(aircraft_) ||
+         (hasTowplane() && a.start == LayoutAction::Start::Runway));
   }
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
@@ -819,6 +826,13 @@ bool FlightMenu::hasAirfield() const {
   if (const auto *custom = customArea()) return custom->airfield.has_value();
 #endif
   return !args_.data.empty() || area() < 0;
+}
+
+bool FlightMenu::hasTowplane() const {
+#ifdef FUVIEW_HAS_AREAS
+  if (const auto custom = pickedArea()) return custom->towplane;
+#endif
+  return !args_.data.empty();
 }
 
 #ifdef FUVIEW_HAS_AREAS
@@ -1386,6 +1400,15 @@ bool FlightMenu::enterFbo() {
   }
 }
 
+#ifdef FUVIEW_HAS_AREAS
+// When an area's file was last written; for a folder, when a file came or went.
+static std::filesystem::file_time_type
+written(const std::filesystem::path &path) {
+  std::error_code error;
+  return std::filesystem::last_write_time(path, error);
+}
+#endif
+
 // With a room of its own if it has one, else in the usual one.
 void FlightMenu::enterCustomFbo() {
   const int usual = gameArea(kUsualArea);
@@ -1403,15 +1426,15 @@ void FlightMenu::enterCustomFbo() {
       else
         fbo_->enter(*fboFiles_, usual);
     }
-    if (outsideId_ == info->id) return;
+    if (outsideId_ == info->id && outsideWritten_ == written(info->path))
+      return;
     outsideId_ = info->id;
     outsidePlace_ = areas::fboPlace(*info);
     fbo_->showTerrain(nullptr, outsidePlace_);
     if (std::none_of(loads_.begin(), loads_.end(),
                      [&](const AreaLoad &l) { return l.id == info->id; })) {
-      std::printf("%s: photos and heights: %s\n", info->name.c_str(),
-                  info->credit.empty() ? "source not named"
-                                       : info->credit.c_str());
+      std::printf("%s\n", areas::describe(*info).c_str());
+      outsideWritten_ = written(info->path); // before it is read
       loads_.push_back(
           {info->id, std::async(std::launch::async, [area = *info] {
              return std::make_shared<const LoadedArea>(areas::loadArea(area));
@@ -1450,6 +1473,9 @@ void FlightMenu::updateOutside(bool wait) {
 std::shared_ptr<const LoadedArea> FlightMenu::loadedArea() {
 #ifdef FUVIEW_HAS_AREAS
   if (!fbo_ || outsideId_ != args_.area) return nullptr;
+  // Not as it was when the FBO loaded it: the flight reads it again.
+  const auto info = pickedArea();
+  if (!info || outsideWritten_ != written(info->path)) return nullptr;
   updateOutside(true);
   return fbo_->outside();
 #else

@@ -189,10 +189,14 @@ std::optional<Image> readPicture(const AreaInfo &info,
   }
 }
 
+constexpr const char *kTowplaneFile = "towplane.rec";
+
 AreaInfo readInfo(const fs::path &path, const std::string &id) {
-  const Bytes conf = AreaFiles(path).read("area.conf");
+  const AreaFiles files(path);
+  const Bytes conf = files.read("area.conf");
   AreaInfo a = parseAreaInfo(parseConfig({conf.begin(), conf.end()}));
   a.path = path;
+  a.towplane = files.has(kTowplaneFile);
   a.id = id;
   return a;
 }
@@ -212,6 +216,21 @@ std::vector<std::pair<std::string, fs::path>> candidates(const fs::path &in) {
   }
   std::sort(out.begin(), out.end());
   return out;
+}
+
+[[noreturn]] void wrongTowplane(const std::string &why) {
+  throw FormatError(std::string(kTowplaneFile) + " " + why);
+}
+
+// The tow plane waits for the glider on the ground.
+void checkOnGround(const Recording &towplane, const TerrainArea &terrain) {
+  const glm::vec3 from = towplane.samples.front().position;
+  const glm::vec3 p = gameToArea(terrain, from);
+  const float over = from.z - terrain.heightAt(p.x, p.z).value_or(0.f) *
+                                  terrain.gameHeightScale();
+  if (std::abs(over) > 5.f)
+    wrongTowplane("starts " + std::to_string(std::lround(over)) +
+                  " m over the ground");
 }
 
 } // namespace
@@ -361,6 +380,38 @@ std::optional<Image> readLoadingPicture(const AreaInfo &info) {
   return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
 }
 
+std::string describe(const AreaInfo &info) {
+  return info.displayName() + ": " + info.path.string() + ", " +
+         (info.towplane ? "with" : "without") + " a tow plane (" +
+         kTowplaneFile + ")\n  photos and heights: " +
+         (info.credit.empty() ? "source not named" : info.credit);
+}
+
+std::shared_ptr<const Recording> readTowplane(const AreaInfo &info) {
+  if (!info.towplane) return nullptr;
+  try {
+    auto r = std::make_shared<Recording>(Recording::parse(
+        AreaFiles(info.path).read(kTowplaneFile), kTowplaneFile));
+    r->name = info.id + "-" + kTowplaneFile;
+    if (r->area != Recording::kOtherArea ||
+        !r->matches(info.columns, info.rows))
+      wrongTowplane("was recorded over other terrain");
+    if (isGlider(r->aircraft)) wrongTowplane("is a flight of the glider");
+    if (!info.airfield) wrongTowplane("needs start.runway in area.conf");
+    r->unwrap();
+    constexpr float kNear = 100;
+    const StartPosition &runway = info.airfield->starts[1];
+    const glm::vec3 from = r->samples.front().position;
+    const float away = std::hypot(from.x - runway.x, from.y - runway.y);
+    if (away > kNear)
+      wrongTowplane("starts " + std::to_string(std::lround(away)) +
+                    " m from the runway's start");
+    return r;
+  } catch (const std::exception &e) {
+    throw FormatError(info.path.string() + ": " + e.what());
+  }
+}
+
 LoadedArea loadArea(const AreaInfo &info) {
   try {
     const AreaFiles files(info.path);
@@ -407,6 +458,8 @@ LoadedArea loadArea(const AreaInfo &info) {
     }
     LoadedArea loaded{area, info.airfield,         std::floor(highest), true,
                       {},   readLakes(files, info)};
+    loaded.towplane = readTowplane(info);
+    if (loaded.towplane) checkOnGround(*loaded.towplane, *area);
     if (info.sun) {
       const glm::vec2 a = *info.sun * (std::numbers::pi_v<float> / 180.f);
       loaded.sunDirection =

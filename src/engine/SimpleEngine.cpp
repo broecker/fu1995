@@ -6,6 +6,8 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "fuengine/Fu1995Model.h"
+
 namespace fuengine {
 namespace {
 
@@ -194,7 +196,9 @@ constexpr float kStallBlend = 14 * kDeg; // from attached to separated flow
 constexpr float kShielding = 0.8f; // lift lost at the root, flow fully across
 constexpr float kBraking = 0.2f;   // a wheel's friction with its brake on
 constexpr float kPropEfficiency = 0.8f;
-constexpr float kEngineLag = 0.7f;   // seconds to follow the throttle
+constexpr float kEngineLag = 0.7f; // seconds to follow the throttle
+// Where the rope is hooked to the glider: right, forward, up (m).
+constexpr glm::vec3 kHook{0.f, 3.1f, -0.2f};
 constexpr float kIdleThrust = 0.03f; // of what is available
 
 float smoothstep(float e0, float e1, float x) {
@@ -588,6 +592,24 @@ void SimpleEngine::step(const Controls &controls, float dt) {
              contact.sliding * vAcross / (std::abs(vAcross) + 0.3f) * across);
     worldForce += f;
     moment += glm::cross(contact.at, glm::transpose(R) * f);
+  }
+
+  // The rope, as the game has it (fu1995::Model::ropeForce()) for its glider's
+  // mass of 80: the same pull for this one's weight. It is hooked to the nose.
+  const fu::Recording *plane = tow(s.time);
+  s.towed = s.towed && plane && !s.crashed;
+  if (s.towed) {
+    constexpr float kGameMass = 80, kBreaks = 300;
+    const fu::RecordingSample p = plane->at(static_cast<float>(s.time));
+    const glm::vec3 way = s.position - glm::dvec3(p.position),
+                    speed = s.velocity - p.velocity;
+    const glm::vec3 pull =
+        way * fu1995::Model<float>::ropeForce(&way.x, &speed.x);
+    const glm::vec3 body = glm::transpose(R) * pull;
+    if (std::abs(body.x) > kBreaks || std::abs(body.z) > kBreaks)
+      s.towed = false;
+    worldForce += pull * (a.mass / kGameMass);
+    moment += glm::cross(kHook, body * (a.mass / kGameMass));
   }
 
   // What the pilot feels, then gravity.

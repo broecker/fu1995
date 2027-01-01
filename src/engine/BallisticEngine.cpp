@@ -20,6 +20,7 @@ void BallisticEngine::reset(const AircraftSetup &setup,
   state_ = start;
   state_.axes = orthonormalized(start.axes);
   state_.angularVelocity = glm::vec3(0.f);
+  state_.towed = false;
 }
 
 void BallisticEngine::step(const Controls &controls, float dt) {

@@ -123,6 +123,7 @@ public:
   void setThreaded(bool on);
   void setBreakups(const fuengine::Breakups &b);
   void setWeather(std::shared_ptr<const fuweather::Weather> weather);
+  void setTow(std::shared_ptr<const Recording> plane); // null: lets go
   bool threaded() const { return thread_ != nullptr; }
   // Hands over the controls and, unless the flight runs on its own thread
   // or is paused, advances it by seconds * timeScale. Returns the engine
@@ -336,6 +337,17 @@ struct Flight {
   // Why this flight engine can't fly the aircraft (fu1995 without its
   // parameters file: it would hand back a wreck at once); empty if it can.
   std::string engineProblem(const std::string &id) const;
+  // The glider's tow, from the start on the runway: the tow plane flies as it
+  // was recorded, and the rope pulls the glider after it (docs/FLIGHT_MODEL.md,
+  // "The tow") until it is let go, it breaks or the recording ends. The tow
+  // plane flies on to its recording's end.
+  bool towed() const { return now.towed; }
+  void releaseTow();
+  // How long the rope is now, in metres.
+  float ropeLength() const;
+  // How the last tow ended, for the panel; empty: it hasn't.
+  std::string towNote;
+
   // Another engine takes over in mid-air, from where the aircraft is. Returns
   // why it can't, or nothing if it does. Throws for an unknown engine.
   std::string switchEngine(const std::string &id);
@@ -395,7 +407,12 @@ private:
   // `again`: the airplane, its cockpit or its pieces.
   void showModel(bool again = false);
   void placeWreck(float k); // the pieces in the renderer
-  void rest();              // the pilot, for a flight that starts at `now`
+  // The tow plane of this area and its model; `files` null without the game.
+  // Throws if there is none.
+  void loadTowplane(const GameFiles *files, const LoadedArea &loaded);
+  void updateTow(float dt, bool wasTowed);
+  void placeTowplane(float k); // with the rope, in the renderer
+  void rest();                 // the pilot, for a flight that starts at `now`
   // The aircraft's models and panel, from the game's data. Throws, with the
   // models as they were, if the exterior isn't there.
   void loadAircraft(const GameFiles &files, Aircraft which);
@@ -427,8 +444,9 @@ private:
 
   Mixer::VoiceId engineLow_ = Mixer::kNoVoice, engineHigh_ = Mixer::kNoVoice,
                  wind_ = Mixer::kNoVoice, creak_ = Mixer::kNoVoice,
-                 rattle_ = Mixer::kNoVoice, crash_ = Mixer::kNoVoice,
-                 roll_ = Mixer::kNoVoice, varioVoice_ = Mixer::kNoVoice;
+                 rattle_ = Mixer::kNoVoice, rope_ = Mixer::kNoVoice,
+                 crash_ = Mixer::kNoVoice, roll_ = Mixer::kNoVoice,
+                 varioVoice_ = Mixer::kNoVoice;
   std::array<Mixer::VoiceId, 3> squeals_{}; // of each wheel
   std::array<Mixer::VoiceId, 3> knocks_{};  // of the pieces on the ground
   std::minstd_rand chance_;                 // which knock, and its pitch
@@ -444,9 +462,23 @@ private:
   fuweather::Place place_;  // for the weather
   bool customArea_ = false; // not one of the game's
   std::optional<StartPosition> runwayStart_;
-  double feltTime_ = 0;     // the flight's time the pilot has felt so far
-  float unseen_ = 0;        // real seconds since the last picture
-  bool snap_ = true;        // the chase camera jumps behind next frame
+  // The tow plane; no track: none, as when the flight didn't start behind it.
+  struct {
+    std::shared_ptr<const Recording> track;
+    Mesh mesh;
+    std::shared_ptr<const ModelRig> rig;
+    std::vector<glm::vec3> rest;
+    DrawnWheels wheels;
+    glm::vec3 tail{0.f}; // where the rope is fixed, in the model's axes
+    double time = 0;     // in its recording; the flight's, until a crash
+    bool flies = false;  // in this flight, up to now
+    bool shown = false;  // in the renderer
+  } towplane_;
+  bool letGo_ = false;    // the pilot did
+  bool ropeGone_ = false; // since the last sounds
+  double feltTime_ = 0;   // the flight's time the pilot has felt so far
+  float unseen_ = 0;      // real seconds since the last picture
+  bool snap_ = true;      // the chase camera jumps behind next frame
   enum class Shown { Exterior, Cockpit, Pieces };
   Shown shown_ = Shown::Exterior; // which model the renderer has
 };

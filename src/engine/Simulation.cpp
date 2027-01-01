@@ -20,6 +20,7 @@ void Simulation::start(const std::string &engineId,
   std::unique_ptr<FlightEngine> next = registry_.create(engineId);
   next->setBreakups(breakups_);
   next->setWeather(weather_);
+  next->setTow(tow_);
   next->reset(setup_, state);
   engine_ = std::move(next);
   pending_ = 0;
@@ -50,6 +51,11 @@ void Simulation::setBreakups(const Breakups &breakups) {
 void Simulation::setWeather(std::shared_ptr<const fuweather::Weather> weather) {
   weather_ = std::move(weather);
   if (engine_) engine_->setWeather(weather_);
+}
+
+void Simulation::setTow(std::shared_ptr<const fu::Recording> plane) {
+  tow_ = std::move(plane);
+  if (engine_) engine_->setTow(tow_);
 }
 
 const EngineInfo &Simulation::engine() const {

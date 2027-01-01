@@ -239,6 +239,60 @@ void testFolder() {
   CHECK(contains(error([&] { areas::loadArea(*mine); }), "16-bit"));
 }
 
+// A tow plane's flight, in the area unpacked: one that fits, and others.
+void testTowplane() {
+  const Folder folder;
+  const fs::path area = folder.path / "madeup";
+  fs::copy(FUVIEW_UNPACKED_AREA, area);
+  const auto load = [&](const std::function<void(Recording &)> &change) {
+    Recording r;
+    r.aircraft = Aircraft::Decathlon;
+    r.area = Recording::kOtherArea;
+    r.width = 12;
+    r.depth = 6;
+    for (int i = 0; i < 60; ++i) { // 30 m ahead of the glider, then west
+      RecordingSample s;
+      s.time = static_cast<float>(i);
+      s.position = {1170 - 20 * i, -384, 1};
+      s.axes = {glm::vec3(0, 1, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 0, 1)};
+      r.samples.push_back(s);
+    }
+    const LoadedArea bare = [&] {
+      fs::remove(area / "towplane.rec");
+      return areas::loadArea(areas::findArea(folder.path, "madeup").value());
+    }();
+    CHECK(!bare.towplane);
+    const glm::vec3 p = gameToArea(*bare.terrain, r.samples[0].position);
+    for (RecordingSample &s : r.samples)
+      s.position.z += bare.terrain->heightAt(p.x, p.z).value_or(-1e4f);
+    change(r);
+    writeFile((area / "towplane.rec").string(), r.write());
+    return areas::loadArea(areas::findArea(folder.path, "madeup").value());
+  };
+  const LoadedArea good = load([](Recording &) {});
+  CHECK(good.towplane && good.towplane->name == "madeup-towplane.rec");
+  CHECK(good.towplane && good.towplane->isNamedAfter("madeup"));
+  CHECK(good.towplane && good.towplane->samples.size() == 60);
+  const auto refused = [&](const std::string &why,
+                           const std::function<void(Recording &)> &change) {
+    return contains(error([&] { load(change); }), why);
+  };
+  CHECK(refused("other terrain", [](Recording &r) { r.area = 2; }));
+  CHECK(refused("other terrain", [](Recording &r) { r.width = 18; }));
+  CHECK(
+      refused("the glider", [](Recording &r) { r.aircraft = Aircraft::Grob; }));
+  CHECK(refused("130 m from", [](Recording &r) {
+    for (RecordingSample &s : r.samples) s.position.x -= 100;
+  }));
+  CHECK(refused("51 m over the ground", [](Recording &r) {
+    for (RecordingSample &s : r.samples) s.position.z += 50;
+  }));
+  writeFile((area / "towplane.rec").string(), Bytes{1, 2, 3});
+  const auto info = areas::findArea(folder.path, "madeup");
+  CHECK(info && info->towplane);
+  CHECK(contains(error([&] { areas::readTowplane(*info); }), "towplane.rec"));
+}
+
 // The plain room of make_fbo.py: 8 x 6 m, a window to the north, a table.
 void testFbo() {
   const Folder folder;
@@ -366,6 +420,7 @@ int main() {
   testInfo();
   testFind();
   testDamaged();
+  testTowplane();
   testFolder();
   testFbo();
   testGltf();

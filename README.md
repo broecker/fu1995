@@ -246,7 +246,27 @@ each over the area it was flown over. `--replay` takes a file, the name of one i
 one of the game's (`DEMO.03`).
 
 "start as the tow plane" (`--start towplane`) puts the airplane on the runway a rope's length
-(50 m) ahead of where the glider stands, to record a tow. There is no tow for the glider yet.
+(50 m) ahead of where the glider stands, to record a tow for the area, see below.
+
+### The glider's tow
+
+"Start on runway" with the glider (`--aircraft grob --start runway`) stands it behind a tow
+plane, on its rope. The tow plane flies a recording, so it doesn't wait for you: stay behind it
+and a little above, and in turns bank as it does. Space lets go of the rope; pulled too hard to
+the side, up or down, it breaks, and at the recording's end the tow plane disappears, all as in
+the game. The game's areas have theirs on the disc. A custom area has one if there is a
+`towplane.rec` in its zip or folder:
+
+1. Start as the tow plane over that area, in the Decathlon for example, and record with F5.
+   Give the glider some seconds before you open the throttle (the game's wait 11 to 14 s).
+2. Climb gently, about 40 m/s and 15 degrees of bank at most, to where the glider should let
+   go, and on for a while; then F5 again.
+3. `python src/tools/fu_area/fu_area.py towplane ~/.local/share/fu1995/areas/boulder.zip
+   ~/.local/share/fu1995/flights/boulder-....rec` puts it into the area.
+
+It has to be flown over that area, start on the ground within 100 m of `start.runway`, and not
+be the glider's. `fu_viewer` lists the areas' tow planes in its *Flight recordings* tab
+(`--replay boulder-towplane.rec`).
 
 ### Lessons
 

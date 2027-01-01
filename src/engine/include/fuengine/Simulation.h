@@ -58,6 +58,11 @@ public:
     return weather_;
   }
 
+  // The tow plane, whichever engine is towed (FlightEngine::setTow()); null
+  // lets go of the rope.
+  void setTow(std::shared_ptr<const fu::Recording> plane);
+  const std::shared_ptr<const fu::Recording> &tow() const { return tow_; }
+
   bool running() const { return engine_ != nullptr; }
   // The current engine's info; throws std::logic_error if none.
   const EngineInfo &engine() const;
@@ -93,6 +98,7 @@ private:
   AircraftSetup setup_;
   Breakups breakups_;
   std::shared_ptr<const fuweather::Weather> weather_;
+  std::shared_ptr<const fu::Recording> tow_;
   std::unique_ptr<FlightEngine> engine_;
   double pending_ = 0; // seconds asked for and not yet simulated
   bool keep_ = false;

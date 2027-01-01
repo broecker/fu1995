@@ -80,7 +80,10 @@ public:
   // files that are new or changed.
   const std::vector<RecordingInfo> &flights() const;
   void refreshFlights() const;
-  // One of the game's by its name, or else a file: its path, or the name of one
+  // The tow planes' flights in the custom areas, "<id>-towplane.rec"; read on
+  // first use.
+  const std::vector<RecordingInfo> &towplanes() const;
+  // One of the game's or of those by its name, or else a file: its path, or the name of one
   // in the flights folder. Null if there is none; throws FormatError if the
   // file isn't a recording.
   std::shared_ptr<const Recording> recording(const std::string &name) const;
@@ -130,6 +133,8 @@ private:
   std::vector<Area> areas_;
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;
   mutable std::optional<std::vector<RecordingInfo>> recordingList_;
+  mutable std::optional<std::vector<RecordingInfo>> towplanes_;
+  // Those of both lists.
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
   struct FlightFile { // as it was when it was read
     std::filesystem::file_time_type written;

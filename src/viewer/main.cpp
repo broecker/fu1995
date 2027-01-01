@@ -41,8 +41,9 @@ void usage() {
       "  --area AREA   open this area: sedona, 2, or a custom one's name\n"
       "  --fbo AREA    open the FBO of this area\n"
       "  --replay RECORDING  play this one: a file, one of the flights you\n"
-      "                recorded in flight_unlimited, or one of the game's "
-      "(DEMO.03)\n"
+      "                recorded in flight_unlimited, one of the game's "
+      "(DEMO.03),\n"
+      "                or a custom area's tow plane (boulder-towplane.rec)\n"
 #ifdef FUVIEW_HAS_AREAS
       "  --areas FOLDER  custom areas are here, not where flight_unlimited "
       "has\n"

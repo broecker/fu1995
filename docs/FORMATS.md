@@ -555,6 +555,8 @@ the same.
 
 **Terrain size and older layouts.** The header's size names the terrain the flight was
 recorded on.
+- Ours: a custom area's tow plane is `towplane.rec` in its zip, in this format, with area −1
+  and the area's size.
 - All REC*, all TOWPLANE.* and most demos match today's areas: their ground contacts sit
   at 3·`s` × the raw height, to within a metre.
 - 12 do not:

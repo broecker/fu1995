@@ -124,6 +124,8 @@ WindMix windMix(Aircraft aircraft, float speed);
 // load comes back, and a looped rattle from 85 % of the airspeed.
 constexpr uint16_t kLoadSound = 0x4e5, kSpeedSound = 0x4e6;
 constexpr uint16_t kCrashSound = 0x4c8;
+// The glider's rope lets go (0x7B207).
+constexpr uint16_t kRopeSound = 0x4c5;
 // One of these for a piece of the wreck that hits the ground hard.
 constexpr std::array<uint16_t, 10> kKnockSounds = {
     0x4c6, 0x4c9, 0x4ca, 0x4cc, 0x4cd, 0x4cb, 0x4ce, 0x4cf, 0x4d0, 0x4d1};

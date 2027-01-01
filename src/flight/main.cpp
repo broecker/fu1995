@@ -99,7 +99,9 @@ void usage() {
       "                 (default 300), over the runway and along it\n"
       "  --start PLACE  air (default), runway or taxiway, standing there "
       "(engine\n"
-      "                 fu1995 or simple, not the glider, not in a lesson);\n"
+      "                 fu1995 or simple, not in a lesson); the glider "
+      "starts on\n"
+      "                 the runway, behind its tow plane;\n"
       "                 towplane: on the runway, where the glider's tow plane "
       "waits\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
@@ -612,6 +614,9 @@ void Window::key(const SDL_KeyboardEvent &e) {
       f.stopRecording();
     else
       f.startRecording();
+    break;
+  case SDLK_SPACE:
+    f.releaseTow();
     break;
   case SDLK_t:
     panel_->startLesson(f);

@@ -179,6 +179,7 @@ void Fu1995Engine::reset(const AircraftSetup &setup,
   parked_ = start.onGround && !start.crashed &&
             glm::length(start.velocity) < kStanding;
   if (parked_) settle(); // in still air (0x616F1)
+  m.towed = start.towed && !start.crashed && tow(start.time);
   m.weather = [this](fu1995::Model<S> &model) { feelAir(model); };
   publish();
 }
@@ -229,6 +230,21 @@ void Fu1995Engine::settle() {
     m.step(S::fromRaw(kStepRaw));
 }
 
+// The tow plane at the step's start, for all of it: the game moves it once a
+// frame.
+void Fu1995Engine::followTow() {
+  auto &m = *model_;
+  if (!m.towed) return;
+  const fu::Recording *plane = tow(state_.time);
+  m.towed = plane != nullptr;
+  if (!plane) return;
+  const fu::RecordingSample s = plane->at(float(state_.time));
+  for (int i = 0; i < 3; ++i) {
+    m.towAt[i] = fixed(s.position[i] - (i < 2 ? origin_[i] : 0.0));
+    m.towSpeed[i] = fixed(s.velocity[i]);
+  }
+}
+
 void Fu1995Engine::step(const Controls &c, float) {
   if (!ready_ || state_.crashed) return;
   auto &m = *model_;
@@ -243,6 +259,7 @@ void Fu1995Engine::step(const Controls &c, float) {
   m.brakeRight = parked_ || c.brakeRight > 0.5f;
   m.controls(position(elevatorInput(c)), position(c.roll), position(c.rudder),
              lever);
+  followTow();
   m.step(S::fromRaw(kStepRaw));
   followAircraft();
   state_.time += kStepRaw / 65536.0;
@@ -260,6 +277,7 @@ void Fu1995Engine::step(const Controls &c, float) {
   if (!inAir) state_.loadShare = state_.speedShare = 0.f; // nor does it creak
   if (cause == CrashCause::None) return;
   if (cause != CrashCause::Spin && m.overstressed()) m.tumble();
+  m.towed = false;
   publish();
   state_.crashed = true;
   state_.cause = cause;
@@ -307,6 +325,7 @@ void Fu1995Engine::publish() {
   stateOf(*model_, state_);
   state_.position.x += origin_.x;
   state_.position.y += origin_.y;
+  state_.towed = model_->towed;
   state_.onGround = model_->touching != 0;
   state_.wheelsDown = model_->touching & 7u; // points 0 to 2
   state_.wheelsMoving = model_->sliding & 7u;

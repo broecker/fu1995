@@ -21,6 +21,7 @@
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/FlightRecorder.h"
 #include "fuengine/Fu1995Engine.h"
+#include "fuengine/Fu1995Model.h"
 #include "fuengine/Fu1995SetUp.h"
 #include "fuengine/Head.h"
 #include "fuengine/Input.h"
@@ -1777,9 +1778,9 @@ void testFu1995SetUp() {
   CHECK_THROWS(runWindows({0x77, 0x00}), FormatError);       // nothing compared
 
   // The DOS edition of 1996 has its own addresses too.
-  const fu::Bytes store{0xB8, 0x01, 0x00, 0x00, 0x00,  // mov eax, 1
-                        0xA3, 0x14, 0xF8, 0x19, 0x00,  // mov [0x19F814], eax
-                        0xC3};                         // ret
+  const fu::Bytes store{0xB8, 0x01, 0x00, 0x00, 0x00, // mov eax, 1
+                        0xA3, 0x14, 0xF8, 0x19, 0x00, // mov [0x19F814], eax
+                        0xC3};                        // ret
   fu1995::Globals later;
   fu1995::follow({[&](uint32_t address, size_t size) {
                     return fu::subspan(store, address - 0x10000, size);
@@ -1914,6 +1915,132 @@ void testWeather() {
   CHECK(climbed(sim, 30) > 80);
 }
 
+// A tow plane that waits 5 s, 35 m north of the glider, and then speeds up to
+// `speed` within 20 s; then it climbs at 2 m/s. 90 s in all.
+std::shared_ptr<const fu::Recording> madeUpTow(float speed = 30) {
+  constexpr float kWait = 5, kRun = 20, kEvery = 0.05f;
+  auto r = std::make_shared<fu::Recording>();
+  r->aircraft = Aircraft::Decathlon;
+  glm::vec3 at(0, 35, 1);
+  for (int i = 0; i <= int(90 / kEvery); ++i) {
+    const float t = static_cast<float>(i) * kEvery;
+    fu::RecordingSample s;
+    s.time = t;
+    s.velocity = {0, speed * std::clamp((t - kWait) / kRun, 0.f, 1.f),
+                  t > kWait + kRun ? 2.f : 0.f};
+    s.axes[0] = {1, 0, 0};
+    s.axes[1] = {0, 1, 0};
+    s.axes[2] = {0, 0, 1};
+    s.position = at;
+    at += s.velocity * kEvery;
+    r->samples.push_back(s);
+  }
+  return r;
+}
+
+// Holds the glider behind the tow plane: wings level, 1 m over it.
+Controls behind(const AircraftState &s, const fu::Recording &plane) {
+  const fu::RecordingSample p = plane.at(static_cast<float>(s.time));
+  const float sink = p.velocity.z - s.velocity.z,
+              low = p.position.z + 1 - static_cast<float>(s.position.z);
+  Controls c;
+  c.pitch = std::clamp(0.03f * low + 0.1f * sink - 0.3f * s.angularVelocity.x,
+                       -1.f, 1.f);
+  c.roll = std::clamp(-0.05f * bankRight(s), -1.f, 1.f);
+  return c;
+}
+
+void testTow() {
+  // The rope alone (0x11A10), the glider south of the tow plane: nothing at its
+  // full length, a pull back to it from nearer, and none from further on.
+  using M = fu1995::Model<float>;
+  const auto rope = [](float length, float apart) {
+    const float way[3] = {0, -length, 0}, speed[3] = {0, -apart, 0};
+    return M::ropeForce(way, speed);
+  };
+  CHECK_NEAR(rope(50, 0), 0, 1e-5);
+  CHECK_NEAR(rope(40, 0), -0.5, 1e-5);
+  CHECK(rope(60, 0) == 0);
+  CHECK_NEAR(rope(50, 1), -std::sqrt(160.), 1e-4); // moving apart: 632 in all
+  CHECK(rope(50, -1) == 0);
+
+  const auto world = std::make_shared<World>();
+  const auto plane = madeUpTow();
+  EngineRegistry engines;
+  registerBuiltinEngines(engines);
+  const auto start = [&](Simulation &sim) {
+    AircraftState s =
+        standing(Aircraft::Grob, {0, 0, 0}, glm::vec3(0.f, 1.f, 0.f));
+    s.towed = true;
+    sim.start(SimpleEngine::kId, s);
+  };
+  const auto fly = [&](Simulation &sim, double until) {
+    while (sim.state().time < until && !sim.state().crashed)
+      sim.advance(behind(sim.state(), *plane), 1 / 60.0);
+  };
+
+  // Towed off the ground, until the recording ends.
+  Simulation sim(engines, {Aircraft::Grob, world});
+  sim.setTow(plane);
+  start(sim);
+  fly(sim, 4);
+  CHECK(sim.state().towed && std::abs(sim.state().position.y) < 3);
+  fly(sim, 80);
+  CHECK(sim.state().towed && !sim.state().onGround && !sim.state().crashed);
+  CHECK(sim.state().position.z > 60);
+  CHECK_NEAR(sim.state().velocity.y, 30, 2);
+  fly(sim, 91);
+  CHECK(!sim.state().towed && !sim.state().crashed);
+  // From the start again, it is on the rope again.
+  start(sim);
+  CHECK(sim.state().towed);
+  // Let go, it stays free, and slows down.
+  fly(sim, 40);
+  CHECK(sim.state().towed);
+  sim.setTow(nullptr);
+  fly(sim, 60);
+  CHECK(!sim.state().towed && sim.state().velocity.y < 28);
+
+  // Without a tow plane there is nothing to hang on.
+  start(sim);
+  fly(sim, 10);
+  CHECK(!sim.state().towed && glm::length(sim.state().velocity) < 0.5f);
+
+  // A glider that drifts away sideways at 30 m/s breaks it.
+  sim.setTow(plane);
+  AircraftState across = levelFlight(30.f);
+  across.position = {-60, 35, 1};
+  across.velocity = {-30, 5, 0};
+  across.time = 0;
+  across.towed = true;
+  sim.start(SimpleEngine::kId, across);
+  fly(sim, 0.1);
+  CHECK(!sim.state().towed && !sim.state().crashed);
+}
+
+// The same behind the game's own glider.
+void testFu1995Tow() {
+  if (!std::getenv("FU_DATA") && !std::getenv("FU1995_PARAMS")) return;
+  if (const char *data = std::getenv("FU_DATA"))
+    Fu1995Engine::setGame(fu::GameFiles(data));
+  const auto plane = madeUpTow();
+  Fu1995Engine e;
+  e.setTow(plane);
+  AircraftState s =
+      standing(Aircraft::Grob, {0, 0, 0}, glm::vec3(0.f, 1.f, 0.f));
+  s.towed = true;
+  e.reset({Aircraft::Grob, std::make_shared<World>()}, s);
+  CHECK(e.state().towed);
+  constexpr float kStep = Fu1995Engine::kStepRaw / 65536.f;
+  while (e.state().time < 60 && !e.state().crashed)
+    e.step(behind(e.state(), *plane), kStep);
+  CHECK(e.state().towed && !e.state().onGround && !e.state().crashed);
+  CHECK(e.state().position.z > 40);
+  e.setTow(nullptr);
+  e.step({}, kStep);
+  CHECK(!e.state().towed);
+}
+
 } // namespace
 } // namespace fuengine
 
@@ -1941,6 +2068,8 @@ int main() {
   testHead();
   testTrim();
   testWeather();
+  testTow();
+  testFu1995Tow();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

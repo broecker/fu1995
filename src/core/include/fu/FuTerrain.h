@@ -313,6 +313,8 @@ struct WaterMask {
   }
 };
 
+class Recording; // FuRecording.h
+
 struct LoadedArea {
   std::shared_ptr<const TerrainArea> terrain;
   std::optional<AirfieldInfo> airfield; // where to start, if it is known
@@ -322,6 +324,9 @@ struct LoadedArea {
   // game's sun.
   std::optional<glm::vec3> sunDirection;
   WaterMask lakes; // custom areas only
+  // The flight of its tow plane, if it brings one; custom areas only: the
+  // game's are in RECORD (TOWPLANE.n).
+  std::shared_ptr<const Recording> towplane = nullptr;
 };
 LoadedArea loadArea(const Scenery &scenery);
 

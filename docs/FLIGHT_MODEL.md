@@ -154,7 +154,8 @@ left main wheels (kind 1), 3 the nose, 4 the fin, 5 the canopy, 6 and 7 the wing
 - the tail wheel's drag is × 2 sin along and × 2 cos across, of 0x19D780 × the rudder;
 - a main wheel's is × 0.2 along and × 4 across; with its brake on (0x1396B8 right,
   0x1396B4 left) × 5 both, if the drag along is under 10;
-- the moments r × F are × 0.9; on tow (0x19D504) the mains' are × 0.1 (not ported);
+- the moments r × F are × 0.9; on tow (0x19D504) each main wheel that
+  touches makes the sum so far × 0.1, so the glider keeps straight;
 - the nose touching stops the engine: lever and engine speed 0;
 - a point that moves at over 1 m/s is marked (0x1AA288 + 16 × point), which the frame turns
   into the [tires' squeal](FORMATS.md#sound-effects-hdgenpilesoundfxres--known).
@@ -194,6 +195,25 @@ while one is too deep (`0x3773C`), or from the load, see the next section.
 **Starting on the ground.** The world's set-up (`0x616F5`) puts the aircraft just above the
 ground and runs one frame of 10 s, in which it settles on its wheels. While the engine is
 off (0x1396A4) both brakes are on. The port keeps them on until the throttle opens.
+
+## The tow
+
+Only the glider on the runway has one (0x61612): the game plays `RECORD/TOWPLANE.n` from the
+start of the flight (0x436D8) and hangs the glider on it (0x19D504 = 100). The tow plane flies
+as it was recorded, whatever the glider does. With r the way from the tow plane to the glider,
+d its length and r&#775; the glider's speed less the tow plane's (0x11A10):
+
+- force = r × min(0, −2 (50 / d − 1) − √160 (r · r&#775;) / d). The first part pulls while the
+  rope is *shorter* than its 50 m and works against the pull beyond them; the second, which does
+  the towing, pulls while the two move apart: 632 for each m/s at 50 m, for a glider of 80;
+- it acts on the nose (0x7280E): the pitch gets +7 and the yaw −7 times the body's vertical and
+  side part, before the inertia;
+- if the side or the vertical part is over 300, the rope breaks (0x72865);
+- the space bar lets go (0x7B1E0, with sound 0x4C5), and so do a crash and the recording's end,
+  when the tow plane disappears.
+
+The game's tow planes start 24 to 41 m ahead of the glider. The `simple` engine has the same
+rope, scaled to its glider's weight.
 
 ## What breaks the aircraft
 
@@ -324,7 +344,8 @@ The tables, for each surface (six strips, each a horseshoe vortex):
 | propeller | 0x742FC | yes | bit-exact, 300 steps |
 | frame: joystick, sub-steps | 0x36BB4 | yes | bit-exact, 300 frames, several stick positions |
 | parameters | 0x42CC0, 0x2E404 | yes, from `FLIGHT.EXE` | bit-exact, all five aircraft |
-| undercarriage | 0x662CC | yes, but the tow | bit-exact, 361,000 random calls, 292,000 of them on the ground |
+| undercarriage | 0x662CC | yes | bit-exact, 361,000 random calls, 292,000 of them on the ground |
+| the tow rope | 0x11A10, 0x7280E | yes, see [the tow](#the-tow) | bit-exact, 10,000 random ropes, 2,151 of them broke |
 | ground height | 0x602A4 | yes | within 0.3 mm at 100,000 points |
 | crash on the ground | 0x3773C | yes, both strengths | read, not compared |
 | load and airspeed limits | 0x377F7 | yes, both strengths | same verdict in 2,000 random checks |
