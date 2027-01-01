@@ -5,7 +5,6 @@
 #include <cmath>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -514,30 +513,6 @@ void drawGamepad(const PadBindings &pad, float high) {
   label(press, "right stick press", false, 164, p(436, 150));
 }
 
-// What the device is, to set all of it at once.
-void stickKindCombo(Pad &pad) {
-  using fuengine::StickKind;
-  constexpr std::pair<StickKind, const char *> kKinds[] = {
-      {StickKind::Stick, "flight stick"},
-      {StickKind::Throttle, "throttle"},
-      {StickKind::Pedals, "rudder pedals"},
-      {StickKind::None, "nothing"}};
-  const char *now = "your own";
-  for (const auto &[kind, name] : kKinds)
-    if (fuengine::stickDefaults(kind, pad.joystick) == pad.setup) now = name;
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Used as");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.f);
-  if (!ImGui::BeginCombo("##used as", now)) return;
-  for (const auto &[kind, name] : kKinds)
-    if (ImGui::Selectable(name, name == now)) {
-      pad.setup = fuengine::stickDefaults(kind, pad.joystick);
-      pad.changed = true;
-    }
-  ImGui::EndCombo();
-}
-
 void stickAxisCombo(Pad &pad, fuengine::StickAxis &axis) {
   constexpr const char *kNone = "nothing";
   ImGui::SetNextItemWidth(-FLT_MIN);
@@ -718,7 +693,6 @@ void stickAxes(Pad &pad) {
 
 // A joystick SDL has no layout for: what it does, to change.
 void drawStick(Pad &pad) {
-  stickKindCombo(pad);
   stickAxes(pad);
   stickButtons(pad);
 }
