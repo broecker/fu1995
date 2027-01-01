@@ -35,6 +35,15 @@ constexpr GameBug kBugs[] = {
      "The getter at 0x4FC7C converts m/s to hundreds of ft/min with 1.917 "
      "(0x1EAC0) instead of 1.9685.",
      "fuview's cockpit needles use 1.9685."},
+    {"windows95-greetings",
+     "The Windows 95 disc has other \"Greetings from\" pictures",
+     "SCRNRES.RES holds a picture for each area (0x5dd + area). In the "
+     "Windows 95 edition's English file those of the first six areas are "
+     "photos of airplanes, with ragged edges, in place of the pictures of "
+     "the developers in the FBOs that the DOS edition has. Its French file "
+     "still has the DOS edition's, pixel for pixel, with the English words.",
+     "flight_unlimited shows the DOS edition's, from the French file. The "
+     "five areas that only the Windows 95 edition has keep theirs."},
 };
 
 } // namespace
@@ -69,6 +78,15 @@ int apply(TerrainArea &area) {
     ++changed;
   }
   return changed;
+}
+
+Image greetingsPicture(const GameFiles &files, int area) {
+  const bool windows95 = files.find(sceneryFileName("6")).has_value();
+  if (windows95 && area >= 0 && area < kDosSceneryCount)
+    if (const auto path = files.find("FRNPILE", kScreensFile))
+      return fu::greetingsPicture(ResFile::fromBytes(files.read(*path), *path),
+                                  area);
+  return fu::greetingsPicture(files.openRes(kScreensFile), area);
 }
 
 } // namespace fu::fixes

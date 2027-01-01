@@ -1018,11 +1018,6 @@ void FlightPanel::camera(Flight &f) {
       ImGui::SameLine();
       ImGui::TextDisabled("(no cockpit model)");
     }
-    // The head the engine swings with the g (fu1995, simple; else zero).
-    ImGui::Checkbox("head moves with g", &f.headMotion);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
-                        f.now.head.z * 100.f);
     break;
   }
   if (ImGui::Button("look ahead")) f.lookAhead();
@@ -1146,6 +1141,12 @@ void FlightPanel::human(Flight &f) {
   ImGui::SameLine();
   ImGui::TextDisabled("gray %.0f %%  out %.0f %%  glare %.0f %%",
                       v.gray * 100.f, v.fade * 100.f, v.glare * 100.f);
+  // The head the engine swings with the g (fu1995, simple; else zero).
+  ImGui::Checkbox("the head moves with the g", &f.headMotion);
+  ImGui::SetItemTooltip("In the cockpit view.");
+  ImGui::SameLine();
+  ImGui::TextDisabled("%+.1f cm right  %+.1f cm up", f.now.head.x * 100.f,
+                      f.now.head.z * 100.f);
   breakupControls(f.breakups);
 }
 

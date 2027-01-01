@@ -2041,8 +2041,8 @@ void testGameData() {
     if (info && smallInfo) {
       CHECK(info->thermals.size() >= 3); // the game picks three
       for (const ThermalPlace &t : info->thermals)
-        CHECK(t.core >= 10 && t.core <= 200 && t.strength >= 1 &&
-              t.strength <= 20);
+        CHECK(t.core >= (s < kDosSceneryCount ? 15 : 7) && t.core <= 100 &&
+              t.strength >= 3 && t.strength <= 10);
       CHECK(info->elevationFeet == elevations[s] &&
             smallInfo->elevationFeet == elevations[s]);
       // The SM file's start positions are in its own 3x3 grid, around the
@@ -2746,6 +2746,12 @@ void testGameData() {
       const Image img = firstPicture(screens, which);
       CHECK(img.width == 640 && img.height == 480);
     }
+    // The Windows 95 CD's French and German files are numbered as the DOS one's.
+    const bool more = windows && &l == &kInstructorLanguages[0];
+    for (const Aircraft a : kAllAircraft)
+      CHECK(airplanePhoto(screens, a, more).width == 640);
+    for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
+      CHECK(greetingsPicture(screens, area).width == 640);
   }
 
   // The FBO's rooms: whatever can be clicked in the list's first places is

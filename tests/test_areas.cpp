@@ -222,6 +222,19 @@ void testFolder() {
   CHECK(mine && mine->name == "Mine");
   if (!mine) return;
   CHECK(contains(error([&] { areas::loadArea(*mine); }), "no heights.png"));
+  // The loading picture: none, one, not a picture.
+  CHECK(!areas::readLoadingPicture(*mine));
+  Image greetings(80, 60);
+  greetings.pixel(79, 59)[1] = 200;
+  writePng(greetings, (area / "loading.png").string());
+  const auto shown = areas::readLoadingPicture(*mine);
+  CHECK(shown && shown->width == 80 && shown->height == 60);
+  CHECK(shown && shown->pixel(79, 59)[1] == 200);
+  writePng(Image(4097, 1), (area / "loading.png").string());
+  CHECK(contains(error([&] { areas::readLoadingPicture(*mine); }), "larger"));
+  writeFile((area / "loading.png").string(), Bytes{1, 2, 3});
+  CHECK(contains(error([&] { areas::readLoadingPicture(*mine); }),
+                 "loading.png"));
   writePng(Image(65, 65), (area / "heights.png").string());
   CHECK(contains(error([&] { areas::loadArea(*mine); }), "16-bit"));
 }

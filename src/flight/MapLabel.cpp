@@ -130,6 +130,39 @@ Image mapLabel(const std::string &name, float height) {
   return img;
 }
 
+void writeGreetings(Image &picture, const std::string &name) {
+  // Heights and places are a picture's of 480 lines.
+  const float unit = picture.height / 480.f;
+  const auto lay = [&picture](const Image &text, int left, int top, Rgba c) {
+    for (int y = 0; y < text.height; ++y)
+      for (int x = 0; x < text.width; ++x) {
+        const int px = left + x, py = top + y;
+        if (px < 0 || py < 0 || px >= picture.width || py >= picture.height)
+          continue;
+        const int a = text.pixel(x, y)[3];
+        uint8_t *to = picture.pixel(px, py);
+        const uint8_t from[] = {c.r, c.g, c.b};
+        for (int i = 0; i < 3; ++i)
+          to[i] = static_cast<uint8_t>((from[i] * a + to[i] * (255 - a)) / 255);
+      }
+  };
+  // Smaller if there is no room for it.
+  const auto write = [&](const std::string &text, float height, float middle,
+                         Rgba colour) {
+    const float widest = picture.width * 0.9f;
+    Image line = mapLabel(text, height * unit);
+    if (line.width > widest)
+      line = mapLabel(text, height * unit * widest / float(line.width));
+    const int left = (picture.width - line.width) / 2,
+              top = static_cast<int>(middle * unit) - line.height / 2;
+    for (int i = std::max(1, static_cast<int>(4 * unit)); i > 0; --i)
+      lay(line, left + i, top + i, {0, 0, 0, 255});
+    lay(line, left, top, colour);
+  };
+  write("Greetings from", 40, 70, {255, 255, 255, 255});
+  write(name, 72, 390, {255, 200, 40, 255});
+}
+
 Image raisedIcon(const Image &picture) {
   Image img(picture.width + 2 * kIconEdge, picture.height + 2 * kIconEdge);
   // The shadow: 3 to the right and 4 down, with an edge of two pixels.

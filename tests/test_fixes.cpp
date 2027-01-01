@@ -1,6 +1,7 @@
 // Tests for the optional fixes library (FUVIEW_WITH_FIXES).
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
@@ -56,6 +57,20 @@ void testElevation() {
   CHECK(fixes::apply(a) == 0 && a.altimeter->fieldElevationFeet == 885);
 }
 
+// With the game (FU_DATA): only the Windows 95 disc's first six are others.
+void testGreetings(const char *data) {
+  const GameFiles files(data);
+  const bool windows95 = files.find(sceneryFileName("6")).has_value();
+  const ResFile usual = files.openRes(kScreensFile);
+  for (int area = 0; area < (windows95 ? kSceneryCount : kDosSceneryCount);
+       ++area) {
+    const Image fixed = fixes::greetingsPicture(files, area);
+    CHECK(fixed.width == 640 && fixed.height == 480);
+    CHECK((fixed.rgba != greetingsPicture(usual, area).rgba) ==
+          (windows95 && area < kDosSceneryCount));
+  }
+}
+
 } // namespace
 } // namespace fu
 
@@ -63,6 +78,7 @@ int main() {
   using namespace fu;
   testCatalogue();
   testElevation();
+  if (const char *data = std::getenv("FU_DATA")) testGreetings(data);
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

@@ -46,6 +46,10 @@ transparent background, stands on the game's map where the airfield is; without 
 pin. `map_offset = [2, 10]` moves it, in the map's pixels. Leave out a shadow: the simulator
 draws one, and takes it away while the picture is pressed.
 
+`loading_picture = "my-field-greetings.jpg"`, a JPEG or PNG beside the recipe, shows while the area
+loads, like the game's "Greetings from ..." pictures. See
+[docs/CUSTOM_FBO.md](../../../docs/CUSTOM_FBO.md#the-loading-screen).
+
 `fbo = "my-fbo.glb"`, a file beside the recipe, is the room of the main menu; without it, it is
 Sedona's. `fbo = [lat, lon, heading]` under `[start]` says where it stands and what its windows
 look at, `fbo_height = 4` how far over the ground. See

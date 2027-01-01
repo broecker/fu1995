@@ -87,7 +87,9 @@ class Build(unittest.TestCase):
         f = self.folder
         sign = Image.new("RGBA", (40, 30), (0, 90, 0, 255))
         sign.save(f / "sign.png")
+        sign.convert("RGB").save(f / "greetings.jpeg")
         placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]\nsun = [155, 45.5]\nremove_sunlight = true'
+        placed += '\nloading_picture = "greetings.jpeg"'
         placed += '\nfbo = "room.glb"\nfbo_height = 2.5'
         room = (HERE.parents[2] / "tests/fixtures/fbo.glb").read_bytes()
         (f / "room.glb").write_bytes(room)
@@ -106,6 +108,7 @@ class Build(unittest.TestCase):
             photo = np.asarray(Image.open(io.BytesIO(z.read("photo.jpg"))))
             self.assertNotIn("water.png", z.namelist())
             self.assertEqual(z.read("fbo.glb"), room)
+            self.assertEqual(z.read("loading.jpg"), (f / "greetings.jpeg").read_bytes())
             self.assertEqual(Image.open(io.BytesIO(z.read("map.png"))).size, (40, 30))
         self.assertEqual(conf["map.offset"], "3 -4")
         self.assertEqual(conf["sun"], "155 45.5")

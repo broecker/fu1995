@@ -130,6 +130,18 @@ Image screenPicture(const ResFile &screens, uint16_t id) {
   return screenPicture(screens.load(entry(screens, id)));
 }
 
+Image greetingsPicture(const ResFile &screens, int area) {
+  return screenPicture(screens, static_cast<uint16_t>(kGreetings + area));
+}
+
+Image airplanePhoto(const ResFile &screens, Aircraft which, bool windows95) {
+  constexpr uint16_t kPhotos[kAircraftCount] = {0x613, 0x617, 0x61b, 0x624,
+                                                0x62a};
+  return screenPicture(screens,
+                       static_cast<uint16_t>(kPhotos[aircraftIndex(which)] +
+                                             (windows95 ? 5 : 0)));
+}
+
 Image firstPicture(const ResFile &screens, FirstScreen which) {
   const auto id = static_cast<uint16_t>(which);
   return toRgba(decodeLgBitmap(screens.load(entry(screens, id))),

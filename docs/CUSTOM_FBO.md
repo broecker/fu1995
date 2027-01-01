@@ -93,7 +93,26 @@ fbo_height = 4
 fbo = [46.5337, 9.8831, 135]   # latitude, longitude, where the front looks
 ```
 
+## The loading screen
+
+Before the player walks into another area's FBO, a picture shows while the room and the terrain
+outside load. (The first time after the program's start it is the game's title.) The game's areas
+have theirs on the disc, "Greetings from ...". A custom area brings its own as `loading.jpg` or
+`loading.png`, in its zip or folder next to `area.conf`, with or without an `fbo.glb`:
+
+```sh
+zip my-field.zip loading.jpg
+```
+
+The game's are 640 x 480. Larger ones work, up to 4096 pixels wide and high; the picture is fitted
+into the window whole, with black beside it where the shapes differ. The words have to be in the
+picture. An area without one gets one of the game's photos of
+an airplane, with "Greetings from" and its name written on it.
+
+With `fu_area` the recipe names the file: `loading_picture = "my-greetings.jpg"`.
+
 ## When something is wrong
 
 `fu_viewer` stops and says what it is; `flight_unlimited` prints it and shows Sedona's room.
+A loading picture that can't be read is reported too, and a photo of an airplane shows.
 A node called `fbo_` and a name that isn't in the table is reported and left out.
