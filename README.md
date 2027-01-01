@@ -237,6 +237,10 @@ on Windows), named after the area and the time. The section lists those made ove
 are in: click one to replay it, in the aircraft it was flown in, while your own flight waits.
 `--replay FILE` starts with one.
 
+`fu_viewer` plays them too: they come first in its *Flight recordings* tab, next to the game's,
+each over the area it was flown over. `--replay` takes a file, the name of one in that folder, or
+one of the game's (`DEMO.03`).
+
 "start as the tow plane" (`--start towplane`) puts the airplane on the runway a rope's length
 (50 m) ahead of where the glider stands, to record a tow. There is no tow for the glider yet.
 

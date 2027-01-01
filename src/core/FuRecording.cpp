@@ -245,7 +245,10 @@ bool Recording::matches(const TerrainArea &area) const {
 bool Recording::belongsTo(const TerrainArea &over, int number,
                           const std::string &id) const {
   if (!matches(over) || area != number) return false;
-  if (number != kOtherArea) return true;
+  return number != kOtherArea || isNamedAfter(id);
+}
+
+bool Recording::isNamedAfter(const std::string &id) const {
   const std::string file = name.substr(name.find_last_of("/\\") + 1);
   const auto same = [](unsigned char a, unsigned char b) {
     return std::tolower(a) == std::tolower(b);

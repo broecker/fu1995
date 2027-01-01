@@ -126,6 +126,8 @@ public:
   // ("boulder-20261230-101146.rec"). Either way the size must be the area's.
   bool belongsTo(const TerrainArea &area, int number,
                  const std::string &id) const;
+  // Whether the file's name starts with this area's id and a '-'.
+  bool isNamedAfter(const std::string &id) const;
   // Recorded on a 3 x 3 world: an SM file, the tiles around the airfield.
   bool onAirfieldTiles() const { return width == 18 && depth == 18; }
   // Where the recording's origin lies in the area, in game metres: (0, 0)

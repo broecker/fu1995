@@ -50,22 +50,38 @@ std::optional<Altimeter> Viewer::altimeter() const {
 }
 
 void Viewer::startReplay(const std::string &name, float startTime) {
-  if (!catalog) throw std::runtime_error("replays need the game data (--data)");
+  if (!catalog)
+    throw std::runtime_error(
+        "replays need the game data (--data) or custom areas");
   auto source = catalog->recording(name);
   if (!source)
     throw std::runtime_error("no recording \"" + name +
-                             "\" (fu_res recordings DATA lists them)");
-  const std::string file = sceneryFileName(std::to_string(source->area));
+                             "\" (the panel's \"Flight recordings\" tab "
+                             "lists them)");
+  const GameCatalog::Area *over = catalog->areaOf(*source);
+  if (!over)
+    throw std::runtime_error(
+        source->area == Recording::kOtherArea
+            ? source->name + " was flown over an area that isn't here (its "
+                             "name starts with the area's id)"
+            : source->name + " was flown over " + sceneryName(source->area) +
+                  ", which needs the game data (--data)");
+  const bool original = over->index >= 0;
+  const std::string file = over->file;
   open(GameCatalog::areaKey(file),
        [&] { return catalog->area(file, settings.terrain); });
 
   stopSound();
   Replay r;
   r.name = source->name;
+  r.source = name;
+  r.areaKey = GameCatalog::areaKey(file);
   r.track = *source;
   r.wraps = r.track.unwrap();
   if (const float dz =
-          replayHeightOffset(r.name, catalog->scenery(file)->highestGround());
+          original ? replayHeightOffset(r.name,
+                                        catalog->scenery(file)->highestGround())
+                   : 0.f;
       dz != 0)
     for (RecordingSample &s : r.track.samples) s.position.z += dz;
   r.matchesArea = r.track.matches(*item().area);
@@ -77,7 +93,7 @@ void Viewer::startReplay(const std::string &name, float startTime) {
                  b.min.y + o.y < -d;
   r.time = startTime >= 0 ? startTime : r.track.startTime();
   if (auto course = catalog->hoopCourse(r.name);
-      course && !r.track.samples.empty()) {
+      original && course && !r.track.samples.empty()) {
     course->alignTo(r.track.samples.front().position);
     // The ghost passes a hoop where it comes closest.
     for (const Hoop &h : course->hoops) {
@@ -145,6 +161,11 @@ void Viewer::startReplay(const std::string &name, float startTime) {
       replay->stringVertex = replay->cockpitMesh.positions.size();
       replay->yawString->addRibbon(replay->cockpitMesh);
     }
+  } else { // without the game
+    replay->actorMesh = makeDemoAircraftModel();
+    replay->actorRest = replay->actorMesh.positions;
+    renderer.setActor(replay->actorMesh);
+    renderer.setOutside(replay->actorMesh);
   }
   // Close to the aircraft.
   camera.distance =
@@ -400,7 +421,7 @@ void Viewer::updateReplay(float dt) {
   if (!replay) return;
   Replay &r = *replay;
   const TerrainArea *area = item().area.get();
-  if (!area || area->index != r.track.area) {
+  if (!replayShown()) {
     // Another item is shown: keep the replay for when its area returns.
     renderer.setActorTransform(glm::mat4(1.f), false);
     renderer.setTrack({});

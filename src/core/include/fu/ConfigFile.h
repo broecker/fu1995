@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace fu {
 
@@ -21,6 +22,11 @@ std::optional<std::filesystem::path> configFolder();
 //   Linux     $XDG_DATA_HOME/fu1995, or ~/.local/share/fu1995
 //   Windows   %LOCALAPPDATA%\fu1995
 std::optional<std::filesystem::path> dataFolder();
+
+// The flights recorded by flight_unlimited, in the data folder's "flights".
+std::optional<std::filesystem::path> flightsFolder();
+// The recordings in it (*.rec), in no order; empty if there is no folder.
+std::vector<std::filesystem::path> flightFiles();
 
 // The values in a text of this form. Lines that aren't "key = value" are left
 // out.

@@ -317,6 +317,12 @@ Mesh makeDemoAircraft() {
   return m;
 }
 
+Mesh makeDemoAircraftModel() {
+  Mesh m = makeDemoAircraft();
+  for (glm::vec3 &p : m.positions) p = {-p.x, p.y, -p.z};
+  return m;
+}
+
 Mesh makeDemoTerrain(int cells, float size) {
   Mesh m;
   m.name = "demo terrain (placeholder)";

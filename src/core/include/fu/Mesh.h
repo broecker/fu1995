@@ -98,6 +98,8 @@ void appendMesh(Mesh &dst, const Mesh &src);
 // Clearly-labelled placeholder content so the viewer can be exercised without
 // game data.
 Mesh makeDemoAircraft();
+// The same in the axes of the game's models, which fly towards -z.
+Mesh makeDemoAircraftModel();
 Mesh makeDemoTerrain(int cells = 48, float size = 2000.f);
 
 } // namespace fu

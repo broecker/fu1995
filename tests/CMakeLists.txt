@@ -88,6 +88,14 @@ if(FUVIEW_WITH_AREAS)
     set_tests_properties(fuview_flight_record PROPERTIES FIXTURES_REQUIRED recorded_folder
                          ENVIRONMENT "XDG_DATA_HOME=${FU_RECORDED};LOCALAPPDATA=${FU_RECORDED}"
                          PASS_REGULAR_EXPRESSION "as the tow plane.*recorded .*madeup-[0-9]+-[0-9]+[.]rec \\(5 s\\)")
+    # That flight in the viewer, found by its area's name in the file's name.
+    add_test(NAME fuview_viewer_flight
+             COMMAND ${CMAKE_COMMAND} -DVIEWER=$<TARGET_FILE:fu_viewer> -DFLIGHTS=${FU_RECORDED}/fu1995/flights
+                     -DAREAS=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas -DOUT=${CMAKE_CURRENT_BINARY_DIR}/viewer_flight.png
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/viewer_flight.cmake)
+    set_tests_properties(fuview_flight_record PROPERTIES FIXTURES_SETUP recorded_flight)
+    set_tests_properties(fuview_viewer_flight PROPERTIES FIXTURES_REQUIRED recorded_flight
+                         ENVIRONMENT "XDG_DATA_HOME=${FU_RECORDED};LOCALAPPDATA=${FU_RECORDED}")
     # The viewer: that area, and an unpacked one with a room of its own.
     add_test(NAME fuview_viewer_custom_area
              COMMAND fu_viewer --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas --area madeup

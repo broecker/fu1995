@@ -140,14 +140,6 @@ LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
       + ")");
 }
 
-// The placeholder aircraft, turned to fly nose first in the game's model
-// axes (it is built nose towards +z).
-Mesh demoAircraft() {
-  Mesh m = makeDemoAircraft();
-  for (glm::vec3 &p : m.positions) p = {-p.x, p.y, -p.z};
-  return m;
-}
-
 } // namespace
 
 Aircraft parseAircraft(const std::string &arg) {
@@ -494,7 +486,7 @@ void Flight::load() {
   highestGround = loaded.highestGround; // as the game takes it
   if (!data) {
     demo = true;
-    exterior = demoAircraft();
+    exterior = makeDemoAircraftModel();
     lesson.loadPlaceholders();
     pickAircraft();
   } else {
@@ -744,16 +736,16 @@ void Flight::stopRecording() {
     return;
   }
   try {
-    const auto folder = dataFolder();
+    const auto folder = flightsFolder();
     if (!folder) throw std::runtime_error("there is no folder for it");
-    std::filesystem::create_directories(*folder / "flights");
+    std::filesystem::create_directories(*folder);
     const std::time_t t = std::time(nullptr);
     char when[32];
     std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&t));
     const std::string stem = areaId() + "-" + when;
-    std::filesystem::path file = *folder / "flights" / (stem + ".rec");
+    std::filesystem::path file = *folder / (stem + ".rec");
     for (int n = 2; std::filesystem::exists(file); ++n)
-      file = *folder / "flights" / (stem + "-" + std::to_string(n) + ".rec");
+      file = *folder / (stem + "-" + std::to_string(n) + ".rec");
     flown.name = file.filename().string();
     writeFile(file.string(), flown.write());
     char length[32];
@@ -769,20 +761,12 @@ void Flight::stopRecording() {
 
 std::vector<std::filesystem::path> Flight::recordedFlights() const {
   std::vector<std::filesystem::path> files;
-  const auto folder = dataFolder();
-  if (!folder) return files;
-  std::error_code error;
-  for (std::filesystem::directory_iterator i(*folder / "flights", error), end;
-       !error && i != end; i.increment(error)) {
-    const std::filesystem::path &p = i->path();
-    if (lower(p.extension().string()) != ".rec") continue;
-    try {
+  for (const std::filesystem::path &p : flightFiles()) try {
       if (Recording::parse(readFile(p.string()), p.filename().string())
               .belongsTo(*area, areaNumber(), areaId()))
         files.push_back(p);
     } catch (const std::exception &) { // not a recording
     }
-  }
   std::sort(files.rbegin(), files.rend()); // the names end with the time
   return files;
 }

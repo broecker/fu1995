@@ -87,6 +87,26 @@ std::optional<fs::path> dataFolder() {
 #endif
 }
 
+std::optional<fs::path> flightsFolder() {
+  const auto folder = dataFolder();
+  return folder ? std::optional(*folder / "flights") : std::nullopt;
+}
+
+std::vector<fs::path> flightFiles() {
+  std::vector<fs::path> files;
+  const auto folder = flightsFolder();
+  if (!folder) return files;
+  std::error_code error;
+  for (fs::directory_iterator i(*folder, error), end; !error && i != end;
+       i.increment(error)) {
+    std::string kind = i->path().extension().string();
+    for (char &c : kind)
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (kind == ".rec") files.push_back(i->path());
+  }
+  return files;
+}
+
 ConfigValues parseConfig(const std::string &text) {
   ConfigValues values;
   std::istringstream in(text);

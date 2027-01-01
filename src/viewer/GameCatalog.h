@@ -69,12 +69,24 @@ public:
   // stored (wrapped): see Recording::unwrap().
   struct RecordingInfo {
     std::string name; // DEMO.03
-    int area = 0;
+    std::string area; // its name, or that it isn't here
     Aircraft aircraft = Aircraft::Extra;
     float duration = 0;
+    std::string path; // of a flight of the user's; empty: the game's
   };
   const std::vector<RecordingInfo> &recordings() const;
+  // The flights recorded in flight_unlimited (flightsFolder()), the newest
+  // first; read on first use and by refreshFlights(), which only opens the
+  // files that are new or changed.
+  const std::vector<RecordingInfo> &flights() const;
+  void refreshFlights() const;
+  // One of the game's by its name, or else a file: its path, or the name of one
+  // in the flights folder. Null if there is none; throws FormatError if the
+  // file isn't a recording.
   std::shared_ptr<const Recording> recording(const std::string &name) const;
+  // The area it was flown over: the game's by number, a custom one by the
+  // file's name. Null if that isn't here.
+  const Area *areaOf(const Recording &r) const;
   // The hoop course a ghost flies (HOOPnnnG.REC -> HOOPnnn.DAT), if any.
   std::optional<HoopCourse> hoopCourse(const std::string &recording) const;
 
@@ -119,6 +131,13 @@ private:
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;
   mutable std::optional<std::vector<RecordingInfo>> recordingList_;
   mutable std::map<std::string, std::shared_ptr<const Recording>> recordings_;
+  struct FlightFile { // as it was when it was read
+    std::filesystem::file_time_type written;
+    std::uintmax_t size = 0;
+    std::optional<RecordingInfo> info; // nothing: not a recording
+  };
+  mutable std::map<std::filesystem::path, FlightFile> flightFiles_;
+  mutable std::optional<std::vector<RecordingInfo>> flights_;
   mutable std::optional<std::unique_ptr<SoundLibrary>> sounds_;
   mutable std::map<size_t, std::unique_ptr<SoundLibrary>> instructor_;
   mutable std::map<size_t, std::unique_ptr<StringLibrary>> strings_;
