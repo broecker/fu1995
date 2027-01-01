@@ -39,10 +39,14 @@ SDL_Joystick *attach(SDL_JoystickType type, const char *name, int axes,
 }
 
 // Everything that happened to the sticks into the mapper.
-const Controls &pump(ControlMapper &input) {
+const Controls &pump(ControlMapper &input, bool paused = false) {
   SDL_JoystickUpdate();
   SDL_Event e;
-  while (SDL_PollEvent(&e)) handleSdlEvent(input, e);
+  while (SDL_PollEvent(&e))
+    if (paused)
+      handleSdlRelease(input, e);
+    else
+      handleSdlEvent(input, e);
   return input.update(1.f);
 }
 
@@ -75,6 +79,15 @@ void testStick(SDL_Joystick *stick) {
   SDL_JoystickSetVirtualButton(stick, 0, 0);
   c = pump(input);
   CHECK(c.viewYaw == 0 && c.viewPitch == 0 && c.brakeLeft == 0);
+  // Behind the pause screen it is let go, but not pressed.
+  SDL_JoystickSetVirtualHat(stick, 0, SDL_HAT_RIGHT);
+  c = pump(input);
+  CHECK(c.viewYaw == 1);
+  SDL_JoystickSetVirtualHat(stick, 0, SDL_HAT_UP);
+  c = pump(input, true);
+  CHECK(c.viewYaw == 0 && c.viewPitch == 0);
+  SDL_JoystickSetVirtualHat(stick, 0, SDL_HAT_CENTERED);
+  pump(input, true);
 }
 
 int run() {

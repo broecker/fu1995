@@ -109,6 +109,26 @@ inline bool handleSdlEvent(ControlMapper &input, const SDL_Event &event) {
   }
 }
 
+// The same while the controls are out of use, behind a menu: only what lets go
+// of a key, a button or a hat, and where the axes are.
+inline void handleSdlRelease(ControlMapper &input, const SDL_Event &event) {
+  switch (event.type) {
+  case SDL_KEYUP:
+  case SDL_JOYBUTTONUP:
+  case SDL_JOYAXISMOTION:
+  case SDL_WINDOWEVENT:
+    handleSdlEvent(input, event);
+    break;
+  case SDL_JOYHATMOTION: // the directions it isn't held in any more
+    for (int d = 0; d < 4; ++d)
+      if (!(event.jhat.value & hatMask(d)))
+        input.setKey(keys::hatCode(event.jhat.which, event.jhat.hat, d), false);
+    break;
+  default:
+    break;
+  }
+}
+
 // Every axis, button and hat of an open joystick into the mapper. An
 // alternative to following events: a program that edits its bindings while it
 // runs wants this, since a changed binding then takes effect at once instead

@@ -586,10 +586,7 @@ void Window::event(const SDL_Event &e) {
 void Window::flightEvent(const SDL_Event &e) {
   Flight &f = *flight_;
   if (pause_.isOpen()) {
-    // Only what lets go of a control, and where the sticks are.
-    if (e.type == SDL_KEYUP || e.type == SDL_JOYBUTTONUP ||
-        e.type == SDL_JOYAXISMOTION || e.type == SDL_WINDOWEVENT)
-      fuengine::handleSdlEvent(f.input, e);
+    fuengine::handleSdlRelease(f.input, e);
     if (e.type == SDL_MOUSEBUTTONUP) dragging_ = false;
     act(pause_.event(e));
     return;
