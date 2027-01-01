@@ -80,6 +80,7 @@ private:
   // The model's air, from the world and the weather.
   void feelAir(fu1995::Model<fufixed::Fixed16> &m) const;
   void settle();
+  void followTow();
 
   std::unique_ptr<fu1995::Model<fufixed::Fixed16>> model_ =
       std::make_unique<fu1995::Model<fufixed::Fixed16>>();

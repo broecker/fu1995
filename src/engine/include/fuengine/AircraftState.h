@@ -58,6 +58,9 @@ struct AircraftState {
   // one), 2 the right main wheel, 4 the left; and those of them that move over
   // it at more than 1 m/s. 0 from a recording, which doesn't hold them.
   unsigned wheelsDown = 0, wheelsMoving = 0;
+  // On the tow plane's rope (FlightEngine::setTow()). A start with it set hangs
+  // on the rope, if the engine has a tow plane.
+  bool towed = false;
   // It is wrecked, and `cause` says by what (None from an engine that doesn't
   // know). An engine may keep simulating the wreck or stop it where it is;
   // what happens next is the program's call (a reset() with a fresh state

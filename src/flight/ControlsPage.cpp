@@ -127,6 +127,7 @@ constexpr ProgramKey kProgramKeys[] = {
     {SDLK_F4, "notes", "the notepad"},
     {SDLK_F5, "record", "record the flight"},
     {SDLK_PRINTSCREEN, "photo", "screenshot"},
+    {SDLK_SPACE, "let go of the tow rope", "let go of the tow rope"},
     {SDLK_t, "lesson", "start the lesson, take over"},
     {SDLK_c, "view", "chase, orbit, cockpit"},
     {SDLK_r, "again", "restart"},

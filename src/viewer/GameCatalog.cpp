@@ -296,6 +296,26 @@ const std::vector<GameCatalog::RecordingInfo> &GameCatalog::recordings() const {
   return *recordingList_;
 }
 
+const std::vector<GameCatalog::RecordingInfo> &GameCatalog::towplanes() const {
+  if (towplanes_) return *towplanes_;
+  towplanes_.emplace();
+#ifdef FUVIEW_HAS_AREAS
+  for (const Area &a : areas_) {
+    if (a.index >= 0) continue;
+    try {
+      auto r = areas::readTowplane(customInfo(a.file));
+      if (!r) continue;
+      towplanes_->push_back(
+          {r->name, a.name, r->aircraft, r->endTime() - r->startTime(), ""});
+      recordings_[r->name] = std::move(r);
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "tow plane left out: %s\n", e.what());
+    }
+  }
+#endif
+  return *towplanes_;
+}
+
 const std::vector<GameCatalog::RecordingInfo> &GameCatalog::flights() const {
   if (!flights_) refreshFlights();
   return *flights_;
@@ -361,6 +381,7 @@ const GameCatalog::Area *GameCatalog::areaOf(const Recording &r) const {
 std::shared_ptr<const Recording>
 GameCatalog::recording(const std::string &name) const {
   recordings();
+  towplanes();
   std::string upper = name;
   for (auto &c : upper)
     c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));

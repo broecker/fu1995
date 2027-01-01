@@ -4,6 +4,7 @@ it needs what is in requirements.txt."""
 
 import io
 import pathlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,18 @@ def write(path, data, grid, west, north, size):
         out.write(data)
 
 
+def recording(x, y, z, number=-1, aircraft=1, size=(18, 12), climb=10):
+    """A minute's flight to the east, in the game's format: two blocks."""
+    data = struct.pack("<BiIBII", 1, number, aircraft, 0, *size)
+    for first in (0, 50):
+        block = b""
+        for i in range(first, first + (50 if first == 0 else 11)):
+            values = [i, x + 20 * i, y, z + climb * i, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+            block += struct.pack("<20i", *(round(v * 65536) for v in values))
+        data += block.ljust(4000, b"\0") + struct.pack("<2i", 50, len(block) // 80 - 1)
+    return data
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -90,6 +103,8 @@ class Build(unittest.TestCase):
         sign.convert("RGB").save(f / "greetings.jpeg")
         placed = 'credit = "nobody"\nmap_picture = "sign.png"\nmap_offset = [3, -4]\nsun = [155, 45.5]\nremove_sunlight = true'
         placed += '\nloading_picture = "greetings.jpeg"'
+        placed += '\ntowplane = "tow.rec"'
+        (f / "tow.rec").write_bytes(recording(768 + 38.4 + 25, -768, 1000 + 0.1 * 767 / 2, aircraft=2))
         placed += '\nfbo = "room.glb"\nfbo_height = 2.5'
         room = (HERE.parents[2] / "tests/fixtures/fbo.glb").read_bytes()
         (f / "room.glb").write_bytes(room)
@@ -102,6 +117,7 @@ class Build(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("credit: nobody", done.stdout)
         self.assertIn("sunlight removed", done.stdout)
+        self.assertIn("tow plane: Pitts S-2B, starts 25 m", done.stdout)
         with zipfile.ZipFile(f / "test.zip") as z:
             conf = area.read_conf(z.read("area.conf").decode())
             samples = np.asarray(Image.open(io.BytesIO(z.read("heights.png"))))
@@ -134,6 +150,33 @@ class Build(unittest.TestCase):
         self.assertEqual((east, north), (1, 0))
 
         self.assertEqual(self.run_tool("check", f / "test.zip").returncode, 0)
+
+        # A flight for the tow plane, 30 m ahead of the glider; then some that
+        # can't be it, which leave the area as it was.
+        flight = f / "flight.rec"
+        good = (x + 30, y, strip[0] + 1)
+        flight.write_bytes(recording(*good))
+        done = self.run_tool("towplane", f / "test.zip", flight)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("tow plane: Decathlon, starts 30 m from the glider, 1:00 min, up to 600 m", done.stdout)
+        whole = (f / "test.zip").read_bytes()
+        for wrong, why in (
+            (recording(*good, number=2), "other terrain"),
+            (recording(*good, size=(12, 12)), "other terrain"),
+            (recording(*good, aircraft=4), "the glider"),
+            (recording(x + 300, y, good[2]), "300 m from"),
+            (recording(*good[:2], good[2] + 50), "51 m over the ground"),
+            (recording(*good)[:-9], "not a recorded flight"),
+        ):
+            flight.write_bytes(wrong)
+            done = self.run_tool("towplane", f / "test.zip", flight)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(why, done.stderr)
+            self.assertEqual((f / "test.zip").read_bytes(), whole)
+        with zipfile.ZipFile(f / "test.zip") as z:
+            self.assertEqual(z.read("towplane.rec"), recording(*good))
+            self.assertEqual(z.read("fbo.glb"), room)
+
         data = bytearray((f / "test.zip").read_bytes())
         data[len(data) // 2] ^= 0xFF
         (f / "test.zip").write_bytes(data)

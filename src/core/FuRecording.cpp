@@ -237,9 +237,13 @@ glm::vec3 Recording::origin(const TerrainArea &area) const {
 }
 
 bool Recording::matches(const TerrainArea &area) const {
+  return matches(area.columns, area.rows);
+}
+
+bool Recording::matches(int columns, int rows) const {
   const float w = width * kSizeUnit, d = depth * kSizeUnit;
-  return std::abs(w - area.columns * TerrainOptions::kGameTileSize) < 1.f &&
-         std::abs(d - area.rows * TerrainOptions::kGameTileSize) < 1.f;
+  return std::abs(w - columns * TerrainOptions::kGameTileSize) < 1.f &&
+         std::abs(d - rows * TerrainOptions::kGameTileSize) < 1.f;
 }
 
 bool Recording::belongsTo(const TerrainArea &over, int number,

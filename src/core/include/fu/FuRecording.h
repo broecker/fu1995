@@ -121,6 +121,7 @@ public:
   int unwrap();
   // Whether it was recorded on terrain of this area's size and orientation.
   bool matches(const TerrainArea &area) const;
+  bool matches(int columns, int rows) const; // of tiles
   // Whether it was recorded over this area: one of the game's by its number, or
   // another (`number` kOtherArea) by its id, which the file's name starts with
   // ("boulder-20261230-101146.rec"). Either way the size must be the area's.

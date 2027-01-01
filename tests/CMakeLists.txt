@@ -70,7 +70,10 @@ if(FUVIEW_WITH_AREAS)
     add_executable(fuview_area_tests test_areas.cpp)
     target_link_libraries(fuview_area_tests PRIVATE fuview_areas)
     target_compile_options(fuview_area_tests PRIVATE -Wall -Wextra)
-    target_compile_definitions(fuview_area_tests PRIVATE FUVIEW_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    target_compile_definitions(fuview_area_tests PRIVATE FUVIEW_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+                               FUVIEW_UNPACKED_AREA="${CMAKE_CURRENT_BINARY_DIR}/unpacked")
+    file(ARCHIVE_EXTRACT INPUT ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas/madeup.zip
+         DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/unpacked)
     add_test(NAME fuview_areas COMMAND fuview_area_tests)
     # On the made-up area's runway, 5,000 ft up.
     add_test(NAME fuview_flight_custom_area
@@ -96,6 +99,12 @@ if(FUVIEW_WITH_AREAS)
     set_tests_properties(fuview_flight_record PROPERTIES FIXTURES_SETUP recorded_flight)
     set_tests_properties(fuview_viewer_flight PROPERTIES FIXTURES_REQUIRED recorded_flight
                          ENVIRONMENT "FU1995_FLIGHTS=${FU_RECORDED}")
+    # It tows the glider, once it is the area's towplane.rec.
+    add_test(NAME fuview_flight_tow
+             COMMAND ${CMAKE_COMMAND} -DFLIGHT=$<TARGET_FILE:flight_unlimited> -DVIEWER=$<TARGET_FILE:fu_viewer>
+                     -DFLIGHTS=${FU_RECORDED} -DAREA=${CMAKE_CURRENT_BINARY_DIR}/unpacked
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tow -P ${CMAKE_CURRENT_SOURCE_DIR}/tow_flight.cmake)
+    set_tests_properties(fuview_flight_tow PROPERTIES FIXTURES_REQUIRED recorded_flight)
     # The viewer: that area, and an unpacked one with a room of its own.
     add_test(NAME fuview_viewer_custom_area
              COMMAND fu_viewer --headless --areas ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/areas --area madeup

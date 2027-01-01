@@ -47,6 +47,7 @@ public:
   void setSetup(AircraftSetup setup);
   void setBreakups(const Breakups &breakups);
   void setWeather(std::shared_ptr<const fuweather::Weather> weather);
+  void setTow(std::shared_ptr<const fu::Recording> plane);
   bool running() const;
   EngineInfo engine() const; // throws std::logic_error if no flight
   // The state after the newest step; throws std::logic_error if no flight.

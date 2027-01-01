@@ -770,12 +770,17 @@ void FlightMenu::showAircraft(int focus) {
       s.notes[i].tip = args_.data.empty() && area() >= 0
                            ? "The placeholder hills have no airfield."
                            : "This area doesn't say where its airfield is.";
-    else if (isGlider(aircraft_))
-      s.notes[i].tip = "There is no tow plane for the glider yet.";
+    else if (isGlider(aircraft_) && !hasTowplane())
+      s.notes[i].tip = "This area has no tow plane for the glider.";
+    else if (isGlider(aircraft_) && a.start != LayoutAction::Start::Runway)
+      s.notes[i].tip = "The tow plane waits on the runway.";
     else if (!hasWheels(engine()))
       s.notes[i].tip = "Flown with the textbook engine: the one picked has no "
                        "wheels.";
-    s.notes[i].enabled = hasAirfield() && !isGlider(aircraft_);
+    s.notes[i].enabled =
+        hasAirfield() &&
+        (!isGlider(aircraft_) ||
+         (hasTowplane() && a.start == LayoutAction::Start::Runway));
   }
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
@@ -819,6 +824,13 @@ bool FlightMenu::hasAirfield() const {
   if (const auto *custom = customArea()) return custom->airfield.has_value();
 #endif
   return !args_.data.empty() || area() < 0;
+}
+
+bool FlightMenu::hasTowplane() const {
+#ifdef FUVIEW_HAS_AREAS
+  if (const auto custom = pickedArea()) return custom->towplane;
+#endif
+  return !args_.data.empty();
 }
 
 #ifdef FUVIEW_HAS_AREAS

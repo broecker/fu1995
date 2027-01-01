@@ -12,6 +12,9 @@
 //   map.png      a picture for the game's map, up to 64 x 64; may be missing
 //   loading.jpg  or loading.png: the picture that shows while the area loads,
 //                "Greetings from ..."; may be missing. See docs/CUSTOM_FBO.md
+//   towplane.rec the tow plane's flight, recorded in flight_unlimited over this
+//                area, from a rope's length ahead of start.runway; may be
+//                missing, then the glider can't start on the ground
 //   fbo.glb      the FBO, or fbo.gltf with the files it names; may be missing,
 //                then it is Sedona's. See docs/CUSTOM_FBO.md
 //
@@ -25,6 +28,7 @@
 
 #include "fu/ConfigFile.h"
 #include "fu/FuFbo.h"
+#include "fu/FuRecording.h"
 #include "fu/FuTerrain.h"
 
 namespace fu::areas {
@@ -54,6 +58,7 @@ struct AreaInfo {
 
   // "Samedan, Graubünden", or the name alone.
   std::string displayName() const;
+  bool towplane = false; // it brings a towplane.rec
 };
 
 // Throws FormatError, saying which value is missing or makes no sense.
@@ -82,6 +87,12 @@ std::optional<FboRoom> loadFbo(const AreaInfo &area);
 // Where that or the usual one stands: where area.conf says, else beside the
 // taxiway's start, looking at the runway, else in the middle of the area.
 FboPlace fboPlace(const AreaInfo &area);
+
+// Its towplane.rec; null if there is none. Named "<id>-towplane.rec", so that
+// Recording::isNamedAfter() knows it. Throws FormatError, also if it isn't of
+// this terrain or doesn't start where a tow plane stands, within 100 m of
+// start.runway. loadArea() also asks for it to start on the ground.
+std::shared_ptr<const Recording> readTowplane(const AreaInfo &area);
 
 // Its terrain, ready to fly over. Throws FormatError.
 LoadedArea loadArea(const AreaInfo &area);

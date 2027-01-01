@@ -55,6 +55,16 @@ Sedona's. `fbo = [lat, lon, heading]` under `[start]` says where it stands and w
 look at, `fbo_height = 4` how far over the ground. See
 [docs/CUSTOM_FBO.md](../../../docs/CUSTOM_FBO.md).
 
+`towplane = "my-field-tow.rec"`, a flight recorded in `flight_unlimited` beside the recipe, is
+what tows the glider off the runway. To put one into an area that is already made, or another in
+its place:
+
+```sh
+python fu_area.py towplane ~/.local/share/fu1995/areas/samedan.zip flight.rec
+```
+
+How to record one: [The glider's tow](../../../README.md#the-gliders-tow).
+
 `sun = [155, 45]` puts the sun where it was when the photo was taken: degrees clockwise from
 north, and degrees up. Without it the sun is where the game always has it, in the
 north-west, and the shadows in a photo from north of the tropics point towards it.

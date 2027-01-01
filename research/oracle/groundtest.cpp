@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
     put(0x18A190, S::from(0.8 * part(random)));
     i32(0x1396B8) = part(random) > 0;
     i32(0x1396B4) = part(random) > 0;
-    i32(0x19D504) = 0; // not on tow
+    const bool towed = run / 5 % 2; // for the routine only
     i32(0x1AF108) = 0;
     i32(0x1AA2FC) = 0;
     for (int n = 0; n < steps; ++n) {
@@ -177,6 +177,8 @@ int main(int argc, char **argv) {
       const S lever = m->throttle;
       i32(0x1AA2FC) = 0; // as each frame does
       S f[3]{}, t[3]{};
+      m->towed = towed;
+      i32(0x19D504) = towed ? 100 << 16 : 0;
       m->undercarriage(f, t);
       int32_t *out = reinterpret_cast<int32_t *>(uintptr_t(0x50000040));
       Regs in;
@@ -205,7 +207,8 @@ int main(int argc, char **argv) {
         std::printf("run %d, aircraft %d, step %d: the undercarriage differs\n",
                     run, run % 5, n);
 
-      // The whole step, from the same state.
+      // The whole step, from the same state, not on tow.
+      i32(0x19D504) = 0;
       for (int j = 0; j < 36; ++j) i32(kBody + 4 * j) = before[j];
       put(0x18A194, lever);
       i32(0x1AA2FC) = 0;

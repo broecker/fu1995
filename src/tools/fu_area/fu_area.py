@@ -5,6 +5,7 @@
   fu_area.py build my-field.toml               your own
   fu_area.py build my-field.toml --photo a.tif --heights b.tif
   fu_area.py check samedan.zip                 reads an area back
+  fu_area.py towplane samedan.zip flight.rec   puts a recorded flight in, to tow the glider
 """
 
 import argparse
@@ -38,9 +39,14 @@ def main():
     build.add_argument("--photo-pixels", type=int, help="per tile of 768 m, instead of the recipe's")
     checking = commands.add_parser("check", help="read an area back and say what is in it")
     checking.add_argument("area", help="the zip file")
+    towing = commands.add_parser("towplane", help="put a recorded flight into an area, to tow the glider")
+    towing.add_argument("area", help="the zip file")
+    towing.add_argument("recording", help="the flight, a .rec file from the runway's start")
     args = parser.parse_args()
     try:
-        if args.command == "check":
+        if args.command == "towplane":
+            area.add_towplane(args.area, args.recording)
+        if args.command in ("check", "towplane"):
             print("\n".join(area.check(args.area)))
             return 0
         path = pathlib.Path(args.recipe)

@@ -237,6 +237,17 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
         at, f.replaying() ? IM_COL32_WHITE : IM_COL32(255, 90, 70, 255), text);
   }
 
+  if (f.towed() && !f.briefing) {
+    char text[64];
+    std::snprintf(text, sizeof text, "ON TOW  rope %.0f m  (Space lets go)",
+                  f.ropeLength());
+    ImDrawList *draw = ImGui::GetForegroundDrawList();
+    const ImVec2 &window = ImGui::GetIO().DisplaySize;
+    const ImVec2 at((window.x - ImGui::CalcTextSize(text).x) / 2, 10);
+    draw->AddText(ImVec2(at.x + 1, at.y + 1), IM_COL32(0, 0, 0, 200), text);
+    draw->AddText(at, IM_COL32_WHITE, text);
+  }
+
   if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
@@ -280,6 +291,14 @@ void FlightPanel::flight(Flight &f) {
   if (ImGui::SliderFloat("##timescale", &timeScale, 0.1f, 4.f, "time x %.2f",
                          ImGuiSliderFlags_Logarithmic))
     f.physics->timeScale = timeScale;
+  if (f.towed()) {
+    if (ImGui::Button("let go of the rope")) f.releaseTow();
+    ImGui::SetItemTooltip("Ends the tow (Space).");
+    ImGui::SameLine();
+    ImGui::Text("rope %.0f m", f.ropeLength());
+  } else if (!f.towNote.empty()) {
+    ImGui::TextDisabled("%s", f.towNote.c_str());
+  }
   sound(f);
   if (!status_.empty()) {
     ImGui::PushTextWrapPos(420);

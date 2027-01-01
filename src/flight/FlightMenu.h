@@ -142,7 +142,9 @@ private:
   void showMap();
   int area() const;             // 0 ... 10; -1: none of the game's
   std::string areaName() const; // of the one picked
-  bool hasAirfield() const;     // that one, to start on
+  bool hasAirfield() const;
+  bool hasTowplane()
+      const; // for the glider's start on the runway     // that one, to start on
   // Looks for custom areas, or forgets them, as the options say.
   void updateAreas();
   void customAreaCombo();

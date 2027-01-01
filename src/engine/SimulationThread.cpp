@@ -77,6 +77,11 @@ void SimulationThread::setWeather(
   sim_.setWeather(std::move(weather));
 }
 
+void SimulationThread::setTow(std::shared_ptr<const fu::Recording> plane) {
+  const std::lock_guard lock(mutex_);
+  sim_.setTow(std::move(plane));
+}
+
 bool SimulationThread::running() const {
   const std::lock_guard lock(mutex_);
   return sim_.running();
