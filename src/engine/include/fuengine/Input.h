@@ -93,6 +93,10 @@ struct AxisBinding {
   float offset = 0;
   float deadzone = 0; // fraction of the travel around 0 that reads 0
   float expo = 0;     // response curve: 0 linear ... 1 cubic (soft centre)
+  // What the device reads where the value is -1, 0 and 1, rising: less than
+  // its whole travel, such as up to a throttle's detent. Past it nothing more
+  // happens.
+  float low = -1, middle = 0, high = 1;
 };
 
 // Everything one device is bound to.

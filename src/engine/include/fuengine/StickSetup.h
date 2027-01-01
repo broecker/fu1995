@@ -22,8 +22,16 @@ struct StickAxis {
   // Not reversed, the device reads as most do: -1 left, forward, or a pedal at
   // rest.
   bool reversed = false;
+  // The part of its travel that is used, in percent of what the device reads
+  // either way: a lever may have a detent before its end.
+  int low = -100, high = 100;
+  bool limited() const { return low != -100 || high != 100; }
   bool operator==(const StickAxis &) const = default;
 };
+// Lets the control reach its highest (or lowest) value where the device reads
+// `value`, -1 ... 1. False, and nothing changes, if too little travel would be
+// left.
+bool setAxisEnd(StickAxis &axis, bool highest, float value);
 using StickAxes = std::vector<StickAxis>; // by the device's axis number
 
 // What a button does, or a direction of a hat. Up to kPause they move a control
@@ -79,8 +87,9 @@ StickKind stickKind(std::string_view name, int axes, int buttons);
 StickSetup stickDefaults(StickKind kind, std::string_view name, int axes,
                          int buttons, int hats);
 
-// "roll, pitch, -throttle, none; brakes, pause; look up, ...": the axes, with a
-// minus for reversed, the buttons and the hats.
+// "roll, pitch, -throttle -80..100, none; brakes, pause; look up, ...": the
+// axes, with a minus for reversed and the travel if it isn't all, the buttons
+// and the hats.
 std::string stickText(const StickSetup &setup);
 // Nothing if that isn't such a text. What it leaves out is as in `base`, and so
 // is how many of each there are.

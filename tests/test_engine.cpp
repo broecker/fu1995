@@ -312,8 +312,10 @@ void testSticks() {
   // As many as the device has, whatever the text says.
   CHECK(parseStickSetup("roll", defaults) == defaults);
   CHECK(parseStickSetup(stickText(setup), {}) == StickSetup{});
-  for (const char *bad : {"roll,", "stick", "roll pitch", "-none", "- roll",
-                          "roll; fire", "; brakes,", ";; look", ";;;"})
+  for (const char *bad :
+       {"throttle 5..10", "roll 20..100", "roll -80", "roll ..", "none -80..80",
+        "throttle -120..100", "roll,", "stick", "roll pitch", "-none", "- roll",
+        "roll; fire", "; brakes,", ";; look", ";;;"})
     CHECK(!parseStickSetup(bad, defaults));
   for (int i = 0; i < kButtonActionCount; ++i) { // each has a name of its own
     StickSetup one{{}, {ButtonAction(i)}, {}};
@@ -353,6 +355,37 @@ void testSticks() {
   m.releaseAll();
   c = m.update(1.f);
   CHECK(c.trim == trim && c.viewPitch == 0 && c.brakeLeft == 0);
+
+  // A throttle with a detent at either end: pushed forward reads -1.
+  StickAxis lever{Throttle};
+  CHECK(!setAxisEnd(lever, true, 0.95f) && !lever.limited()); // too short
+  CHECK(setAxisEnd(lever, true, -0.795f) && lever.low == -78);
+  CHECK(setAxisEnd(lever, false, 0.6f) && lever.high == 59);
+  CHECK(stickText({{lever}, {}, {}}) == "throttle -78..59; ; ");
+  CHECK(parseStickSetup("throttle -78..59", {{{}}, {}, {}})->axes[0] == lever);
+  ControlMapper quadrant;
+  quadrant.bind(stickBindings(4, {{lever}, {}, {}}));
+  const auto throttle = [&quadrant](float reads) {
+    quadrant.setAxis(4, 0, reads);
+    return quadrant.update(0.f).throttle;
+  };
+  CHECK(throttle(-0.795f) == 1 && throttle(-1.f) == 1);
+  CHECK(throttle(0.6f) == 0 && throttle(1.f) == 0);
+  CHECK(std::abs(throttle(-0.095f) - 0.5f) < 1e-3f);
+  lever.reversed = true; // then the other end is the maximum
+  CHECK(setAxisEnd(lever, true, 1.f) && lever.high == 100);
+  // A stick keeps its middle, however far it goes to each side.
+  StickAxis side{Roll};
+  CHECK(!setAxisEnd(side, true, -0.5f));
+  CHECK(setAxisEnd(side, true, 0.505f) && side.high == 49);
+  ControlMapper hand;
+  hand.bind(stickBindings(5, {{side}, {}, {}}));
+  const auto roll = [&hand](float reads) {
+    hand.setAxis(5, 0, reads);
+    return hand.update(0.f).roll;
+  };
+  CHECK(roll(0.f) == 0 && roll(0.5f) == 1 && roll(-1.f) == -1);
+  CHECK(roll(-0.5f) > -0.5f && roll(0.25f) > 0.45f);
 
   // Pedals brake only when pressed, and have no trigger.
   const DeviceBindings pedals =

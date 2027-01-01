@@ -16,9 +16,12 @@ float approach(float from, float to, float maxStep) {
   return std::abs(d) <= maxStep ? to : from + std::copysign(maxStep, d);
 }
 
-// Dead zone, then the response curve, then scale and offset.
+// The part of the travel in use, the dead zone, the response curve, then scale
+// and offset.
 float shape(const AxisBinding &b, float v) {
-  v = std::isnan(v) ? 0.f : std::clamp(v, -1.f, 1.f);
+  if (std::isnan(v)) v = b.middle;
+  const float side = v < b.middle ? b.middle - b.low : b.high - b.middle;
+  v = side > 0 ? std::clamp((v - b.middle) / side, -1.f, 1.f) : 0.f;
   const float dz = std::clamp(b.deadzone, 0.f, 0.95f);
   const float mag = std::abs(v);
   v = mag <= dz ? 0.f : std::copysign((mag - dz) / (1.f - dz), v);

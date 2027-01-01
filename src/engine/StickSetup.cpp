@@ -1,6 +1,8 @@
 #include "fuengine/StickSetup.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <initializer_list>
 
 namespace fuengine {
@@ -42,8 +44,26 @@ int throttleAxis(std::string_view name, int axes) {
 // Everything that springs back to the middle.
 constexpr float kDead = 0.05f;
 
-AxisBinding binding(int device, int axis, ControlAxis control, bool reversed) {
+// Rests in the middle; the others are where they are put, or rest at an end.
+bool springs(ControlAxis control) {
+  return !controlAxisIsLever(control) && control != ControlAxis::BrakeLeft &&
+         control != ControlAxis::BrakeRight;
+}
+
+// Enough travel, on both sides of the middle if it has one.
+bool usable(ControlAxis control, int low, int high) {
+  constexpr int kLeast = 10;
+  if (low < -100 || high > 100) return false;
+  return springs(control) ? low <= -kLeast && high >= kLeast
+                          : high - low >= kLeast;
+}
+
+AxisBinding binding(int device, int axis, const StickAxis &stick) {
+  const ControlAxis control = *stick.control;
   AxisBinding b{.device = device, .axis = axis, .control = control};
+  b.low = stick.low / 100.f;
+  b.high = stick.high / 100.f;
+  if (!springs(control)) b.middle = (b.low + b.high) / 2;
   switch (control) {
   case ControlAxis::Throttle: // open pushed forward
     b.scale = -0.5f;
@@ -61,7 +81,7 @@ AxisBinding binding(int device, int axis, ControlAxis control, bool reversed) {
   default:
     b.deadzone = kDead;
   }
-  if (reversed) b.scale = -b.scale;
+  if (stick.reversed) b.scale = -b.scale;
   return b;
 }
 
@@ -131,6 +151,8 @@ std::string axesText(const StickAxes &axes) {
     if (!out.empty()) out += ", ";
     if (a.control && a.reversed) out += '-';
     out += a.control ? controlAxisName(*a.control) : "none";
+    if (a.control && a.limited())
+      out += " " + std::to_string(a.low) + ".." + std::to_string(a.high);
   }
   return out;
 }
@@ -158,14 +180,29 @@ std::string_view next(std::optional<std::string_view> &text, char separator) {
   return word;
 }
 
+bool parseNumber(std::string_view word, int &out) {
+  const char *const end = word.data() + word.size();
+  const auto [at, error] = std::from_chars(word.data(), end, out);
+  return error == std::errc() && at == end;
+}
+
 std::optional<StickAxis> parseAxis(std::string_view word) {
   StickAxis axis;
   if (word == "none") return axis;
+  if (const size_t dots = word.find(".."); dots != std::string_view::npos) {
+    const size_t space = word.rfind(' ', dots);
+    if (space == std::string_view::npos ||
+        !parseNumber(word.substr(space + 1, dots - space - 1), axis.low) ||
+        !parseNumber(word.substr(dots + 2), axis.high))
+      return {};
+    word = word.substr(0, space);
+  }
   axis.reversed = word.starts_with('-');
   if (axis.reversed) word.remove_prefix(1);
   for (int i = 0; i < kControlAxisCount; ++i)
     if (word == controlAxisName(ControlAxis(i))) {
       axis.control = ControlAxis(i);
+      if (!usable(*axis.control, axis.low, axis.high)) return {};
       return axis;
     }
   return {};
@@ -197,6 +234,21 @@ const char *buttonActionName(ButtonAction a) { return info(a).name; }
 
 std::optional<ControlAxis> buttonControl(ButtonAction a) {
   return info(a).control;
+}
+
+bool setAxisEnd(StickAxis &axis, bool highest, float value) {
+  if (!axis.control || std::isnan(value)) return false;
+  int low = axis.low, high = axis.high;
+  // A little inside, so that the lever is sure to reach it there.
+  const float percent = std::clamp(value, -1.f, 1.f) * 100.f;
+  if ((binding(0, 0, axis).scale > 0) == highest)
+    high = percent > 99.f ? 100 : int(std::floor(percent)) - 1;
+  else
+    low = percent < -99.f ? -100 : int(std::ceil(percent)) + 1;
+  if (!usable(*axis.control, low, high)) return false;
+  axis.low = low;
+  axis.high = high;
+  return true;
 }
 
 StickKind stickKind(std::string_view name, int axes, int buttons) {
@@ -269,7 +321,7 @@ DeviceBindings stickBindings(int device, const StickSetup &setup) {
   DeviceBindings out;
   for (int i = 0; i < int(setup.axes.size()); ++i)
     if (const StickAxis &a = setup.axes[i]; a.control)
-      out.axes.push_back(binding(device, i, *a.control, a.reversed));
+      out.axes.push_back(binding(device, i, a));
   const auto bind = [&out](int key, ButtonAction action) {
     const ActionInfo does = info(action);
     if (!does.control) return;

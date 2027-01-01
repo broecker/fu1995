@@ -549,6 +549,10 @@ void Window::updateSticks() {
     pad.changed = false;
     context_.settings.joysticks[pad.key] = fuengine::stickText(pad.setup);
     bindStick(pad);
+    // A lever whose ends were set is in use already.
+    if (const int axis = std::exchange(pad.ranged, -1); axis >= 0 && flight_)
+      flight_->input.setAxis(id, axis,
+                             SDL_JoystickGetAxis(pad.joystick, axis) / 32767.f);
   }
 }
 

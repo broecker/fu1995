@@ -21,7 +21,8 @@ struct Pad {
   // Without a controller: what it does, and the name that is stored under.
   fuengine::StickSetup setup;
   std::string key;
-  bool changed = false;    // by the page: `setup` is to be bound and stored
+  bool changed = false; // by the page: `setup` is to be bound and stored
+  int ranged = -1;      // the axis whose range it changed: counts from now on
   std::vector<Uint8> hats; // as they were last reported
 };
 using Pads = std::map<SDL_JoystickID, Pad>;

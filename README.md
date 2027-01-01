@@ -165,7 +165,8 @@ A gamepad works as the controls page draws it. Flight sticks, throttles and peda
 stick rolls and pitches, its twist grip is the rudder, the hat looks around and the trigger
 brakes. SDL doesn't tell which axis is which on these, so the program goes by the device's name;
 where that is wrong, the controls page (in the options and on the pause screen) shows every axis
-as it moves, and lets you pick what it does and turn it round, or switch the device off. The
+as it moves, and lets you pick what it does and turn it round, or switch the device off. For a
+lever with detents, hold it at one and click "min" or "max": its travel ends there. The
 buttons and the hat are picked there as well (pause, change view, let go of the tow rope, smoke,
 trim and more) and light up while pressed. That is kept for the device in `settings.conf`.
 

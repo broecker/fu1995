@@ -625,8 +625,10 @@ void stickButtons(Pad &pad) {
   ImGui::EndTable();
 }
 
-// Where an axis is, from the middle.
-void axisBar(float value, ImU32 color) {
+// Where an axis is, from the middle, and what of its travel is used.
+void axisBar(float value, const fuengine::StickAxis &axis) {
+  const ImU32 color = axis.control ? groupColor(groupOf(*axis.control))
+                                   : IM_COL32(112, 117, 128, 255);
   const ImVec2 at = ImGui::GetCursorScreenPos();
   const float wide = ImGui::GetContentRegionAvail().x,
               high = ImGui::GetFrameHeight(), middle = at.x + wide * 0.5f,
@@ -637,16 +639,59 @@ void axisBar(float value, ImU32 color) {
                       IM_COL32(48, 50, 56, 255), 3.f);
   draw->AddRectFilled({std::min(middle, end) - 1.f, top},
                       {std::max(middle, end) + 1.f, bottom}, color, 3.f);
+  const auto mark = [&](int percent, float outer) {
+    const float x = middle + percent / 100.f * wide * 0.5f;
+    draw->AddRectFilled({std::min(x, outer), top}, {std::max(x, outer), bottom},
+                        IM_COL32(16, 17, 20, 190), 3.f);
+    draw->AddRectFilled({x - 1.f, at.y + high * 0.15f},
+                        {x + 1.f, at.y + high * 0.85f}, IM_COL32_WHITE);
+  };
+  if (axis.low != -100) mark(axis.low, at.x);
+  if (axis.high != 100) mark(axis.high, at.x + wide);
   ImGui::Dummy({wide, high});
+}
+
+// The ends of the travel in use, each put where the axis is held now.
+void stickRange(Pad &pad, int i) {
+  fuengine::StickAxis &axis = pad.setup.axes[i];
+  const float value = SDL_JoystickGetAxis(pad.joystick, i) / 32767.f;
+  const auto button = [&](const char *name, bool highest) {
+    fuengine::StickAxis set = axis;
+    const bool can = fuengine::setAxisEnd(set, highest, value);
+    ImGui::BeginDisabled(!can);
+    if (ImGui::Button(name)) {
+      axis = set;
+      pad.changed = true;
+      pad.ranged = i;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("Hold the axis where its %s is to be, then click.",
+                        highest ? "maximum" : "minimum");
+    ImGui::SameLine(0, ImGui::GetFontSize() * 0.3f);
+  };
+  button("min", false);
+  button("max", true);
+  ImGui::BeginDisabled(!axis.limited());
+  if (ImGui::Button("all")) {
+    axis.low = -100;
+    axis.high = 100;
+    pad.changed = true;
+    pad.ranged = i;
+  }
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("Use all of its travel again.");
 }
 
 void stickAxes(Pad &pad) {
   if (pad.setup.axes.empty()) return;
-  if (!ImGui::BeginTable("##axes", 4, ImGuiTableFlags_SizingStretchProp))
+  if (!ImGui::BeginTable("##axes", 5, ImGuiTableFlags_SizingStretchProp))
     return;
   const float em = ImGui::GetFontSize();
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 4.f);
   ImGui::TableSetupColumn("");
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
   ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 7.f);
   for (int i = 0; i < int(pad.setup.axes.size()); ++i) {
@@ -657,11 +702,11 @@ void stickAxes(Pad &pad) {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("axis %d", i + 1);
     ImGui::TableNextColumn();
-    axisBar(SDL_JoystickGetAxis(pad.joystick, i) / 32767.f,
-            axis.control ? groupColor(groupOf(*axis.control))
-                         : IM_COL32(112, 117, 128, 255));
+    axisBar(SDL_JoystickGetAxis(pad.joystick, i) / 32767.f, axis);
     ImGui::TableNextColumn();
     stickAxisCombo(pad, axis);
+    ImGui::TableNextColumn();
+    stickRange(pad, i);
     ImGui::TableNextColumn();
     ImGui::BeginDisabled(!axis.control);
     if (ImGui::Checkbox("reversed", &axis.reversed)) pad.changed = true;
