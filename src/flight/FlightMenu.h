@@ -34,6 +34,7 @@
 #include "FboView.h"
 #include "Flight.h"
 #include "GraphicsPreview.h"
+#include "LastLocation.h"
 #include "LayoutView.h"
 #include "Settings.h"
 #include "fu/FuSound.h"
@@ -53,6 +54,7 @@ struct MenuContext {
   }
 
   Settings settings;
+  LastLocation location;
   fuhuman::HumanFactorsRegistry humans; // to pick from
   fuweather::WeatherRegistry weathers;
   fuengine::ControlMapper input = fuengine::ControlMapper::defaultKeyboard();
@@ -141,6 +143,7 @@ private:
   void showAircraft(int focus = -1); // -1: on "fly now"
   void showLessons();
   void showMap();
+  void pickArea(const std::string &area); // also for the next time
   int area() const;             // 0 ... 10; -1: none of the game's
   std::string areaName() const; // of the one picked
   bool hasAirfield() const;
