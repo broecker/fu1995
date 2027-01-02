@@ -36,6 +36,7 @@ struct Args {
   std::string areas;     // the custom areas' folder; empty: areaFolders()
   std::string area, fbo; // the areas to open first: the ground, and the FBO
   std::string replay;    // and the recording to play
+  std::string logbook;   // the one to open; empty: the player's own
   bool headless = false;
   std::string out = "fu_viewer.png"; // the image --headless writes
 };
