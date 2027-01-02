@@ -72,8 +72,10 @@ public:
   // `seconds` more of it, and where that led: feet above sea level.
   void fly(double seconds, float feet, bool towed);
   void score(int score); // of a maneuver, 0 ... 100
+  // Whether the airplane is a wreck now; the remarks say so if it is at the end.
+  void crashed(bool is) { crashed_ = is; }
   // It is over. Nothing if it isn't worth a line: under a minute, without a
-  // maneuver scored.
+  // maneuver scored or a crash.
   std::optional<LogEntry> end();
 
 private:
@@ -82,7 +84,7 @@ private:
   bool running_ = false;
   About about_;
   double seconds_ = 0;
-  bool flown_ = false, towed_ = false;
+  bool flown_ = false, towed_ = false, crashed_ = false;
   float released_ = 0, highest_ = 0; // feet
   std::vector<int> scores_;
 };

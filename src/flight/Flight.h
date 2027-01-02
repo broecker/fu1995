@@ -288,6 +288,9 @@ struct Flight {
   // one for a lesson with all its tries. Written once it is over; without a
   // window only into the file that $FU1995_LOGBOOK names.
   FlightLog log;
+  bool logged = false;    // a line was written
+  std::string logProblem; // why one wasn't
+  void closeLog();        // the flight is over; the destructor does it too
 
   // The view.
   SceneRenderer renderer;
@@ -411,7 +414,6 @@ struct Flight {
 
 private:
   void keepLog(); // each frame
-  void closeLog();
   void place(float dt);
   fuengine::AircraftState towplaneStart() const;
   // The area as a recording names it: its number, and its id for the file.

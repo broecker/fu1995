@@ -83,6 +83,9 @@ public:
   // Back at the top, e.g. after a flight; `problem` says why one didn't start.
   // That is the FBO, or the list if there is none or it is switched off.
   void open(const std::string &problem = "");
+  // At the logbook's last page, after a flight that is in it; `problem` says why
+  // it isn't.
+  void openLogbook(const std::string &problem);
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
   std::optional<FlightArgs> takeLaunch();
@@ -141,7 +144,7 @@ private:
   void map();
   void options(float dt);
   void logbook();
-  void openLogbook(); // at its last page
+  void readFlights(); // and the logbook's last page
   void showLogbook(); // the page
   void credits();
   void preview(float dt);            // beside the graphics settings
@@ -200,7 +203,7 @@ private:
   std::optional<LogbookPages> logbook_; // nothing: a plain table
   std::vector<LogEntry> flights_;       // in the logbook
   int logPage_ = 0;
-  std::string logProblem_;       // why it can't be read
+  std::string logProblem_;       // why it can't be read or written
   Screen mapFrom_ = Screen::Top; // where the map goes back to
   FlightLesson lessons_;         // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;

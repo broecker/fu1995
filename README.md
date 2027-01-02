@@ -286,8 +286,11 @@ the list), on the game's own pages. The red corners, the arrow keys and the mous
 - The glider's says at what height it was released and how high it got, above sea level. One that
   starts in the air is released there.
 
+A flight that ends with the airplane crashed has "Crashed." in its remarks. After a flight the
+logbook opens at its new line; leaving it goes on to the FBO.
+
 Only whole minutes count, and a flight of less than one isn't entered unless a maneuver was
-scored. As in the game, each airplane has an identifier of its own at each airfield, made up the
+scored or it ended in a crash. As in the game, each airplane has an identifier of its own at each airfield, made up the
 first time.
 
 It is a table in a text file, `~/.local/share/fu1995/logbook.csv`

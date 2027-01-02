@@ -336,10 +336,10 @@ std::string FlightLog::remarks() const {
 std::optional<LogEntry> FlightLog::end() {
   if (!std::exchange(running_, false)) return std::nullopt;
   const int minutes = static_cast<int>(seconds_ / 60);
-  if (minutes == 0 && scores_.empty()) return std::nullopt;
+  if (minutes == 0 && scores_.empty() && !crashed_) return std::nullopt;
   LogEntry e = about_.entry;
   e.minutes = minutes;
-  e.remarks = remarks();
+  e.remarks = remarks() + (crashed_ ? " Crashed." : "");
   return e;
 }
 

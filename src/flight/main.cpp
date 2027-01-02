@@ -480,7 +480,12 @@ void Window::saveSettings() {
 }
 
 void Window::end() {
+  bool logged = false;
+  std::string problem;
   if (flight_) {
+    flight_->closeLog();
+    logged = flight_->logged;
+    problem = flight_->logProblem;
     pause_.close(*flight_);
     context_.settings.take(*flight_);
     flight_->stopSound();
@@ -495,7 +500,10 @@ void Window::end() {
   panel_->endFlight();
   flight_.reset();
   dragging_ = false;
-  menu_->open();
+  if (logged || !problem.empty())
+    menu_->openLogbook(problem);
+  else
+    menu_->open();
 }
 
 // The name a joystick's set-up is stored under: its GUID, which is the

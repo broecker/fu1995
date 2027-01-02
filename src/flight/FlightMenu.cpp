@@ -742,7 +742,7 @@ void FlightMenu::go(Screen s) {
   if (s == Screen::Aircraft || s == Screen::Map) updateAreas();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
-  if (s == Screen::Logbook) openLogbook();
+  if (s == Screen::Logbook) readFlights();
   if (s == Screen::Map) {
     map_ = area() < 0 ? customAreaMap().value_or(0) : mapOfArea(area());
     showMap();
@@ -755,6 +755,15 @@ void FlightMenu::open(const std::string &problem) {
   updateAreas();
   go(logoLeft_ > 0 ? Screen::Logo : home());
   problem_ = problem;
+}
+
+void FlightMenu::openLogbook(const std::string &problem) {
+  logoLeft_ = 0; // for a start with the menu
+  board_.reset();
+  launch_.reset();
+  updateAreas();
+  go(Screen::Logbook);
+  if (!problem.empty()) logProblem_ = problem;
 }
 
 void FlightMenu::back() {
@@ -1075,13 +1084,13 @@ int FlightMenu::lessonIndex(int number) const {
   return -1;
 }
 
-void FlightMenu::openLogbook() {
+void FlightMenu::readFlights() {
   flights_.clear();
   logProblem_.clear();
   try {
     if (const auto file = logbookFile()) flights_ = readLogbook(*file);
   } catch (const std::exception &e) {
-    logProblem_ = e.what();
+    logProblem_ = std::string("The logbook can't be read: ") + e.what();
   }
   logPage_ = LogbookPages::count(flights_.size()) - 1;
   if (logbook_) showLogbook();
@@ -1998,10 +2007,19 @@ void FlightMenu::logbook() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   if (logbook_) {
     layout_.build(0);
-    if (!logProblem_.empty())
-      ImGui::GetBackgroundDrawList()->AddText(
-          {12, 8}, IM_COL32(200, 40, 30, 255),
-          ("The logbook can't be read: " + logProblem_).c_str());
+    if (!logProblem_.empty()) { // over the page's empty lines
+      const float width = display.x * 0.7f, pad = 8;
+      const ImVec2 size =
+          ImGui::CalcTextSize(logProblem_.c_str(), nullptr, false, width);
+      const ImVec2 at((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
+      ImDrawList *draw = ImGui::GetForegroundDrawList();
+      draw->AddRectFilled({at.x - pad, at.y - pad},
+                          {at.x + size.x + pad, at.y + size.y + pad},
+                          IM_COL32(0, 0, 0, 220));
+      draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at,
+                    ImGui::GetColorU32(kProblem), logProblem_.c_str(), nullptr,
+                    width);
+    }
     return;
   }
   const float row = ImGui::GetFrameHeight() + 18;
@@ -2010,8 +2028,7 @@ void FlightMenu::logbook() {
   beginParts("##logbookscreen");
   if (beginPart("##flights", {0, 0}, {display.x, display.y - row}, 0.75f)) {
     if (!logProblem_.empty())
-      ImGui::TextColored(kProblem, "The logbook can't be read: %s",
-                         logProblem_.c_str());
+      ImGui::TextColored(kProblem, "%s", logProblem_.c_str());
     logbookTable(flights_, {0, 0});
   }
   ImGui::EndChild();

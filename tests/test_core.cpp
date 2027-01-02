@@ -1303,6 +1303,18 @@ void testLogbook() {
   log.fly(59, 5000, false);
   CHECK(!log.end()); // too short
   log.begin({first, "Sedona, Arizona", "", false});
+  log.fly(59, 5000, false);
+  log.crashed(true); // but not if it ends like this
+  e = log.end();
+  CHECK(e && e->minutes == 0 &&
+        e->remarks == "Solo flight over Sedona, Arizona. Crashed.");
+  log.begin({first, "Sedona, Arizona", "Loop", false});
+  log.crashed(true);
+  log.crashed(false); // another try
+  log.score(70);
+  e = log.end();
+  CHECK(e && e->remarks == "Flight lesson. Loop: scored 7.0.");
+  log.begin({first, "Sedona, Arizona", "", false});
   log.fly(119, 5000, false); // full minutes only
   e = log.end();
   CHECK(e && e->minutes == 1 && e->ident == "8944F");

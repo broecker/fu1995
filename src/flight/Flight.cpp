@@ -881,6 +881,7 @@ void Flight::keepLog() {
   }
   if (!now.crashed)
     log.fly(std::max(now.time - logTime_, 0.), altitudeFeet(), now.towed);
+  log.crashed(now.crashed);
   logTime_ = now.time;
   for (const int s : scores) log.score(s);
 }
@@ -895,11 +896,12 @@ void Flight::closeLog() {
     entry->ident = identFor(readLogbook(*file), entry->aircraft, entry->airport,
                             [&] { return static_cast<int>(random() >> 1); });
     appendLogEntry(*file, *entry);
+    logged = true;
     std::printf("in the logbook: %s %s, %d min. %s\n", entry->aircraft.c_str(),
                 entry->ident.c_str(), entry->minutes, entry->remarks.c_str());
   } catch (const std::exception &e) {
-    std::fprintf(stderr, "flight_unlimited: the logbook isn't written: %s\n",
-                 e.what());
+    logProblem = std::string("The logbook isn't written: ") + e.what();
+    std::fprintf(stderr, "flight_unlimited: %s\n", logProblem.c_str());
   }
 }
 
