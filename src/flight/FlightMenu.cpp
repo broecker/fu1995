@@ -188,10 +188,6 @@ bool graphicsSettings(MenuContext &c) {
   ImGui::SetItemTooltip("Of the view out of the airplane, enlarged to fill the "
                         "window.\nThe processor draws it: twice the pixels "
                         "take up to twice the time.");
-  ImGui::Checkbox("draw by tiles", &r.tiled);
-  ImGui::SetItemTooltip("Each processor core draws whole tiles of the picture. "
-                        "Off: one triangle\nafter the other, which is slower. "
-                        "Both give the same picture.");
   constexpr struct {
     const char *name;
     bool textures, lighting;
@@ -270,7 +266,7 @@ bool graphicsSettings(MenuContext &c) {
   return s.width != before.width || s.height != before.height ||
          r.textures != b.textures || r.lighting != b.lighting ||
          r.shadowOnAirplane != b.shadowOnAirplane ||
-         r.shadowOnGround != b.shadowOnGround || r.tiled != b.tiled ||
+         r.shadowOnGround != b.shadowOnGround ||
          r.smoothTerrain != b.smoothTerrain || r.smokePuffs != b.smokePuffs ||
          r.lodDistance != b.lodDistance || r.mirror != b.mirror ||
          r.mirrorRadius != b.mirrorRadius || r.haze != b.haze;

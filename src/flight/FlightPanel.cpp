@@ -1501,15 +1501,6 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
   ImGui::SameLine();
   ImGui::Checkbox("on the ground", &r.shadowOnGround);
-  ImGui::Checkbox("frustum culling", &r.culling);
-  ImGui::SameLine();
-  ImGui::Checkbox("backface culling", &r.backfaceCulling);
-  ImGui::SameLine();
-  ImGui::Checkbox("tint levels", &r.showLods);
-  ImGui::Checkbox("draw by tiles", &r.tiled);
-  ImGui::SetItemTooltip("Each processor core draws whole tiles of the picture. "
-                        "Off: one triangle\nafter the other. Both give the "
-                        "same picture.");
   ImGui::BeginDisabled(!r.lighting);
   ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
   ImGui::EndDisabled();
@@ -1517,6 +1508,8 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                      "full detail within %.2f tiles",
                      ImGuiSliderFlags_Logarithmic);
+  ImGui::SameLine();
+  ImGui::Checkbox("tint levels", &r.showLods);
   ImGui::Checkbox("mirror beyond edges", &r.mirror);
   ImGui::SetItemTooltip("As the game does: the area goes on reflected.");
   if (r.mirror) {

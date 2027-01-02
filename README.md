@@ -225,11 +225,11 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   last four minutes and a table of what takes it (the terrain's heights and photos, the
   renderer's meshes, the airplane, the sounds, the picture), with how much each has
   grown since the flight began.
-- **Graphics**, as in the viewer: lighting, textures, wireframe, sky, culling,
-  the airplane's shadows, smooth terrain, detail distance, *draw by tiles* (each
-  processor core draws whole tiles of the picture; off: one triangle after the other, for
-  comparison) and mirrored terrain, which is on (the ground goes on, as in the game) and
-  the setting that costs the most.
+- **Graphics**, as in the viewer: lighting, textures, wireframe, sky,
+  the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which is on
+  (the ground goes on, as in the game, up to 32 cells to each side) and the setting that
+  costs the most. Culling and drawing by tiles are always on here; the viewer can switch
+  them off.
 
 A crash is announced over the picture; R starts again. With the game's data the airplane
 breaks into the game's own pieces, which fall and bounce as they do there. It also breaks
