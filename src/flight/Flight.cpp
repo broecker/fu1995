@@ -1579,6 +1579,10 @@ void Flight::place(float dt) {
   snap_ = false;
 }
 
+void Flight::nextView() {
+  setView(static_cast<View>((static_cast<int>(view) + 1) % 3));
+}
+
 void Flight::setView(View v) {
   view = v;
   const bool inside = v == View::Cockpit;

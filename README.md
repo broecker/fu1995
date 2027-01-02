@@ -161,12 +161,21 @@ Esc (or Start on the gamepad) stops the flight and shows the pause screen: resum
 over, the FBO sign, quit, the same settings and graphics, and the controls. Those are drawn from the
 bindings in use, and light up while you press them.
 
+A gamepad works as the controls page draws it. Flight sticks, throttles and pedals work too: the
+stick rolls and pitches, its twist grip is the rudder, the hat looks around and the trigger
+brakes. SDL doesn't tell which axis is which on these, so the program goes by the device's name;
+where that is wrong, the controls page (in the options and on the pause screen) shows every axis
+as it moves, and lets you pick what it does and turn it round. For a lever with detents, hold it at
+one and click "min" or "max": its travel ends there. The buttons and the hat are picked there as
+well (pause, change view, let go of the tow rope, smoke, trim and more) and light up while pressed.
+That is kept for the device in `settings.conf`.
+
 The keys are fuengine's default layout, not the game's: the arrows and WASD are
 the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the glider's
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), B holds both wheel brakes, `,` and `.` the
-left and right one, and I J K L look around while held. C changes
-the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
+left and right one, and I J K L look around while held. C, or pressing
+a gamepad's right stick, changes the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
 PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad (those two show by themselves in
 lessons), F5 records the flight. Drag to look or turn the camera, the wheel zooms.

@@ -29,6 +29,7 @@
 #include "fuengine/SimpleEngine.h"
 #include "fuengine/Simulation.h"
 #include "fuengine/SimulationThread.h"
+#include "fuengine/StickSetup.h"
 #include "fuengine/Validation.h"
 #include "fuengine/Wreckage.h"
 #include "fufixed/Fixed16.h"
@@ -264,6 +265,140 @@ void testAnalog() {
 
   m.clearBindings();
   CHECK(m.keyBindings().empty() && m.axisBindings().empty());
+}
+
+// Joysticks that aren't gamepads: what they do by default, as text and bound.
+void testSticks() {
+  using enum ControlAxis;
+  CHECK(stickKind("Logitech Extreme 3D", 4, 12) == StickKind::Stick);
+  CHECK(stickKind("CH PRODUCTS CH PRO PEDALS USB", 3, 0) == StickKind::Pedals);
+  CHECK(stickKind("Thrustmaster TWCS Throttle", 8, 14) == StickKind::Throttle);
+  CHECK(stickKind("Saitek Throttle Quadrant", 3, 9) == StickKind::Throttle);
+  // Not everything with axes flies.
+  CHECK(stickKind("Racing Wheel", 4, 10) == StickKind::None);
+  CHECK(stickKind("Some Keyboard", 1, 3) == StickKind::None);
+  CHECK(stickKind("Some Keyboard", 6, 0) == StickKind::None);
+  CHECK(stickKind("Rudder Pedals", 0, 0) == StickKind::None);
+
+  const auto text = [](StickKind kind, const char *name, int axes) {
+    const std::string all = stickText(stickDefaults(kind, name, axes, 0, 0));
+    return all.substr(0, all.find(';'));
+  };
+  CHECK(text(StickKind::Stick, "Logitech Extreme 3D", 4) ==
+        "roll, pitch, rudder, throttle");
+  CHECK(text(StickKind::Stick, "Thrustmaster T.Flight Hotas X", 5) ==
+        "roll, pitch, throttle, rudder, none");
+  CHECK(text(StickKind::Stick, "Old Stick", 3) == "roll, pitch, throttle");
+  CHECK(text(StickKind::Stick, "Old Stick", 2) == "roll, pitch");
+  CHECK(text(StickKind::Pedals, "", 3) == "left brake, right brake, rudder");
+  CHECK(text(StickKind::Pedals, "", 1) == "rudder");
+  CHECK(text(StickKind::Throttle, "", 1) == "throttle");
+  CHECK(text(StickKind::Throttle, "", 5) == "none, none, throttle, none, none");
+  CHECK(text(StickKind::None, "", 2) == "none, none");
+
+  // As text and back.
+  StickSetup setup = stickDefaults(StickKind::Stick, "", 5, 4, 1);
+  CHECK(stickText(setup) ==
+        "roll, pitch, rudder, throttle, none; brakes, none, none, none; "
+        "look up, look right, look down, look left");
+  const StickSetup defaults = setup;
+  setup.axes = {{Roll}, {Pitch, true}, {}, {Throttle}, {ViewYaw, true}};
+  const char *const axesOnly = "roll,-pitch , none,throttle,-view yaw";
+  CHECK(parseStickSetup(axesOnly, defaults) == setup);
+  setup.buttons[1] = ButtonAction::TrimUp;
+  setup.buttons[2] = ButtonAction::Pause;
+  setup.hats[keys::kHatDown] = ButtonAction::View;
+  CHECK(parseStickSetup(stickText(setup), defaults) == setup);
+  // As many as the device has, whatever the text says.
+  CHECK(parseStickSetup("roll", defaults) == defaults);
+  CHECK(parseStickSetup(stickText(setup), {}) == StickSetup{});
+  for (const char *bad :
+       {"throttle 5..10", "roll 20..100", "roll -80", "roll ..", "none -80..80",
+        "throttle -120..100", "roll,", "stick", "roll pitch", "-none", "- roll",
+        "roll; fire", "; brakes,", ";; look", ";;;"})
+    CHECK(!parseStickSetup(bad, defaults));
+  for (int i = 0; i < kButtonActionCount; ++i) { // each has a name of its own
+    StickSetup one{{}, {ButtonAction(i)}, {}};
+    CHECK(parseStickSetup(stickText(one), {{}, {ButtonAction::None}, {}}) ==
+          one);
+  }
+
+  ControlMapper m = ControlMapper::defaultKeyboard();
+  m.bind(stickBindings(7, setup));
+  m.setAxis(7, 0, 1.f);
+  m.setAxis(7, 1, 1.f);
+  m.setAxis(7, 2, 1.f);  // does nothing
+  m.setAxis(7, 3, -1.f); // pushed forward
+  m.setAxis(7, 4, 1.f);
+  Controls c = m.update(0.f);
+  CHECK(c.roll == 1 && c.pitch == -1 && c.rudder == 0 && c.throttle == 1);
+  CHECK(c.viewYaw == -1);
+  m.setAxis(7, 0, 0.04f); // let go, and a little off the middle
+  m.setAxis(7, 3, 1.f);
+  m.setAxis(7, 4, 0.f);
+  c = m.update(0.f);
+  CHECK(c.roll == 0 && c.throttle == 0 && c.viewYaw == 0);
+  // The hat and the trigger.
+  m.setKey(keys::hatCode(7, 0, keys::kHatUp), true);
+  m.setKey(keys::hatCode(7, 0, keys::kHatLeft), true);
+  m.setKey(keys::buttonCode(7, 0), true);
+  c = m.update(1.f);
+  CHECK(c.viewPitch == 1 && c.viewYaw == -1);
+  CHECK(c.brakeLeft == 1 && c.brakeRight == 1 && c.trim == 0);
+  // What was picked: the trim, which stays. The program's moves no control.
+  m.releaseAll();
+  m.setKey(keys::buttonCode(7, 1), true);
+  m.setKey(keys::buttonCode(7, 2), true);
+  m.setKey(keys::hatCode(7, 0, keys::kHatDown), true);
+  const float trim = m.update(0.2f).trim;
+  CHECK(trim > 0);
+  m.releaseAll();
+  c = m.update(1.f);
+  CHECK(c.trim == trim && c.viewPitch == 0 && c.brakeLeft == 0);
+
+  // A throttle with a detent at either end: pushed forward reads -1.
+  StickAxis lever{Throttle};
+  CHECK(!setAxisEnd(lever, true, 0.95f) && !lever.limited()); // too short
+  CHECK(setAxisEnd(lever, true, -0.795f) && lever.low == -78);
+  CHECK(setAxisEnd(lever, false, 0.6f) && lever.high == 59);
+  CHECK(stickText({{lever}, {}, {}}) == "throttle -78..59; ; ");
+  CHECK(parseStickSetup("throttle -78..59", {{{}}, {}, {}})->axes[0] == lever);
+  ControlMapper quadrant;
+  quadrant.bind(stickBindings(4, {{lever}, {}, {}}));
+  const auto throttle = [&quadrant](float reads) {
+    quadrant.setAxis(4, 0, reads);
+    return quadrant.update(0.f).throttle;
+  };
+  CHECK(throttle(-0.795f) == 1 && throttle(-1.f) == 1);
+  CHECK(throttle(0.6f) == 0 && throttle(1.f) == 0);
+  CHECK(std::abs(throttle(-0.095f) - 0.5f) < 1e-3f);
+  lever.reversed = true; // then the other end is the maximum
+  CHECK(setAxisEnd(lever, true, 1.f) && lever.high == 100);
+  // A stick keeps its middle, however far it goes to each side.
+  StickAxis side{Roll};
+  CHECK(!setAxisEnd(side, true, -0.5f));
+  CHECK(setAxisEnd(side, true, 0.505f) && side.high == 49);
+  ControlMapper hand;
+  hand.bind(stickBindings(5, {{side}, {}, {}}));
+  const auto roll = [&hand](float reads) {
+    hand.setAxis(5, 0, reads);
+    return hand.update(0.f).roll;
+  };
+  CHECK(roll(0.f) == 0 && roll(0.5f) == 1 && roll(-1.f) == -1);
+  CHECK(roll(-0.5f) > -0.5f && roll(0.25f) > 0.45f);
+
+  // Pedals brake only when pressed, and have no trigger.
+  const DeviceBindings pedals =
+      stickBindings(3, stickDefaults(StickKind::Pedals, "", 3, 4, 1));
+  CHECK(pedals.axes.size() == 3 && pedals.keys.empty());
+  ControlMapper feet;
+  feet.bind(pedals);
+  CHECK(feet.update(0.f).brakeLeft == 0); // before it has said anything
+  feet.setAxis(3, 0, -1.f);
+  feet.setAxis(3, 1, 1.f);
+  feet.setAxis(3, 2, -1.f);
+  c = feet.update(0.f);
+  CHECK(c.brakeLeft == 0 && c.brakeRight == 1 && c.rudder == -1);
 }
 
 void testState() {
@@ -2049,6 +2184,7 @@ int main() {
   testControls();
   testKeyboard();
   testAnalog();
+  testSticks();
   testState();
   testRegistry();
   testSimulation();

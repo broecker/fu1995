@@ -11,8 +11,14 @@
 #include "Flight.h"
 #include "fu/FuAudio.h"
 #include "fuengine/Fu1995Engine.h"
+#include "fuengine/StickSetup.h"
 
 namespace fu {
+
+namespace {
+// Before the device, in the file.
+const std::string kJoystick = "joystick_";
+} // namespace
 
 Settings::Settings(const FlightArgs &a)
     : engine(a.engine), view(parseView(a.view)), sound(a.sound),
@@ -151,6 +157,7 @@ ConfigValues Settings::values() const {
           std::string(text, std::to_chars(text, text + sizeof text, value).ptr);
     }
   });
+  for (const auto &[device, text] : joysticks) out[kJoystick + device] = text;
   return out;
 }
 
@@ -219,6 +226,14 @@ void Settings::read(const ConfigValues &values,
       std::fprintf(stderr, "settings: %s can't be \"%s\"\n", name.c_str(),
                    text.c_str());
   });
+  for (const auto &[name, text] : values) {
+    if (!name.starts_with(kJoystick)) continue;
+    if (fuengine::parseStickSetup(text, {}))
+      joysticks[name.substr(kJoystick.size())] = text;
+    else
+      std::fprintf(stderr, "settings: %s can't be \"%s\"\n", name.c_str(),
+                   text.c_str());
+  }
   // The default where it can fly; without the game's data another is.
   if (!given.count("--engine") && engine == fuengine::Fu1995Engine::kId)
     engine.clear();
@@ -240,8 +255,11 @@ void SettingsFile::open(Settings &s, const std::set<std::string> &given) {
 void SettingsFile::save(const Settings &s) {
   if (file_.empty()) return;
   ConfigValues now = s.values(), changes;
-  for (const auto &[name, value] : now)
-    if (saved_.at(name) != value) changes[name] = value;
+  for (const auto &[name, value] : now) {
+    const auto before = saved_.find(name); // a joystick may be new
+    if (before == saved_.end() || before->second != value)
+      changes[name] = value;
+  }
   if (changes.empty()) return;
   saved_ = std::move(now);
   try {

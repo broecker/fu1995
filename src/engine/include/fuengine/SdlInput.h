@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "fuengine/Input.h"
+#include "fuengine/StickSetup.h"
 
 namespace fuengine {
 
@@ -108,6 +109,26 @@ inline bool handleSdlEvent(ControlMapper &input, const SDL_Event &event) {
   }
 }
 
+// The same while the controls are out of use, behind a menu: only what lets go
+// of a key, a button or a hat, and where the axes are.
+inline void handleSdlRelease(ControlMapper &input, const SDL_Event &event) {
+  switch (event.type) {
+  case SDL_KEYUP:
+  case SDL_JOYBUTTONUP:
+  case SDL_JOYAXISMOTION:
+  case SDL_WINDOWEVENT:
+    handleSdlEvent(input, event);
+    break;
+  case SDL_JOYHATMOTION: // the directions it isn't held in any more
+    for (int d = 0; d < 4; ++d)
+      if (!(event.jhat.value & hatMask(d)))
+        input.setKey(keys::hatCode(event.jhat.which, event.jhat.hat, d), false);
+    break;
+  default:
+    break;
+  }
+}
+
 // Every axis, button and hat of an open joystick into the mapper. An
 // alternative to following events: a program that edits its bindings while it
 // runs wants this, since a changed binding then takes effect at once instead
@@ -126,6 +147,23 @@ inline void pollJoystick(ControlMapper &input, SDL_Joystick *joystick) {
   const int hats = SDL_JoystickNumHats(joystick);
   for (int h = 0; h < hats; ++h)
     setHat(input, id, h, SDL_JoystickGetHat(joystick, h));
+}
+
+// Where a joystick's axes are, for bindings made since they last moved. What a
+// lever works (the throttle, the trim) stays as it is until the lever is moved:
+// a flight starts with a throttle of its own.
+inline void readAxes(ControlMapper &input, SDL_Joystick *joystick) {
+  if (!joystick) return;
+  const float throttle = input.controls().throttle,
+              trim = input.controls().trim;
+  const int axes = SDL_JoystickNumAxes(joystick);
+  for (int a = 0; a < axes; ++a)
+    // Some report nothing before they are touched, and SDL has 0 until then.
+    if (Sint16 at; SDL_JoystickGetAxisInitialState(joystick, a, &at))
+      input.setAxis(SDL_JoystickInstanceID(joystick), a,
+                    SDL_JoystickGetAxis(joystick, a) / 32767.f);
+  input.set(ControlAxis::Throttle, throttle);
+  input.set(ControlAxis::Trim, trim);
 }
 
 // What a gamepad usually flies with: the left stick on roll and pitch, the
@@ -190,13 +228,8 @@ inline int gamepadKey(SDL_GameController *gc, SDL_JoystickID id,
 // from SDL's mapping for the pad rather than from fixed numbers, because the
 // raw numbering is the driver's: an Xbox pad reports its left trigger above
 // its right, where SDL's own axis enum has them the other way round.
-struct GamepadBindings {
-  std::vector<AxisBinding> axes;
-  std::vector<KeyBinding> keys;
-};
-
-inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
-  GamepadBindings out;
+inline DeviceBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
+  DeviceBindings out;
   SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
   if (!gc) return out;
   for (const GamepadAxis &a : kGamepadAxes) {
@@ -214,6 +247,33 @@ inline GamepadBindings gamepadDefaults(int deviceIndex, SDL_JoystickID id) {
                           b.value, 0.f});
   SDL_GameControllerClose(gc); // the caller's own joystick handle keeps it open
   return out;
+}
+
+// What a joystick that isn't a gamepad is: SDL knows a few models, the name
+// tells for most others.
+inline StickKind stickKind(SDL_Joystick *joystick) {
+  switch (SDL_JoystickGetType(joystick)) {
+  case SDL_JOYSTICK_TYPE_FLIGHT_STICK:
+    return StickKind::Stick;
+  case SDL_JOYSTICK_TYPE_THROTTLE:
+    return StickKind::Throttle;
+  case SDL_JOYSTICK_TYPE_WHEEL:
+  case SDL_JOYSTICK_TYPE_DANCE_PAD:
+  case SDL_JOYSTICK_TYPE_GUITAR:
+  case SDL_JOYSTICK_TYPE_DRUM_KIT:
+    return StickKind::None;
+  default:
+    break;
+  }
+  const char *name = SDL_JoystickName(joystick);
+  return stickKind(name ? name : "", SDL_JoystickNumAxes(joystick),
+                   SDL_JoystickNumButtons(joystick));
+}
+inline StickSetup stickDefaults(StickKind kind, SDL_Joystick *joystick) {
+  const char *name = SDL_JoystickName(joystick);
+  return stickDefaults(kind, name ? name : "", SDL_JoystickNumAxes(joystick),
+                       SDL_JoystickNumButtons(joystick),
+                       SDL_JoystickNumHats(joystick));
 }
 
 } // namespace fuengine

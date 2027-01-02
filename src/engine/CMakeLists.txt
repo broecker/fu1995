@@ -8,6 +8,7 @@ find_package(Threads REQUIRED)
 add_library(fuview_engine STATIC
     Controls.cpp
     Input.cpp
+    StickSetup.cpp
     AircraftState.cpp
     EngineRegistry.cpp
     Simulation.cpp

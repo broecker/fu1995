@@ -381,10 +381,14 @@ private:
   void saveSettings();
   void openSound();
   void addPad(int deviceIndex);
+  void bindStick(const Pad &pad);
+  void updateSticks();
   void removePad(SDL_JoystickID id);
   void event(const SDL_Event &e);
-  void flightEvent(const SDL_Event &e);
+  void flightEvent(const SDL_Event &e, const fuengine::StickButtons &pressed);
   void key(const SDL_KeyboardEvent &e);
+  fuengine::StickButtons stickPressed(const SDL_Event &e);
+  void perform(fuengine::ButtonAction action);
   void act(PauseScreen::Action action);
   void drawFlight(float dt);
   void drawMenu(float dt);
@@ -446,14 +450,13 @@ void Window::begin(const FlightArgs &a) {
   // 1/60 s per call as fast as it can, and a thread following the clock
   // instead would make that neither fixed nor repeatable.
   f->setThreaded(true);
-  // The gamepads, as they are held now; the keys' levers as load() set them.
+  // The joysticks, as they are held now; the levers as load() set them.
   for (const fuengine::AxisBinding &b : context_.input.axisBindings())
     f->input.bind(b);
   for (const fuengine::KeyBinding &b : context_.input.keyBindings())
     if (fuengine::keys::keySource(b.key).device >= 0) f->input.bind(b);
   for (const auto &[id, pad] : context_.pads)
-    for (int i = 0; i < SDL_JoystickNumAxes(pad.joystick); ++i)
-      f->input.setAxis(id, i, SDL_JoystickGetAxis(pad.joystick, i) / 32767.f);
+    fuengine::readAxes(f->input, pad.joystick);
   flight_ = std::move(f);
   // The arrows fly now.
   ImGui::GetIO().ConfigFlags &=
@@ -487,7 +490,22 @@ void Window::end() {
   menu_->open();
 }
 
-// A gamepad gets the layout fu_joytest shows (SdlInput.h).
+// The name a joystick's set-up is stored under: its GUID, which is the
+// model's, and a number for the second of the same.
+std::string joystickKey(SDL_Joystick *joystick, const Pads &others) {
+  char guid[33];
+  SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(joystick), guid, sizeof guid);
+  std::string key = guid;
+  for (int n = 2;
+       std::any_of(others.begin(), others.end(),
+                   [&](const auto &o) { return o.second.key == key; });
+       ++n)
+    key = std::string(guid) + "_" + std::to_string(n);
+  return key;
+}
+
+// A gamepad gets the layout fu_joytest shows (SdlInput.h), another joystick
+// what the player has picked for it, or what one like it usually does.
 void Window::addPad(int deviceIndex) {
   Pad pad;
   pad.joystick = SDL_JoystickOpen(deviceIndex);
@@ -496,13 +514,46 @@ void Window::addPad(int deviceIndex) {
   if (SDL_IsGameController(deviceIndex)) {
     pad.controller = SDL_GameControllerOpen(deviceIndex);
     const auto defaults = fuengine::gamepadDefaults(deviceIndex, id);
-    for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
-      if (!input) continue;
-      for (const auto &b : defaults.axes) input->bind(b);
-      for (const auto &b : defaults.keys) input->bind(b);
-    }
+    context_.input.bind(defaults);
+    if (flight_) flight_->input.bind(defaults);
+  } else {
+    pad.key = joystickKey(pad.joystick, context_.pads);
+    pad.setup = fuengine::stickDefaults(fuengine::stickKind(pad.joystick),
+                                        pad.joystick);
+    for (int i = 0; i < SDL_JoystickNumHats(pad.joystick); ++i)
+      pad.hats.push_back(SDL_JoystickGetHat(pad.joystick, i));
+    const auto &picked = context_.settings.joysticks;
+    if (const auto it = picked.find(pad.key); it != picked.end())
+      if (auto setup = fuengine::parseStickSetup(it->second, pad.setup))
+        pad.setup = std::move(*setup);
+    bindStick(pad);
   }
   context_.pads[id] = pad;
+}
+
+void Window::bindStick(const Pad &pad) {
+  const auto bindings =
+      fuengine::stickBindings(SDL_JoystickInstanceID(pad.joystick), pad.setup);
+  for (auto *input : {&context_.input, flight_ ? &flight_->input : nullptr}) {
+    if (!input) continue;
+    input->unbindDevice(SDL_JoystickInstanceID(pad.joystick));
+    input->bind(bindings);
+    fuengine::readAxes(*input, pad.joystick);
+  }
+}
+
+// Those the controls page has changed.
+void Window::updateSticks() {
+  for (auto &[id, pad] : context_.pads) {
+    if (!pad.changed) continue;
+    pad.changed = false;
+    context_.settings.joysticks[pad.key] = fuengine::stickText(pad.setup);
+    bindStick(pad);
+    // A lever whose ends were set is in use already.
+    if (const int axis = std::exchange(pad.ranged, -1); axis >= 0 && flight_)
+      flight_->input.setAxis(id, axis,
+                             SDL_JoystickGetAxis(pad.joystick, axis) / 32767.f);
+  }
 }
 
 void Window::removePad(SDL_JoystickID id) {
@@ -533,24 +584,51 @@ void Window::event(const SDL_Event &e) {
   default:
     break;
   }
+  const fuengine::StickButtons pressed = stickPressed(e);
   if (flight_)
-    flightEvent(e);
+    flightEvent(e, pressed);
   else
     menu_->event(e);
 }
 
-void Window::flightEvent(const SDL_Event &e) {
+// What the buttons and hats of a joystick that isn't a gamepad are to do, of
+// those this event presses.
+fuengine::StickButtons Window::stickPressed(const SDL_Event &e) {
+  fuengine::StickButtons out;
+  if (e.type == SDL_JOYBUTTONDOWN) {
+    const auto it = context_.pads.find(e.jbutton.which);
+    if (it == context_.pads.end()) return out;
+    const auto &buttons = it->second.setup.buttons;
+    if (e.jbutton.button < buttons.size())
+      out.push_back(buttons[e.jbutton.button]);
+  } else if (e.type == SDL_JOYHATMOTION) {
+    const auto it = context_.pads.find(e.jhat.which);
+    if (it == context_.pads.end() || e.jhat.hat >= it->second.hats.size())
+      return out;
+    Pad &pad = it->second;
+    const Uint8 before = std::exchange(pad.hats[e.jhat.hat], e.jhat.value);
+    for (int d = 0; d < 4; ++d)
+      if (e.jhat.value & ~before & fuengine::hatMask(d))
+        out.push_back(pad.setup.hats[e.jhat.hat * 4 + d]);
+  }
+  return out;
+}
+
+void Window::flightEvent(const SDL_Event &e,
+                         const fuengine::StickButtons &pressed) {
+  using fuengine::ButtonAction;
   Flight &f = *flight_;
   if (pause_.isOpen()) {
-    // Only what lets go of a control, and where the sticks are.
-    if (e.type == SDL_KEYUP || e.type == SDL_JOYBUTTONUP ||
-        e.type == SDL_JOYAXISMOTION || e.type == SDL_WINDOWEVENT)
-      fuengine::handleSdlEvent(f.input, e);
+    fuengine::handleSdlRelease(f.input, e);
     if (e.type == SDL_MOUSEBUTTONUP) dragging_ = false;
-    act(pause_.event(e));
+    act(std::ranges::count(pressed, ButtonAction::Pause)
+            ? PauseScreen::Action::Resume
+            : pause_.event(e));
     return;
   }
   if (panel_->briefingEvent(f, e)) return;
+  if (!f.briefing)
+    for (const ButtonAction action : pressed) perform(action);
   switch (e.type) {
   case SDL_WINDOWEVENT: // focus lost: every key let go
   case SDL_KEYUP:       // always, so that no key sticks
@@ -566,7 +644,9 @@ void Window::flightEvent(const SDL_Event &e) {
     if (!e.key.repeat) key(e.key);
     break;
   case SDL_CONTROLLERBUTTONDOWN:
+    // The program's own buttons; ControlsPage.cpp shows them.
     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_START) pause_.open(f);
+    if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) f.nextView();
     break;
   case SDL_MOUSEBUTTONDOWN:
     if (panel_->wantsMouse() || e.button.button != SDL_BUTTON_LEFT) break;
@@ -590,11 +670,55 @@ void Window::flightEvent(const SDL_Event &e) {
 }
 
 // The program's own keys; ControlsPage.cpp shows them.
+// What the keys and a joystick's buttons both can do.
+void Window::perform(fuengine::ButtonAction action) {
+  using fuengine::ButtonAction;
+  Flight &f = *flight_;
+  switch (action) {
+  case ButtonAction::Pause:
+    pause_.open(f);
+    break;
+  case ButtonAction::View:
+    f.nextView();
+    break;
+  case ButtonAction::LookAhead:
+    f.lookAhead();
+    break;
+  case ButtonAction::ReleaseTow:
+    f.releaseTow();
+    break;
+  case ButtonAction::Smoke:
+    f.emitSmoke = !f.emitSmoke;
+    break;
+  case ButtonAction::Lesson:
+    panel_->startLesson(f);
+    break;
+  case ButtonAction::Restart:
+    f.restart();
+    break;
+  case ButtonAction::Record:
+    if (f.recorder.recording())
+      f.stopRecording();
+    else
+      f.startRecording();
+    break;
+  case ButtonAction::Screenshot:
+    f.screenshot();
+    break;
+  case ButtonAction::Sound:
+    f.sound = !f.sound;
+    break;
+  default: // the ControlMapper's
+    break;
+  }
+}
+
 void Window::key(const SDL_KeyboardEvent &e) {
+  using fuengine::ButtonAction;
   Flight &f = *flight_;
   switch (e.keysym.sym) {
   case SDLK_ESCAPE:
-    pause_.open(f);
+    perform(ButtonAction::Pause);
     break;
   case SDLK_F1:
     context_.settings.panel = !context_.settings.panel;
@@ -610,37 +734,34 @@ void Window::key(const SDL_KeyboardEvent &e) {
       context_.settings.notepad = !context_.settings.notepad;
     break;
   case SDLK_F5:
-    if (f.recorder.recording())
-      f.stopRecording();
-    else
-      f.startRecording();
+    perform(ButtonAction::Record);
     break;
   case SDLK_SPACE:
-    f.releaseTow();
+    perform(ButtonAction::ReleaseTow);
     break;
   case SDLK_t:
-    panel_->startLesson(f);
+    perform(ButtonAction::Lesson);
     break;
   case SDLK_c:
-    f.setView(static_cast<View>((static_cast<int>(f.view) + 1) % 3));
+    perform(ButtonAction::View);
     break;
   case SDLK_r:
-    f.restart();
+    perform(ButtonAction::Restart);
     break;
   case SDLK_o:
-    f.emitSmoke = !f.emitSmoke;
+    perform(ButtonAction::Smoke);
     break;
   case SDLK_p:
     f.physics->paused = !f.physics->paused;
     break;
   case SDLK_PRINTSCREEN:
-    f.screenshot();
+    perform(ButtonAction::Screenshot);
     break;
   case SDLK_m:
-    f.sound = !f.sound;
+    perform(ButtonAction::Sound);
     break;
   case SDLK_HOME:
-    f.lookAhead();
+    perform(ButtonAction::LookAhead);
     break;
   default:
     break;
@@ -797,6 +918,7 @@ int Window::run() {
         drawFlight(dt);
       else
         drawMenu(dt);
+      updateSticks();
       // SDL only collects what to draw until now: apart from the wait.
       SDL_RenderFlush(sdl_);
       times_.add(FrameStage::Panel);

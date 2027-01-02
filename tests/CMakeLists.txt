@@ -30,6 +30,15 @@ target_link_libraries(fuview_engine_tests PRIVATE fuview_engine)
 target_compile_options(fuview_engine_tests PRIVATE -Wall -Wextra)
 add_test(NAME fuview_engine COMMAND fuview_engine_tests)
 
+# SDL's joysticks into the pilot's controls, on virtual ones: skipped where SDL has none.
+if(FUVIEW_WITH_SDL)
+    add_executable(fuview_joystick_tests test_joystick.cpp)
+    target_link_libraries(fuview_joystick_tests PRIVATE fuview_engine SDL2::SDL2)
+    target_compile_options(fuview_joystick_tests PRIVATE -Wall -Wextra)
+    add_test(NAME fuview_joystick COMMAND fuview_joystick_tests)
+    set_tests_properties(fuview_joystick PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # The lesson analyzers on made-up lessons and flights: the registry, following a
 # demo and a student, the maneuver's progress.
 add_executable(fuview_instructor_tests test_instructor.cpp)

@@ -93,6 +93,16 @@ struct AxisBinding {
   float offset = 0;
   float deadzone = 0; // fraction of the travel around 0 that reads 0
   float expo = 0;     // response curve: 0 linear ... 1 cubic (soft centre)
+  // What the device reads where the value is -1, 0 and 1, rising: less than
+  // its whole travel, such as up to a throttle's detent. Past it nothing more
+  // happens.
+  float low = -1, middle = 0, high = 1;
+};
+
+// Everything one device is bound to.
+struct DeviceBindings {
+  std::vector<AxisBinding> axes;
+  std::vector<KeyBinding> keys;
 };
 
 // How fast keys move an axis, in units per second.
@@ -117,6 +127,10 @@ public:
 
   void bind(const KeyBinding &b) { keys_.push_back(b); }
   void bind(const AxisBinding &b) { axes_.push_back({b, 0.f}); }
+  void bind(const DeviceBindings &b) {
+    for (const auto &a : b.axes) bind(a);
+    for (const auto &k : b.keys) bind(k);
+  }
   void clearBindings();
   // Drops every binding that reads from one device, for when it is unplugged:
   // without this its last reading would go on applying, holding a control off

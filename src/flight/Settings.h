@@ -5,6 +5,7 @@
 // (SettingsFile).
 
 #include <filesystem>
+#include <map>
 #include <set>
 #include <string>
 
@@ -46,6 +47,9 @@ struct Settings {
   // The flight's windows (FlightPanel).
   bool panel = false, lessonWindow = false;
   bool trailInLesson = true, trailInFlight = false, notepad = true;
+  // What a joystick does that isn't a gamepad (fuengine::stickText),
+  // by the device (Pad::key). Only those the player has set up.
+  std::map<std::string, std::string> joysticks;
 
   // From and to a flight that is loaded.
   void take(const Flight &f);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -426,7 +427,8 @@ void drawGamepad(const PadBindings &pad, float high) {
                          pad.axis(SDL_CONTROLLER_AXIS_RIGHTY)),
              up = pad.button(SDL_CONTROLLER_BUTTON_DPAD_UP),
              down = pad.button(SDL_CONTROLLER_BUTTON_DPAD_DOWN),
-             start{"this screen", Group::Program, true};
+             start{"this screen", Group::Program, true},
+             press{"next view", Group::Program, true};
 
   // Triggers and shoulder buttons, behind the body.
   const float pulledL = pad.value(SDL_CONTROLLER_AXIS_TRIGGERLEFT),
@@ -449,14 +451,18 @@ void drawGamepad(const PadBindings &pad, float high) {
 
   // The sticks, leaning as they are held.
   const auto stick = [&](const Part &part, float x, float y,
-                         SDL_GameControllerAxis ax, SDL_GameControllerAxis ay) {
+                         SDL_GameControllerAxis ax, SDL_GameControllerAxis ay,
+                         SDL_GameControllerButton pressed) {
     const float dx = pad.value(ax), dy = pad.value(ay);
     draw->AddCircleFilled(p(x, y), 25 * s, IM_COL32(40, 42, 48, 255));
-    draw->AddCircleFilled(p(x + dx * 10, y + dy * 10), 18 * s,
-                          fill(part, std::hypot(dx, dy) > 0.15f));
+    draw->AddCircleFilled(
+        p(x + dx * 10, y + dy * 10), 18 * s,
+        fill(part, std::hypot(dx, dy) > 0.15f || pad.held(pressed)));
   };
-  stick(ls, 296, 94, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY);
-  stick(rs, 422, 140, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY);
+  stick(ls, 296, 94, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
+        SDL_CONTROLLER_BUTTON_LEFTSTICK);
+  stick(rs, 422, 140, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY,
+        SDL_CONTROLLER_BUTTON_RIGHTSTICK);
 
   // The d-pad.
   const auto arm = [&](const Part &part, float dx, float dy,
@@ -503,12 +509,197 @@ void drawGamepad(const PadBindings &pad, float high) {
   label(rt, "right trigger", false, 20, p(490, 22));
   label(rb, "right bumper", false, 50, p(498, 48));
   label(start, "start", false, 94, p(408, 92));
-  label(rs, "right stick", false, 150, p(438, 142));
+  label(rs, "right stick", false, 136, p(438, 136));
+  label(press, "right stick press", false, 164, p(436, 150));
+}
+
+void stickAxisCombo(Pad &pad, fuengine::StickAxis &axis) {
+  constexpr const char *kNone = "nothing";
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##does",
+                         axis.control ? fuengine::controlAxisName(*axis.control)
+                                      : kNone))
+    return;
+  const auto pick = [&](std::optional<ControlAxis> control, const char *name) {
+    if (!ImGui::Selectable(name, axis.control == control)) return;
+    axis = {control, control && axis.reversed};
+    pad.changed = true;
+  };
+  pick({}, kNone);
+  for (int i = 0; i < fuengine::kControlAxisCount; ++i)
+    pick(ControlAxis(i), fuengine::controlAxisName(ControlAxis(i)));
+  ImGui::EndCombo();
+}
+
+// What a button does, or a hat pushed one way, to pick; it lights up while
+// `down`.
+void stickButton(Pad &pad, const std::string &name, bool down,
+                 fuengine::ButtonAction &action) {
+  using fuengine::ButtonAction;
+  const auto label = [](ButtonAction a) {
+    return a == ButtonAction::None ? "nothing" : fuengine::buttonActionName(a);
+  };
+  const auto control = fuengine::buttonControl(action);
+  const ImU32 color =
+      down ? IM_COL32(245, 225, 120, 255)
+      : action == ButtonAction::None
+          ? IM_COL32(48, 50, 56, 255)
+          : groupColor(control ? groupOf(*control) : Group::Program);
+  const float em = ImGui::GetFontSize(), wide = em * 5.2f,
+              high = ImGui::GetFrameHeight();
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  draw->AddRectFilled(at, {at.x + wide, at.y + high}, color, 3.f);
+  centred(draw, em * 0.9f, {at.x + wide * 0.5f, at.y + high * 0.5f},
+          down ? IM_COL32(20, 20, 20, 255) : IM_COL32_WHITE, name);
+  ImGui::Dummy({wide, high});
+  ImGui::SameLine(0, em * 0.3f);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::BeginCombo("##does", label(action), ImGuiComboFlags_HeightLarge))
+    return;
+  for (int i = 0; i < fuengine::kButtonActionCount; ++i) {
+    const auto a = ButtonAction(i);
+    if (a == ButtonAction::Pause) ImGui::Separator(); // the program's
+    if (!ImGui::Selectable(label(a), a == action)) continue;
+    action = a;
+    pad.changed = true;
+  }
+  ImGui::EndCombo();
+}
+
+// All of them, side by side as they fit.
+void stickButtons(Pad &pad) {
+  auto &[axes, buttons, hats] = pad.setup;
+  if (buttons.empty() && hats.empty()) return;
+  const float em = ImGui::GetFontSize();
+  const int columns =
+      std::max(1, int(ImGui::GetContentRegionAvail().x / (em * 16.f)));
+  if (!ImGui::BeginTable("##buttons", columns,
+                         ImGuiTableFlags_SizingStretchSame))
+    return;
+  for (int i = 0; i < int(buttons.size()); ++i) {
+    ImGui::TableNextColumn();
+    ImGui::PushID(i);
+    stickButton(pad, "button " + std::to_string(i + 1),
+                SDL_JoystickGetButton(pad.joystick, i) != 0, buttons[i]);
+    ImGui::PopID();
+  }
+  ImGui::PushID("hats");
+  for (int i = 0; i < int(hats.size()); ++i) {
+    ImGui::TableNextColumn();
+    ImGui::PushID(i);
+    const std::string number =
+        hats.size() > 4 ? std::to_string(i / 4 + 1) + " " : "";
+    stickButton(pad, "hat " + number + fuengine::hatDirectionName(i % 4),
+                (SDL_JoystickGetHat(pad.joystick, i / 4) &
+                 fuengine::hatMask(i % 4)) != 0,
+                hats[i]);
+    ImGui::PopID();
+  }
+  ImGui::PopID();
+  ImGui::EndTable();
+}
+
+// Where an axis is, from the middle, and what of its travel is used.
+void axisBar(float value, const fuengine::StickAxis &axis) {
+  const ImU32 color = axis.control ? groupColor(groupOf(*axis.control))
+                                   : IM_COL32(112, 117, 128, 255);
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float wide = ImGui::GetContentRegionAvail().x,
+              high = ImGui::GetFrameHeight(), middle = at.x + wide * 0.5f,
+              end = middle + std::clamp(value, -1.f, 1.f) * wide * 0.5f;
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const float top = at.y + high * 0.3f, bottom = at.y + high * 0.7f;
+  draw->AddRectFilled({at.x, top}, {at.x + wide, bottom},
+                      IM_COL32(48, 50, 56, 255), 3.f);
+  draw->AddRectFilled({std::min(middle, end) - 1.f, top},
+                      {std::max(middle, end) + 1.f, bottom}, color, 3.f);
+  const auto mark = [&](int percent, float outer) {
+    const float x = middle + percent / 100.f * wide * 0.5f;
+    draw->AddRectFilled({std::min(x, outer), top}, {std::max(x, outer), bottom},
+                        IM_COL32(16, 17, 20, 190), 3.f);
+    draw->AddRectFilled({x - 1.f, at.y + high * 0.15f},
+                        {x + 1.f, at.y + high * 0.85f}, IM_COL32_WHITE);
+  };
+  if (axis.low != -100) mark(axis.low, at.x);
+  if (axis.high != 100) mark(axis.high, at.x + wide);
+  ImGui::Dummy({wide, high});
+}
+
+// The ends of the travel in use, each put where the axis is held now.
+void stickRange(Pad &pad, int i) {
+  fuengine::StickAxis &axis = pad.setup.axes[i];
+  const float value = SDL_JoystickGetAxis(pad.joystick, i) / 32767.f;
+  const auto button = [&](const char *name, bool highest) {
+    fuengine::StickAxis set = axis;
+    const bool can = fuengine::setAxisEnd(set, highest, value);
+    ImGui::BeginDisabled(!can);
+    if (ImGui::Button(name)) {
+      axis = set;
+      pad.changed = true;
+      pad.ranged = i;
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("Hold the axis where its %s is to be, then click.",
+                        highest ? "maximum" : "minimum");
+    ImGui::SameLine(0, ImGui::GetFontSize() * 0.3f);
+  };
+  button("min", false);
+  button("max", true);
+  ImGui::BeginDisabled(!axis.limited());
+  if (ImGui::Button("all")) {
+    axis.low = -100;
+    axis.high = 100;
+    pad.changed = true;
+    pad.ranged = i;
+  }
+  ImGui::EndDisabled();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("Use all of its travel again.");
+}
+
+void stickAxes(Pad &pad) {
+  if (pad.setup.axes.empty()) return;
+  if (!ImGui::BeginTable("##axes", 5, ImGuiTableFlags_SizingStretchProp))
+    return;
+  const float em = ImGui::GetFontSize();
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 4.f);
+  ImGui::TableSetupColumn("");
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 9.f);
+  ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, em * 7.f);
+  for (int i = 0; i < int(pad.setup.axes.size()); ++i) {
+    fuengine::StickAxis &axis = pad.setup.axes[i];
+    ImGui::PushID(i);
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("axis %d", i + 1);
+    ImGui::TableNextColumn();
+    axisBar(SDL_JoystickGetAxis(pad.joystick, i) / 32767.f, axis);
+    ImGui::TableNextColumn();
+    stickAxisCombo(pad, axis);
+    ImGui::TableNextColumn();
+    stickRange(pad, i);
+    ImGui::TableNextColumn();
+    ImGui::BeginDisabled(!axis.control);
+    if (ImGui::Checkbox("reversed", &axis.reversed)) pad.changed = true;
+    ImGui::EndDisabled();
+    ImGui::PopID();
+  }
+  ImGui::EndTable();
+}
+
+// A joystick SDL has no layout for: what it does, to change.
+void drawStick(Pad &pad) {
+  stickAxes(pad);
+  stickButtons(pad);
 }
 
 } // namespace
 
-void controlsPage(const fuengine::ControlMapper &input, const Pads &pads) {
+void controlsPage(const fuengine::ControlMapper &input, Pads &pads) {
   // Both fit in the window at once, unless it is small.
   const float high = std::max(ImGui::GetContentRegionAvail().y, 480.f);
   const float keysHigh = high * 0.4f, padHigh = high * 0.33f;
@@ -529,19 +720,17 @@ void controlsPage(const fuengine::ControlMapper &input, const Pads &pads) {
   ImGui::PopStyleVar();
   ImGui::PopFont();
   bool any = false;
-  for (const auto &[id, pad] : pads) {
+  for (auto &[id, pad] : pads) {
     const char *name = SDL_JoystickName(pad.joystick);
     if (!name) name = "joystick";
     ImGui::PushID(id);
     ImGui::SeparatorText(name);
-    ImGui::PopID();
-    if (pad.controller) {
+    if (pad.controller)
       drawGamepad(PadBindings(input, id, pad.controller), padHigh);
-      any = true;
-    } else {
-      ImGui::TextDisabled("SDL doesn't know this device's layout, so it does "
-                          "nothing yet.");
-    }
+    else
+      drawStick(pad);
+    ImGui::PopID();
+    any = true;
   }
   if (any) return;
   ImGui::SeparatorText("Gamepad (none connected; one would work like this)");
