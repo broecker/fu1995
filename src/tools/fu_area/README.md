@@ -64,7 +64,7 @@ python fu_area.py towplane ~/.local/share/fu1995/areas/samedan.zip flight.rec
 ```
 
 How to record one: [The glider's tow](../../../README.md#the-gliders-tow).
-Samedan, Boulder and Truckee have theirs in `recipes/`.
+The four areas have theirs in `recipes/`.
 
 `sun = [155, 45]` puts the sun where it was when the photo was taken: degrees clockwise from
 north, and degrees up. Without it the sun is where the game always has it, in the
