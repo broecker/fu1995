@@ -1,6 +1,7 @@
 // Custom areas: the made-up one in fixtures/areas (make_area.py), whole,
 // unpacked and damaged.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -11,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include "fu/CustomAreas.h"
+#include "fu/FindGame.h"
 
 using namespace fu;
 namespace fs = std::filesystem;
@@ -170,14 +172,85 @@ void testLoad(const areas::AreaInfo &info) {
 
 void testFind() {
   std::vector<std::string> problems;
-  const auto all = areas::findAreas(kAreas, &problems);
+  const auto all = areas::findAreas({kAreas}, &problems);
   CHECK(all.size() == 1 && problems.empty());
-  const auto one = areas::findArea(kAreas, "MadeUp");
+  const auto one = areas::findArea({kAreas}, "MadeUp");
   CHECK(one.has_value());
   if (one) testLoad(*one);
-  CHECK(!areas::findArea(kAreas, "sedona"));
-  CHECK(areas::findAreas(kAreas / "nowhere", &problems).empty());
+  CHECK(!areas::findArea({kAreas}, "sedona"));
+  CHECK(areas::findAreas({kAreas / "nowhere"}, &problems).empty());
   CHECK(problems.empty());
+}
+
+// In several folders, beside other files, and through links.
+void testFolders() {
+  const Folder folder;
+  const fs::path here = folder.path / "here", usual = folder.path / "usual";
+  fs::create_directories(here / "a folder");
+  fs::create_directories(usual);
+  const fs::path zip = kAreas / "madeup.zip";
+  std::vector<std::string> problems;
+  const auto ids = [&] {
+    problems.clear();
+    std::string out;
+    for (const auto &a : areas::findAreas({here, usual}, &problems))
+      out += a.id + " ";
+    return out;
+  };
+
+  // Another zip file, here an empty one, is none of ours.
+  Bytes empty(22);
+  std::copy_n("PK\5\6", 4, empty.begin());
+  writeFile((here / "other.zip").string(), empty);
+  CHECK(ids() == "" && problems.empty());
+  CHECK(!areas::findArea({here}, "other"));
+
+  // The first folder's goes, unless it can't be read.
+  fs::copy_file(zip, usual / "madeup.zip");
+  CHECK(ids() == "madeup " && problems.empty());
+  fs::copy_file(zip, here / "MadeUp.zip");
+  CHECK(ids() == "MadeUp " && problems.size() == 1);
+  CHECK(areas::findArea({here, usual}, "madeup")->path == here / "MadeUp.zip");
+  writeFile((here / "MadeUp.zip").string(), Bytes{1, 2, 3});
+  CHECK(ids() == "madeup " && problems.size() == 1);
+  CHECK(areas::findArea({here, usual}, "madeup")->path == usual / "madeup.zip");
+  fs::remove(here / "MadeUp.zip");
+
+#ifndef _WIN32
+  // A link to the one in the other folder: the same area, once.
+  fs::create_symlink("../usual/madeup.zip", here / "madeup.zip");
+  CHECK(ids() == "madeup " && problems.empty());
+  const auto linked = areas::findArea({here}, "madeup");
+  CHECK(linked && areas::loadArea(*linked).terrain->tiles.size() == 2);
+  fs::remove(here / "madeup.zip");
+  fs::remove(usual / "madeup.zip");
+  // One without the ending, one to a folder, and one to nothing.
+  fs::create_symlink(zip, here / "link");
+  CHECK(ids() == "link " && problems.empty());
+  fs::remove(here / "link");
+  fs::create_directory_symlink(FUVIEW_UNPACKED_AREA, here / "unpacked");
+  CHECK(ids() == "unpacked " && problems.empty());
+  fs::create_symlink("nowhere.zip", here / "broken.zip");
+  CHECK(ids() == "unpacked " && problems.size() == 1);
+  CHECK(contains(problems.at(0), "broken.zip"));
+#endif
+}
+
+// Where they are looked for.
+void testAreaFolders() {
+  const Folder folder;
+  CHECK(areas::areaFolders("x") == std::vector<fs::path>{"x"});
+  const fs::path before = fs::current_path();
+  fs::current_path(folder.path);
+  const auto all = areas::areaFolders();
+  fs::current_path(before);
+  CHECK(all.size() >= 2 && fs::equivalent(all.at(0), folder.path));
+  const auto own = programFolders();
+  CHECK(!own.empty() && std::count(all.begin(), all.end(), own.back()) == 1);
+  // Started in the program's own folder: once.
+  fs::current_path(own.back());
+  CHECK(areas::areaFolders().size() == all.size() - 1);
+  fs::current_path(before);
 }
 
 void testDamaged() {
@@ -188,12 +261,12 @@ void testDamaged() {
 
   // Cut short: not even in the list.
   writeFile(file.string(), ByteView(good).first(good.size() - 30));
-  CHECK(areas::findAreas(folder.path, &problems).empty());
+  CHECK(areas::findAreas({folder.path}, &problems).empty());
   CHECK(problems.size() == 1 && contains(problems[0], "madeup.zip"));
-  CHECK(contains(error([&] { areas::findArea(folder.path, "madeup"); }),
+  CHECK(contains(error([&] { areas::findArea({folder.path}, "madeup"); }),
                  "not a zip file"));
   writeFile(file.string(), Bytes{});
-  CHECK(!error([&] { areas::findArea(folder.path, "madeup"); }).empty());
+  CHECK(!error([&] { areas::findArea({folder.path}, "madeup"); }).empty());
 
   // Whichever byte is wrong, it says so or loads as before.
   for (size_t i = 0; i < good.size(); i += 7) {
@@ -201,7 +274,7 @@ void testDamaged() {
     bad[i] ^= 0x55;
     writeFile(file.string(), bad);
     error([&] {
-      if (const auto a = areas::findArea(folder.path, "madeup")) {
+      if (const auto a = areas::findArea({folder.path}, "madeup")) {
         CHECK(areas::loadArea(*a).terrain->tiles.size() == 2);
         if (const auto sign = areas::readMapPicture(*a))
           CHECK(sign->width == 32);
@@ -218,7 +291,7 @@ void testFolder() {
   std::ofstream(area / "area.conf") << "format = 1\nname = Mine\ncolumns = 1\n"
                                        "rows = 1\nphoto.pixels = 32\n"
                                        "height.base = 0\nheight.step = 1\n";
-  const auto mine = areas::findArea(folder.path, "mine");
+  const auto mine = areas::findArea({folder.path}, "mine");
   CHECK(mine && mine->name == "Mine");
   if (!mine) return;
   CHECK(contains(error([&] { areas::loadArea(*mine); }), "no heights.png"));
@@ -259,7 +332,7 @@ void testTowplane() {
     }
     const LoadedArea bare = [&] {
       fs::remove(area / "towplane.rec");
-      return areas::loadArea(areas::findArea(folder.path, "madeup").value());
+      return areas::loadArea(areas::findArea({folder.path}, "madeup").value());
     }();
     CHECK(!bare.towplane);
     const glm::vec3 p = gameToArea(*bare.terrain, r.samples[0].position);
@@ -267,7 +340,7 @@ void testTowplane() {
       s.position.z += bare.terrain->heightAt(p.x, p.z).value_or(-1e4f);
     change(r);
     writeFile((area / "towplane.rec").string(), r.write());
-    return areas::loadArea(areas::findArea(folder.path, "madeup").value());
+    return areas::loadArea(areas::findArea({folder.path}, "madeup").value());
   };
   const LoadedArea good = load([](Recording &) {});
   CHECK(good.towplane && good.towplane->name == "madeup-towplane.rec");
@@ -288,7 +361,7 @@ void testTowplane() {
     for (RecordingSample &s : r.samples) s.position.z += 50;
   }));
   writeFile((area / "towplane.rec").string(), Bytes{1, 2, 3});
-  const auto info = areas::findArea(folder.path, "madeup");
+  const auto info = areas::findArea({folder.path}, "madeup");
   CHECK(info && info->towplane);
   CHECK(contains(error([&] { areas::readTowplane(*info); }), "towplane.rec"));
 }
@@ -419,6 +492,8 @@ void testGltf() {
 int main() {
   testInfo();
   testFind();
+  testFolders();
+  testAreaFolders();
   testDamaged();
   testTowplane();
   testFolder();

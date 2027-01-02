@@ -11,8 +11,8 @@
 
 namespace fu::viewer {
 
-GameCatalog::GameCatalog(const std::string &data, const std::string &areas)
-    : folder_(areas) {
+GameCatalog::GameCatalog(const std::string &data,
+                         [[maybe_unused]] const std::string &areas) {
   if (!data.empty()) files_ = std::make_unique<GameFiles>(data);
   if (find("MODELRES.RES"))
     models_ = std::make_unique<ModelLibrary>(files().openRes("MODELRES.RES"));
@@ -22,15 +22,12 @@ GameCatalog::GameCatalog(const std::string &data, const std::string &areas)
     areas_.push_back({i, file, sceneryDisplayName(file)});
   }
 #ifdef FUVIEW_HAS_AREAS
-  if (folder_.empty())
-    folder_ = areas::defaultFolder().value_or(std::filesystem::path());
-  if (!folder_.empty()) {
-    std::vector<std::string> problems;
-    for (const areas::AreaInfo &a : areas::findAreas(folder_, &problems))
-      areas_.push_back({-1, a.id, a.displayName()});
-    for (const std::string &p : problems)
-      std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
-  }
+  folders_ = areas::areaFolders(areas);
+  std::vector<std::string> problems;
+  for (const areas::AreaInfo &a : areas::findAreas(folders_, &problems))
+    areas_.push_back({-1, a.id, a.displayName()});
+  for (const std::string &p : problems)
+    std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
 #endif
 }
 
@@ -182,7 +179,7 @@ std::shared_ptr<Scenery> GameCatalog::scenery(const std::string &file) const {
 
 #ifdef FUVIEW_HAS_AREAS
 areas::AreaInfo GameCatalog::customInfo(const std::string &id) const {
-  const auto info = areas::findArea(folder_, id);
+  const auto info = areas::findArea(folders_, id);
   if (!info) throw std::runtime_error("the area " + id + " is gone");
   return *info;
 }

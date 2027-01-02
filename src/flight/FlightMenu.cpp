@@ -350,7 +350,8 @@ void settingsPage(MenuContext &c) {
   ImGui::SeparatorText("Extras");
   ImGui::Checkbox("custom content", &s.customContent);
   ImGui::SetItemTooltip(
-      "Offers the areas you have installed beside the game's own.");
+      "Offers your own areas beside the game's: those in the current folder,\n"
+      "next to this program, or where they are installed.");
 #endif
   ImGui::TableNextColumn();
   ImGui::SeparatorText("Pilot");
@@ -901,11 +902,8 @@ const areas::AreaInfo *FlightMenu::customArea() const {
 // It may come from the command line, with custom content switched off.
 std::optional<areas::AreaInfo> FlightMenu::pickedArea() const {
   if (const areas::AreaInfo *a = customArea()) return *a;
-  const auto folder = args_.areas.empty()
-                          ? areas::defaultFolder()
-                          : std::optional<std::filesystem::path>(args_.areas);
-  if (!folder || area() >= 0) return std::nullopt;
-  return areas::findArea(*folder, args_.area);
+  if (area() >= 0) return std::nullopt;
+  return areas::findArea(areas::areaFolders(args_.areas), args_.area);
 }
 
 void FlightMenu::updateAreas() {
@@ -915,12 +913,8 @@ void FlightMenu::updateAreas() {
     if (area() < 0 && !args_.given.count("--area")) args_.area = kUsualArea;
     return;
   }
-  const auto folder = args_.areas.empty()
-                          ? areas::defaultFolder()
-                          : std::optional<std::filesystem::path>(args_.areas);
-  if (!folder) return;
   std::vector<std::string> problems;
-  areas_ = areas::findAreas(*folder, &problems);
+  areas_ = areas::findAreas(areas::areaFolders(args_.areas), &problems);
   for (const std::string &p : problems)
     std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
 }

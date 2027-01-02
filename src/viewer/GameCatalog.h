@@ -32,7 +32,7 @@ public:
   // DATA: the CD image or a folder with the CD's files. Throws if it can't be
   // opened; a missing MODELRES.RES or scenery file just leaves that part out.
   // Empty: only the custom areas. Those are in the folder `areas`, or the usual
-  // one if that is empty.
+  // ones if that is empty (areas::areaFolders()).
   explicit GameCatalog(const std::string &data, const std::string &areas = "");
 
   struct Area {
@@ -127,8 +127,8 @@ private:
   mutable std::map<std::string, std::weak_ptr<const LoadedArea>> custom_;
 #endif
 
-  std::unique_ptr<GameFiles> files_; // null: without the game
-  std::filesystem::path folder_;     // the custom areas'
+  std::unique_ptr<GameFiles> files_;           // null: without the game
+  std::vector<std::filesystem::path> folders_; // the custom areas'
   std::unique_ptr<ModelLibrary> models_;
   std::vector<Area> areas_;
   mutable std::map<std::string, std::shared_ptr<Scenery>> scenery_;

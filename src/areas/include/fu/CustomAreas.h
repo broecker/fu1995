@@ -64,17 +64,24 @@ struct AreaInfo {
 // Throws FormatError, saying which value is missing or makes no sense.
 AreaInfo parseAreaInfo(const ConfigValues &values);
 
-// Where they are kept unless another folder is named: "areas" in dataFolder().
-std::optional<std::filesystem::path> defaultFolder();
+// Where they are looked for: in the folder `named` alone, or if that is empty
+// in the current folder, the program's (programFolders() in FindGame.h), and
+// "areas" in dataFolder(). Each folder is in there once.
+std::vector<std::filesystem::path> areaFolders(const std::string &named = "");
 
-// The areas in a folder, by name. One that can't be read is left out and
-// `problems` says why. A folder that isn't there has none.
-std::vector<AreaInfo> findAreas(const std::filesystem::path &folder,
-                                std::vector<std::string> *problems = nullptr);
+// The areas directly in these folders, by name. Links to an area's zip file or
+// folder count, whatever their name; the area's id is the link's name then. Of
+// two with the same id the first folder's goes. One that can't be read is left
+// out and `problems` says why; other zip files and folders, those without an
+// area.conf, are passed over. A folder that isn't there has none.
+std::vector<AreaInfo>
+findAreas(const std::vector<std::filesystem::path> &folders,
+          std::vector<std::string> *problems = nullptr);
 // The one with this id, in any case; nothing if there is none. Throws
-// FormatError if it can't be read.
-std::optional<AreaInfo> findArea(const std::filesystem::path &folder,
-                                 const std::string &id);
+// FormatError if none with this id can be read.
+std::optional<AreaInfo>
+findArea(const std::vector<std::filesystem::path> &folders,
+         const std::string &id);
 
 // Its map.png; nothing if there is none. Throws FormatError.
 std::optional<Image> readMapPicture(const AreaInfo &area);

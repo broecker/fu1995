@@ -33,7 +33,7 @@ class GameCatalog;
 // The command line (main.cpp's usage() describes it).
 struct Args {
   std::string data;      // game folder or CD image
-  std::string areas;     // the custom areas' folder; empty: the usual one
+  std::string areas;     // the custom areas' folder; empty: areaFolders()
   std::string area, fbo; // the areas to open first: the ground, and the FBO
   std::string replay;    // and the recording to play
   bool headless = false;
