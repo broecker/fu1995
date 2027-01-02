@@ -147,6 +147,7 @@ void Fu1995Analyzer::updateHints() {
     LevelGameTargets t;
     t.airspeed = st_.gameSpeed;
     t.altitude = st_.gameAltitude;
+    t.heading = ((st_.heading - st_.gameHeading) % 360 + 360) % 360;
     t.turnRight = st_.slots[3];
     t.tooFast = st_.slots[4];
     t.tooHigh = st_.slots[2];

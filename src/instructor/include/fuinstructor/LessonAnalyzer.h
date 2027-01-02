@@ -146,8 +146,10 @@ struct LessonGuidance {
 struct LevelGameTargets {
   int airspeed = 0; // mph
   int altitude = 0; // feet, as the altimeter shows it
-  // Off by, and whether that is near enough. The heading has no number of
-  // its own in the game, only how far to turn.
+  // Degrees clockwise from north, 0..359. The game never shows it, only how
+  // far to turn.
+  int heading = 0;
+  // Off by, and whether that is near enough.
   int turnRight = 0; // degrees still to turn; < 0 to the left
   int tooFast = 0;   // mph
   int tooHigh = 0;   // feet

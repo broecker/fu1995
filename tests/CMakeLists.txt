@@ -73,6 +73,18 @@ if(FUVIEW_WITH_FIXES)
     add_test(NAME fuview_flight_no_fixes
              COMMAND flight_unlimited --data none --headless --no-fixes --seconds 1
                      --out ${CMAKE_CURRENT_BINARY_DIR}/no_fixes.png)
+    # The level game's note: the game's two targets, and the heading it leaves out.
+    add_test(NAME fuview_flight_level_heading
+             COMMAND flight_unlimited --data none --headless --lesson 2 --no-demo --seconds 2
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/level_heading.png)
+    set_tests_properties(fuview_flight_level_heading PROPERTIES
+                         PASS_REGULAR_EXPRESSION "Targets: [0-9]+ mph [0-9]+ feet heading [0-3][0-9][0-9]")
+    add_test(NAME fuview_flight_level_heading_no_fixes
+             COMMAND flight_unlimited --data none --headless --no-fixes --lesson 2 --no-demo --seconds 2
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/level_heading_no_fixes.png)
+    set_tests_properties(fuview_flight_level_heading_no_fixes PROPERTIES
+                         PASS_REGULAR_EXPRESSION "Targets: [0-9]+ mph [0-9]+ feet"
+                         FAIL_REGULAR_EXPRESSION "feet heading")
 endif()
 
 if(FUVIEW_WITH_AREAS)

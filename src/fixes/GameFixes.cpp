@@ -44,6 +44,11 @@ constexpr GameBug kBugs[] = {
      "still has the DOS edition's, pixel for pixel, with the English words.",
      "flight_unlimited shows the DOS edition's, from the French file. The "
      "five areas that only the Windows 95 edition has keep theirs."},
+    {"level-game-heading", "The level game doesn't note its heading",
+     "Lesson 2 draws an airspeed, an altitude and a heading to fly (0x5F930), "
+     "but writes only the first two on the notepad. Of the heading the panel "
+     "only tells how far there is still to turn.",
+     "flight_unlimited notes the heading under the other two."},
 };
 
 } // namespace

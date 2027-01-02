@@ -328,6 +328,7 @@ void Flight::setHuman(const std::string &id) {
 void Flight::setFixes(bool on) {
 #ifdef FUVIEW_HAS_FIXES
   fixBugs = on;
+  lesson.noteHeading = on;
   altimeter = on ? fixes::altimeter(*area) : area->altimeter;
 #else
   (void)on;
