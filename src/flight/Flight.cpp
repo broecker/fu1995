@@ -665,6 +665,7 @@ void Flight::load() {
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
+  lesson.greeted = args.greeted;
   for (FlightLesson::Choice &c : lesson.lessons) {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
     c.tried = args.lessonsTried.count(c.number) > 0;

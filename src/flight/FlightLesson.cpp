@@ -424,8 +424,8 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
   flying_ = selected;
   // The game greets before a lesson's introduction, and those without any
   // words have none.
-  if (!greeted_ && (!script_ || script_->say(c.number, 0, 0) || demo))
-    greeted_ = greet_ = true;
+  if (!greeted && (!script_ || script_->say(c.number, 0, 0) || demo))
+    greeted = greet_ = true;
   if (demo) c.demoSeen = true;
   clear();
   if (!demo && hasWelcome()) opening_ = opening;

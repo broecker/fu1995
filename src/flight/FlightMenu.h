@@ -92,6 +92,7 @@ public:
   bool quit() const { return quit_; }
   // Lessons whose demo was flown, and those tried; the next flight is told.
   std::set<int> demosSeen, lessonsTried;
+  bool greeted = false; // likewise: FlightLesson::greeted
 
 private:
   enum class Screen {

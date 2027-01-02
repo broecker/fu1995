@@ -96,6 +96,9 @@ public:
   // The arrow before the airplane and the symbols of the stick and the
   // pedals, turned and shown by the errors of the step, as in the game.
   bool guide = true;
+  // The greeting of the day (Christmas, New Year's) was said, or there was
+  // none: only the first lesson since the program started has it.
+  bool greeted = false;
   // For the level game's targets; the next start takes the next one.
   uint32_t seed = 1;
 
@@ -244,8 +247,7 @@ private:
   std::vector<Line> log_;
   std::string notepad_;
   std::vector<std::pair<uint16_t, std::string>> unwritten_; // by clip
-  bool greeted_ = false; // since the program started
-  bool greet_ = false;   // with the next state
+  bool greet_ = false; // with the next state
   Opening opening_ = Opening::None;
   bool opened_ = false;   // its first words were said
   bool demoNext_ = false; // it leads to the demo

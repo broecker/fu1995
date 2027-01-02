@@ -83,6 +83,7 @@ struct FlightArgs {
   bool briefing = true;       // and before that with its whiteboard
   std::set<int> demosSeen;    // lessons whose demo was flown since the start
   std::set<int> lessonsTried; // likewise, or flown by the student
+  bool greeted = false;       // FlightLesson::greeted
 
   // Render args.
   int resolution_w = 640, resolution_h = 400; // VGA Resolution.

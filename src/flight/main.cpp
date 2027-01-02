@@ -492,11 +492,13 @@ void Window::end() {
     if (flight_->mixer) flight_->instructorVoice.clear(*flight_->mixer);
   }
   if (!menu_) menu_ = std::make_unique<FlightMenu>(sdl_, args_, context_);
-  if (flight_)
+  if (flight_) {
     for (const FlightLesson::Choice &c : flight_->lesson.lessons) {
       if (c.demoSeen) menu_->demosSeen.insert(c.number);
       if (c.tried) menu_->lessonsTried.insert(c.number);
     }
+    menu_->greeted |= flight_->lesson.greeted;
+  }
   panel_->endFlight();
   flight_.reset();
   dragging_ = false;

@@ -792,6 +792,7 @@ void FlightMenu::launch(int lesson, StartAt at) {
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
   a.lessonsTried = lessonsTried;
+  a.greeted = greeted;
   launch_ = a;
   preview_.reset(); // the flight needs its memory
   previewOf_.clear();
