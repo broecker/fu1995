@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <limits>
 #include <locale>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <sstream>
@@ -420,6 +421,35 @@ std::optional<Image> readMapPicture(const AreaInfo &info) {
 
 std::optional<Image> readLoadingPicture(const AreaInfo &info) {
   return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
+}
+
+std::string listing(const std::vector<fs::path> &folders,
+                    const std::vector<AreaInfo> &areas,
+                    const std::vector<std::string> &problems) {
+  std::string out = "custom areas are looked for in\n";
+  for (const fs::path &folder : folders) out += "  " + folder.string() + "\n";
+  out += areas.empty() ? "and there are none\n" : "and these are there\n";
+  std::map<std::string, std::vector<std::string>> named;
+  for (const AreaInfo &a : areas) {
+    std::error_code error;
+    const fs::path file = fs::absolute(a.path, error).lexically_normal(),
+                   real = fs::canonical(a.path, error);
+    out += "  " + a.displayName() + ": " + a.path.string();
+    if (!error && real != file) out += " -> " + real.string();
+    out += "\n";
+    named[a.displayName()].push_back(a.path.string());
+  }
+  for (const auto &[name, paths] : named) {
+    if (paths.size() < 2) continue;
+    out += "warning: " + std::to_string(paths.size()) + " areas are called \"" +
+           name + "\":";
+    for (const std::string &p : paths)
+      out += (&p == &paths.front() ? " " : ", ") + p;
+    out += "\n";
+  }
+  for (const std::string &p : problems)
+    out += "warning: custom area left out: " + p + "\n";
+  return out;
 }
 
 std::string describe(const AreaInfo &info) {

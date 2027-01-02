@@ -236,6 +236,35 @@ void testFolders() {
 #endif
 }
 
+void testListing() {
+  const Folder folder;
+  const fs::path zip = kAreas / "madeup.zip";
+  std::vector<std::string> problems;
+  const auto list = [&] {
+    problems.clear();
+    const auto found = areas::findAreas({folder.path}, &problems);
+    return areas::listing({folder.path}, found, problems);
+  };
+  CHECK(contains(list(), folder.path.string()) && contains(list(), "none"));
+  const fs::path one = folder.path / "one.zip", two = folder.path / "two.zip";
+  fs::copy_file(zip, one);
+  CHECK(contains(list(), "Madeup, Nowhere: " + one.string() + "\n"));
+  CHECK(!contains(list(), "warning"));
+  fs::copy_file(zip, two);
+  CHECK(contains(list(), "warning: 2 areas are called \"Madeup, Nowhere\": "));
+  CHECK(contains(list(), two.string()));
+  writeFile(two.string(), Bytes{1, 2, 3});
+  CHECK(contains(list(), "left out: " + two.string()));
+  CHECK(!contains(list(), "2 areas"));
+#ifndef _WIN32
+  fs::remove(two);
+  fs::rename(one, folder.path / "real.zip");
+  fs::create_symlink("real.zip", one);
+  CHECK(contains(list(), one.string() + " -> " +
+                             fs::canonical(folder.path / "real.zip").string()));
+#endif
+}
+
 // Where they are looked for.
 void testAreaFolders() {
   const Folder folder;
@@ -493,6 +522,7 @@ int main() {
   testInfo();
   testFind();
   testFolders();
+  testListing();
   testAreaFolders();
   testDamaged();
   testTowplane();

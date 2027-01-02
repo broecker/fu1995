@@ -182,6 +182,7 @@ private:
   int map_ = 0;                         // of the areas
 #ifdef FUVIEW_HAS_AREAS
   std::vector<areas::AreaInfo> areas_;       // the custom ones
+  std::string areasListed_;                  // in the terminal, last
   const areas::AreaInfo *customArea() const; // the one picked; null: another
   // The same, also one that only the command line named. Throws FormatError.
   std::optional<areas::AreaInfo> pickedArea() const;

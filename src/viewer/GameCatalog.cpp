@@ -24,10 +24,10 @@ GameCatalog::GameCatalog(const std::string &data,
 #ifdef FUVIEW_HAS_AREAS
   folders_ = areas::areaFolders(areas);
   std::vector<std::string> problems;
-  for (const areas::AreaInfo &a : areas::findAreas(folders_, &problems))
+  const auto found = areas::findAreas(folders_, &problems);
+  for (const areas::AreaInfo &a : found)
     areas_.push_back({-1, a.id, a.displayName()});
-  for (const std::string &p : problems)
-    std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
+  std::printf("%s", areas::listing(folders_, found, problems).c_str());
 #endif
 }
 
