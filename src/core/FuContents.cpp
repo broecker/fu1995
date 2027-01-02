@@ -11,6 +11,7 @@
 #include "fu/FuStrings.h"
 #include "fu/FuTerrain.h"
 #include "fu/LgFont.h"
+#include "fu/Logbook.h"
 
 namespace fu {
 namespace {
@@ -140,7 +141,7 @@ FileInfo fileInfo(const std::string &path, ByteView head) {
   if (name.starts_with("FBOREC") && ext == "RAW")
     return {FileKind::Numbers, "recorded walk in an FBO"};
   if (name.starts_with("PILOT") && ext == "LOG")
-    return {FileKind::Numbers, "pilot's log"};
+    return {FileKind::PilotLog, "pilot's log"};
   if (ext == "DIG") return known("DOS sound driver");
   if (ext == "BMP") return known("Windows bitmap");
   if (ext == "ICO") return known("icon");
@@ -469,6 +470,17 @@ std::vector<std::string> fileText(const std::string &path, ByteView data) {
   const FileInfo info =
       fileInfo(path, data.first(std::min<size_t>(data.size(), 512)));
   if (info.kind == FileKind::Text) return textLines(data);
+  if (info.kind == FileKind::PilotLog) {
+    std::vector<std::string> out;
+    for (const LogEntry &e : gameLogbook(data)) {
+      char line[80];
+      std::snprintf(line, sizeof line, "%-10s  %-8s %-6s %-9s %4d min  ",
+                    e.date.c_str(), e.aircraft.c_str(), e.ident.c_str(),
+                    e.airport.c_str(), e.minutes);
+      out.push_back(line + e.remarks);
+    }
+    return out;
+  }
   constexpr size_t kStep = 23;
   if (!upperBase(path).starts_with("FBOREC") || data.size() % kStep)
     return hexDump(data);

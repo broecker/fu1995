@@ -16,6 +16,8 @@ namespace fu {
 
 // Code page 437 to UTF-8; stops at the first null.
 std::string utf8FromCp437(ByteView text);
+// And back; a question mark for what it doesn't have.
+std::string cp437FromUtf8(const std::string &text);
 
 // The string tables in a STRINGS.RES, decoded on first use, as UTF-8.
 class StringLibrary {

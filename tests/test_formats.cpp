@@ -37,6 +37,8 @@
 #include "fu/GameData.h"
 #include "fu/LgFont.h"
 #include "fu/LgImage.h"
+#include "fu/Logbook.h"
+#include "fu/LogbookPage.h"
 #include "fuinstructor/Fu1995Analyzer.h"
 
 namespace fu {
@@ -2017,6 +2019,31 @@ void testAllContents(const GameFiles &files) {
   std::printf("  %d resources, %d pictures\n", resources, pictures);
 }
 
+// The demo pilot's log on the disc, drawn over the page.
+void testGameLogbook(const GameFiles &files) {
+  const auto path = files.find("LOGS", "PILOT017.LOG");
+  CHECK(path.has_value());
+  if (!path) return;
+  const auto flights = gameLogbook(files.read(*path));
+  CHECK(!flights.empty());
+  for (const LogEntry &e : flights)
+    CHECK(e.date.size() == 10 && !e.aircraft.empty() && !e.ident.empty() &&
+          !e.remarks.empty() && e.minutes >= 0);
+  const LogbookPages pages(files);
+  const Image empty = pages.picture({}, 0), full = pages.picture(flights, 0);
+  CHECK(empty.width == 640 && empty.height == 480);
+  CHECK(full.rgba != empty.rgba);
+  const auto turns = [&](size_t entries, int page) {
+    int n = 0;
+    for (const LayoutButton &b :
+         pages.page(std::vector<LogEntry>(entries), page).buttons)
+      n += b.action.kind == LayoutAction::Kind::Turn;
+    return n;
+  };
+  CHECK(turns(10, 0) == 0 && turns(30, 0) == 1 && turns(30, 1) == 2 &&
+        turns(30, 2) == 1);
+}
+
 // Optional: the real game, if FU_DATA is set.
 void testGameData() {
   const char *data = std::getenv("FU_DATA");
@@ -2026,6 +2053,7 @@ void testGameData() {
   }
   GameFiles files(data);
   testAllContents(files);
+  testGameLogbook(files);
   ModelLibrary lib(files.openRes("MODELRES.RES"));
   CHECK(lib.models().size() == 46);
   CHECK(lib.colorTable().size() == 28);
