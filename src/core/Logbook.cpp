@@ -22,8 +22,9 @@ namespace fs = std::filesystem;
 namespace fu {
 namespace {
 
-constexpr std::array kColumns{"date",    "type",    "ident",
-                              "airport", "remarks", "minutes"};
+constexpr std::array kColumns{"date",    "type",    "ident",  "airport",
+                              "remarks", "minutes", "lesson", "score"};
+constexpr int kLessonColumn = 6, kScoreColumn = 7;
 using Row = std::vector<std::string>;
 
 // The rows of a CSV file (RFC 4180): fields between commas, in quotes if they
@@ -90,6 +91,12 @@ std::vector<int> columns(const Row &names) {
   return out;
 }
 
+std::string points(double score) { // as the game shows it, of 10
+  char text[16];
+  std::snprintf(text, sizeof text, "%.1f", score / 10);
+  return text;
+}
+
 std::string field(const LogEntry &e, int column) {
   switch (column) {
   case 0:
@@ -104,6 +111,10 @@ std::string field(const LogEntry &e, int column) {
     return e.remarks;
   case 5:
     return std::to_string(e.minutes);
+  case kLessonColumn:
+    return e.lesson < 0 ? "" : std::to_string(e.lesson);
+  case kScoreColumn:
+    return e.score < 0 ? "" : points(e.score);
   }
   return "";
 }
@@ -131,6 +142,18 @@ void setField(LogEntry &e, int column, const std::string &value) {
     e.minutes = std::max(minutes, 0);
     break;
   }
+  case kLessonColumn: {
+    int lesson = -1;
+    std::from_chars(value.data(), value.data() + value.size(), lesson);
+    e.lesson = std::max(lesson, -1);
+    break;
+  }
+  case kScoreColumn: { // "7.8"
+    double score = -1;
+    std::from_chars(value.data(), value.data() + value.size(), score);
+    e.score = score >= 0 && score <= 10 ? int(std::lround(score * 10)) : -1;
+    break;
+  }
   }
 }
 
@@ -148,12 +171,6 @@ std::string feet(float value) {
   for (int at = int(s.size()) - 3; at > (s[0] == '-' ? 1 : 0); at -= 3)
     s.insert(size_t(at), ",");
   return s + " ft";
-}
-
-std::string points(double score) { // as the game shows it, of 10
-  char text[16];
-  std::snprintf(text, sizeof text, "%.1f", score / 10);
-  return text;
 }
 
 } // namespace
@@ -193,7 +210,7 @@ std::vector<LogEntry> readLogbook(const fs::path &file) {
 void appendLogEntry(const fs::path &file, const LogEntry &entry) {
   const std::string before = readText(file);
   const std::vector<Row> all = rows(before);
-  std::string added;
+  std::string added, names;
   std::vector<int> which;
   if (all.empty()) {
     for (size_t i = 0; i < kColumns.size(); ++i) {
@@ -204,15 +221,36 @@ void appendLogEntry(const fs::path &file, const LogEntry &entry) {
   } else {
     which = columns(all[0]);
     if (before.back() != '\n') added = "\n";
+    if (entry.lesson >= 0) // a file from before there were these
+      for (const int column : {kLessonColumn, kScoreColumn})
+        if (std::find(which.begin(), which.end(), column) == which.end()) {
+          names += "," + std::string(kColumns[size_t(column)]);
+          which.push_back(column);
+        }
   }
   for (size_t i = 0; i < which.size(); ++i)
     added += (i ? "," : "") + quotedField(field(entry, which[i]));
   added += '\n';
   if (file.has_parent_path()) fs::create_directories(file.parent_path());
-  std::ofstream out(file, std::ios::binary | std::ios::app);
-  out << added;
-  out.close();
-  if (!out) throw std::runtime_error("can't write " + file.string());
+  const auto write = [&](const fs::path &to, const std::string &text,
+                         std::ios::openmode mode) {
+    std::ofstream out(to, std::ios::binary | mode);
+    out << text;
+    out.close();
+    if (!out) throw std::runtime_error("can't write " + to.string());
+  };
+  if (names.empty()) return write(file, added, std::ios::app);
+  // The first line grows, so all of it is written, and only then takes the
+  // file's place.
+  std::string whole = before;
+  const size_t line = whole.find_first_not_of("\r\n");
+  whole.insert(std::min(whole.find_first_of("\r\n", line), whole.size()),
+               names);
+  const fs::path target = fs::canonical(file); // not a link to it
+  fs::path next = target;
+  next += ".new";
+  write(next, whole + added, std::ios::trunc);
+  fs::rename(next, target);
 }
 
 // docs/FORMATS.md, "The logbook".
@@ -278,6 +316,28 @@ std::string identFor(const std::vector<LogEntry> &entries,
   return makeIdent(random);
 }
 
+int lessonScore(const std::vector<int> &tries) {
+  constexpr size_t kCount = 3; // tries that count
+  int best = -1;
+  for (size_t end = 1; end <= tries.size(); ++end) {
+    const size_t n = std::min(end, kCount);
+    const auto last = tries.begin() + std::ptrdiff_t(end);
+    int score = std::accumulate(last - std::ptrdiff_t(n), last, 0) /
+                static_cast<int>(n);
+    if (score >= 80 && (n < 3 || last[-1] < 80)) score = 79;
+    if (score >= 65 && (n < 2 || last[-1] < 65)) score = 64;
+    best = std::max(best, score);
+  }
+  return best;
+}
+
+int bestScore(const std::vector<LogEntry> &entries, int lesson) {
+  int best = -1;
+  for (const LogEntry &e : entries)
+    if (e.lesson == lesson) best = std::max(best, e.score);
+  return best;
+}
+
 void FlightLog::begin(About about) {
   *this = {};
   about_ = std::move(about);
@@ -301,6 +361,7 @@ void FlightLog::score(int score) {
 std::string FlightLog::remarks() const {
   if (!about_.lesson.empty()) {
     std::string out = "Flight lesson. " + about_.lesson;
+    if (watched_) return out + ": watched the instructor.";
     if (scores_.empty()) return out + ": no maneuver completed.";
     if (scores_.size() == 1)
       return out + ": scored " + points(scores_[0]) + ".";
@@ -320,9 +381,12 @@ std::string FlightLog::remarks() const {
 std::optional<LogEntry> FlightLog::end() {
   if (!std::exchange(running_, false)) return std::nullopt;
   const int minutes = static_cast<int>(seconds_ / 60);
-  if (minutes == 0 && scores_.empty() && !crashed_) return std::nullopt;
+  if (minutes == 0 && scores_.empty() && !crashed_ && !watched_)
+    return std::nullopt;
   LogEntry e = about_.entry;
   e.minutes = minutes;
+  // The game writes down 9.9 for one that is only watched.
+  if (e.lesson >= 0) e.score = watched_ ? 99 : lessonScore(scores_);
   e.remarks = remarks() + (crashed_ ? " Crashed." : "");
   return e;
 }

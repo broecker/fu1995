@@ -151,14 +151,10 @@ add_test(NAME fuview_flight_lesson
          COMMAND flight_unlimited --data none --headless --lesson 0 --no-demo --seconds 12 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson.png)
 set_tests_properties(fuview_flight_lesson PROPERTIES PASS_REGULAR_EXPRESSION "Welcome.*Score [0-9.]+ of 10.*Press T to restart lesson")
 # It is a line in the logbook; without $FU1995_LOGBOOK no test writes one.
-set(FU_LOGBOOK ${CMAKE_CURRENT_BINARY_DIR}/logbook.csv)
-add_test(NAME fuview_flight_logbook_clean COMMAND ${CMAKE_COMMAND} -E rm -f ${FU_LOGBOOK})
 add_test(NAME fuview_flight_logbook
-         COMMAND flight_unlimited --data none --headless --lesson 0 --no-demo --seconds 12 --out ${CMAKE_CURRENT_BINARY_DIR}/logbook.png)
-set_tests_properties(fuview_flight_logbook_clean PROPERTIES FIXTURES_SETUP no_logbook)
-set_tests_properties(fuview_flight_logbook PROPERTIES FIXTURES_REQUIRED no_logbook
-                     ENVIRONMENT "FU1995_LOGBOOK=${FU_LOGBOOK}"
-                     PASS_REGULAR_EXPRESSION "in the logbook: 8KCAB [0-9]+[A-Z]*, 0 min[.] Flight lesson[.] .*: scored [0-9.]+[.]")
+         COMMAND ${CMAKE_COMMAND} -DFLIGHT=$<TARGET_FILE:flight_unlimited>
+                 -DLOGBOOK=${CMAKE_CURRENT_BINARY_DIR}/logbook.csv -DOUT=${CMAKE_CURRENT_BINARY_DIR}/logbook.png
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/logbook.cmake)
 # Lessons are flown in the instructor's airplane unless another is asked for.
 add_test(NAME fuview_flight_lesson_aircraft
          COMMAND flight_unlimited --data none --headless --lesson 0 --no-demo --seconds 1 --out ${CMAKE_CURRENT_BINARY_DIR}/lesson_aircraft.png)

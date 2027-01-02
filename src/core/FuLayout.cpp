@@ -15,6 +15,7 @@ constexpr int kUp = 1, kDown = 2, kPlaces = 3, kActions = 5,
               kChosen = 6; // the maps only
 // The aircraft share theirs; only the picture is another.
 constexpr uint16_t kAircraftPictures = 0x47e, kAircraftButtons = 0x483;
+constexpr uint16_t kLessonMarks = 0x468; // none, a tick, a star
 
 const ResEntry &entry(const ResFile &file, int id) {
   const ResEntry *e = file.find(static_cast<uint16_t>(id));
@@ -169,7 +170,7 @@ std::optional<MapPlace> placeOnMap(double latitude, double longitude) {
       {{10.8197, -0.3814, 1380.5644}, {-0.2583, -10.7123, 605.2753}},
       {{16.6742, -0.0494, 238.9768}, {0.0736, -15.8952, 1151.0049}}};
   for (int map = 0; map < kMapLayouts; ++map) {
-    const auto at = [&](const double (&f)[3]) {
+    const auto at = [&](const double(&f)[3]) {
       return static_cast<float>(f[0] * longitude + f[1] * north + f[2]);
     };
     const MapPlace p{map, at(kFits[map][0]), at(kFits[map][1])};
@@ -178,6 +179,13 @@ std::optional<MapPlace> placeOnMap(double latitude, double longitude) {
     if (p.x >= 0 && p.x < 640 && p.y >= 0 && p.y < 480 && !alaska) return p;
   }
   return std::nullopt;
+}
+
+LessonMarks lessonMarks(const ResFile &file, uint16_t id) {
+  std::vector<Image> all =
+      pictures(file, kLessonMarks, screenPalette(file.load(entry(file, id))));
+  all.resize(3);
+  return {std::move(all[1]), std::move(all[2])};
 }
 
 Layout aircraftLayout(const ResFile &file, Aircraft aircraft) {

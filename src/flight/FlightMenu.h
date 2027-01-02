@@ -84,8 +84,8 @@ public:
   // That is the FBO, or the list if there is none or it is switched off.
   void open(const std::string &problem = "");
   // At the logbook's last page, after a flight that is in it; `problem` says why
-  // it isn't.
-  void openLogbook(const std::string &problem);
+  // it isn't. With the game's jingle if a lesson was `mastered`.
+  void openLogbook(const std::string &problem, bool mastered);
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
   std::optional<FlightArgs> takeLaunch();
