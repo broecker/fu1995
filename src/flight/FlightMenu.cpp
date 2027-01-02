@@ -262,7 +262,8 @@ bool graphicsSettings(MenuContext &c) {
   ImGui::SetItemTooltip("Reflected at its edges, as in the game.");
   ImGui::BeginDisabled(!r.mirror);
   ImGui::SetNextItemWidth(wide);
-  ImGui::SliderInt("how far you see it", &r.mirrorRadius, 1, 16, "%d tiles");
+  ImGui::SliderInt("how far you see it", &r.mirrorRadius, 1,
+                   kMaxTerrainDistance, "%d tiles");
   ImGui::Checkbox("haze", &r.haze);
   ImGui::EndDisabled();
   const RenderOptions &b = before.render;

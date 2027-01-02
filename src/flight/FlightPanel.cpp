@@ -1525,7 +1525,7 @@ void FlightPanel::graphics(Flight &f) {
     ImGui::SameLine();
     ImGui::Checkbox("tint copies", &r.showMirrors);
     ImGui::SetNextItemWidth(310);
-    ImGui::SliderInt("##mirrorRadius", &r.mirrorRadius, 1, 16,
+    ImGui::SliderInt("##mirrorRadius", &r.mirrorRadius, 1, kMaxTerrainDistance,
                      "window: %d cells each side");
   }
 }
