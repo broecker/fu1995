@@ -797,10 +797,18 @@ void FlightMenu::launch(int lesson, StartAt at) {
   a.briefing = false; // it was read here
   a.demosSeen = demosSeen;
   a.lessonsTried = lessonsTried;
+  a.greeted = greeted;
   launch_ = a;
   preview_.reset(); // the flight needs its memory
   previewOf_.clear();
   launchShown_ = 0;
+  lessonNotes_.reset();
+  if (lesson < 0) return;
+  if (const auto notes = readLessonNotes(args_.data, lesson)) {
+    lessonNotes_.update(renderer_, *notes);
+    if (lessonNotes_.get())
+      SDL_SetTextureScaleMode(lessonNotes_.get(), SDL_ScaleModeLinear);
+  }
 }
 
 std::optional<FlightArgs> FlightMenu::takeLaunch() {
@@ -1314,6 +1322,14 @@ void FlightMenu::build(float dt) {
               screen_ == Screen::Credits ||
               (screen_ == Screen::Logbook && !logbook_)));
   if (!c_.settings.sound) quiet();
+  // The notes on the lesson that loads; the flight goes on showing them.
+  if (launch_ && lessonNotes_.get()) {
+    ++launchShown_;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+    drawBackdrop(lessonNotes_.get());
+    drawBottomLine("Loading the lesson...");
+    return;
+  }
   ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(
       {0, 0}, display, IM_COL32(70, 110, 160, 255), IM_COL32(70, 110, 160, 255),
       IM_COL32(24, 34, 52, 255), IM_COL32(24, 34, 52, 255));
@@ -1361,7 +1377,7 @@ void FlightMenu::build(float dt) {
   // Not while another window is used.
   holdMouse(screen_ == Screen::Fbo && !launch_ && !mouseFree_ &&
             SDL_GetKeyboardFocus());
-  if (!launch_) return;
+  if (!launch_ || lessonNotes_.get()) return; // those from the next frame on
   ++launchShown_;
   ImDrawList *draw = ImGui::GetForegroundDrawList();
   draw->AddRectFilled({0, 0}, display, IM_COL32(0, 0, 0, 150));
@@ -1373,23 +1389,8 @@ void FlightMenu::build(float dt) {
                 IM_COL32_WHITE, text);
 }
 
-// A picture as large as the window has room for.
-void FlightMenu::backdrop(SDL_Texture *picture) {
-  int w = 0, h = 0;
-  if (!picture || SDL_QueryTexture(picture, nullptr, nullptr, &w, &h) != 0)
-    return;
-  const ImVec2 display = ImGui::GetIO().DisplaySize;
-  const float scale = std::min(display.x / float(w), display.y / float(h));
-  const ImVec2 size(float(w) * scale, float(h) * scale),
-      at((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  draw->AddRectFilled({0, 0}, display, IM_COL32_BLACK);
-  draw->AddImage(reinterpret_cast<ImTextureID>(picture), at,
-                 {at.x + size.x, at.y + size.y});
-}
-
 void FlightMenu::logo(float dt) {
-  backdrop(logo_);
+  drawBackdrop(logo_);
   logoLeft_ -= dt;
   if (logoLeft_ > 0) return;
   logoLeft_ = 0;
@@ -1477,7 +1478,7 @@ void FlightMenu::showLoading() {
 
 // The picture first, then the room, which takes a moment, then what is outside.
 void FlightMenu::loading(float dt) {
-  backdrop(loadingTitle_ ? title_ : loadingPicture_.get());
+  drawBackdrop(loadingTitle_ ? title_ : loadingPicture_.get());
   ImGui::SetMouseCursor(ImGuiMouseCursor_None);
   if (loadingShown_ < 2) {
     ++loadingShown_;
@@ -1495,15 +1496,7 @@ void FlightMenu::loading(float dt) {
     screen_ = Screen::Fbo;
     return;
   }
-  const char *text = "Loading the scenery...    any key: go in now";
-  const ImVec2 display = ImGui::GetIO().DisplaySize,
-               size = ImGui::CalcTextSize(text),
-               at((display.x - size.x) * 0.5f, display.y - kText - size.y);
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  draw->AddRectFilled({at.x - 12, at.y - 5},
-                      {at.x + size.x + 12, at.y + size.y + 5},
-                      IM_COL32(0, 0, 0, 150), 4.f);
-  draw->AddText(at, IM_COL32_WHITE, text);
+  drawBottomLine("Loading the scenery...    any key: go in now");
 }
 
 bool FlightMenu::outsideLoads() const {
@@ -1801,7 +1794,7 @@ void FlightMenu::fbo(float dt) {
   fbo_->draw(c_.settings.width, c_.settings.height, outside);
   fbo_->picture(fboImage_);
   fboPicture_.update(renderer_, fboImage_);
-  backdrop(fboPicture_.get());
+  drawBackdrop(fboPicture_.get());
 
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
@@ -1849,7 +1842,7 @@ void FlightMenu::fbo(float dt) {
 
 void FlightMenu::top() {
   const ImVec2 display = ImGui::GetIO().DisplaySize;
-  backdrop(title_);
+  drawBackdrop(title_);
   const bool now = std::exchange(fresh_, false);
   ImGui::SetNextWindowPos({display.x * 0.06f, display.y * 0.5f},
                           ImGuiCond_Always, {0.f, 0.5f});
@@ -2071,7 +2064,7 @@ void FlightMenu::logbook() {
 
 // Whose work this is, by what is loaded.
 void FlightMenu::credits() {
-  backdrop(title_);
+  drawBackdrop(title_);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
   const auto heading = [](const char *text) {
@@ -2131,7 +2124,7 @@ void FlightMenu::credits() {
 }
 
 void FlightMenu::options(float dt) {
-  backdrop(title_);
+  drawBackdrop(title_);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float row = ImGui::GetFrameHeight() + 18;
   beginParts("##optionscreen");

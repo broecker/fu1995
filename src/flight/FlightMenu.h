@@ -92,6 +92,7 @@ public:
   bool quit() const { return quit_; }
   // Lessons whose demo was flown, and those tried; the next flight is told.
   std::set<int> demosSeen, lessonsTried;
+  bool greeted = false; // likewise: FlightLesson::greeted
 
 private:
   enum class Screen {
@@ -137,7 +138,6 @@ private:
   void layoutScreen(float bar);
   template <class Theirs, class Ours>
   Selection select(Theirs theirs, Ours ours);
-  void backdrop(SDL_Texture *picture);
   void logo(float dt);
   void aircraftPage();
   void lessonBoard();
@@ -246,7 +246,8 @@ private:
   bool fresh_ = true;                          // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;
-  int launchShown_ = 0; // frames
+  int launchShown_ = 0;        // frames
+  PictureTexture lessonNotes_; // instead of the menu, while a lesson loads
   // The area and the aircraft picked, for the graphics page only.
   std::unique_ptr<Flight> preview_;
   std::string previewOf_, previewProblem_;

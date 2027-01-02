@@ -13,6 +13,7 @@
 
 #include "fu/CustomAreas.h"
 #include "fu/FindGame.h"
+#include "fu/FuRecording.h"
 
 using namespace fu;
 namespace fs = std::filesystem;
@@ -157,6 +158,21 @@ void testLoad(const areas::AreaInfo &info) {
   CHECK(near(t.heightAt(767.99f, -300), 1664.f));
   CHECK(near(t.heightAt(100, 0), 1620.f));
   CHECK(a.highestGround == 1664);
+  // By tile: the west one's east edge is halfway up; outside is the nearest.
+  CHECK(near(t.highestAround(-100, 0, 0), 1632.f));
+  CHECK(near(t.highestAround(100, 0, 0), 1664.f));
+  CHECK(near(t.highestAround(-100, 0, 1), 1664.f));
+  CHECK(near(t.highestAround(-9000, 9000, 0), 1632.f));
+  // A demo over it that would fly into the slope is lifted over it.
+  {
+    Recording demo;
+    demo.name = "DEMO.99";
+    demo.samples.resize(2);
+    demo.samples[1].position.x = 1400;
+    const Recording placed =
+        placedDemo(demo, t, false, 1000, 100, {10, -300, 0});
+    CHECK(near(placed.samples[1].position.z, 1600 + 1410 * 0.5f / 12 + 100));
+  }
   // It reads the field's elevation on the taxiway.
   CHECK(a.airfield && t.altimeter);
   CHECK(std::abs(t.altimeter->feet(1620.f) - 5000) < 0.1f);

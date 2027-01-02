@@ -19,6 +19,7 @@
 #include "BoardView.h"
 #include "CpuLoad.h"
 #include "FrameTimes.h"
+#include "GraphicsPreview.h"
 #include "MemoryUse.h"
 #include "Settings.h"
 #include "fu/FuLessonArrow.h"
@@ -65,6 +66,8 @@ public:
   // The keys and clicks while the whiteboard shows (BoardView). True if the
   // event was for it.
   bool briefingEvent(Flight &f, const SDL_Event &e);
+  // The same for the notes on a lesson: any key puts them away.
+  bool notesEvent(Flight &f, const SDL_Event &e);
   // The whiteboard's FBO sign was clicked: the flight is to end.
   bool menuWanted() const { return menuWanted_; }
   // The flight shown is over; the next is another one.
@@ -108,7 +111,8 @@ private:
   std::array<SDL_Texture *, kStickSymbols> stickTextures_{}; // made when used
   SDL_Texture *trailTexture_ = nullptr;
   std::array<SDL_Texture *, kAircraftCount> notepadTextures_{}; // likewise
-  BoardView board_; // the lesson's whiteboard
+  BoardView board_;      // the lesson's whiteboard
+  PictureTexture notes_; // and the notes on it
   bool menuWanted_ = false;
   std::vector<std::filesystem::path> recorded_; // over this area
   bool recordedListed_ = false, recordedWas_ = false;

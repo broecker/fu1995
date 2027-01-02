@@ -305,6 +305,17 @@ Recording placedDemo(const Recording &demo, const TerrainArea &area,
     by = over - start;
     by.z = std::max(highestGround + minAltitude + kLift - start.z,
                     highestGround + kClear - r.bounds().min.z);
+    // `highestGround` may be only that near the start.
+    const float k = area.tileSize / TerrainOptions::kGameTileSize;
+    float lift = 0;
+    for (const RecordingSample &s : r.samples) {
+      const glm::vec3 p = s.position + by;
+      if (const auto h =
+              area.heightAtMirrored(p.x * k - area.columns * area.tileSize / 2,
+                                    -p.y * k - area.rows * area.tileSize / 2))
+        lift = std::max(lift, *h * area.gameHeightScale() + kClear - p.z);
+    }
+    by.z += lift;
   }
   for (RecordingSample &s : r.samples) s.position += by;
   return r;

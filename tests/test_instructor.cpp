@@ -1088,7 +1088,8 @@ void testFollower() {
     CHECK(f.grade() && f.grade()->score > 0);
     CHECK(!f.events().empty() && f.events().back().kind == Kind::Debrief);
     for (const auto &e : f.events()) CHECK(e.kind != Kind::Panel);
-    f.restart();
+    f.restart(350);
+    CHECK(f.setup().highestGround == 350);
     CHECK(f.following() && f.events().empty() && !f.grade());
     f.stop();
     CHECK(!f.active());

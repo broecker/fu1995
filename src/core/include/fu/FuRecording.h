@@ -163,7 +163,7 @@ float replayHeightOffset(const std::string &name, float highestGround);
 // layout of this one, its start is moved over the point `over` (x and y,
 // game metres), to the lesson's altitude (`minAltitude` over the highest
 // ground) + 100 m, where the game lifts the airplane before a demo, or higher
-// if the demo would come near the ground. The landing demo can't be moved:
+// if the demo would come near that ground, or the area's under its path. The landing demo can't be moved:
 // over another area this throws std::runtime_error.
 Recording placedDemo(const Recording &demo, const TerrainArea &area,
                      bool ownArea, float highestGround, float minAltitude,

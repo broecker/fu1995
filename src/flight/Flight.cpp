@@ -666,6 +666,8 @@ void Flight::load() {
   lesson.analyzer = args.analyzer;
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
+  lesson.greeted = args.greeted;
+  lesson.groundAt = [this](const glm::dvec3 &at) { return lessonGround(at); };
   for (FlightLesson::Choice &c : lesson.lessons) {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
     c.tried = args.lessonsTried.count(c.number) > 0;
@@ -679,6 +681,8 @@ void Flight::load() {
     if (it == lesson.lessons.end())
       throw std::runtime_error("no lesson " + std::to_string(args.lesson));
     lesson.selected = static_cast<int>(it - lesson.lessons.begin());
+    // There is no flight to go on from yet.
+    startOver(static_cast<float>(it->script->minAltitude));
     startLesson();
   }
   std::string from = overRunway ? "over the runway" : "over the middle";
@@ -999,11 +1003,13 @@ void Flight::stopReplay() {
 }
 
 void Flight::restart() {
-  if (lesson.active())
-    startOver(lesson.atAltitude ? lesson.lesson().script->minAltitude : 0.f);
-  else
+  if (!lesson.active()) {
     startOver(0.f);
-  lesson.restart();
+    return;
+  }
+  startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+  lesson.restart(demonstrating() ? lesson.follower().setup().highestGround
+                                 : lessonGround(now.position));
 }
 
 std::string Flight::engineProblem(const std::string &id) const {
@@ -1049,16 +1055,29 @@ void Flight::startLesson() {
       std::fprintf(stderr, "flight_unlimited: %s\n", e.what()); // without, then
     }
   }
-  // The introduction for a new lesson, or a "welcome back" after a try; in the
-  // middle of one, or of the introduction, it goes on at once.
+  // The introduction on entering a lesson, or a "welcome back" if it was tried
+  // before. Flying it again goes on at once.
   using Opening = FlightLesson::Opening;
   const bool again =
       lesson.active() && &lesson.lesson() == &lesson.lessons[lesson.selected];
-  const bool welcome = (!again || lesson.over()) && lesson.hasWelcome();
+  const bool welcome = !again && lesson.hasWelcome();
   if (!skip && !welcome && lesson.demoDue())
     startDemo();
   else
     startTry(true, welcome ? Opening::Welcome : Opening::None);
+  if (!again && !args.headless)
+    lessonNotes = readLessonNotes(args.data, lesson.lesson().number);
+}
+
+float Flight::lessonGround(const glm::dvec3 &at) const {
+  if (!customArea_) return highestGround;
+  constexpr int kAround = 2; // tiles to each side: 5 x 5
+  const float k = area->tileSize / TerrainOptions::kGameTileSize;
+  const float h = area->highestAround(
+      static_cast<float>(at.x) * k - area->columns * area->tileSize * 0.5f,
+      static_cast<float>(-at.y) * k - area->rows * area->tileSize * 0.5f,
+      kAround);
+  return std::floor(h * area->gameHeightScale()); // whole, as highestGround
 }
 
 void Flight::showBriefing() {
@@ -1080,12 +1099,12 @@ void Flight::startTry(bool hush, FlightLesson::Opening opening) {
   if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
-  lesson.start(aircraft, highestGround, altimeter ? altimeter->offset() : 0.f,
+  const bool back = lesson.atAltitude || now.crashed; // not from a wreck
+  lesson.start(aircraft, lessonGround(back ? start.position : now.position),
+               altimeter ? altimeter->offset() : 0.f,
                FlightLesson::Flyer::Student, opening);
-  if (lesson.atAltitude)
+  if (back)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
-  else if (now.crashed)
-    startOver(0.f, hush); // not from the wreck
   else
     physics->takeSteps(); // flown before it
   if (mixer && hush) instructorVoice.clear(*mixer);
@@ -1108,12 +1127,13 @@ void Flight::startDemo() {
   const bool ownArea =
       !demo && sceneryFileName(args.area) ==
                    sceneryFileName(std::to_string(c.demo->area));
+  const float ground = lessonGround(start.position);
   auto track = std::make_shared<const Recording>(placedDemo(
-      *c.demo, *area, ownArea, highestGround,
+      *c.demo, *area, ownArea, ground,
       static_cast<float>(c.script->minAltitude), glm::vec3(start.position)));
   // The placeholders' demos are flown by whatever is flying.
   const Aircraft plane = demo ? aircraft : track->aircraft;
-  lesson.start(plane, highestGround, altimeter ? altimeter->offset() : 0.f,
+  lesson.start(plane, ground, altimeter ? altimeter->offset() : 0.f,
                FlightLesson::Flyer::Instructor);
 
   fly(track, plane);
@@ -1169,7 +1189,7 @@ void Flight::stopLesson() {
 void Flight::setThreaded(bool on) {
   threaded_ = on;
   if (!demonstrating()) physics->setThreaded(on);
-  if (briefing) physics->hold();
+  if (reading()) physics->hold();
 }
 
 void Flight::startOver(float above, bool hush) {
@@ -1178,9 +1198,12 @@ void Flight::startOver(float above, bool hush) {
   // A little higher than the lesson asks, not to sink back under it.
   constexpr float kMargin = 30.f;
   fuengine::AircraftState from = start;
-  if (above > 0)
-    from.position.z =
-        std::max(from.position.z, double(highestGround + above + kMargin));
+  if (above > 0) {
+    const double z = lessonGround(from.position) + above + kMargin;
+    // A flight starts over the whole area's highest ground, which can be too
+    // high for a lesson in a custom one.
+    from.position.z = customArea_ ? z : std::max(from.position.z, z);
+  }
   if (mixer && hush) instructorVoice.clear(*mixer); // of the try before
   engineError = engineProblem(physics->engine().id);
   towplane_.flies = from.towed = towplane_.track && above <= 0;
@@ -1212,8 +1235,8 @@ void Flight::startOver(float above, bool hush) {
 }
 
 void Flight::update(float dt) {
-  if (briefing) {
-    briefing->update(dt);
+  if (reading()) {
+    if (briefing) briefing->update(dt);
     physics->hold();
     stopSound();
     if (mixer && instructor)
