@@ -432,9 +432,9 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
   demoNext_ = opening_ == Opening::Welcome && demoDue();
 }
 
-void FlightLesson::restart() {
+void FlightLesson::restart(float highestGround) {
   if (!active()) return;
-  follower_.restart();
+  follower_.restart(highestGround);
   clear();
 }
 
@@ -476,7 +476,13 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
   }
   if (opening() && !opened_ && !flown.empty()) open(flown.front().state.time);
   follower_.setVoiceBusy(voiceBusy);
-  const float ground = follower_.setup().highestGround;
+  // The try's, and that of one that would start here: looked up once at most.
+  float ground = follower_.setup().highestGround;
+  std::optional<float> here;
+  const auto groundHere = [&](const glm::dvec3 &at) {
+    if (!here) here = groundAt ? groundAt(at) : ground;
+    return *here;
+  };
   // The landing demo goes down to the runway; no demo is flown too low.
   const bool retrying = retry && !demonstrating();
   for (const fuengine::FlownStep &s : flown) {
@@ -495,7 +501,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
     if (!follower_.following() && !break_.on()) continue; // over
     const double now = s.state.time, z = s.state.position.z;
     if (!break_.on()) {
-      if (retrying && Break::tooLow(z, ground)) {
+      if (retrying && Break::tooLow(z, ground) &&
+          Break::tooLow(z, groundHere(s.state.position))) {
         break_.sink();
       } else {
         lessons[flying_].tried = true;
@@ -511,7 +518,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       }
     } else {
       const auto before = break_.phase();
-      switch (break_.update(now, z, ground, voiceBusy || !clips_.empty())) {
+      switch (break_.update(now, z, groundHere(s.state.position),
+                            voiceBusy || !clips_.empty())) {
       case Break::Next::Tip:
         if (demoNext_)
           sayDemoLine();
@@ -525,7 +533,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
           demoNow_ = true;
           return; // the rest is the instructor's
         }
-        again();
+        ground = groundHere(s.state.position);
+        again(ground);
         break;
       case Break::Next::Wait:
         break;
@@ -621,9 +630,9 @@ void FlightLesson::tip() {
   say(now_, text(t->text), t->clip);
 }
 
-void FlightLesson::again() {
+void FlightLesson::again(float highestGround) {
   noteEvents(); // of the try before
-  follower_.restart();
+  follower_.restart(highestGround);
   noted_ = 0;
   steps_.clear();
   fresh_ = true;

@@ -334,8 +334,9 @@ be the glider's. `fu_viewer` lists the areas' tow planes in its *Flight recordin
 A second window (F2) flies one of the game's lessons with a lesson analyzer judging it:
 pick the grading engine (`fu1995`, the game's own; see
 [INSTRUCTOR.md](docs/INSTRUCTOR.md)) and the maneuver, and press start (T; again to start
-over). The aircraft goes back over the runway at the altitude the lesson wants, or, with
-"start at altitude" off, flies on from where it is and climbs there first. While it is
+over). The aircraft flies on from where it is, and climbs to the altitude the lesson wants
+first if it is lower. "start at altitude" puts it back over the runway at that altitude instead,
+as a lesson started from the menu, R and a start after a crash always do. While it is
 flown the window shows the step and what to do in it, how far along the maneuver is, what
 to correct ("roll left", with a bar for how much), the instructor's lines as text and, at
 the end, the score. The instructor speaks the lines too (the game's English recordings;
@@ -398,7 +399,7 @@ got lower than 100 m above the area's highest ground. "try again" turns that off
 
 The lessons' altitudes are above the area's highest ground too, as in the game. A custom area
 can have mountains no airplane here climbs over, so there it is the highest ground in the 5 x 5
-tiles (3.8 km) around where the lesson starts.
+tiles (3.8 km) around where you are each time a try starts.
 
 `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
 went. The lessons and their text come from the game's data; without it there are three

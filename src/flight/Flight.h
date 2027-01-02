@@ -335,7 +335,7 @@ struct Flight {
   // Loads the area and the aircraft and starts the flight. Throws.
   void load();
   // Back to the start, with the engine flying now; a lesson in progress
-  // starts over.
+  // starts over, at its altitude.
   void restart();
   // Starts the selected lesson (again): with its whiteboard if that is due
   // (FlightLesson::briefingDue()); called again from there it goes on, with
@@ -447,8 +447,8 @@ private:
   void loadAircraft(const GameFiles &files, Aircraft which);
   // The same in flight, shown at once; on failure the models stay.
   void showAircraft(Aircraft which);
-  // The student's try: from the start of the flight, at the lesson's
-  // altitude, or from here (FlightLesson::atAltitude). Throws.
+  // The student's try: from here, or with FlightLesson::atAltitude, and after
+  // a crash, from the start of the flight at the lesson's altitude. Throws.
   void startTry(bool hush, FlightLesson::Opening opening);
   void handOver(); // to the student, once the demo is over
   // Runs `start` with the lesson being flown selected, whatever is picked for

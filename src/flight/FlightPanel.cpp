@@ -609,11 +609,10 @@ void FlightPanel::lesson(Flight &f) {
   ImGui::SameLine();
   ImGui::Checkbox("start at altitude", &l.atAltitude);
   ImGui::SetItemTooltip(
-      "Start back over the runway, at the altitude the "
-      "lesson wants\n(%d m above the highest ground; in custom areas, "
-      "above\nthe highest within two tiles of it). Off: "
-      "from where you are;\nthe lesson then has you climb "
-      "there first.",
+      "Start back over the runway, at the altitude the lesson wants\n"
+      "(%d m above the highest ground; in custom areas, above the\n"
+      "highest within two tiles). Off: go on from where you are; the\n"
+      "lesson has you climb there first if you are lower.",
       l.lessons[l.selected].script->minAltitude);
   ImGui::BeginDisabled(!f.instructor || !f.mixer);
   ImGui::Checkbox("voice", &l.voice);

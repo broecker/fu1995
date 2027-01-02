@@ -666,6 +666,7 @@ void Flight::load() {
   lesson.demoFirst = args.demo;
   lesson.briefingFirst = args.briefing;
   lesson.greeted = args.greeted;
+  lesson.groundAt = [this](const glm::dvec3 &at) { return lessonGround(at); };
   for (FlightLesson::Choice &c : lesson.lessons) {
     c.demoSeen = args.demosSeen.count(c.number) > 0;
     c.tried = args.lessonsTried.count(c.number) > 0;
@@ -679,6 +680,8 @@ void Flight::load() {
     if (it == lesson.lessons.end())
       throw std::runtime_error("no lesson " + std::to_string(args.lesson));
     lesson.selected = static_cast<int>(it - lesson.lessons.begin());
+    // There is no flight to go on from yet.
+    startOver(static_cast<float>(it->script->minAltitude));
     startLesson();
   }
   std::string from = overRunway ? "over the runway" : "over the middle";
@@ -986,11 +989,13 @@ void Flight::stopReplay() {
 }
 
 void Flight::restart() {
-  if (lesson.active())
-    startOver(lesson.atAltitude ? lesson.lesson().script->minAltitude : 0.f);
-  else
+  if (!lesson.active()) {
     startOver(0.f);
-  lesson.restart();
+    return;
+  }
+  startOver(static_cast<float>(lesson.lesson().script->minAltitude));
+  lesson.restart(demonstrating() ? lesson.follower().setup().highestGround
+                                 : lessonGround(now.position));
 }
 
 std::string Flight::engineProblem(const std::string &id) const {
@@ -1080,14 +1085,12 @@ void Flight::startTry(bool hush, FlightLesson::Opening opening) {
   if (demonstrating()) stopLesson();
   engineError = engineProblem(physics->engine().id);
   if (!engineError.empty()) throw std::runtime_error(engineError);
-  const bool back = lesson.atAltitude || now.crashed; // to the start
+  const bool back = lesson.atAltitude || now.crashed; // not from a wreck
   lesson.start(aircraft, lessonGround(back ? start.position : now.position),
                altimeter ? altimeter->offset() : 0.f,
                FlightLesson::Flyer::Student, opening);
-  if (lesson.atAltitude)
+  if (back)
     startOver(static_cast<float>(lesson.lesson().script->minAltitude), hush);
-  else if (now.crashed)
-    startOver(0.f, hush); // not from the wreck
   else
     physics->takeSteps(); // flown before it
   if (mixer && hush) instructorVoice.clear(*mixer);
