@@ -10,6 +10,7 @@ add_library(fuview_engine STATIC
     Input.cpp
     StickSetup.cpp
     AircraftState.cpp
+    Envelope.cpp
     EngineRegistry.cpp
     Simulation.cpp
     SimulationThread.cpp

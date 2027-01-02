@@ -41,8 +41,13 @@ constexpr float kCruise[kAircraftCount] = {75, 55, 70, 80, 28};
 constexpr float kCruiseThrottle = 0.6f;
 
 constexpr float kEyeHeight = 0.35f; // without a cockpit model
-constexpr double kInWreck = 0.5;    // s the pilot sees a crash from inside
-constexpr int kStringSegments = 5;  // of the glider's yaw string
+
+// Whether a view is from the pilot's eye.
+constexpr bool fromPilot(View v) {
+  return v == View::Cockpit || v == View::Forward;
+}
+constexpr double kInWreck = 0.5;   // s the pilot sees a crash from inside
+constexpr int kStringSegments = 5; // of the glider's yaw string
 
 // Model space of a decoded aircraft (x right wing, y up, z towards the tail)
 // to the area, for a position and axes (columns: right, forward, up).
@@ -161,9 +166,10 @@ Aircraft parseAircraft(const std::string &arg) {
 }
 
 View parseView(const std::string &arg) {
-  for (View v : {View::Chase, View::Orbit, View::Cockpit})
+  for (View v : kAllViews)
     if (lower(arg) == viewName(v)) return v;
-  throw std::runtime_error("no view \"" + arg + "\" (chase, orbit or cockpit)");
+  throw std::runtime_error("no view \"" + arg +
+                           "\" (chase, orbit, cockpit or forward)");
 }
 
 bool hasWheels(const std::string &engine) {
@@ -192,6 +198,8 @@ const char *viewName(View v) {
     return "chase";
   case View::Orbit:
     return "orbit";
+  case View::Forward:
+    return "forward";
   case View::Cockpit:
     break;
   }
@@ -451,9 +459,10 @@ void Flight::showAircraft(Aircraft which) {
 }
 
 void Flight::showModel(bool again) {
-  const Shown want = wrecked()               ? Shown::Pieces
-                     : view == View::Cockpit ? Shown::Cockpit
-                                             : Shown::Exterior;
+  // The forward view hides the cockpit (place()).
+  const Shown want = wrecked()         ? Shown::Pieces
+                     : fromPilot(view) ? Shown::Cockpit
+                                       : Shown::Exterior;
   if (want == shown_ && !again) return;
   shown_ = want;
   renderer.setActor(want == Shown::Pieces ? pieces
@@ -1463,8 +1472,9 @@ void Flight::place(float dt) {
       particles.mesh(lastEye, glm::vec3(0, 1, 0), render.smokePuffs));
 
   if (wrecked()) placeWreck(k);
-  if (seenFrom() == View::Cockpit) {
-    const bool model = !cockpit.positions.empty() && !wrecked();
+  if (fromPilot(seenFrom())) {
+    const bool fixed = view == View::Forward;
+    const bool model = !cockpit.positions.empty() && !wrecked() && !fixed;
     if (!wrecked())
       renderer.setActorTransform(m * glm::translate(glm::mat4(1.f), eyeOffset),
                                  model);
@@ -1473,7 +1483,7 @@ void Flight::place(float dt) {
                                           ? rig->posed(exteriorRest, moved)
                                           : exteriorRest);
     // The head as the engine swings it, in the model's axes (right, up, back).
-    const glm::vec3 sway = headMotion
+    const glm::vec3 sway = headMotion && !fixed
                                ? glm::vec3(now.head.x, now.head.z, -now.head.y)
                                : glm::vec3(0.f);
     const glm::vec3 eye = glm::vec3(0, eyeHeight, 0) + sway;
@@ -1507,9 +1517,7 @@ void Flight::place(float dt) {
       in.loadMin = loadMin;
       in.loadMax = loadMax;
       in.rpm = now.rpm;
-      const auto z = static_cast<float>(now.position.z);
-      in.altitude =
-          altimeter ? altimeter->feet(z) : z * Altimeter::kFeetPerMetre;
+      in.altitude = altitudeFeet();
       in.asGame = !fixBugs; // the game's unit slips, unless fixed
       if (needles)
         paintNeedles(*panelImage, panelClean, *panel, in);
@@ -1521,8 +1529,9 @@ void Flight::place(float dt) {
     const glm::vec3 wing = glm::normalize(glm::vec3(m[0])),
                     top = glm::normalize(glm::vec3(m[1])),
                     back = glm::normalize(glm::vec3(m[2]));
-    const float yaw = std::clamp(lookYaw + keyYaw, -180.f, 180.f),
-                pitch = std::clamp(lookPitch + keyPitch, -90.f, 90.f);
+    const float yaw = fixed ? 0.f : std::clamp(lookYaw + keyYaw, -180.f, 180.f),
+                pitch =
+                    fixed ? 0.f : std::clamp(lookPitch + keyPitch, -90.f, 90.f);
     const glm::mat4 head =
         glm::rotate(glm::mat4(1.f), glm::radians(-yaw), {0, 1, 0}) *
         glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0});
@@ -1583,14 +1592,13 @@ void Flight::place(float dt) {
 }
 
 void Flight::nextView() {
-  setView(static_cast<View>((static_cast<int>(view) + 1) % 3));
+  setView(kAllViews[(static_cast<size_t>(view) + 1) % kAllViews.size()]);
 }
 
 void Flight::setView(View v) {
   view = v;
-  const bool inside = v == View::Cockpit;
   showModel();
-  if (!inside) camera.pose.reset();
+  if (!fromPilot(v)) camera.pose.reset();
   snap_ = true;
 }
 
@@ -1611,9 +1619,8 @@ void Flight::setPreview(bool on) {
 }
 
 View Flight::seenFrom() const {
-  return view == View::Cockpit && wrecked() && wreck.time() >= kInWreck
-             ? View::Chase
-             : view;
+  return fromPilot(view) && wrecked() && wreck.time() >= kInWreck ? View::Chase
+                                                                  : view;
 }
 
 void Flight::turn(float dx, float dy) {
@@ -1621,6 +1628,8 @@ void Flight::turn(float dx, float dy) {
   case View::Cockpit: // drag right: look right; down: look down
     lookYaw = std::clamp(lookYaw + dx * 0.3f, -180.f, 180.f);
     lookPitch = std::clamp(lookPitch - dy * 0.3f, -90.f, 90.f);
+    break;
+  case View::Forward: // fixed
     break;
   case View::Chase:
     chaseLook = std::fmod(chaseLook - dx * 0.4f, 360.f);
@@ -1636,6 +1645,7 @@ void Flight::turn(float dx, float dy) {
 void Flight::zoom(float factor) {
   switch (seenFrom()) {
   case View::Cockpit:
+  case View::Forward:
     fov = std::clamp(fov * factor, 20.f, 110.f);
     break;
   case View::Chase:
@@ -1651,6 +1661,11 @@ void Flight::lookAhead() {
   lookYaw = lookPitch = 0;
   chaseLook = 0;
   chasePitch = 12.f;
+}
+
+float Flight::altitudeFeet() const {
+  const auto z = static_cast<float>(now.position.z);
+  return altimeter ? altimeter->feet(z) : z * Altimeter::kFeetPerMetre;
 }
 
 Readout Flight::readout() const {

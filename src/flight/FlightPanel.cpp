@@ -11,6 +11,7 @@
 #include <imgui_impl_sdlrenderer2.h>
 
 #include "Flight.h"
+#include "MiniHud.h"
 
 namespace fu {
 
@@ -152,6 +153,11 @@ bool &FlightPanel::trailVisible(const Flight &f) {
   return f.lesson.active() ? settings_.trailInLesson : settings_.trailInFlight;
 }
 
+bool &FlightPanel::hudVisible(const Flight &f) {
+  return f.view == View::Cockpit ? settings_.hudInCockpit
+                                 : settings_.hudElsewhere;
+}
+
 void FlightPanel::toggleLesson() {
   settings_.lessonWindow = !lessonShown();
   lessonError_.clear();
@@ -248,6 +254,7 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
     draw->AddText(at, IM_COL32_WHITE, text);
   }
 
+  if (hudVisible(f)) drawMiniHud(f);
   if (settings_.panel) {
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(0.7f);
@@ -702,17 +709,32 @@ void FlightPanel::lessonCaption(const Flight &f) {
   ImFont *font = ImGui::GetFont();
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   const float px = ImGui::GetFontSize() * 1.5f, wrap = display.x * 0.6f;
-  float y = display.y * 0.78f;
+  struct Text {
+    std::string words;
+    ImVec4 color;
+    ImVec2 size;
+  };
+  std::vector<Text> lines;
   const auto text = [&](const std::string &s, ImVec4 color) {
-    if (s.empty()) return;
-    const ImVec2 size = font->CalcTextSizeA(px, FLT_MAX, wrap, s.c_str());
-    const ImVec2 at((display.x - size.x) * 0.5f, y);
-    draw->AddRectFilled(ImVec2(at.x - 8, at.y - 3),
-                        ImVec2(at.x + size.x + 8, at.y + size.y + 3),
-                        IM_COL32(0, 0, 0, 130), 4.f);
-    draw->AddText(font, px, at, ImGui::ColorConvertFloat4ToU32(color),
-                  s.c_str(), nullptr, wrap);
-    y += size.y + 10;
+    if (!s.empty())
+      lines.push_back(
+          {s, color, font->CalcTextSizeA(px, FLT_MAX, wrap, s.c_str())});
+  };
+  const auto show = [&] {
+    constexpr float kGap = 10;
+    float high = 0;
+    for (const Text &l : lines) high += l.size.y + kGap;
+    float y = display.y * 0.78f;
+    if (hudVisible(f)) y = std::min(y, miniHudTop() - high);
+    for (const Text &l : lines) {
+      const ImVec2 at((display.x - l.size.x) * 0.5f, y);
+      draw->AddRectFilled(ImVec2(at.x - 8, at.y - 3),
+                          ImVec2(at.x + l.size.x + 8, at.y + l.size.y + 3),
+                          IM_COL32(0, 0, 0, 130), 4.f);
+      draw->AddText(font, px, at, ImGui::ColorConvertFloat4ToU32(l.color),
+                    l.words.c_str(), nullptr, wrap);
+      y += l.size.y + kGap;
+    }
   };
   if (const auto g = l.follower().grade()) {
     char score[48];
@@ -734,17 +756,19 @@ void FlightPanel::lessonCaption(const Flight &f) {
     text(l.lesson().flyable ? "The instructor flies.  T: your turn"
                             : "The instructor flies.",
          kDemoColor);
+    show();
     return;
   }
-  if (!l.following()) return;
-  if (l.follower().progress().targets) {
-    levelGame(f); // says what to do
+  if (!l.following() || l.follower().progress().targets) {
+    if (l.following()) levelGame(f); // says what to do
+    show();
     return;
   }
   if (const std::string task = l.task(); !task.empty())
     text(task, ImVec4(1.f, 1.f, 1.f, 1.f));
   const auto &hints = l.follower().progress().hints;
   if (!hints.empty()) text(hints.front().text, kHintColor);
+  show();
 }
 
 // What the level game has to correct, over the picture's upper part. The game
@@ -1080,7 +1104,7 @@ void FlightPanel::physics(Flight &f) {
 
 void FlightPanel::camera(Flight &f) {
   if (!ImGui::CollapsingHeader("Camera")) return;
-  for (View v : {View::Chase, View::Orbit, View::Cockpit}) {
+  for (View v : kAllViews) {
     if (ImGui::RadioButton(viewName(v), f.view == v)) f.setView(v);
     ImGui::SameLine();
   }
@@ -1127,7 +1151,14 @@ void FlightPanel::camera(Flight &f) {
       ImGui::TextDisabled("(no cockpit model)");
     }
     break;
+  case View::Forward:
+    ImGui::SetNextItemWidth(150);
+    ImGui::SliderFloat("##fov", &f.fov, 20.f, 110.f, "field %.0f°");
+    break;
   }
+  ImGui::Checkbox("mini-HUD (F6)", &hudVisible(f));
+  ImGui::SetItemTooltip("The bar at the bottom. The cockpit view has a switch "
+                        "of its own.");
   if (ImGui::Button("look ahead")) f.lookAhead();
   ImGui::SameLine();
   if (ImGui::Button("screenshot")) status_ = "wrote " + f.screenshot();

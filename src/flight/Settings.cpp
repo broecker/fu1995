@@ -132,6 +132,8 @@ template <class S, class F> void Settings::each(S &s, F f) {
   f("window_path_in_lessons", "", s.trailInLesson, 0, 0);
   f("window_path_in_free_flight", "", s.trailInFlight, 0, 0);
   f("window_notepad", "", s.notepad, 0, 0);
+  f("mini_hud", "", s.hudElsewhere, 0, 0);
+  f("mini_hud_in_cockpit", "", s.hudInCockpit, 0, 0);
 }
 
 ConfigValues Settings::values() const {

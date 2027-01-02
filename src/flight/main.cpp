@@ -108,7 +108,9 @@ void usage() {
       "waits\n"
       "  --speed M/S    the speed to start at (default: the aircraft's "
       "cruise)\n"
-      "  --view V       cockpit (default), chase or orbit\n"
+      "  --view V       cockpit (default), forward (the same without the "
+      "cockpit),\n"
+      "                 chase or orbit\n"
       "  --human ID     what the g and the sun do to your sight: fu1995 "
       "(default,\n"
       "                 the game's own) or none\n"
@@ -734,6 +736,9 @@ void Window::key(const SDL_KeyboardEvent &e) {
   case SDLK_F4:
     if (f.lesson.active()) // the only time it shows
       context_.settings.notepad = !context_.settings.notepad;
+    break;
+  case SDLK_F6:
+    panel_->hudVisible(f) = !panel_->hudVisible(f);
     break;
   case SDLK_F5:
     perform(ButtonAction::Record);

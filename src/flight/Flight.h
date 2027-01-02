@@ -60,7 +60,7 @@ struct FlightArgs {
   float height = 300.f; // m above the area's highest ground at the start
   float speed = 0.f;    // m/s at the start; 0: the aircraft's cruise speed
   StartAt startAt = StartAt::Air;
-  std::string view = "cockpit"; // chase, orbit or cockpit
+  std::string view = "cockpit"; // viewName()
   std::string human = "fu1995"; // the human factors' id
   bool lensFlare = true;
   // A weather's id; empty: the game's in its own areas, "custom" in others.
@@ -92,7 +92,10 @@ enum class View {
   Chase,   // behind the aircraft, along its heading
   Orbit,   // around the aircraft, turned with the mouse
   Cockpit, // from the pilot's eye, in the cockpit model
+  Forward, // from there straight ahead, with nothing of the airplane in sight
 };
+inline constexpr std::array kAllViews{View::Chase, View::Orbit, View::Cockpit,
+                                      View::Forward};
 // "strict", "normal" or "never"; parse throws, naming them.
 const char *strengthName(fuengine::Breakups::Air a);
 fuengine::Breakups::Air parseStrength(const std::string &arg);
@@ -286,7 +289,7 @@ struct Flight {
   float orbitYaw = 150.f, orbitPitch = 15.f, orbitDistance = 40.f;
   float lookYaw = 0, lookPitch = 0; // cockpit: > 0 right and up
   bool headMotion = true;           // the engine's head (fu1995) moves the eye
-  float fov = 70.f;                 // cockpit, vertical degrees
+  float fov = 70.f;                 // cockpit and forward, vertical degrees
 
   // Sound, as the game plays it and fu_viewer replays it: the engine's two
   // loops pitched by its RPM and cross-faded, and the wind, louder with the
@@ -373,9 +376,10 @@ struct Flight {
   fuengine::AircraftState drawn() const;
 
   void setView(View v);
-  void nextView(); // chase, orbit, cockpit, and around
+  void nextView(); // as in kAllViews, and around
   // The mouse: dragged by (dx, dy) pixels turns the view; the wheel zooms
-  // (factor < 1: closer, or a narrower field in the cockpit).
+  // (factor < 1: closer, or a narrower field from the pilot's eye). The
+  // forward view doesn't turn.
   void turn(float dx, float dy);
   void zoom(float factor);
   // A look at the scene from a camera that circles the airplane, for the
@@ -385,6 +389,8 @@ struct Flight {
   void lookAhead(); // the view back to straight ahead / behind
 
   Readout readout() const;
+  // As the altimeter shows it, or without the game's the height over its zero.
+  float altitudeFeet() const;
   std::string title() const; // "Extra 300S over Sedona, Arizona"
   // Writes the last frame to flight_unlimited_shot_NNN.png; returns the name.
   std::string screenshot();
@@ -402,7 +408,8 @@ private:
   // The pieces of a crash, dt real seconds on.
   void updateWreck(float dt);
   bool wrecked() const { return !wreck.empty() && !demonstrating(); }
-  // `view`, but the cockpit's soon gives way to one from outside in a crash.
+  // `view`, but one from the pilot's eye soon gives way to one from outside in
+  // a crash.
   View seenFrom() const;
   // The renderer gets the model this view shows now, if it has another or
   // `again`: the airplane, its cockpit or its pieces.

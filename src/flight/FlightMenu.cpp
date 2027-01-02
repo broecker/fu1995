@@ -147,7 +147,7 @@ bool engineCombo(const fuengine::EngineRegistry &engines, std::string &id) {
 bool viewCombo(View &view, const char *label) {
   bool changed = false;
   if (ImGui::BeginCombo(label, viewName(view))) {
-    for (const View v : {View::Chase, View::Orbit, View::Cockpit})
+    for (const View v : kAllViews)
       if (ImGui::Selectable(viewName(v), v == view)) {
         view = v;
         changed = true;
@@ -377,6 +377,8 @@ void settingsPage(MenuContext &c) {
   ImGui::Checkbox("flight path (F3) in lessons", &s.trailInLesson);
   ImGui::Checkbox("flight path (F3) in free flight", &s.trailInFlight);
   ImGui::Checkbox("notepad (F4) in lessons", &s.notepad);
+  ImGui::Checkbox("mini-HUD (F6) in the cockpit", &s.hudInCockpit);
+  ImGui::Checkbox("mini-HUD (F6) in the other views", &s.hudElsewhere);
   ImGui::EndTable();
 }
 

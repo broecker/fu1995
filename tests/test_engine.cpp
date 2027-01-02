@@ -19,6 +19,7 @@
 #include "fu/GameData.h"
 #include "fuengine/BallisticEngine.h"
 #include "fuengine/EngineRegistry.h"
+#include "fuengine/Envelope.h"
 #include "fuengine/FlightRecorder.h"
 #include "fuengine/Fu1995Engine.h"
 #include "fuengine/Fu1995Model.h"
@@ -766,6 +767,33 @@ float turned(float from, float to) {
 // Rolling and yawing together, in degrees a second.
 float spinRate(const AircraftState &s) {
   return deg(std::hypot(s.angularVelocity.y, s.angularVelocity.z));
+}
+
+// The stall speeds are the game's model's; the textbook one stalls a little
+// slower, so there it still carries 1 g, and not at two thirds of them.
+void testEnvelope() {
+  for (const Aircraft a : fu::kAllAircraft) {
+    const Envelope &e = envelope(a);
+    CHECK(e.stallSpeed * 2.5f < e.maxSpeed);
+    CHECK(e.minLoad < 0 && e.maxLoad >= -e.minLoad);
+    const auto most = [&](float speed) { // g, pulling up at idle
+      SimpleEngine engine;
+      AircraftSetup setup;
+      setup.aircraft = a;
+      engine.reset(setup, levelFlight(speed));
+      float load = 0;
+      Controls c;
+      c.throttle = fu::isGlider(a) ? 1.f : 0.f; // the airbrakes closed
+      c.pitch = 1;
+      for (int i = 0; i < 120; ++i) {
+        engine.step(c, SimpleEngine::kStep);
+        load = std::max(load, engine.state().load / 9.8f);
+      }
+      return load;
+    };
+    CHECK(most(e.stallSpeed) > 1.f);
+    CHECK(most(e.stallSpeed * 0.66f) < 1.f);
+  }
 }
 
 void testSpin() {
@@ -2181,6 +2209,7 @@ void testFu1995Tow() {
 
 int main() {
   using namespace fuengine;
+  testEnvelope();
   testControls();
   testKeyboard();
   testAnalog();
