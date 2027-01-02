@@ -30,6 +30,7 @@ constexpr float kText = 20.f, kTitle = 44.f; // pixels
 constexpr float kLogoSeconds = 3.f;
 constexpr float kLoadingSeconds = 2.5f;      // at least, once the room is there
 constexpr uint16_t kStartSound = 0x4d4;      // the game plays it then (0x101BE)
+constexpr uint16_t kMasteredSound = 0x4dc;   // for a new star (0x4EC20)
 constexpr const char *kUsualArea = "sedona"; // as FlightArgs has it
 constexpr float kMouseTurn = 0.0025f;        // radians per pixel
 constexpr float kKeyTurn = 1.8f, kPadTurn = 2.4f; // radians per second
@@ -757,13 +758,17 @@ void FlightMenu::open(const std::string &problem) {
   problem_ = problem;
 }
 
-void FlightMenu::openLogbook(const std::string &problem) {
+void FlightMenu::openLogbook(const std::string &problem, bool mastered) {
   logoLeft_ = 0; // for a start with the menu
   board_.reset();
   launch_.reset();
   updateAreas();
   go(Screen::Logbook);
   if (!problem.empty()) logProblem_ = problem;
+  if (mastered) {
+    quiet();
+    sound_ = play(effects_, kMasteredSound, 1.f);
+  }
 }
 
 void FlightMenu::back() {
@@ -858,6 +863,15 @@ void FlightMenu::showLessons() {
   Selection s =
       select([&] { return readLayout(*layouts_, lessonLayoutId(group_)); },
              [&] { return placeholderLessons(lessons_.lessons, group_); });
+  LessonMarks marks;
+  std::vector<LogEntry> flights;
+  try {
+    if (layouts_) marks = lessonMarks(*layouts_, lessonLayoutId(group_));
+    if (const auto file = logbookFile()) flights = readLogbook(*file);
+  } catch (const std::exception &e) { // without them, then
+    std::fprintf(stderr, "flight_unlimited: no marks on the lessons: %s\n",
+                 e.what());
+  }
   int focus = -1;
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
@@ -871,6 +885,20 @@ void FlightMenu::showLessons() {
     }
     if (!lessons_.lessons[n].flyable)
       note.tip = "The instructor flies, you watch.";
+    const int score = bestScore(flights, a.value);
+    const LessonMark mark = lessonMark(score);
+    if (mark != LessonMark::None)
+      note.mark = mark == LessonMark::Star ? marks.star : marks.tick;
+    if (mark != LessonMark::None && lessons_.lessons[n].flyable) {
+      char best[96];
+      std::snprintf(best, sizeof best,
+                    mark == LessonMark::Star
+                        ? "Mastered, with %.1f."
+                        : "Best result: %.1f. Three tries in a row with an "
+                          "average of 8.0 earn a star.",
+                    score / 10.);
+      note.tip = best;
+    }
     if (focus < 0 || n == lessons_.selected) focus = static_cast<int>(i);
   }
   if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Open);

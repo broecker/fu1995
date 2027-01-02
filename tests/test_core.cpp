@@ -1275,6 +1275,43 @@ void testLogbook() {
   CHECK(throws("one,two\n1,2\n"));
   CHECK(parseLogbook("").empty());
 
+  // A file from before lessons were marked gets the columns for it, once.
+  fs::create_directories(file.parent_path());
+  {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << "date,remarks,mine\r\n2026-12-30,\"old,\nlong\",x\r\n";
+  }
+  LogEntry graded = first;
+  graded.lesson = 6, graded.score = 79;
+  appendLogEntry(file, first); // not for other flights
+  appendLogEntry(file, graded);
+  graded.score = 84;
+  appendLogEntry(file, graded);
+  {
+    std::ifstream again(file, std::ios::binary);
+    const std::string all{std::istreambuf_iterator<char>(again), {}};
+    CHECK(all.starts_with("date,remarks,mine,lesson,score\r\n2026-12-30,"
+                          "\"old,\nlong\",x\r\n"));
+    CHECK(all.ends_with(",,6,7.9\n2027-01-02,Flight lesson. Loop: scored 7.8.,"
+                        ",6,8.4\n"));
+  }
+  const auto marked = readLogbook(file);
+  CHECK(marked.size() == 4 && bestScore(marked, 6) == 84 &&
+        bestScore(marked, 5) == -1);
+  fs::remove_all(folder);
+
+  // What the tries are worth, and the marks.
+  CHECK(lessonScore({}) == -1);
+  CHECK(lessonScore({95}) == 64 && lessonScore({50}) == 50);
+  CHECK(lessonScore({95, 95}) == 79 && lessonScore({95, 60}) == 64);
+  CHECK(lessonScore({80, 80, 80}) == 80 && lessonScore({90, 90, 79}) == 79);
+  CHECK(lessonScore({10, 80, 85, 90}) == 85);      // the last three
+  CHECK(lessonScore({80, 85, 90, 0, 0, 0}) == 85); // the best it was
+  CHECK(lessonMark(-1) == LessonMark::None &&
+        lessonMark(0) == LessonMark::Tick);
+  CHECK(lessonMark(79) == LessonMark::Tick &&
+        lessonMark(80) == LessonMark::Star);
+
   // Identifiers: digits, then letters; kept at an airport.
   unsigned n = 7;
   const auto random = [&] { return int((n = n * 1103515245u + 12345u) >> 1); };
@@ -1313,7 +1350,15 @@ void testLogbook() {
   log.crashed(false); // another try
   log.score(70);
   e = log.end();
-  CHECK(e && e->remarks == "Flight lesson. Loop: scored 7.0.");
+  CHECK(e && e->remarks == "Flight lesson. Loop: scored 7.0." &&
+        e->score == -1); // not one of the game's
+  LogEntry landing = first;
+  landing.lesson = 3;
+  log.begin({landing, "Sedona, Arizona", "Landing", false});
+  log.watched();
+  e = log.end();
+  CHECK(e && e->remarks == "Flight lesson. Landing: watched the instructor." &&
+        lessonMark(e->score) == LessonMark::Star);
   log.begin({first, "Sedona, Arizona", "", false});
   log.fly(119, 5000, false); // full minutes only
   e = log.end();

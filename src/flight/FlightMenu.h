@@ -84,8 +84,8 @@ public:
   // That is the FBO, or the list if there is none or it is switched off.
   void open(const std::string &problem = "");
   // At the logbook's last page, after a flight that is in it; `problem` says why
-  // it isn't.
-  void openLogbook(const std::string &problem);
+  // it isn't. With the game's jingle if a lesson was `mastered`.
+  void openLogbook(const std::string &problem, bool mastered);
   // A flight was picked: what to load. Once, and only after "loading" has been
   // on the screen for a frame.
   std::optional<FlightArgs> takeLaunch();
@@ -154,8 +154,8 @@ private:
   void showLessons();
   void showMap();
   void pickArea(const std::string &area); // also for the next time
-  int area() const;             // 0 ... 10; -1: none of the game's
-  std::string areaName() const; // of the one picked
+  int area() const;                       // 0 ... 10; -1: none of the game's
+  std::string areaName() const;           // of the one picked
   bool hasAirfield() const;
   bool hasTowplane()
       const; // for the glider's start on the runway     // that one, to start on

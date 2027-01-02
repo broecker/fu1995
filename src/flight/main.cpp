@@ -480,11 +480,12 @@ void Window::saveSettings() {
 }
 
 void Window::end() {
-  bool logged = false;
+  bool logged = false, mastered = false;
   std::string problem;
   if (flight_) {
     flight_->closeLog();
     logged = flight_->logged;
+    mastered = flight_->mastered;
     problem = flight_->logProblem;
     pause_.close(*flight_);
     context_.settings.take(*flight_);
@@ -501,7 +502,7 @@ void Window::end() {
   flight_.reset();
   dragging_ = false;
   if (logged || !problem.empty())
-    menu_->openLogbook(problem);
+    menu_->openLogbook(problem, mastered);
   else
     menu_->open();
 }

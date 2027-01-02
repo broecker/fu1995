@@ -848,8 +848,13 @@ std::string Flight::areaId() const {
 
 void Flight::keepLog() {
   const std::vector<int> scores = lesson.takeScores();
-  // What the instructor or a recording flies isn't the pilot's.
-  if (!logs_ || demonstrating() || previewing() || !engineError.empty()) return;
+  // What the instructor or a recording flies isn't the pilot's, but for the
+  // lessons that are only to be watched.
+  const bool watched = demonstrating() && !replaying() && lesson.active() &&
+                       !lesson.lesson().flyable;
+  if (!logs_ || (demonstrating() && !watched) || previewing() ||
+      !engineError.empty())
+    return;
   const int flown = lesson.active() ? lesson.lesson().number : -1;
   const bool fresh = std::exchange(logFresh_, false);
   if (!log.running() || flown != logLesson_ || (fresh && flown < 0)) {
@@ -870,6 +875,8 @@ void Flight::keepLog() {
     about.glider = isGlider(aircraft);
     if (flown >= 0) {
       about.lesson = lesson.lesson().name;
+      // Our placeholders aren't the game's lessons.
+      if (!args.data.empty()) about.entry.lesson = flown;
       about.lesson[0] = static_cast<char>(
           std::toupper(static_cast<unsigned char>(about.lesson[0])));
     }
@@ -881,6 +888,7 @@ void Flight::keepLog() {
   }
   if (!now.crashed)
     log.fly(std::max(now.time - logTime_, 0.), altitudeFeet(), now.towed);
+  if (watched) log.watched();
   log.crashed(now.crashed);
   logTime_ = now.time;
   for (const int s : scores) log.score(s);
@@ -893,12 +901,17 @@ void Flight::closeLog() {
   try {
     if (!file) throw std::runtime_error("there is no folder for it");
     std::random_device random;
-    entry->ident = identFor(readLogbook(*file), entry->aircraft, entry->airport,
+    const std::vector<LogEntry> before = readLogbook(*file);
+    entry->ident = identFor(before, entry->aircraft, entry->airport,
                             [&] { return static_cast<int>(random() >> 1); });
     appendLogEntry(*file, *entry);
     logged = true;
-    std::printf("in the logbook: %s %s, %d min. %s\n", entry->aircraft.c_str(),
-                entry->ident.c_str(), entry->minutes, entry->remarks.c_str());
+    // Not for the show at the end, which is only watched (0x4EA3C).
+    constexpr int kShow = 34;
+    if (entry->lesson >= 0 && entry->lesson != kShow &&
+        lessonMark(entry->score) == LessonMark::Star &&
+        lessonMark(bestScore(before, entry->lesson)) != LessonMark::Star)
+      mastered = true;
   } catch (const std::exception &e) {
     logProblem = std::string("The logbook isn't written: ") + e.what();
     std::fprintf(stderr, "flight_unlimited: %s\n", logProblem.c_str());
