@@ -142,8 +142,8 @@ On a gamepad the left stick walks, the right one looks around, and A opens.
 
 The airplanes on the table are for free flight (a double click takes off at once), the whiteboard
 for the lessons, the globe for the map, the fuse box for the options, the arcade cabinet for the
-credits, the vending machine for a drink, and the exit sign quits. The hoop courses and the
-logbook say that they aren't there yet. Going into another area's room shows its "Greetings from
+credits, the vending machine for a drink, and the exit sign quits. The shelf
+of books opens [the logbook](#the-logbook). The hoop courses say that they aren't there yet. Going into another area's room shows its "Greetings from
 ..." picture while it loads, and the first one after the start the title; any key goes on. An area
 that isn't the game's has [a room of its own](docs/CUSTOM_FBO.md) or Sedona's, with its terrain
 outside the windows. With "walk around in the FBO" switched off in the options, the menu is a list
@@ -274,6 +274,37 @@ one of the game's (`DEMO.03`).
 
 "start as the tow plane" (`--start towplane`) puts the airplane on the runway a rope's length
 (50 m) ahead of where the glider stands, to record a tow for the area, see below.
+
+### The logbook
+
+Every flight is a line in the pilot's logbook, which the books in the FBO open (or "Logbook" in
+the list), on the game's own pages. The red corners, the arrow keys and the mouse wheel turn them.
+
+- A lesson is one line, however many tries it took: the maneuver, with the average and the best
+  score. The instructor's demonstrations don't count.
+- A free flight says where it was, from one start to the next.
+- The glider's says at what height it was released and how high it got, above sea level. One that
+  starts in the air is released there.
+
+Only whole minutes count, and a flight of less than one isn't entered unless a maneuver was
+scored. As in the game, each airplane has an identifier of its own at each airfield, made up the
+first time.
+
+It is a table in a text file, `~/.local/share/fu1995/logbook.csv`
+(`$XDG_DATA_HOME/fu1995/logbook.csv`; `%LOCALAPPDATA%\fu1995\logbook.csv` on Windows), or the
+file that `$FU1995_LOGBOOK` names. Edit it as you like, remarks above all:
+
+```
+date,type,ident,airport,remarks,minutes
+2027-01-02,8KCAB,8944F,SEZ (AZ),"Flight lesson. Loop: average 7.8, best 9.1 in 2 maneuvers.",12
+```
+
+The first line names the columns, in any order, and columns of your own stay as they are.
+`--headless` writes no logbook unless `$FU1995_LOGBOOK` is set.
+
+`fu_viewer` shows it in its *Logbook* tab, and so the pilots' logs on the game's disc.
+`--logbook FILE` opens another file, the original game's `PILOTnnn.LOG` too; with `--headless` its
+last page is the picture.
 
 ### The glider's tow
 

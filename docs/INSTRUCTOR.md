@@ -86,7 +86,7 @@ After a failed maneuver the lesson starts again by itself, as in the game
 the climb back when the airplane was too low. The game goes on like this after a finished
 maneuver too; here that stays on the score until T. It doesn't offer the demo again after
 bad scores. The student's
-lines are always the first of the two runs, since there is no logbook of scores.
+lines are always the first of the two runs, since the scores of earlier flights aren't looked up.
 
 The first time in a lesson the instructor demonstrates it, as the game's modes 11 to 13 do
 ([FORMATS.md](FORMATS.md), "The demonstration"). `Flight::startDemo()` sets the student's
@@ -94,7 +94,7 @@ flight aside and replays `DEMO.nn` with the `replay` engine; the analyzer runs o
 `Flyer::Instructor`, so it narrates and grades nothing. `placedDemo()` (`FuRecording.h`)
 decides where it flies. Ours, not the game's: the student's try starts by itself 3 s after
 the last line of the demo's script, or when the recording ends, and "first time" means since
-the program started, as there is no logbook.
+the program started, as the logbook isn't read for it.
 
 The viewer follows a demo with the analyzer picked in its lesson panel; the game's
 demo step times, checked against DOSBox, are in `tests/test_formats.cpp` (with the game

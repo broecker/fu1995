@@ -1542,7 +1542,7 @@ nearest; of none, one that is within about 4° (W`0x4534d0`). The labels are str
 | 0 | `0x1abc` | globe | Travel Elsewhere | the map (`0x4762d0`) | the same |
 | 1 | `0x1abd` | metal panel | Fly a Hoop Course | the courses (`0x4637cc`) | straight to the last one, likely |
 | 2 | `0x1abf` | whiteboard | Take a Lesson | the boards, layout `0x438` + 6 × group | straight to the last lesson, likely |
-| 3 | `0x1ab9` | shelf of books | Use your Logbook | layout `0x477` (`0x480280`) | `0x44673c`, not looked at |
+| 3 | `0x1ab9` | shelf of books | Use your Logbook | layout `0x477` (`0x480280`), see [The logbook](#the-logbook) | `0x44673c`, not looked at |
 | 4–8 | `0x1aa4`–`0x1aa8` | model airplanes | Fly the Extra, … | the magazine's page (`0x4ac7ec`) | fly it at once |
 | 9 | `0x1abe` | exit sign | Quit | leave the game | the same |
 | 10 | `0x1aba` | fuse box | Change Options | the options (`0x460530`) | the same |
@@ -1601,6 +1601,65 @@ frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
 - Walls stop the player, and of the objects only the airplanes do, by their boxes with a
   margin of 1/16, which keeps one off the table (W`0x45613c`, list at W`0x5690e1`).
 
+## The logbook
+
+Addresses in this section are those of the 1996 DOS pressing (FLIGHT.EXE of 1,699,645 bytes),
+not of the first one as elsewhere.
+
+### The page
+
+In SCRNRES.RES, with the same ids on the Windows 95 disc:
+
+| Id | |
+|---|---|
+| `0x1838` | the page, 640 × 480 with its palette; the corner that turns back is painted in |
+| `0x1839` | places, each a resource item of four i16 (left, top, right, bottom): 0–5 the columns (date, type, identifier, airport, remarks, duration), 6 the year under "DATE", 7–16 the ten rows, 17–19 the totals' rows, 20 and 21 the page numbers |
+| `0x183a`, `0x183c`, `0x183b` | seven buttons, pressed, and their places: delete entry, view recording, exit logbook, edit entry, delete recording, fly again, and the corner that turns back |
+| `0x183d`, `0x183f`, `0x183e` | the corner that turns on, pressed, and its place |
+| `0x1840`, `0x1841` | the marks for a recording and a certificate, and their places |
+| `0x1842`, `0x1843` | the owner's page (name, sex, height, date of birth) and its places |
+| `0x1844`, `0x1846`, `0x1845` | the corner that turns on from there, pressed, and its place |
+| `0x1847` | the page once more |
+| `0x1848`–`0x184c` | save, delete and view certificate, with a place |
+
+The places are loaded at `0x33078`. The text is in font `0x39a` of BMFONT.RES, a handwriting in
+the page's palette. A row is drawn at `0x3444c`: the date as day/month, with the year only on top
+of the page (`0x342d0`), the duration as h:mm or h:mm:ss (`0x34378`). STRINGS.RES `0x22c` has the
+short texts: 0–4 the aircraft ("Extra", "Decath.", ...), 5 + area the airports ("SEZ (AZ)"),
+17–19 "Flight lesson. ", "Solo flight. ", "Hoop course. "; `0x22d` the remarks about a lesson
+("Worked on %s, finished with average score = %d.%d.").
+
+`flight_unlimited` shows the same page with its own entries (`LogbookPage.h`), without the
+buttons to edit, delete and replay, writes the full year, and the types as they are in real
+logbooks (8KCAB).
+
+### Identifiers
+
+The game makes them up (`0x6df18`): 3 + random % 3 digits, then letters, five characters in all.
+`LOGS/HANGAR.DAT` keeps one for each aircraft in each area, in slots of 10 bytes, ten to an area.
+The numbers painted on the models are others, and the Decathlon and the Pitts have none.
+
+### `HD/LOGS/PILOTnnn.LOG` — mostly known
+
+The disc has one, `PILOT017.LOG`, of a pilot called "Cool Demos". A header of `0xa34` bytes: the
+pilot's name at 0, then for each kind of entry the first one (u32 at `0x28`), how many there are
+(u16 at `0x428`), their time (u32 at `0x628`) and the last one (u32 at `0xa28`). Then entries of
+`0x100` bytes:
+
+| Offset | | |
+|---|---|---|
+| 0 | u8 | kind: 1 lesson, 2 solo, 3 hoop course, 4 certificate; `0x80` and up: about the owner |
+| 1, 5 | i32 | the next and the previous one of the kind, −1: none |
+| 9, 0xd | i32 | the next and the previous one |
+| 0x11 | u32 | when, in seconds since 1970 |
+| 0x15 | u32 | how long, in seconds |
+| 0x19 | u16 | aircraft |
+| 0x1b | char[6] | identifier |
+| 0x21 | char[132] | remarks |
+| 0xa5 | u16 | airport: the area |
+
+What follows, scores and certificates among it, has not been looked at.
+
 ## Other files
 
 - `TERR4.RES` — **known.** Six 800×200 horizon panoramas covering 360°, each with its
@@ -1622,6 +1681,7 @@ frame (W`0x49d1b0`). `src/core/FuArcade.cpp` plays it.
   | `0x1da7`… | the credits |
   | `0x1ce9` | the first screen (`0x102ec`), taken to be the company's logo: a plain bitmap, its palette is `0x1ce8`. Sound effect `0x4d4` starts with it (`0x101be`) |
   | `0x123` | the second, taken to be the title: likewise, its palette is `0x122`. It shows while the FBO loads, with sound effect `0x4d2` (`0x3c3d8`) |
+  | `0x1838`–`0x184c` | [the logbook](#the-logbook) |
   | `0x1d7f`–`0x1d92` | the notepads, see above |
 - `GENPILE/COKRES.RES` — flat pictures of the cockpits, which the game's 3D cockpits seem to
   have replaced: 20 pictures (`0x2743`–`0x2756`) with their palettes, 20 more (`0x276b`–

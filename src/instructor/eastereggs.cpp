@@ -9,7 +9,7 @@ namespace {
 
 // The table at 0x138B9B, five bytes each: the month, the day, which of the
 // greetings. The first is "Happy Birthday!" (0), for which the game puts in the
-// day of birth the pilot wrote in the logbook; there is no logbook here.
+// day of birth the pilot wrote in the logbook; ours doesn't have it.
 struct Day {
   int month, day;
   uint16_t which;
