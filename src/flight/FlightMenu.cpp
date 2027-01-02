@@ -294,6 +294,41 @@ template <class Preview> bool graphicsPage(MenuContext &c, Preview preview) {
   return changed;
 }
 
+} // namespace
+
+void headTrackingSetting(Settings &s, const HeadTracker &t) {
+  ImGui::Checkbox("head tracking with opentrack", &s.headTracking);
+  ImGui::SetItemTooltip(
+      "The cockpit view follows your head. In opentrack, pick the output\n"
+      "\"UDP over network\", set its address to 127.0.0.1 and its port to\n"
+      "%d, and press Start. Its own keys center the view, and its mapping\n"
+      "sets how far the view turns.",
+      s.headTrackingPort);
+  if (!s.headTracking) return;
+  ImGui::Indent();
+  ImGui::SetNextItemWidth(120);
+  int port = s.headTrackingPort;
+  // Once it is typed: not every digit is a port to listen at.
+  ImGui::InputInt("port", &port, 0);
+  if (ImGui::IsItemDeactivatedAfterEdit())
+    s.headTrackingPort = std::clamp(port, 1, 65535);
+  if (!t.problem().empty()) {
+    ImGui::TextColored(kProblem, "%s", t.problem().c_str());
+  } else if (!t.tracking()) {
+    ImGui::TextDisabled("waiting for opentrack");
+  } else {
+    const HeadPose p = t.pose();
+    ImGui::TextDisabled("%+.0f° right  %+.0f° up  %+.0f° tilted left", p.yaw,
+                        p.pitch, p.roll);
+    ImGui::TextDisabled("%+.0f cm right  %+.0f cm up  %+.0f cm back",
+                        p.offset.x * 100.f, p.offset.y * 100.f,
+                        p.offset.z * 100.f);
+  }
+  ImGui::Unindent();
+}
+
+namespace {
+
 // The other settings that are the same in the menu and in a flight.
 void settingsPage(MenuContext &c) {
   Settings &s = c.settings;
@@ -369,6 +404,7 @@ void settingsPage(MenuContext &c) {
   ImGui::SetItemTooltip("What the g and the sun do to your sight");
   ImGui::Checkbox("lens flare", &s.render.lensFlare);
   ImGui::Checkbox("the head moves with the g", &s.headMotion);
+  headTrackingSetting(s, c.headTracker);
   ImGui::SeparatorText("Airplane");
   breakupControls(s.breakups);
   ImGui::SeparatorText("Weather");

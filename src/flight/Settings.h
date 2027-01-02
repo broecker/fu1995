@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 
+#include "HeadTracker.h"
 #include "SceneRenderer.h"
 #include "fu/ConfigFile.h"
 #include "fuengine/Breakups.h"
@@ -37,6 +38,8 @@ struct Settings {
   bool fixBugs = true;        // the game's (src/fixes)
   bool sound = true;
   bool headMotion = true;
+  bool headTracking = false; // by opentrack, at this port
+  int headTrackingPort = HeadTracker::kDefaultPort;
   bool briefingFirst = true, demoFirst = true; // FlightLesson
   bool voice = true, captions = true, guide = true, retry = true;
   fuengine::Breakups breakups; // what wrecks the aircraft

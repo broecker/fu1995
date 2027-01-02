@@ -1594,11 +1594,13 @@ void Flight::place(float dt) {
       renderer.setOutsideTransform(m, rig && !rig->empty()
                                           ? rig->posed(exteriorRest, moved)
                                           : exteriorRest);
+    // The pilot's real head; the forward view stays straight ahead.
+    const HeadPose real = fixed ? HeadPose{} : tracked;
     // The head as the engine swings it, in the model's axes (right, up, back).
     const glm::vec3 sway = headMotion && !fixed
                                ? glm::vec3(now.head.x, now.head.z, -now.head.y)
                                : glm::vec3(0.f);
-    const glm::vec3 eye = glm::vec3(0, eyeHeight, 0) + sway;
+    const glm::vec3 eye = glm::vec3(0, eyeHeight, 0) + sway + real.offset;
     if (model) {
       std::vector<glm::vec3> positions =
           cockpitRig && !cockpitRig->empty()
@@ -1637,16 +1639,21 @@ void Flight::place(float dt) {
         *panelImage = panelClean;
       renderer.refreshTexture(panelImage);
     }
-    // The eye, looking along the nose turned by the head.
+    // The eye, looking along the nose turned by the mouse and the keys, and
+    // from there by the pilot's real head.
     const glm::vec3 wing = glm::normalize(glm::vec3(m[0])),
                     top = glm::normalize(glm::vec3(m[1])),
                     back = glm::normalize(glm::vec3(m[2]));
-    const float yaw = fixed ? 0.f : std::clamp(lookYaw + keyYaw, -180.f, 180.f),
-                pitch =
-                    fixed ? 0.f : std::clamp(lookPitch + keyPitch, -90.f, 90.f);
+    const float yaw = fixed ? 0.f
+                            : std::clamp(lookYaw + keyYaw, -180.f, 180.f) +
+                                  real.yaw,
+                pitch = fixed ? 0.f
+                              : std::clamp(lookPitch + keyPitch + real.pitch,
+                                           -90.f, 90.f);
     const glm::mat4 head =
         glm::rotate(glm::mat4(1.f), glm::radians(-yaw), {0, 1, 0}) *
-        glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0});
+        glm::rotate(glm::mat4(1.f), glm::radians(pitch), {1, 0, 0}) *
+        glm::rotate(glm::mat4(1.f), glm::radians(real.roll), {0, 0, 1});
     OrbitCamera::Pose pose;
     pose.eye = glm::vec3(m * glm::vec4(eyeOffset + eye, 1.f));
     pose.axes = glm::mat3(wing, top, back) * glm::mat3(head);
