@@ -14,6 +14,7 @@
 #include <SDL.h>
 
 #include "FilesTab.h"
+#include "LogbookTab.h"
 #include "fu/FuAudio.h"
 #include "fu/FuBriefing.h"
 #include "fu/FuInstructor.h"
@@ -99,6 +100,8 @@ private:
   float briefingTime_ = 0;
   PanelPicture briefingPicture_;
   FilesTab files_;
+  LogbookTab logbook_;
+  bool logbookShown_ = false; // the one that the command line names was
   // The demo's voice: the replay it follows, up to when its lines were
   // queued, and the clips still to say (one after another, as the game does).
   std::string voiceReplay_;

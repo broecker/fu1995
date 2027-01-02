@@ -32,6 +32,8 @@ add_library(fuview_core STATIC
     FuNotepad.cpp
     FuScreens.cpp
     FuLayout.cpp
+    Logbook.cpp
+    LogbookPage.cpp
     FuMovie.cpp
     FuBriefing.cpp
     FuArcade.cpp

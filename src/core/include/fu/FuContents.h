@@ -26,8 +26,9 @@ enum class FileKind {
   HoopCourse,
   Sound, // a Creative Voice file
   Text,
-  Numbers, // the game's, without a reader of their own
-  Known,   // not the game's data: programs, drivers, ...
+  PilotLog, // the game's logbook
+  Numbers,  // the game's, without a reader of their own
+  Known,    // not the game's data: programs, drivers, ...
   Unknown,
 };
 struct FileInfo {

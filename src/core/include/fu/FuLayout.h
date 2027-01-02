@@ -27,7 +27,7 @@ struct LayoutAction {
     Lesson,   // `value` is its number
     Area,     // `value` is its number
     Aircraft, // fly the one shown, from `start`
-    Turn,     // the next (`value` 1) or the previous (-1) aircraft
+    Turn,     // the next (`value` 1) or the previous (-1) aircraft, or page
     None,
   };
   enum class Start { Air, Runway, Taxiway };

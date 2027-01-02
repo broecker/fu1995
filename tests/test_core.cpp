@@ -25,11 +25,14 @@
 #include "fu/FuLessons.h"
 #include "fu/FuScreens.h"
 #include "fu/FuSmoke.h"
+#include "fu/FuStrings.h"
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
 #include "fu/GameData.h"
 #include "fu/IsoImage.h"
 #include "fu/LeImage.h"
+#include "fu/Logbook.h"
+#include "fu/LogbookPage.h"
 #include "fu/Lzw.h"
 #include "fu/MeshIO.h"
 #include "fu/PeImage.h"
@@ -1222,6 +1225,115 @@ void testFindGame() {
   fs::remove_all(folder);
 }
 
+void testLogbook() {
+  const auto throws = [](const std::string &text) {
+    try {
+      parseLogbook(text);
+    } catch (const FormatError &) {
+      return true;
+    }
+    return false;
+  };
+  const fs::path folder = fs::temp_directory_path() / "fu1995_logbook_test";
+  const fs::path file = folder / "deeper" / "logbook.csv";
+  fs::remove_all(folder);
+  CHECK(readLogbook(file).empty()); // none yet
+  const LogEntry first{"2027-01-02",
+                       "8KCAB",
+                       "8944F",
+                       "SEZ (AZ)",
+                       "Flight lesson. Loop: scored 7.8.",
+                       12};
+  const LogEntry odd{"2027-01-03",
+                     "G103",
+                     "123AB",
+                     "Samedan",
+                     "A \"good\" one, over\nGraub\xc3\xbcnden",
+                     61};
+  appendLogEntry(file, first);
+  appendLogEntry(file, odd);
+  CHECK((readLogbook(file) == std::vector<LogEntry>{first, odd}));
+
+  // Edited by hand or in a spreadsheet: other columns, in another order, the
+  // last line not ended. What is there stays.
+  {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << "minutes,weather,remarks,date\r\n5,\"sun, wind\",mine,2026-12-31";
+  }
+  appendLogEntry(file, first);
+  const auto entries = readLogbook(file);
+  CHECK(entries.size() == 2);
+  if (entries.size() == 2) {
+    CHECK(entries[0] == (LogEntry{"2026-12-31", "", "", "", "mine", 5}));
+    CHECK(entries[1].remarks == first.remarks && entries[1].minutes == 12);
+  }
+  std::ifstream in(file, std::ios::binary);
+  const std::string text{std::istreambuf_iterator<char>(in), {}};
+  CHECK(text.find("\"sun, wind\",mine") != std::string::npos);
+  in.close();
+  fs::remove_all(folder);
+  CHECK(throws("one,two\n1,2\n"));
+  CHECK(parseLogbook("").empty());
+
+  // Identifiers: digits, then letters; kept at an airport.
+  unsigned n = 7;
+  const auto random = [&] { return int((n = n * 1103515245u + 12345u) >> 1); };
+  for (int i = 0; i < 50; ++i) {
+    const std::string ident = makeIdent(random);
+    const size_t digits = ident.find_first_not_of("0123456789");
+    CHECK(ident.size() == 5 && (digits == std::string::npos || digits >= 3));
+    CHECK(digits == std::string::npos ||
+          ident.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits) ==
+              std::string::npos);
+  }
+  CHECK(identFor({first, odd}, "8KCAB", "SEZ (AZ)", random) == "8944F");
+  CHECK(identFor({first, odd}, "8KCAB", "Samedan", random) != "8944F");
+
+  // What the remarks say.
+  FlightLog log;
+  CHECK(!log.end());
+  log.begin({first, "Sedona, Arizona", "Loop", false});
+  log.fly(30, 5000, false);
+  for (const int s : {65, 91}) log.score(s);
+  auto e = log.end();
+  CHECK(e && e->minutes == 0 && !log.running());
+  CHECK(e && e->remarks == "Flight lesson. Loop: average 7.8, best 9.1 in "
+                           "2 maneuvers.");
+  log.begin({first, "Sedona, Arizona", "", false});
+  log.fly(59, 5000, false);
+  CHECK(!log.end()); // too short
+  log.begin({first, "Sedona, Arizona", "", false});
+  log.fly(59, 5000, false);
+  log.crashed(true); // but not if it ends like this
+  e = log.end();
+  CHECK(e && e->minutes == 0 &&
+        e->remarks == "Solo flight over Sedona, Arizona. Crashed.");
+  log.begin({first, "Sedona, Arizona", "Loop", false});
+  log.crashed(true);
+  log.crashed(false); // another try
+  log.score(70);
+  e = log.end();
+  CHECK(e && e->remarks == "Flight lesson. Loop: scored 7.0.");
+  log.begin({first, "Sedona, Arizona", "", false});
+  log.fly(119, 5000, false); // full minutes only
+  e = log.end();
+  CHECK(e && e->minutes == 1 && e->ident == "8944F");
+  CHECK(e && e->remarks == "Solo flight over Sedona, Arizona.");
+  log.begin({odd, "Samedan", "", true});
+  log.fly(60, 5600, true);
+  log.fly(60, 8204, true);
+  log.fly(0.1, 8210, false);
+  log.fly(60, 10448, false);
+  log.fly(60, 6000, false);
+  e = log.end();
+  CHECK(e && e->remarks == "Soaring over Samedan. Released at 8,210 ft, "
+                           "highest 10,448 ft.");
+
+  CHECK(cp437FromUtf8("Graub\xc3\xbcnden") == "Graub\x81nden");
+  CHECK(LogbookPages::count(0) == 1 && LogbookPages::count(10) == 1 &&
+        LogbookPages::count(11) == 2);
+}
+
 } // namespace
 } // namespace fu
 
@@ -1248,6 +1360,7 @@ int main() {
   testConfigFile();
   testRawImages();
   testFindGame();
+  testLogbook();
   if (failures) {
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

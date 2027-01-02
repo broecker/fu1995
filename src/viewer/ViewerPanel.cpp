@@ -224,6 +224,13 @@ void ViewerPanel::gameData(Viewer &v) {
     briefings(v);
     ImGui::EndTabItem();
   }
+  const bool asked = !v.args.logbook.empty() && !logbookShown_;
+  if (ImGui::BeginTabItem("Logbook", nullptr,
+                          asked ? ImGuiTabItemFlags_SetSelected : 0)) {
+    logbookShown_ = true;
+    logbook_.build(cat.gameFiles(), v.args.logbook, renderer_);
+    ImGui::EndTabItem();
+  }
   if (ImGui::BeginTabItem("Files")) {
     files_.build(cat, v.mixer.get(), renderer_);
     ImGui::EndTabItem();

@@ -2,7 +2,8 @@
 // models, scenery and flight recordings.
 //
 //   fu_viewer [--data DATA] [--areas FOLDER] [--area AREA] [--fbo AREA]
-//             [--replay RECORDING] [--headless [--out FILE]]
+//             [--replay RECORDING] [--logbook FILE]
+//             [--headless [--out FILE]]
 //
 // With game data it opens on the five aircraft; everything else is chosen in
 // the window's panel. Without it, it shows placeholder demo content.
@@ -18,6 +19,7 @@
 #include "GameCatalog.h"
 #include "Viewer.h"
 #include "fu/FuModel.h"
+#include "fu/LogbookPage.h"
 #include "fu/Mesh.h"
 
 #ifdef FUVIEW_HAS_SDL
@@ -32,7 +34,7 @@ namespace {
 void usage() {
   std::printf(
       "usage: fu_viewer [--data DATA] [--areas FOLDER] [--area AREA]\n"
-      "                 [--fbo AREA] [--replay RECORDING]\n"
+      "                 [--fbo AREA] [--replay RECORDING] [--logbook FILE]\n"
       "                 [--headless [--out FILE]]\n"
       "\n"
       "  --data DATA   the game: its CD image or a folder with the CD's "
@@ -44,6 +46,9 @@ void usage() {
       "                recorded in flight_unlimited, one of the game's "
       "(DEMO.03),\n"
       "                or a custom area's tow plane (boulder-towplane.rec)\n"
+      "  --logbook FILE  open this logbook (.csv, .LOG) instead of "
+      "flight_unlimited's;\n"
+      "                with --headless, the image is its last page\n"
 #ifdef FUVIEW_HAS_AREAS
       "  --areas FOLDER  custom areas are here, not in the current folder, "
       "this\n"
@@ -85,6 +90,8 @@ bool parse(int argc, char **argv, Args &a) {
       a.fbo = next();
     else if (s == "--replay")
       a.replay = next();
+    else if (s == "--logbook")
+      a.logbook = next();
 #ifdef FUVIEW_HAS_AREAS
     else if (s == "--areas")
       a.areas = next();
@@ -112,7 +119,8 @@ void loadGameData(Viewer &v) {
 // Without the game: the custom areas, if there are any.
 void loadCustomAreas(Viewer &v) {
   auto catalog = std::make_shared<GameCatalog>("", v.args.areas);
-  if (!catalog->areas().empty()) v.catalog = std::move(catalog);
+  if (!catalog->areas().empty() || !v.args.logbook.empty())
+    v.catalog = std::move(catalog);
 }
 
 // What the command line asks for.
@@ -139,6 +147,17 @@ void openWanted(Viewer &v) {
 }
 
 int runHeadless(Viewer &v) {
+  if (!v.args.logbook.empty()) {
+    const auto entries = readLogbook(v.args.logbook);
+    if (!v.catalog->gameFiles())
+      throw std::runtime_error("the logbook's pages need the game (--data)");
+    const int page = LogbookPages::count(entries.size()) - 1;
+    writeImage(LogbookPages(*v.catalog->gameFiles()).picture(entries, page),
+               v.args.out);
+    std::printf("wrote %s (%s, %zu flights, page %d)\n", v.args.out.c_str(),
+                v.args.logbook.c_str(), entries.size(), page + 1);
+    return 0;
+  }
   v.updateReplay(0.f);
   if (v.fbo()) v.fbo()->update(0.f);
   const auto t0 = std::chrono::steady_clock::now();

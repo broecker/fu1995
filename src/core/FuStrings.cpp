@@ -52,6 +52,29 @@ std::string utf8FromCp437(ByteView text) {
   return out;
 }
 
+std::string cp437FromUtf8(const std::string &text) {
+  std::string out;
+  for (size_t i = 0; i < text.size();) {
+    size_t length = 1;
+    while (i + length < text.size() && (text[i + length] & 0xc0) == 0x80)
+      ++length;
+    const std::string letter = text.substr(i, length);
+    i += length;
+    if (length == 1 && static_cast<unsigned char>(letter[0]) < 0x80) {
+      out += letter;
+      continue;
+    }
+    int code = 0x80;
+    for (; code < 0x100; ++code) {
+      std::string one;
+      appendUtf8(one, kCp437[code - 0x80]);
+      if (one == letter) break;
+    }
+    out += code < 0x100 ? static_cast<char>(code) : '?';
+  }
+  return out;
+}
+
 StringLibrary::StringLibrary(ResFile res) : res_(std::move(res)) {
   for (const ResEntry &e : res_.entries())
     if (e.type == kStringType) ids_.push_back(e.id);
