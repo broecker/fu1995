@@ -1437,10 +1437,28 @@ What a button does (`0x56d08`):
 
 | Id | Layout |
 |---|---|
-| `0x438` + 6 × group | the boards with the lessons, 8 of them (`0x57744`); how the last, `0x462`, is reached is not known yet. `0x468` is the mark for a passed lesson |
+| `0x438` + 6 × group | the boards with the lessons, 8 of them (`0x57744`); how the last, `0x462`, is reached is not known yet. `0x468` has the marks for the lessons, see below |
 | `0x469`, `0x470` | the maps: America, and Europe with area 5, and 9 in the Windows 95 edition (by area at `0x139902`, `0x577a0`) |
 | `0x47e` + aircraft | the magazine's pages; only pictures. Their buttons are `0x484`–`0x488`, that is +1 to +5 of `0x483` |
 | `0x477`, `0x489`, `0x490`, `0x499`, `0x4a2` | others, not looked at |
+
+The marks (compound `0x468`: 0 nothing, 1 a black tick, 2 a gold star) are drawn from a
+button's top right corner outwards (`0x5727d`). The addresses here are of the 1996 DOS pressing.
+Which one comes from the lesson's score in the logbook (`0x17948`, the table at `0x13a211`):
+nothing without one, the star from 80, and the tick below that. 65 has a state of its own, but
+the same tick.
+
+What is written down as the score (`0x177a8`, at the end of the flight, if it is higher than what
+is there):
+
+- The average of the last three tries, or of fewer if there weren't more (`0x18624`).
+- Three tries and an average of 80, with 80 or more in the last one, are the second level; two
+  and 65 the first. Without the level, 80 and more is written down as 79, and 65 and more as 64.
+  The instructor says something about a new level (clips `0x2310` + 2 · lesson + 0 and + 1).
+- 99 for lessons 3 and 34, which are only watched, and 1 if no try was graded.
+
+`flight_unlimited` does the same with its own logbook, except that the best that the average got
+to counts, not where it ended, and that a lesson without a graded try has no mark.
 
 Pictures of type 4 are in runs, as in System Shock. A code n with its operands:
 
@@ -1658,7 +1676,8 @@ pilot's name at 0, then for each kind of entry the first one (u32 at `0x28`), ho
 | 0x21 | char[132] | remarks |
 | 0xa5 | u16 | airport: the area |
 
-What follows, scores and certificates among it, has not been looked at.
+Kind `0x80` is the lessons' scores: an i16 a lesson at 9, 0 ... 100, 0 for none. The rest, such as
+the certificates, has not been looked at.
 
 ## Other files
 

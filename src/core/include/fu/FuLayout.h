@@ -67,6 +67,14 @@ constexpr uint16_t lessonLayoutId(int group) {
   return static_cast<uint16_t>(0x438 + 6 * group);
 }
 
+// The marks on them for a lesson that was flown (a tick) and one that was
+// mastered (a star), in the colours of the layout `id`. They go outside the
+// button's top right corner (0x5727D). Empty where the file has none.
+struct LessonMarks {
+  Image tick, star;
+};
+LessonMarks lessonMarks(const ResFile &file, uint16_t id);
+
 // The maps with the areas to fly over: America, and Europe with Dinan and, in
 // the Windows 95 edition, Bordeaux ([0x139902], 0x577A4). The areas' buttons have a `chosen` look.
 inline constexpr int kMapLayouts = 2;

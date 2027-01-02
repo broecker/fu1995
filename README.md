@@ -298,11 +298,16 @@ It is a table in a text file, `~/.local/share/fu1995/logbook.csv`
 file that `$FU1995_LOGBOOK` names. Edit it as you like, remarks above all:
 
 ```
-date,type,ident,airport,remarks,minutes
-2027-01-02,8KCAB,8944F,SEZ (AZ),"Flight lesson. Loop: average 7.8, best 9.1 in 2 maneuvers.",12
+date,type,ident,airport,remarks,minutes,lesson,score
+2027-01-02,8KCAB,8944F,SEZ (AZ),"Flight lesson. Loop: average 7.8, best 9.1 in 2 maneuvers.",12,6,7.8
 ```
 
 The first line names the columns, in any order, and columns of your own stay as they are.
+The last two columns mark the lessons on the whiteboard as the game does: a tick for one that was
+flown and graded, a gold star for one that is mastered. That takes an average of 8.0 over the last
+three tries, with at least 8.0 in the last one; with fewer tries, 7.9 is the most that is written
+down. The best line of a lesson counts, and the lessons that are only watched get a star for that.
+
 `--headless` writes no logbook unless `$FU1995_LOGBOOK` is set.
 
 `fu_viewer` shows it in its *Logbook* tab, and so the pilots' logs on the game's disc.

@@ -2,8 +2,8 @@
 // The pilot's logbook: a line for each flight, kept as a table in a text file
 // (CSV), and the game's own (HD/LOGS/PILOTnnn.LOG). LogbookPage.h draws it.
 //
-//   date,type,ident,airport,remarks,minutes
-//   2027-01-02,8KCAB,8944F,SEZ (AZ),"Flight lesson. Loop: scored 7.8.",12
+//   date,type,ident,airport,remarks,minutes,lesson,score
+//   2027-01-02,8KCAB,8944F,SEZ (AZ),Flight lesson. Loop: scored 7.8.,12,6,7.8
 
 #include <filesystem>
 #include <functional>
@@ -23,6 +23,9 @@ struct LogEntry {
   std::string airport;  // "SEZ (AZ)"
   std::string remarks;
   int minutes = 0; // whole ones
+  // For the mark on the lesson's board; -1: none.
+  int lesson = -1; // the game's number for it
+  int score = -1;  // what it is worth there, 0 ... 100 (lessonScore)
 
   bool operator==(const LogEntry &) const = default;
 };
@@ -39,7 +42,9 @@ std::vector<LogEntry> parseLogbook(const std::string &text);
 // one. Throws if it is there and can't be read.
 std::vector<LogEntry> readLogbook(const std::filesystem::path &file);
 // Adds a line to the file, which is made if need be (and its folder). The rest
-// of it stays as it is, also columns that aren't ours. Throws if it can't be.
+// of it stays as it is, also columns that aren't ours; but a file from before
+// there were "lesson" and "score" gets them with its next lesson. Throws if it
+// can't be.
 void appendLogEntry(const std::filesystem::path &file, const LogEntry &entry);
 
 // The flights in the game's own log, in its order. Throws FormatError.
@@ -53,6 +58,22 @@ std::string makeIdent(const std::function<int()> &random);
 std::string identFor(const std::vector<LogEntry> &entries,
                      const std::string &aircraft, const std::string &airport,
                      const std::function<int()> &random);
+
+// What the tries at a lesson are worth, as the game sees it (0x18624, 0x177A8):
+// the average of the last three. 80 and more takes three tries, the last one as
+// good, or it is 79; 65 takes two, or it is 64. The game writes down where that
+// ends; this is the best it was. -1 without a try.
+int lessonScore(const std::vector<int> &tries);
+
+// The mark on a lesson's board, by the best of its scores in the logbook
+// (0x17948): a tick for any, a star from 80.
+enum class LessonMark { None, Tick, Star };
+constexpr LessonMark lessonMark(int score) {
+  return score < 0    ? LessonMark::None
+         : score < 80 ? LessonMark::Tick
+                      : LessonMark::Star;
+}
+int bestScore(const std::vector<LogEntry> &entries, int lesson); // -1: none
 
 // What is flown, while it is: for one entry.
 class FlightLog {
@@ -68,10 +89,12 @@ public:
   // `seconds` more of it, and where that led: feet above sea level.
   void fly(double seconds, float feet, bool towed);
   void score(int score); // of a maneuver, 0 ... 100
+  // The lesson is one that the instructor flies, for a star (0x17897).
+  void watched() { watched_ = true; }
   // Whether the airplane is a wreck now; the remarks say so if it is at the end.
   void crashed(bool is) { crashed_ = is; }
   // It is over. Nothing if it isn't worth a line: under a minute, without a
-  // maneuver scored or a crash.
+  // maneuver scored or watched, or a crash.
   std::optional<LogEntry> end();
 
 private:
@@ -80,7 +103,7 @@ private:
   bool running_ = false;
   About about_;
   double seconds_ = 0;
-  bool flown_ = false, towed_ = false, crashed_ = false;
+  bool flown_ = false, towed_ = false, crashed_ = false, watched_ = false;
   float released_ = 0, highest_ = 0; // feet
   std::vector<int> scores_;
 };

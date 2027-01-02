@@ -2938,6 +2938,9 @@ void testGameData() {
       }
       std::printf("\n");
     }
+    const LessonMarks marks = lessonMarks(layouts, lessonLayoutId(0));
+    CHECK(marks.tick.width == 14 && marks.tick.height == 12);
+    CHECK(marks.star.width == 15 && marks.star.height == 16);
     for (int i = 0; i < kLessonLayouts; ++i)
       CHECK(linked.count(lessonLayoutId(i)) == 1);
     CHECK(linked.size() == size_t(kLessonLayouts)); // and nothing else

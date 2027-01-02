@@ -12,7 +12,7 @@ namespace fu {
 void LayoutView::reset() {
   if (picture_) SDL_DestroyTexture(picture_);
   for (const Looks &l : looks_)
-    for (SDL_Texture *t : {l.up, l.down, l.chosen, l.beside})
+    for (SDL_Texture *t : {l.up, l.down, l.chosen, l.beside, l.mark})
       if (t) SDL_DestroyTexture(t);
   picture_ = nullptr;
   looks_.clear();
@@ -43,7 +43,7 @@ void LayoutView::show(Layout layout, std::vector<Note> notes, int focus) {
   for (size_t i = 0; i < layout_.buttons.size(); ++i) {
     const LayoutButton &b = layout_.buttons[i];
     looks_.push_back({texture(b.up), texture(b.down), texture(b.chosen),
-                      texture(notes_[i].beside)});
+                      texture(notes_[i].beside), texture(notes_[i].mark)});
   }
   focus_ = focus;
 }
@@ -200,6 +200,7 @@ void LayoutView::build(float bar) {
           b.right + w < layout_.picture.width ? b.right : b.left - w,
           (b.top + b.bottom - h) / 2);
     }
+    put(looks.mark, b.right, b.top);
     if (i == focus_ && !pointer_)
       draw->AddRect({a.x - 3, a.y - 3}, {z.x + 3, z.y + 3},
                     IM_COL32(255, 190, 40, 220), 4.f, 3.f, 0);

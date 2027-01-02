@@ -858,6 +858,15 @@ void FlightMenu::showLessons() {
   Selection s =
       select([&] { return readLayout(*layouts_, lessonLayoutId(group_)); },
              [&] { return placeholderLessons(lessons_.lessons, group_); });
+  LessonMarks marks;
+  std::vector<LogEntry> flights;
+  try {
+    if (layouts_) marks = lessonMarks(*layouts_, lessonLayoutId(group_));
+    if (const auto file = logbookFile()) flights = readLogbook(*file);
+  } catch (const std::exception &e) { // without them, then
+    std::fprintf(stderr, "flight_unlimited: no marks on the lessons: %s\n",
+                 e.what());
+  }
   int focus = -1;
   for (size_t i = 0; i < s.layout.buttons.size(); ++i) {
     const LayoutAction &a = s.layout.buttons[i].action;
@@ -871,6 +880,20 @@ void FlightMenu::showLessons() {
     }
     if (!lessons_.lessons[n].flyable)
       note.tip = "The instructor flies, you watch.";
+    const int score = bestScore(flights, a.value);
+    const LessonMark mark = lessonMark(score);
+    if (mark != LessonMark::None)
+      note.mark = mark == LessonMark::Star ? marks.star : marks.tick;
+    if (mark != LessonMark::None && lessons_.lessons[n].flyable) {
+      char best[96];
+      std::snprintf(best, sizeof best,
+                    mark == LessonMark::Star
+                        ? "Mastered, with %.1f."
+                        : "Best result: %.1f. Three tries in a row with an "
+                          "average of 8.0 earn a star.",
+                    score / 10.);
+      note.tip = best;
+    }
     if (focus < 0 || n == lessons_.selected) focus = static_cast<int>(i);
   }
   if (focus < 0) focus = find(s.layout, LayoutAction::Kind::Open);

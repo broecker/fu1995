@@ -25,6 +25,7 @@ public:
     bool enabled = true;
     bool chosen = false; // what is picked already: its look for that
     Image beside = {};   // drawn beside it: its name on the map
+    Image mark = {};     // drawn outside its top right corner
   };
   // Shows a layout. The button that `focus` counts to is the one Enter takes.
   void show(Layout layout, std::vector<Note> notes, int focus);
@@ -49,7 +50,7 @@ private:
   std::vector<Note> notes_;
   SDL_Texture *picture_ = nullptr;
   struct Looks {
-    SDL_Texture *up, *down, *chosen, *beside; // may be null
+    SDL_Texture *up, *down, *chosen, *beside, *mark; // may be null
   };
   std::vector<Looks> looks_;
   int focus_ = -1;
