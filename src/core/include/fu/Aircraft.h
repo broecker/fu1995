@@ -43,6 +43,9 @@ constexpr bool isGlider(Aircraft aircraft) {
 
 // "Extra 300S" ... "Grob G103 Twin II".
 const char *aircraftName(Aircraft aircraft);
+// Its type's designation, as in a pilot's logbook: "EA-300S", "8KCAB", "S-2B",
+// "SU-31", "G103".
+const char *aircraftType(Aircraft aircraft);
 
 // The aircraft's model in MODELRES.RES, 0x1a90..0x1a94.
 constexpr uint16_t aircraftModel(Aircraft aircraft) {

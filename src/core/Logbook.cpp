@@ -158,22 +158,6 @@ std::string points(double score) { // as the game shows it, of 10
 
 } // namespace
 
-const char *aircraftType(Aircraft aircraft) {
-  switch (aircraft) {
-  case Aircraft::Extra:
-    return "EA-300S";
-  case Aircraft::Decathlon:
-    return "8KCAB";
-  case Aircraft::Pitts:
-    return "S-2B";
-  case Aircraft::Sukhoi:
-    return "SU-31";
-  case Aircraft::Grob:
-    return "G103";
-  }
-  return "?";
-}
-
 std::optional<fs::path> logbookFile() {
   if (const char *own = std::getenv("FU1995_LOGBOOK"); own && *own)
     return fs::path(own);

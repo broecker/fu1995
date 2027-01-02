@@ -27,10 +27,6 @@ struct LogEntry {
   bool operator==(const LogEntry &) const = default;
 };
 
-// "EA-300S", "8KCAB", "S-2B", "SU-31", "G103": short, for the column. The game
-// writes "Extra", "Decath.", ...
-const char *aircraftType(Aircraft aircraft);
-
 // Where it is kept: logbook.csv in the data folder, or the file that
 // $FU1995_LOGBOOK names.
 std::optional<std::filesystem::path> logbookFile();
