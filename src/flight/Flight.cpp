@@ -114,17 +114,20 @@ LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
     return loadArea(Scenery(files->openRes(file)));
   const bool known = !sceneryDisplayName(file).empty();
 #ifdef FUVIEW_HAS_AREAS
-  const auto folder = args.areas.empty()
-                          ? areas::defaultFolder()
-                          : std::optional<std::filesystem::path>(args.areas);
-  if (!known && folder)
-    if (const auto custom = areas::findArea(*folder, args.area)) {
+  const auto folders = areas::areaFolders(args.areas);
+  if (!known)
+    if (const auto custom = areas::findArea(folders, args.area)) {
       LoadedArea area = areas::loadArea(*custom);
       std::printf("%s\n", areas::describe(*custom).c_str());
       return area;
     }
 #endif
   if (!files && known) return {};
+#ifdef FUVIEW_HAS_AREAS
+  std::string places;
+  for (const auto &folder : folders)
+    places += (places.empty() ? " in " : " or ") + folder.string();
+#endif
   throw std::runtime_error(
       "no area \"" + args.area + "\"" +
       (files ? " (" + file + " is not in the data; " : " (") +
@@ -133,7 +136,7 @@ LoadedArea findArea(const FlightArgs &args, const GameFiles *files) {
       "bordeaux, california or 6..10"
 #ifdef FUVIEW_HAS_AREAS
       "; or a custom area" +
-      (folder ? " in " + folder->string() : "")
+      places
 #endif
       + ")");
 }

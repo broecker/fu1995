@@ -45,9 +45,9 @@ void usage() {
       "(DEMO.03),\n"
       "                or a custom area's tow plane (boulder-towplane.rec)\n"
 #ifdef FUVIEW_HAS_AREAS
-      "  --areas FOLDER  custom areas are here, not where flight_unlimited "
-      "has\n"
-      "                them\n"
+      "  --areas FOLDER  custom areas are here, not in the current folder, "
+      "this\n"
+      "                program's, or where flight_unlimited has them\n"
 #endif
       "  --headless    render one image without a window\n"
       "  --out FILE    that image (.png or .ppm; default fu_viewer.png)\n"

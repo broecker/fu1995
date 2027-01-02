@@ -75,7 +75,9 @@ void usage() {
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
       "                 california, or 6..10; or a custom area's name\n"
 #ifdef FUVIEW_HAS_AREAS
-      "  --areas FOLDER custom areas are here, not in\n"
+      "  --areas FOLDER custom areas are here, not in the current folder, "
+      "this\n"
+      "                 program's, or\n"
 #ifdef _WIN32
       "                 %%LOCALAPPDATA%%\\fu1995\\areas\n"
 #else

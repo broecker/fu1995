@@ -3,17 +3,20 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <initializer_list>
 #include <limits>
 #include <locale>
 #include <memory>
 #include <numbers>
 #include <sstream>
+#include <system_error>
 
 #include <glm/geometric.hpp>
 
 #include "AreaFiles.h"
 #include "Stb.h"
+#include "fu/FindGame.h"
 
 namespace fs = std::filesystem;
 
@@ -191,8 +194,10 @@ std::optional<Image> readPicture(const AreaInfo &info,
 
 constexpr const char *kTowplaneFile = "towplane.rec";
 
-AreaInfo readInfo(const fs::path &path, const std::string &id) {
+// Nothing if it has no area.conf: a zip file of something else.
+std::optional<AreaInfo> readInfo(const fs::path &path, const std::string &id) {
   const AreaFiles files(path);
+  if (!files.has("area.conf")) return std::nullopt;
   const Bytes conf = files.read("area.conf");
   AreaInfo a = parseAreaInfo(parseConfig({conf.begin(), conf.end()}));
   a.path = path;
@@ -201,20 +206,35 @@ AreaInfo readInfo(const fs::path &path, const std::string &id) {
   return a;
 }
 
-// Every zip file and every folder with an area.conf: its id and its path.
-std::vector<std::pair<std::string, fs::path>> candidates(const fs::path &in) {
+bool namedAsZip(const fs::path &file) {
+  return lower(file.extension().string()) == ".zip";
+}
+
+// Every zip file and every folder with an area.conf, and links to them: its id
+// and its path. Folder by folder, sorted in each.
+std::vector<std::pair<std::string, fs::path>>
+candidates(const std::vector<fs::path> &folders) {
   std::vector<std::pair<std::string, fs::path>> out;
-  std::error_code error; // no folder: no areas
-  for (const auto &entry : fs::directory_iterator(in, error)) {
-    const fs::path &p = entry.path();
-    if (entry.is_directory(error)) {
-      if (fs::exists(p / "area.conf", error))
-        out.emplace_back(p.filename().string(), p);
-    } else if (lower(p.extension().string()) == ".zip") {
-      out.emplace_back(p.stem().string(), p);
+  for (const fs::path &folder : folders) {
+    const auto before = static_cast<std::ptrdiff_t>(out.size());
+    std::error_code error; // no folder: no areas
+    for (fs::directory_iterator it(folder, error), end; !error && it != end;
+         it.increment(error)) {
+      const fs::path &p = it->path();
+      std::error_code unreadable;
+      const bool link = it->is_symlink(unreadable);
+      if (it->is_directory(unreadable)) {
+        if (fs::exists(p / "area.conf", unreadable))
+          out.emplace_back(p.filename().string(), p);
+      } else if (link || it->is_regular_file(unreadable)) {
+        if (namedAsZip(p)) // also a link to nothing: reading it says so
+          out.emplace_back(p.stem().string(), p);
+        else if (link && namedAsZip(fs::canonical(p, unreadable)))
+          out.emplace_back(p.filename().string(), p);
+      }
     }
+    std::sort(out.begin() + before, out.end());
   }
-  std::sort(out.begin(), out.end());
   return out;
 }
 
@@ -335,22 +355,42 @@ FboPlace fboPlace(const AreaInfo &a) {
   return p;
 }
 
-std::optional<fs::path> defaultFolder() {
-  const auto folder = dataFolder();
-  if (!folder) return std::nullopt;
-  return *folder / "areas";
+std::vector<fs::path> areaFolders(const std::string &named) {
+  if (!named.empty()) return {named};
+  std::vector<fs::path> out;
+  const auto add = [&](const fs::path &folder) {
+    std::error_code error; // one that isn't there is no other's equal
+    if (std::none_of(out.begin(), out.end(), [&](const fs::path &f) {
+          return f == folder || fs::equivalent(f, folder, error);
+        }))
+      out.push_back(folder);
+  };
+  std::error_code error;
+  if (const fs::path current = fs::current_path(error); !error) add(current);
+  for (const fs::path &folder : programFolders()) add(folder);
+  if (const auto data = dataFolder()) add(*data / "areas");
+  return out;
 }
 
-std::vector<AreaInfo> findAreas(const fs::path &folder,
+std::vector<AreaInfo> findAreas(const std::vector<fs::path> &folders,
                                 std::vector<std::string> *problems) {
   std::vector<AreaInfo> out;
-  for (const auto &[id, path] : candidates(folder)) {
+  for (const auto &[id, path] : candidates(folders)) {
     try {
-      if (std::any_of(out.begin(), out.end(), [&id = id](const AreaInfo &a) {
-            return lower(a.id) == lower(id);
-          }))
-        throw FormatError("there is another area \"" + id + "\"");
-      out.push_back(readInfo(path, id));
+      const auto info = readInfo(path, id);
+      if (!info) continue;
+      const auto same =
+          std::find_if(out.begin(), out.end(), [&](const AreaInfo &a) {
+            return lower(a.id) == lower(info->id);
+          });
+      if (same == out.end()) {
+        out.push_back(*info);
+        continue;
+      }
+      std::error_code error; // a link to the one we have is no problem
+      if (!fs::equivalent(same->path, path, error))
+        throw FormatError("there is another area \"" + id + "\", " +
+                          same->path.string());
     } catch (const std::exception &e) {
       if (problems) problems->push_back(path.string() + ": " + e.what());
     }
@@ -361,14 +401,16 @@ std::vector<AreaInfo> findAreas(const fs::path &folder,
   return out;
 }
 
-std::optional<AreaInfo> findArea(const fs::path &folder,
+std::optional<AreaInfo> findArea(const std::vector<fs::path> &folders,
                                  const std::string &id) {
-  for (const auto &[its, path] : candidates(folder))
+  std::string problem; // the first
+  for (const auto &[its, path] : candidates(folders))
     if (lower(its) == lower(id)) try {
-        return readInfo(path, its);
+        if (auto info = readInfo(path, its)) return info;
       } catch (const std::exception &e) {
-        throw FormatError(path.string() + ": " + e.what());
+        if (problem.empty()) problem = path.string() + ": " + e.what();
       }
+  if (!problem.empty()) throw FormatError(problem);
   return std::nullopt;
 }
 

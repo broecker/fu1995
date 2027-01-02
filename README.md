@@ -352,9 +352,16 @@ the game's hints.
 ### Custom areas
 
 `flight_unlimited` can fly over areas that aren't the game's, with or without its data.
-Each is one zip file (or a folder with the same files) in `~/.local/share/fu1995/areas`
-(`$XDG_DATA_HOME/fu1995/areas`; on Windows `%LOCALAPPDATA%\fu1995\areas`). The menu shows
-them only with **custom content** switched on in the options (off by default).
+Each is one zip file (or a folder with the same files). They are looked for in
+
+1. the folder you start the program from,
+2. the folder the program (or its AppImage) is in, where the game's ISO goes too,
+3. `~/.local/share/fu1995/areas` (`$XDG_DATA_HOME/fu1995/areas`; on Windows
+   `%LOCALAPPDATA%\fu1995\areas`).
+
+Symbolic links to a zip file or a folder work as well. If two areas have the same file name,
+the first place's is used. The menu shows them only with **custom content** switched on in the
+options (off by default).
 
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
 menu.
@@ -362,8 +369,8 @@ menu.
 An area can have its own FBO, a glTF file, and its own loading screen, a picture:
 [docs/CUSTOM_FBO.md](docs/CUSTOM_FBO.md) says how to make them.
 
-`fu_viewer` shows the areas in that folder too, under Terrain areas, and their rooms under FBOs
-next to the game's. `--areas DIR` names another folder, `--area ID` and `--fbo ID` open one
+`fu_viewer` shows the areas in those folders too, under Terrain areas, and their rooms under FBOs
+next to the game's. `--areas DIR` looks in another folder only, `--area ID` and `--fbo ID` open one
 straight away.
 
 ## AI Declaration

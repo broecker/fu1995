@@ -19,7 +19,8 @@ fu_res.exe looks into the game's files:
 
     fu_res.exe models C:\Games\FlightU.iso
 
-Settings are kept in %APPDATA%\fu1995, custom areas belong in
-%LOCALAPPDATA%\fu1995\areas.
+Settings are kept in %APPDATA%\fu1995, custom areas (.zip
+files, left packed) belong in this folder or in %LOCALAPPDATA%\fu1995\areas.
+The menu shows them with "custom content" switched on in the options.
 
 https://github.com/broecker/fu1995
