@@ -175,10 +175,10 @@ the stick (up/W pushes it forward), Z / X the rudder, = / - the throttle (the gl
 airbrakes), 1 … 9, 0 set it to 10 … 100 %, PgUp / PgDn trim the nose up and down (the
 trim stays where it is left), B holds both wheel brakes, `,` and `.` the
 left and right one, and I J K L look around while held. C, or pressing
-a gamepad's right stick, changes the view (chase, orbit, cockpit), R starts again, P pauses, M turns the sound on and off,
+a gamepad's right stick, changes the view (chase, orbit, cockpit, forward), R starts again, P pauses, M turns the sound on and off,
 PrtSc takes a screenshot, T starts the chosen lesson, F1 shows the panel, F2 the lesson
 window, F3 the view of the flight path, F4 the notepad (those two show by themselves in
-lessons), F5 records the flight. Drag to look or turn the camera, the wheel zooms.
+lessons), F5 records the flight, F6 shows the mini-HUD. Drag to look or turn the camera, the wheel zooms.
 
 With the game's data and a sound device it sounds as the game does (and as the viewer
 replays): the engine's two loops, each pitched by the RPM it was recorded at and
@@ -188,6 +188,20 @@ is silent, but its pieces are heard hitting the ground. The tires squeal at touc
 rumble as they roll. The game squeals for the tail wheel alone (also as a take-off run
 begins) and never plays the rolling sound that is on its disc; the main wheels' squeal and
 the rolling are additions.
+
+The mini-HUD (F6) is a bar at the bottom of every view but the cockpit's, which has a switch
+of its own. From left to right: the heading, the altitude in feet, the airspeed in knots along
+the nose, the throttle, the engine's RPM and the load in g. The yellow diamond on the compass
+is the direction to the airfield: the area's own, not one on the mirrored ground. The glider has its airbrakes
+instead of the throttle and no RPM. The rings are marked:
+- **Airspeed:** yellow below the stall at 1 g, red above the airplane's limit in the game.
+- **RPM:** green up to 2,700 (what the real Lycoming engines are rated for), yellow to 3,150, about what the game's
+  reach in level flight at full throttle, and red above, where a dive drives the propeller.
+- **Load:** red outside the airplane's limits in the game. The two marks outside the ring are the
+  lowest and the highest load since the start.
+
+It breaks at 1.3 (airspeed) and 1.5 (load) times those limits with the strict *plane strength*, where
+the scales end; the Sukhoi a little earlier.
 
 The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Flight:** the engine (switching takes over in mid-air), restart, pause, the time
@@ -200,9 +214,9 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
   and the highest), and engine RPM.
-- **Camera:** chase, orbit or cockpit (with the instruments' needles and the
-  glider's yaw string, which trails to the side in a slip), and their distance,
-  angles or field of view.
+- **Camera:** chase, orbit, cockpit (with the instruments' needles and the
+  glider's yaw string, which trails to the side in a slip) or forward (straight ahead from
+  the pilot's eye, without the cockpit), and their distance, angles or field of view.
 - **Pilot:** the human factors, what flying does to your sight. `fu1995` is the game's own:
   over 5.1 g the colours go, then the picture turns dark gray, sooner the harder you pull,
   and looking at the sun dazzles. The game has no red-out. `none` keeps the sight clear.

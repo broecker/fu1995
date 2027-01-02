@@ -454,8 +454,12 @@ void SceneRenderer::drawShadowMaps(const OrbitCamera &camera,
                                    const RenderOptions &options) {
   selfShadows_ = {};
   groundShadow_ = nullptr;
-  if (!hasActor_ || !actorVisible_ || !terrain_) return;
+  if (!hasActor_ || !terrain_) return;
   const bool cockpit = actorInCockpit_ && camera.pose;
+  const bool outside = cockpit && outside_.triangles > 0;
+  // With the cockpit hidden the airplane still casts its shadow on the ground.
+  if (!actorVisible_ && !outside) return;
+  const bool onAirplane = options.shadowOnAirplane && actorVisible_;
   const glm::vec3 light =
       options.sun ? options.sunDirection : options.lightDirection;
   const auto draw = [&](ShadowMap &map, const MeshBuffers &m,
@@ -475,10 +479,9 @@ void SceneRenderer::drawShadowMaps(const OrbitCamera &camera,
     for (const DrawGroup &g : m.groups)
       if (!g.indices.empty()) map.draw(model, m.vertices, g.indices);
   };
-  const bool outside = cockpit && outside_.triangles > 0;
-  if (options.shadowOnAirplane || (options.shadowOnGround && !outside))
+  if (onAirplane || (options.shadowOnGround && !outside))
     draw(actorShadow_, actor_, actorModel_, false);
-  if (options.shadowOnAirplane) {
+  if (onAirplane) {
     selfShadows_ = {&actorShadow_, nullptr};
     if (cockpit) {
       // Closer to the eye than the texels of the whole are small.

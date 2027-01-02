@@ -5,7 +5,8 @@
 // pause is announced over the picture either way. A second window (F2) has the
 // lesson: which one, who judges it, and what they say while it is flown. A
 // third (F3) has the game's view of the path flown. A lesson's whiteboard takes
-// the whole window while it is read.
+// the whole window while it is read. The mini-HUD (F6, MiniHud.h) is at the
+// bottom.
 
 #include <array>
 #include <cstddef>
@@ -74,6 +75,8 @@ public:
   void toggleLesson();
   // The setting for the view of the path flown: in a lesson, or a free flight.
   bool &trailVisible(const Flight &f);
+  // The setting for the mini-HUD: in the cockpit view, or the others.
+  bool &hudVisible(const Flight &f);
 
 private:
   void act(Flight &f, BoardView::Action action);

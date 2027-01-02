@@ -343,6 +343,11 @@ void testShadows() {
   CHECK(look(in + above, in, false, true) == lit);
   CHECK(look(out + above, out, false, true) <
         look(out + above, out, false, false) * 3 / 4);
+  // Also while the cockpit is hidden.
+  renderer.setActorTransform(
+      glm::translate(glm::mat4(1.f), glm::vec3(0, 20, 0)), false);
+  CHECK(look(out + above, out, true, true) <
+        look(out + above, out, false, false) * 3 / 4);
 }
 
 // What the renderer says it holds: its copies of the meshes, not the photos,
