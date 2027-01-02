@@ -865,6 +865,11 @@ void FlightMenu::showLessons() {
   layout_.show(std::move(s.layout), std::move(s.notes), focus);
 }
 
+void FlightMenu::pickArea(const std::string &area) {
+  args_.area = area;
+  c_.location.save(area);
+}
+
 int FlightMenu::area() const { return gameArea(args_.area); }
 
 std::string FlightMenu::areaName() const {
@@ -915,6 +920,9 @@ void FlightMenu::updateAreas() {
   std::vector<std::string> problems;
   const auto folders = areas::areaFolders(args_.areas);
   areas_ = areas::findAreas(folders, &problems);
+  // It was picked and is gone.
+  if (area() < 0 && !customArea() && !args_.given.count("--area"))
+    args_.area = kUsualArea;
   // The menu looks again and again: only what is new.
   std::string list = areas::listing(folders, areas_, problems);
   if (list == areasListed_) return;
@@ -933,11 +941,11 @@ void FlightMenu::customAreaCombo() {
                         ImGuiComboFlags_HeightLarge)) {
     if (args_.data.empty() &&
         ImGui::Selectable("placeholder hills", area() >= 0))
-      args_.area = kUsualArea;
+      pickArea(kUsualArea);
     for (const areas::AreaInfo &a : areas_) {
       ImGui::PushID(a.id.c_str());
       if (ImGui::Selectable(a.displayName().c_str(), &a == picked)) {
-        args_.area = a.id;
+        pickArea(a.id);
         map_ = customAreaMap().value_or(map_);
         showMap(); // with the mark on it
       }
@@ -1103,10 +1111,10 @@ void FlightMenu::press(int button) {
   case LayoutAction::Kind::Area:
 #ifdef FUVIEW_HAS_AREAS
     if (a.value >= kSceneryCount)
-      args_.area = areas_.at(size_t(a.value - kSceneryCount)).id;
+      pickArea(areas_.at(size_t(a.value - kSceneryCount)).id);
     else
 #endif
-      args_.area = std::to_string(a.value);
+      pickArea(std::to_string(a.value));
     back(); // picked: to where the map was opened
     return;
   case LayoutAction::Kind::Lesson:

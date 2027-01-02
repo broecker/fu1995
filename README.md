@@ -30,8 +30,12 @@ that during the development of Flight Unlimited 2, the team started again from s
 Under Linux, the configuration file is stored under
 
 ```
-~./config/fu1995/settings.conf
+~/.config/fu1995/settings.conf
 ```
+
+The location you picked last on the map is where `flight_unlimited` starts the next time. It is
+kept apart from the settings, in `location.conf` in the same folder; `--area` goes before it. If it is no longer there,
+it starts in Sedona.
 
 ![Decathlon Pulling a Loop](docs/decathlon_loop.png)
 

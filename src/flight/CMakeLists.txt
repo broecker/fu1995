@@ -22,7 +22,7 @@ if(FUVIEW_WITH_SDL)
     endif()
     target_sources(flight_unlimited PRIVATE BoardView.cpp ControlsPage.cpp
                    CpuLoad.cpp FlightMenu.cpp FlightPanel.cpp FrameTimes.cpp
-                   GraphicsPreview.cpp LayoutView.cpp MapLabel.cpp MemoryUse.cpp MiniHud.cpp
+                   GraphicsPreview.cpp LastLocation.cpp LayoutView.cpp MapLabel.cpp MemoryUse.cpp MiniHud.cpp
                    Settings.cpp)
     # The font of the maps' labels, as an array in a header.
     set(font ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Devonshire-Regular.ttf)

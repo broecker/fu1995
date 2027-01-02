@@ -70,10 +70,11 @@ void usage() {
       "                 folder, the Windows 95 disc's first), or none: a\n"
       "                 placeholder over placeholder hills, as without an "
       "image\n"
-      "  --area AREA    denali, sugarloaf, sedona (default), springfield,\n"
+      "  --area AREA    denali, sugarloaf, sedona, springfield,\n"
       "                 skybryce, dinan, or 0..5; with the Windows 95 disc\n"
       "                 also frontroyal, glacier, newhampshire, bordeaux,\n"
-      "                 california, or 6..10; or a custom area's name\n"
+      "                 california, or 6..10; or a custom area's name;\n"
+      "                 otherwise the one picked last, at first sedona\n"
 #ifdef FUVIEW_HAS_AREAS
       "  --areas FOLDER custom areas are here, not in the current folder, "
       "this\n"
@@ -164,6 +165,8 @@ void usage() {
 #endif
       "the\n"
       "options above count for this run. --headless leaves it alone.\n"
+      "The location picked last in the menu is kept too, in location.conf "
+      "there.\n"
       "\n"
       "Keys: arrows/WASD = stick (up pushes forward), Z / X = rudder, = / - =\n"
       "throttle (the glider's airbrakes), 1 ... 9, 0 = throttle 10 ... 100 "
@@ -374,6 +377,7 @@ class Window {
 public:
   explicit Window(const FlightArgs &args) : args_(args), context_(args) {
     file_.open(context_.settings, args.given);
+    context_.location.open(args_, context_.settings);
   }
   int run();
 
