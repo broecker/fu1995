@@ -104,7 +104,8 @@ set(GFX1993_SHADER_VARYING_COUNT 1 CACHE STRING "" FORCE)
 #   (wireframe);
 # - 0f67533 adds TiledRasterizer, which draws by tiles of the screen;
 # - 9af854d keeps textures in 8 bits a channel, so the photos are drawn without a copy;
-# - 4fdd0bb lets us choose the number of varyings (below).
+# - 4fdd0bb lets us choose the number of varyings (below);
+# - f2ce3d2 closes cracks between triangles that are clipped at the edge of the screen.
 # The pin lives outside the cache so updating it here takes effect in existing build trees;
 # set FUVIEW_GFX1993_TAG to override it.
 set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)")
@@ -113,7 +114,7 @@ set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against 
 if(FUVIEW_GFX1993_TAG STREQUAL "1d131336b4804dbb5a2b46974d3674279f4ca623")
     set(FUVIEW_GFX1993_TAG "" CACHE STRING "gfx1993 git commit/tag to build against (empty: fuview's pin)" FORCE)
 endif()
-set(_fuview_gfx1993_tag "4fdd0bbc2a0343c3991f79898a33b5c19ee9f304")
+set(_fuview_gfx1993_tag "f2ce3d2c9a1f14a4e3d94a7c7f7f156d8a7a3e1c")
 if(FUVIEW_GFX1993_TAG)
     set(_fuview_gfx1993_tag "${FUVIEW_GFX1993_TAG}")
 endif()
