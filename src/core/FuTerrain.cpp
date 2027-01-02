@@ -588,6 +588,20 @@ std::optional<float> TerrainArea::heightAtMirrored(float x, float z) const {
                   mirrorCoordinate(z + d * 0.5f, d) - d * 0.5f);
 }
 
+float TerrainArea::highestAround(float x, float z, int around) const {
+  if (columns <= 0 || rows <= 0) return 0;
+  auto [column, row] = cellAt(x, z);
+  column = std::clamp(column, 0, columns - 1);
+  row = std::clamp(row, 0, rows - 1);
+  std::optional<float> highest;
+  for (const TerrainTile &t : tiles) {
+    if (std::abs(t.column - column) > around || std::abs(t.row - row) > around)
+      continue;
+    for (const float h : t.heights) highest = std::max(highest.value_or(h), h);
+  }
+  return highest.value_or(0.f);
+}
+
 float TerrainArea::sampleSpacing() const {
   return tileSize / (kTileSamples - 1);
 }

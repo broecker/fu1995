@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "fu/FuFlightTrail.h"
+#include "fu/FuScreens.h"
 #include "fu/FuSound.h"
 #include "fuinstructor/eastereggs.h"
 
@@ -345,6 +346,18 @@ void FlightLesson::loadPlaceholders() {
   for (Choice &c : lessons) c.hasBriefing = true;
 }
 
+std::optional<Image> readLessonNotes(const std::string &data, int lesson) {
+  if (data.empty()) return std::nullopt;
+  try {
+    const GameFiles files(data);
+    return lessonNotes(files.openRes(kScreensFile), lesson,
+                       files.find(sceneryFileName("6")).has_value());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no notes on lesson %d: %s\n", lesson, e.what());
+    return std::nullopt;
+  }
+}
+
 bool FlightLesson::briefingDue() const {
   if (selected < 0 || selected >= static_cast<int>(lessons.size()))
     return false;
@@ -411,17 +424,17 @@ void FlightLesson::start(Aircraft aircraft, float highestGround,
   flying_ = selected;
   // The game greets before a lesson's introduction, and those without any
   // words have none.
-  if (!greeted_ && (!script_ || script_->say(c.number, 0, 0) || demo))
-    greeted_ = greet_ = true;
+  if (!greeted && (!script_ || script_->say(c.number, 0, 0) || demo))
+    greeted = greet_ = true;
   if (demo) c.demoSeen = true;
   clear();
   if (!demo && hasWelcome()) opening_ = opening;
   demoNext_ = opening_ == Opening::Welcome && demoDue();
 }
 
-void FlightLesson::restart() {
+void FlightLesson::restart(float highestGround) {
   if (!active()) return;
-  follower_.restart();
+  follower_.restart(highestGround);
   clear();
 }
 
@@ -463,7 +476,13 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
   }
   if (opening() && !opened_ && !flown.empty()) open(flown.front().state.time);
   follower_.setVoiceBusy(voiceBusy);
-  const float ground = follower_.setup().highestGround;
+  // The try's, and that of one that would start here: looked up once at most.
+  float ground = follower_.setup().highestGround;
+  std::optional<float> here;
+  const auto groundHere = [&](const glm::dvec3 &at) {
+    if (!here) here = groundAt ? groundAt(at) : ground;
+    return *here;
+  };
   // The landing demo goes down to the runway; no demo is flown too low.
   const bool retrying = retry && !demonstrating();
   for (const fuengine::FlownStep &s : flown) {
@@ -482,7 +501,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
     if (!follower_.following() && !break_.on()) continue; // over
     const double now = s.state.time, z = s.state.position.z;
     if (!break_.on()) {
-      if (retrying && Break::tooLow(z, ground)) {
+      if (retrying && Break::tooLow(z, ground) &&
+          Break::tooLow(z, groundHere(s.state.position))) {
         break_.sink();
       } else {
         lessons[flying_].tried = true;
@@ -498,7 +518,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
       }
     } else {
       const auto before = break_.phase();
-      switch (break_.update(now, z, ground, voiceBusy || !clips_.empty())) {
+      switch (break_.update(now, z, groundHere(s.state.position),
+                            voiceBusy || !clips_.empty())) {
       case Break::Next::Tip:
         if (demoNext_)
           sayDemoLine();
@@ -512,7 +533,8 @@ void FlightLesson::feed(const std::vector<fuengine::FlownStep> &flown,
           demoNow_ = true;
           return; // the rest is the instructor's
         }
-        again();
+        ground = groundHere(s.state.position);
+        again(ground);
         break;
       case Break::Next::Wait:
         break;
@@ -608,9 +630,9 @@ void FlightLesson::tip() {
   say(now_, text(t->text), t->clip);
 }
 
-void FlightLesson::again() {
+void FlightLesson::again(float highestGround) {
   noteEvents(); // of the try before
-  follower_.restart();
+  follower_.restart(highestGround);
   noted_ = 0;
   steps_.clear();
   fresh_ = true;

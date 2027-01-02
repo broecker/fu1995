@@ -38,8 +38,9 @@ void LessonFollower::start(std::unique_ptr<LessonAnalyzer> analyzer,
   updates_ = 0;
 }
 
-void LessonFollower::restart() {
+void LessonFollower::restart(float highestGround) {
   if (!analyzer_) return;
+  setup_.highestGround = highestGround;
   analyzer_->reset(setup_);
   events_.clear();
   last_.reset();

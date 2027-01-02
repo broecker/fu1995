@@ -26,8 +26,9 @@ public:
   // Throws what the analyzer's reset() does; the lesson before then goes on.
   void start(std::unique_ptr<LessonAnalyzer> analyzer,
              const LessonSetup &setup);
-  // The same lesson from its first step again (another try, another flight).
-  void restart();
+  // The same lesson from its first step again (another try, another flight),
+  // over this ground (LessonSetup::highestGround).
+  void restart(float highestGround);
   void stop();
   bool active() const { return analyzer_ != nullptr; }
   // Active, and neither ended nor aborted.

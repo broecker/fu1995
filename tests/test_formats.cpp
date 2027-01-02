@@ -2833,6 +2833,8 @@ void testGameData() {
       CHECK(airplanePhoto(screens, a, more).width == 640);
     for (int area = 0; area < (more ? kSceneryCount : kDosSceneryCount); ++area)
       CHECK(greetingsPicture(screens, area).width == 640);
+    for (int lesson = 0; lesson < 35; ++lesson)
+      CHECK(lessonNotes(screens, lesson, more).width == 640);
   }
 
   // The FBO's rooms: whatever can be clicked in the list's first places is

@@ -3,6 +3,7 @@
 // judges (fuinstructor) and what it says of the flight, in words. The panel's
 // Lesson window and the headless run show it; Flight feeds it the flight.
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +22,10 @@
 #include "fuinstructor/LessonFollower.h"
 
 namespace fu {
+
+// The game's notes on a lesson (lessonNotes()), from its files in `data`;
+// nothing without them, and what is wrong is reported.
+std::optional<Image> readLessonNotes(const std::string &data, int lesson);
 
 class FlightLesson {
 public:
@@ -77,8 +82,12 @@ public:
   std::string analyzer = "fu1995";
   std::vector<Choice> lessons;
   int selected = 0; // an index into lessons
-  // Start in the air at the lesson's altitude instead of climbing there.
-  bool atAltitude = true;
+  // Start back over the runway at the lesson's altitude, instead of going on
+  // from where the airplane is and climbing there.
+  bool atAltitude = false;
+  // The ground that a try from this place is measured from (LessonSetup::
+  // highestGround), for the tries that follow by themselves. Empty: start()'s.
+  std::function<float(const glm::dvec3 &)> groundAt;
   // The first time in a lesson its whiteboard comes before everything else,
   // as in the game.
   bool briefingFirst = true;
@@ -92,6 +101,9 @@ public:
   // The arrow before the airplane and the symbols of the stick and the
   // pedals, turned and shown by the errors of the step, as in the game.
   bool guide = true;
+  // The greeting of the day (Christmas, New Year's) was said, or there was
+  // none: only the first lesson since the program started has it.
+  bool greeted = false;
   // For the level game's targets; the next start takes the next one.
   uint32_t seed = 1;
 
@@ -122,7 +134,7 @@ public:
   // The introduction is over and the demo is next, since the last call.
   bool takeDemo() { return std::exchange(demoNow_, false); }
   // The lesson being flown from its first step again, if there is one.
-  void restart();
+  void restart(float highestGround);
   void stop();
   // `voiceBusy`: the instructor is speaking.
   void feed(const std::vector<fuengine::FlownStep> &steps,
@@ -213,7 +225,7 @@ private:
   void open(double time); // says the opening's first words
   void tip();
   void sayDemoLine();
-  void again(); // the next try, keeping the log
+  void again(float highestGround); // the next try, keeping the log
   void note(const fuinstructor::LessonEvent &e);
   void add(Line::Kind kind, double time, std::string text);
   // On the notepad too; `clip` speaks it, 0 if none does.
@@ -240,8 +252,7 @@ private:
   std::vector<Line> log_;
   std::string notepad_;
   std::vector<std::pair<uint16_t, std::string>> unwritten_; // by clip
-  bool greeted_ = false; // since the program started
-  bool greet_ = false;   // with the next state
+  bool greet_ = false; // with the next state
   Opening opening_ = Opening::None;
   bool opened_ = false;   // its first words were said
   bool demoNext_ = false; // it leads to the demo
