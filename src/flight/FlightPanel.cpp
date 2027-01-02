@@ -301,6 +301,7 @@ void FlightPanel::flight(Flight &f) {
   } else if (!f.towNote.empty()) {
     ImGui::TextDisabled("%s", f.towNote.c_str());
   }
+  controls(f);
   sound(f);
   if (!status_.empty()) {
     ImGui::PushTextWrapPos(420);
@@ -976,6 +977,36 @@ void FlightPanel::sound(Flight &f) {
                 f.tires.rollGain * 100.f);
 }
 
+// The controls, and beside them their values and the control surfaces.
+void FlightPanel::controls(const Flight &f) {
+  const fuengine::AircraftState &s = f.now;
+  const fuengine::Controls &c = f.controls;
+  const bool glider = isGlider(f.aircraft);
+  controlIndicator(c);
+  ImGui::SetItemTooltip(
+      "The controls, as DCS shows them: the stick on the cross (pushed\n"
+      "forward, the marker goes up), the trim as the orange tick on it,\n"
+      "the %s on the left (%s at the top) and the rudder at the\n"
+      "bottom.",
+      glider ? "airbrake lever" : "throttle", glider ? "closed" : "full");
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  ImGui::Text("roll     %+.2f", c.roll);
+  ImGui::Text("pitch    %+.2f", c.pitch);
+  ImGui::Text("trim     %+.2f", c.trim);
+  ImGui::Text("rudder   %+.2f", c.rudder);
+  ImGui::Text("%s %.2f", glider ? "brakes in" : "throttle ", c.throttle);
+  ImGui::Spacing();
+  ImGui::TextDisabled("surfaces");
+  ImGui::Text("elevator %+.2f", s.elevator);
+  ImGui::Text("aileron  %+.2f", s.aileron);
+  ImGui::Text("rudder   %+.2f", s.rudder);
+  ImGui::EndGroup();
+  ImGui::SetItemTooltip("The control surfaces as the game's flight model "
+                        "holds them:\naileron and rudder > 0 roll and yaw "
+                        "left.");
+}
+
 void FlightPanel::physics(Flight &f) {
   if (!ImGui::CollapsingHeader("Physics")) return;
 
@@ -1042,40 +1073,13 @@ void FlightPanel::physics(Flight &f) {
   else
     ImGui::Text("engine %.0f rpm", s.rpm);
 
-  // The controls, and beside them their values and the control surfaces.
-  const fuengine::Controls &c = f.controls;
-  const bool glider = isGlider(f.aircraft);
-  controlIndicator(c);
-  ImGui::SetItemTooltip(
-      "The controls, as DCS shows them: the stick on the cross (pushed\n"
-      "forward, the marker goes up), the trim as the orange tick on it,\n"
-      "the %s on the left (%s at the top) and the rudder at the\n"
-      "bottom.",
-      glider ? "airbrake lever" : "throttle", glider ? "closed" : "full");
-  ImGui::SameLine();
-  ImGui::BeginGroup();
-  ImGui::Text("roll     %+.2f", c.roll);
-  ImGui::Text("pitch    %+.2f", c.pitch);
-  ImGui::Text("trim     %+.2f", c.trim);
-  ImGui::Text("rudder   %+.2f", c.rudder);
-  ImGui::Text("%s %.2f", glider ? "brakes in" : "throttle ", c.throttle);
-  ImGui::Spacing();
-  ImGui::TextDisabled("surfaces");
-  ImGui::Text("elevator %+.2f", s.elevator);
-  ImGui::Text("aileron  %+.2f", s.aileron);
-  ImGui::Text("rudder   %+.2f", s.rudder);
-  ImGui::EndGroup();
-  ImGui::SetItemTooltip("The control surfaces as the game's flight model "
-                        "holds them:\naileron and rudder > 0 roll and yaw "
-                        "left.");
   ImGui::Text("position %.0f, %.0f, %.0f m", s.position.x, s.position.y,
               s.position.z);
   ImGui::SetItemTooltip("Game metres: x east, y north, z up.");
 }
 
 void FlightPanel::camera(Flight &f) {
-  if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Camera")) return;
   for (View v : {View::Chase, View::Orbit, View::Cockpit}) {
     if (ImGui::RadioButton(viewName(v), f.view == v)) f.setView(v);
     ImGui::SameLine();
@@ -1504,12 +1508,12 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::BeginDisabled(!r.lighting);
   ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
   ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::Checkbox("tint levels", &r.showLods);
   ImGui::SetNextItemWidth(310);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                      "full detail within %.2f tiles",
                      ImGuiSliderFlags_Logarithmic);
-  ImGui::SameLine();
-  ImGui::Checkbox("tint levels", &r.showLods);
   ImGui::Checkbox("mirror beyond edges", &r.mirror);
   ImGui::SetItemTooltip("As the game does: the area goes on reflected.");
   if (r.mirror) {

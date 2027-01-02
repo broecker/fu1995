@@ -195,10 +195,11 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and the sound: on or off, the volume, and what the loops are playing at. The glider's
   variometer has a tone, which the game doesn't have: beeps while its needle is
   up, higher and quicker the further, and a low steady tone while it is well down. Its volume is here and in
-  the options; at 0 it is off.
+  the options; at 0 it is off. Also the controls, as an indicator and in numbers, and the
+  control surfaces.
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
-  and the highest), engine RPM, the controls and the control surfaces.
+  and the highest), and engine RPM.
 - **Camera:** chase, orbit or cockpit (with the instruments' needles and the
   glider's yaw string, which trails to the side in a slip), and their distance,
   angles or field of view.

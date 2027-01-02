@@ -86,6 +86,7 @@ private:
   void flight(Flight &f);
   void recordings(Flight &f);
   void sound(Flight &f);
+  void controls(const Flight &f);
   void physics(Flight &f);
   void camera(Flight &f);
   void human(Flight &f);
