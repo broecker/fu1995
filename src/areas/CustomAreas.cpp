@@ -423,18 +423,15 @@ std::optional<Image> readLoadingPicture(const AreaInfo &info) {
   return readPicture(info, {"loading.png", "loading.jpg"}, 4096);
 }
 
-std::string listing(const std::vector<fs::path> &folders,
-                    const std::vector<AreaInfo> &areas,
+std::string listing(const std::vector<AreaInfo> &areas,
                     const std::vector<std::string> &problems) {
-  std::string out = "custom areas are looked for in\n";
-  for (const fs::path &folder : folders) out += "  " + folder.string() + "\n";
-  out += areas.empty() ? "and there are none\n" : "and these are there\n";
+  std::string out = areas.empty() ? "" : "Found custom areas:\n";
   std::map<std::string, std::vector<std::string>> named;
   for (const AreaInfo &a : areas) {
     std::error_code error;
     const fs::path file = fs::absolute(a.path, error).lexically_normal(),
                    real = fs::canonical(a.path, error);
-    out += "  " + a.displayName() + ": " + a.path.string();
+    out += "  " + a.path.string();
     if (!error && real != file) out += " -> " + real.string();
     out += "\n";
     named[a.displayName()].push_back(a.path.string());

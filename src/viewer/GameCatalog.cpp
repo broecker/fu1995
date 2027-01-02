@@ -27,7 +27,7 @@ GameCatalog::GameCatalog(const std::string &data,
   const auto found = areas::findAreas(folders_, &problems);
   for (const areas::AreaInfo &a : found)
     areas_.push_back({-1, a.id, a.displayName()});
-  std::printf("%s", areas::listing(folders_, found, problems).c_str());
+  std::printf("%s", areas::listing(found, problems).c_str());
 #endif
 }
 

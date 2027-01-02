@@ -95,11 +95,10 @@ std::optional<FboRoom> loadFbo(const AreaInfo &area);
 // taxiway's start, looking at the runway, else in the middle of the area.
 FboPlace fboPlace(const AreaInfo &area);
 
-// For the terminal: the folders looked in, each area found in them with its
-// file (and where that leads, through a link), which of them have the same
-// name, and what was left out (findAreas()'s `problems`).
-std::string listing(const std::vector<std::filesystem::path> &folders,
-                    const std::vector<AreaInfo> &areas,
+// For the terminal: the file of each area found (and where that leads, through
+// a link), which of them have the same name, and what was left out
+// (findAreas()'s `problems`). Empty if there is none of that.
+std::string listing(const std::vector<AreaInfo> &areas,
                     const std::vector<std::string> &problems);
 
 // For the terminal, when it is loaded: the file it is from, whether there is a

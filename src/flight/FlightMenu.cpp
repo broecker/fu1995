@@ -966,13 +966,12 @@ void FlightMenu::updateAreas() {
     return;
   }
   std::vector<std::string> problems;
-  const auto folders = areas::areaFolders(args_.areas);
-  areas_ = areas::findAreas(folders, &problems);
+  areas_ = areas::findAreas(areas::areaFolders(args_.areas), &problems);
   // It was picked and is gone.
   if (area() < 0 && !customArea() && !args_.given.count("--area"))
     args_.area = kUsualArea;
   // The menu looks again and again: only what is new.
-  std::string list = areas::listing(folders, areas_, problems);
+  std::string list = areas::listing(areas_, problems);
   if (list == areasListed_) return;
   std::printf("%s", list.c_str());
   std::fflush(stdout);

@@ -430,7 +430,7 @@ Symbolic links to a zip file or a folder work as well. If two areas have the sam
 the first place's is used. The menu shows them only with **custom content** switched on in the
 options (off by default).
 
-The terminal shows these folders and the file of every area found, and warns if two areas have
+The terminal shows the file of every area found, and warns if two areas have
 the same name or one can't be read: `flight_unlimited` with custom content on, `fu_viewer` always.
 
 Whose photos and heights they are stands on the map and on the **Credits** page of the main
