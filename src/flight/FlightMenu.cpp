@@ -1,5 +1,6 @@
 #include "FlightMenu.h"
 #include "FlightPanel.h"
+#include "LogbookTable.h"
 #include "MapLabel.h"
 
 #include <algorithm>
@@ -695,6 +696,7 @@ FlightMenu::FlightMenu(SDL_Renderer *renderer, const FlightArgs &args,
           [&] { logo_ = texture(firstPicture(screens, FirstScreen::Logo)); });
   });
   if (logo_) logoLeft_ = kLogoSeconds;
+  attempt([&] { logbook_.emplace(files); });
   attempt([&] { loadFbo(files); });
   if (args.menu && c_.mixer && c_.settings.sound)
     attempt([&] {
@@ -740,6 +742,7 @@ void FlightMenu::go(Screen s) {
   if (s == Screen::Aircraft || s == Screen::Map) updateAreas();
   if (s == Screen::Aircraft) showAircraft();
   if (s == Screen::Lessons) showLessons();
+  if (s == Screen::Logbook) openLogbook();
   if (s == Screen::Map) {
     map_ = area() < 0 ? customAreaMap().value_or(0) : mapOfArea(area());
     showMap();
@@ -1072,7 +1075,33 @@ int FlightMenu::lessonIndex(int number) const {
   return -1;
 }
 
+void FlightMenu::openLogbook() {
+  flights_.clear();
+  logProblem_.clear();
+  try {
+    if (const auto file = logbookFile()) flights_ = readLogbook(*file);
+  } catch (const std::exception &e) {
+    logProblem_ = e.what();
+  }
+  logPage_ = LogbookPages::count(flights_.size()) - 1;
+  if (logbook_) showLogbook();
+}
+
+void FlightMenu::showLogbook() {
+  Layout page = logbook_->page(flights_, logPage_);
+  const int exit = find(page, LayoutAction::Kind::Leave);
+  layout_.show(std::move(page), {}, exit);
+}
+
 void FlightMenu::turn(int by) {
+  if (screen_ == Screen::Logbook) {
+    const int page = logPage_ + by;
+    if (!logbook_ || page < 0 || page >= LogbookPages::count(flights_.size()))
+      return;
+    logPage_ = page;
+    showLogbook();
+    return;
+  }
   if (screen_ == Screen::Aircraft) { // round and round
     aircraft_ = kAllAircraft[(aircraftIndex(aircraft_) + by + kAircraftCount) %
                              kAircraftCount];
@@ -1210,15 +1239,16 @@ void FlightMenu::event(const SDL_Event &e) {
     if (screen_ != Screen::Top) back();
     return;
   }
+  const bool logbook = screen_ == Screen::Logbook && logbook_;
   if (screen_ != Screen::Aircraft && screen_ != Screen::Lessons &&
-      screen_ != Screen::Map)
+      screen_ != Screen::Map && !logbook)
     return;
   if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId |
                                  ImGuiPopupFlags_AnyPopupLevel))
     return;
-  // Left and right turn the aircraft's pages; on a lesson board they go from
-  // lesson to lesson, and page up and down turn it.
-  const bool pages = screen_ == Screen::Aircraft;
+  // Left and right turn the aircraft's pages and the logbook's; on a lesson
+  // board they go from lesson to lesson, and page up and down turn it.
+  const bool pages = screen_ == Screen::Aircraft || logbook;
   if (e.type == SDL_KEYDOWN) {
     const SDL_Keycode k = e.key.keysym.sym;
     if (k == SDLK_PAGEDOWN || (pages && k == SDLK_RIGHT)) return turn(1);
@@ -1244,7 +1274,8 @@ void FlightMenu::build(float dt) {
   // The other screens have keys of their own.
   navigation(!launch_ &&
              (screen_ == Screen::Top || screen_ == Screen::Options ||
-              screen_ == Screen::Credits));
+              screen_ == Screen::Credits ||
+              (screen_ == Screen::Logbook && !logbook_)));
   if (!c_.settings.sound) quiet();
   ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(
       {0, 0}, display, IM_COL32(70, 110, 160, 255), IM_COL32(70, 110, 160, 255),
@@ -1281,6 +1312,9 @@ void FlightMenu::build(float dt) {
     break;
   case Screen::Options:
     options(dt);
+    break;
+  case Screen::Logbook:
+    logbook();
     break;
   case Screen::Credits:
     credits();
@@ -1690,8 +1724,8 @@ void FlightMenu::clickFbo() {
     fboMessage_ = "The hoop courses can't be flown here yet.";
     break;
   case FboAction::Kind::Logbook:
-    fboMessage_ = "There is no logbook yet.";
-    break;
+    go(Screen::Logbook);
+    return;
   }
   fboMessageLeft_ = 3;
 }
@@ -1802,6 +1836,7 @@ void FlightMenu::top() {
       mapFrom_ = Screen::Top;
       go(Screen::Map);
     }
+    if (ImGui::Button("Logbook", wide)) go(Screen::Logbook);
     if (ImGui::Button("Options", wide)) go(Screen::Options);
     if (ImGui::Button("Credits", wide)) go(Screen::Credits);
     if (ImGui::Button(kExit, wide)) quit_ = true;
@@ -1957,6 +1992,36 @@ void FlightMenu::preview(float dt) {
   previewPicture_.update(renderer_, previewImage_);
   previewRate_.add(ImGui::GetIO().DeltaTime, ms);
   showPreview(previewPicture_.get(), previewRate_);
+}
+
+void FlightMenu::logbook() {
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  if (logbook_) {
+    layout_.build(0);
+    if (!logProblem_.empty())
+      ImGui::GetBackgroundDrawList()->AddText(
+          {12, 8}, IM_COL32(200, 40, 30, 255),
+          ("The logbook can't be read: " + logProblem_).c_str());
+    return;
+  }
+  const float row = ImGui::GetFrameHeight() + 18;
+  const bool now = std::exchange(fresh_, false);
+  bool leave = false;
+  beginParts("##logbookscreen");
+  if (beginPart("##flights", {0, 0}, {display.x, display.y - row}, 0.75f)) {
+    if (!logProblem_.empty())
+      ImGui::TextColored(kProblem, "The logbook can't be read: %s",
+                         logProblem_.c_str());
+    logbookTable(flights_, {0, 0});
+  }
+  ImGui::EndChild();
+  if (beginPart("##choices", {0, display.y - row}, {display.x, row}, 0.5f)) {
+    if (now) ImGui::SetKeyboardFocusHere();
+    leave = fboSign();
+  }
+  ImGui::EndChild();
+  ImGui::End();
+  if (leave) open();
 }
 
 // Whose work this is, by what is loaded.

@@ -559,8 +559,8 @@ void FlightLesson::noteTargets() {
 }
 
 // The first words, and the script waits. The game goes by the score in the
-// logbook, or the demo, for whether the lesson is new; there is no logbook
-// here, so by what was flown since the program started.
+// logbook, or the demo, for whether the lesson is new; here only what was
+// flown since the program started counts.
 void FlightLesson::open(double time) {
   opened_ = true;
   if (opening_ == Opening::Welcome)
@@ -695,6 +695,7 @@ void FlightLesson::note(const LessonEvent &e) {
       add(Line::Kind::Good, e.time, "The maneuver is over.");
       break;
     }
+    scores_.push_back(g->score);
     char score[48];
     std::snprintf(score, sizeof score, "Score %.1f of 10.", g->score / 10.);
     if (lesson().script->segments[e.step].type == 6) // the level game's end

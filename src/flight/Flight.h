@@ -28,6 +28,7 @@
 #include "fu/FuTerrain.h"
 #include "fu/FuThermals.h"
 #include "fu/FuWheels.h"
+#include "fu/Logbook.h"
 #include "fuengine/EngineRegistry.h"
 #include "fuengine/FlightRecorder.h"
 #include "fuengine/Input.h"
@@ -163,7 +164,7 @@ struct Readout {
 
 struct Flight {
   explicit Flight(FlightArgs a);
-  ~Flight(); // saves what is being recorded
+  ~Flight(); // saves what is being recorded, and writes the logbook
 
   FlightArgs args;
   // Towards the sun in the area's photos; nothing: the game's sun. The light
@@ -282,6 +283,11 @@ struct Flight {
   // Throws, or says why not, in the same words.
   void startAsTowplane();
   std::string towplaneProblem() const; // empty: it can
+
+  // For the logbook: a line for each free flight, from a start to the next, and
+  // one for a lesson with all its tries. Written once it is over; without a
+  // window only into the file that $FU1995_LOGBOOK names.
+  FlightLog log;
 
   // The view.
   SceneRenderer renderer;
@@ -404,6 +410,8 @@ struct Flight {
   inline int getResolutionHeight() const { return args.resolution_h; }
 
 private:
+  void keepLog(); // each frame
+  void closeLog();
   void place(float dt);
   fuengine::AircraftState towplaneStart() const;
   // The area as a recording names it: its number, and its id for the file.
@@ -486,11 +494,16 @@ private:
     bool flies = false;  // in this flight, up to now
     bool shown = false;  // in the renderer
   } towplane_;
-  bool letGo_ = false;    // the pilot did
-  bool ropeGone_ = false; // since the last sounds
-  double feltTime_ = 0;   // the flight's time the pilot has felt so far
-  float unseen_ = 0;      // real seconds since the last picture
-  bool snap_ = true;      // the chase camera jumps behind next frame
+  bool logs_ = false;      // there is a logbook to write
+  bool logFresh_ = true;   // the flight started over
+  int logLesson_ = -1;     // the one in `log`; -1: none
+  double logTime_ = 0;     // the flight's, up to which it is in `log`
+  std::string logAirport_; // as the game writes it, "SEZ (AZ)"
+  bool letGo_ = false;     // the pilot did
+  bool ropeGone_ = false;  // since the last sounds
+  double feltTime_ = 0;    // the flight's time the pilot has felt so far
+  float unseen_ = 0;       // real seconds since the last picture
+  bool snap_ = true;       // the chase camera jumps behind next frame
   enum class Shown { Exterior, Cockpit, Pieces };
   Shown shown_ = Shown::Exterior; // which model the renderer has
 };

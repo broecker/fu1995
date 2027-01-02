@@ -11,6 +11,7 @@
 //           lessons       the boards with the lessons, the lesson's own
 //                         whiteboard, the lesson
 //           map           the area to fly over
+//           logbook       the flights flown, page by page
 //           options       settings and controls
 //           credits       whose game, photos and heights are loaded
 //
@@ -39,6 +40,8 @@
 #include "Settings.h"
 #include "fu/FuSound.h"
 #include "fu/GameData.h"
+#include "fu/Logbook.h"
+#include "fu/LogbookPage.h"
 #include "fu/ResFile.h"
 #ifdef FUVIEW_HAS_AREAS
 #include "fu/CustomAreas.h"
@@ -97,6 +100,7 @@ private:
     Lessons,
     Map,
     Board,
+    Logbook,
     Options,
     Credits
   };
@@ -136,6 +140,9 @@ private:
   void lessonBoard();
   void map();
   void options(float dt);
+  void logbook();
+  void openLogbook(); // at its last page
+  void showLogbook(); // the page
   void credits();
   void preview(float dt);            // beside the graphics settings
   void flightChoices(bool lesson);   // the aircraft (a lesson's), area, view
@@ -190,6 +197,10 @@ private:
   // The same, also one that only the command line named. Throws FormatError.
   std::optional<areas::AreaInfo> pickedArea() const;
 #endif
+  std::optional<LogbookPages> logbook_; // nothing: a plain table
+  std::vector<LogEntry> flights_;       // in the logbook
+  int logPage_ = 0;
+  std::string logProblem_;       // why it can't be read
   Screen mapFrom_ = Screen::Top; // where the map goes back to
   FlightLesson lessons_;         // the list and the whiteboards; none is flown
   std::optional<BriefingPlayer> board_;

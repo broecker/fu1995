@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <random>
@@ -314,7 +315,10 @@ Flight::Flight(FlightArgs a)
   setHuman(fuhuman::NoHumanFactors::kId); // until load() has the one asked for
 }
 
-Flight::~Flight() { stopRecording(); }
+Flight::~Flight() {
+  stopRecording();
+  closeLog();
+}
 
 void Flight::setHuman(const std::string &id) {
   human = humans.create(id);
@@ -548,6 +552,15 @@ void Flight::load() {
     }
   }
   customArea_ = loaded.custom;
+  const char *ownLog = std::getenv("FU1995_LOGBOOK");
+  logs_ = !args.headless || (ownLog && *ownLog);
+  // "SEZ (AZ)", from the game's text for its areas; else the area's name.
+  constexpr uint16_t kShortNames = 0x22c, kFirstAirport = 5;
+  if (const int n = areaNumber(); n >= 0 && n < kSceneryCount)
+    logAirport_ =
+        lesson.gameText(kShortNames, static_cast<uint16_t>(kFirstAirport + n));
+  if (logAirport_.empty() && (customArea_ || !demo))
+    logAirport_ = area->name.substr(0, area->name.find(','));
   if (onField && isGlider(aircraft)) {
     if (args.startAt != StartAt::Runway)
       throw std::runtime_error("the glider can only be towed from the runway");
@@ -833,6 +846,63 @@ std::string Flight::areaId() const {
   return demo && !customArea_ ? "placeholder" : lower(args.area);
 }
 
+void Flight::keepLog() {
+  const std::vector<int> scores = lesson.takeScores();
+  // What the instructor or a recording flies isn't the pilot's.
+  if (!logs_ || demonstrating() || previewing() || !engineError.empty()) return;
+  const int flown = lesson.active() ? lesson.lesson().number : -1;
+  const bool fresh = std::exchange(logFresh_, false);
+  if (!log.running() || flown != logLesson_ || (fresh && flown < 0)) {
+    closeLog();
+    FlightLog::About about;
+    const std::time_t t = std::time(nullptr);
+    char day[16];
+    std::strftime(day, sizeof day, "%Y-%m-%d", std::localtime(&t));
+    about.entry.date = day;
+    about.entry.aircraft = aircraftType(aircraft);
+    about.entry.airport = logAirport_;
+    // "Sedona, Arizona"; the area's own name also has its file's.
+    about.place =
+        customArea_ ? area->name
+        : demo
+            ? "the placeholder hills"
+            : sceneryDisplayName(sceneryFileName(std::to_string(areaNumber())));
+    about.glider = isGlider(aircraft);
+    if (flown >= 0) {
+      about.lesson = lesson.lesson().name;
+      about.lesson[0] = static_cast<char>(
+          std::toupper(static_cast<unsigned char>(about.lesson[0])));
+    }
+    log.begin(std::move(about));
+    logLesson_ = flown;
+    logTime_ = now.time;
+  } else if (fresh) { // another try
+    logTime_ = now.time;
+  }
+  if (!now.crashed)
+    log.fly(std::max(now.time - logTime_, 0.), altitudeFeet(), now.towed);
+  logTime_ = now.time;
+  for (const int s : scores) log.score(s);
+}
+
+void Flight::closeLog() {
+  std::optional<LogEntry> entry = log.end();
+  const auto file = logbookFile();
+  if (!entry) return;
+  try {
+    if (!file) throw std::runtime_error("there is no folder for it");
+    std::random_device random;
+    entry->ident = identFor(readLogbook(*file), entry->aircraft, entry->airport,
+                            [&] { return static_cast<int>(random() >> 1); });
+    appendLogEntry(*file, *entry);
+    std::printf("in the logbook: %s %s, %d min. %s\n", entry->aircraft.c_str(),
+                entry->ident.c_str(), entry->minutes, entry->remarks.c_str());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "flight_unlimited: the logbook isn't written: %s\n",
+                 e.what());
+  }
+}
+
 void Flight::startRecording() {
   if (recorder.recording() || demonstrating()) return;
   if (now.crashed || !engineError.empty()) {
@@ -1088,6 +1158,7 @@ void Flight::setThreaded(bool on) {
 
 void Flight::startOver(float above, bool hush) {
   stopRecording();
+  logFresh_ = true;
   // A little higher than the lesson asks, not to sink back under it.
   constexpr float kMargin = 30.f;
   fuengine::AircraftState from = start;
@@ -1153,6 +1224,7 @@ void Flight::update(float dt) {
     controls = instructors(now);
   }
   lesson.feed(flown, instructorVoice.busy());
+  keepLog();
   if (lesson.takeFresh()) trail.clear();
   for (const fuengine::FlownStep &s : flown) {
     if (recorder.recording()) {

@@ -132,6 +132,8 @@ public:
   void watchGround(double aboveGround, float climb);
   // The clips (AUDINSTR.RES) of what was said since the last call.
   std::vector<uint16_t> takeClips();
+  // The scores (0 ... 100) of the student's tries graded since the last call.
+  std::vector<int> takeScores() { return std::exchange(scores_, {}); }
 
   // A lesson was started and not stopped; it may be over.
   bool active() const { return follower_.active(); }
@@ -188,6 +190,10 @@ public:
   // as they are spoken, or at once if they aren't.
   void write(uint16_t speaking);
   const std::vector<Step> &steps() const { return steps_; }
+  // A line of the game's text; empty without it.
+  std::string gameText(uint16_t table, uint16_t line) const {
+    return text(TextLine{table, line});
+  }
   // The debrief's own line about the grade, if the game's text has one.
   std::string debrief() const;
   double now() const { return now_; }
@@ -229,7 +235,8 @@ private:
   std::pair<int, int> notedTargets_; // the airspeed and altitude in the log
   size_t noted_ = 0;                 // the follower's events in the log so far
   std::vector<uint16_t> clips_;
-  unsigned remarks_ = 0; // made so far, to vary them
+  std::vector<int> scores_; // not taken yet
+  unsigned remarks_ = 0;    // made so far, to vary them
   std::vector<Line> log_;
   std::string notepad_;
   std::vector<std::pair<uint16_t, std::string>> unwritten_; // by clip
