@@ -913,9 +913,14 @@ void FlightMenu::updateAreas() {
     return;
   }
   std::vector<std::string> problems;
-  areas_ = areas::findAreas(areas::areaFolders(args_.areas), &problems);
-  for (const std::string &p : problems)
-    std::fprintf(stderr, "custom area left out: %s\n", p.c_str());
+  const auto folders = areas::areaFolders(args_.areas);
+  areas_ = areas::findAreas(folders, &problems);
+  // The menu looks again and again: only what is new.
+  std::string list = areas::listing(folders, areas_, problems);
+  if (list == areasListed_) return;
+  std::printf("%s", list.c_str());
+  std::fflush(stdout);
+  areasListed_ = std::move(list);
 }
 
 // The custom areas, beside what the map shows.
