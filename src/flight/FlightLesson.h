@@ -22,6 +22,10 @@
 
 namespace fu {
 
+// The game's notes on a lesson (lessonNotes()), from its files in `data`;
+// nothing without them, and what is wrong is reported.
+std::optional<Image> readLessonNotes(const std::string &data, int lesson);
+
 class FlightLesson {
 public:
   struct Choice {

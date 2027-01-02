@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "fu/FuFlightTrail.h"
+#include "fu/FuScreens.h"
 #include "fu/FuSound.h"
 #include "fuinstructor/eastereggs.h"
 
@@ -343,6 +344,18 @@ void FlightLesson::loadPlaceholders() {
        placeholderDemo(true)},
   };
   for (Choice &c : lessons) c.hasBriefing = true;
+}
+
+std::optional<Image> readLessonNotes(const std::string &data, int lesson) {
+  if (data.empty()) return std::nullopt;
+  try {
+    const GameFiles files(data);
+    return lessonNotes(files.openRes(kScreensFile), lesson,
+                       files.find(sceneryFileName("6")).has_value());
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "no notes on lesson %d: %s\n", lesson, e.what());
+    return std::nullopt;
+  }
 }
 
 bool FlightLesson::briefingDue() const {

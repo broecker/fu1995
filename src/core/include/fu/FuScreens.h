@@ -38,6 +38,11 @@ Image firstPicture(const ResFile &screens, FirstScreen which);
 // 0 ... 10 as in sceneryLocation(). Throws if the file doesn't have it.
 inline constexpr uint16_t kGreetings = 0x5dd;
 Image greetingsPicture(const ResFile &screens, int area);
+// The notes on a yellow pad that show while lesson 0 ... 34 loads: speeds,
+// what to remember, common errors. Throws if the file doesn't have it. Their
+// ids are 5 higher in the Windows 95 edition's English file, as the photos'.
+inline constexpr uint16_t kLessonNotes = 0x5e5;
+Image lessonNotes(const ResFile &screens, int lesson, bool windows95);
 // A photo of the whole airplane, without words on it: one of those the game
 // shows while a flight loads. Their ids are 5 higher in the Windows 95
 // edition's English file, after its five more areas. Throws if the file doesn't have it.

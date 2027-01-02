@@ -192,6 +192,18 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
     return;
   }
   board_.reset(); // it was read; the next may have another size
+  if (f.lessonNotes) {
+    if (!notes_.get()) {
+      notes_.update(renderer_, *f.lessonNotes);
+      if (notes_.get())
+        SDL_SetTextureScaleMode(notes_.get(), SDL_ScaleModeLinear);
+    }
+    drawBackdrop(notes_.get());
+    drawBottomLine("any key: fly the lesson");
+    ImGui::Render();
+    return;
+  }
+  notes_.reset();
 
   // Over the picture, panel or not.
   std::string crash = fuengine::crashText(f.now.cause);
@@ -439,7 +451,31 @@ bool FlightPanel::briefingEvent(Flight &f, const SDL_Event &e) {
   return used;
 }
 
+bool FlightPanel::notesEvent(Flight &f, const SDL_Event &e) {
+  if (!f.lessonNotes) return false;
+  switch (e.type) {
+  case SDL_KEYDOWN:
+    if (!e.key.repeat) f.lessonNotes.reset(); // not one held since before
+    return true;
+  case SDL_MOUSEBUTTONDOWN:
+  case SDL_CONTROLLERBUTTONDOWN:
+    f.lessonNotes.reset();
+    return true;
+  case SDL_JOYBUTTONDOWN:
+    // A gamepad's comes as one of a controller, too.
+    if (!SDL_GameControllerFromInstanceID(e.jbutton.which))
+      f.lessonNotes.reset();
+    return true;
+  case SDL_MOUSEMOTION:
+  case SDL_MOUSEWHEEL:
+    return true;
+  default:
+    return false;
+  }
+}
+
 void FlightPanel::endFlight() {
+  notes_.reset();
   recordedListed_ = recordedWas_ = false;
   board_.reset();
   menuWanted_ = false;
@@ -572,11 +608,13 @@ void FlightPanel::lesson(Flight &f) {
                         "shows it,\nas in the game. T takes over.");
   ImGui::SameLine();
   ImGui::Checkbox("start at altitude", &l.atAltitude);
-  ImGui::SetItemTooltip("Start back over the runway, at the altitude the "
-                        "lesson wants\n(%d m above the highest ground). Off: "
-                        "from where you are;\nthe lesson then has you climb "
-                        "there first.",
-                        l.lessons[l.selected].script->minAltitude);
+  ImGui::SetItemTooltip(
+      "Start back over the runway, at the altitude the "
+      "lesson wants\n(%d m above the highest ground; in custom areas, "
+      "above\nthe highest within two tiles of it). Off: "
+      "from where you are;\nthe lesson then has you climb "
+      "there first.",
+      l.lessons[l.selected].script->minAltitude);
   ImGui::BeginDisabled(!f.instructor || !f.mixer);
   ImGui::Checkbox("voice", &l.voice);
   ImGui::EndDisabled();

@@ -25,6 +25,11 @@ private:
   int width_ = 0, height_ = 0;
 };
 
+// Over the whole window, on Dear ImGui's list behind its windows: a picture as
+// large as there is room for, on black, and a line of text at the bottom.
+void drawBackdrop(SDL_Texture *picture);
+void drawBottomLine(const char *text);
+
 // Frames per second, now and on average since the last restart().
 class FrameRate {
 public:

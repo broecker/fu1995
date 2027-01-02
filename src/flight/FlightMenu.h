@@ -137,7 +137,6 @@ private:
   void layoutScreen(float bar);
   template <class Theirs, class Ours>
   Selection select(Theirs theirs, Ours ours);
-  void backdrop(SDL_Texture *picture);
   void logo(float dt);
   void aircraftPage();
   void lessonBoard();
@@ -154,8 +153,8 @@ private:
   void showLessons();
   void showMap();
   void pickArea(const std::string &area); // also for the next time
-  int area() const;             // 0 ... 10; -1: none of the game's
-  std::string areaName() const; // of the one picked
+  int area() const;                       // 0 ... 10; -1: none of the game's
+  std::string areaName() const;           // of the one picked
   bool hasAirfield() const;
   bool hasTowplane()
       const; // for the glider's start on the runway     // that one, to start on
@@ -246,7 +245,8 @@ private:
   bool fresh_ = true;                          // the menu was just opened
   std::string problem_;
   std::optional<FlightArgs> launch_;
-  int launchShown_ = 0; // frames
+  int launchShown_ = 0;        // frames
+  PictureTexture lessonNotes_; // instead of the menu, while a lesson loads
   // The area and the aircraft picked, for the graphics page only.
   std::unique_ptr<Flight> preview_;
   std::string previewOf_, previewProblem_;

@@ -201,6 +201,10 @@ struct TerrainArea {
   std::pair<int, int> cellAt(float x, float z) const;
   // Ground height at (x, z) anywhere on the mirrored grid.
   std::optional<float> heightAtMirrored(float x, float z) const;
+  // The highest ground (y) in the square of tiles that reaches `around` tiles
+  // to each side of the one with (x, z), as far as the area goes. A point
+  // outside counts as on the nearest tile. 0 where there are no heights.
+  float highestAround(float x, float z, int around) const;
   // Metres between the full-detail heights.
   float sampleSpacing() const;
   // Unit normal of the ground at (x, z) on the mirrored grid, from the heights

@@ -356,11 +356,15 @@ lesson, the sign takes you back to it), Esc goes back to the flight and the FBO 
 "whiteboard" shows it again, and "whiteboard first" (or `--no-briefing`) turns it off. 
 `--headless` never shows it.
 
+Then the game's notes on the lesson show, as in the game while it loads: a page of a yellow
+pad with the speeds, what to remember and the common errors. The flight waits behind it until
+you press any key or click. T later on doesn't show it again.
+
 Every lesson but the level game (2) opens with the instructor's words, as in the game: a
 welcome, then a tip, or the announcement of the demo; after the demo, that it is your turn.
-Once you have tried a lesson it is one of three "welcome back"s, also when T starts it again
-after a try. You fly on meanwhile, and the first step waits until they are said; T goes on
-at once, and in the middle of a try it starts over without them.
+When you come back to a lesson you have tried it is one of three "welcome back"s. You fly on
+meanwhile, and the first step waits until they are said; T goes on at once, and starts a try
+over without them.
 Once a try is graded, the notepad also says that T restarts the lesson.
 
 After that the instructor flies the lesson, the first time, as in the game: the
@@ -391,6 +395,10 @@ altimeter's, not the height above the ground. The corrections go with "captions"
 After a failed maneuver the lesson starts again from its first step after a moment, with a
 tip from the instructor, wherever you are; so it does once you have climbed back when you
 got lower than 100 m above the area's highest ground. "try again" turns that off.
+
+The lessons' altitudes are above the area's highest ground too, as in the game. A custom area
+can have mountains no airplane here climbs over, so there it is the highest ground in the 5 x 5
+tiles (3.8 km) around where the lesson starts.
 
 `--lesson N` starts with lesson N (0–34), also `--headless`, which prints how it
 went. The lessons and their text come from the game's data; without it there are three

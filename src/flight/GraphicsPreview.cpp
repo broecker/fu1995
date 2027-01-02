@@ -24,6 +24,32 @@ void PictureTexture::reset() {
   texture_ = nullptr;
 }
 
+void drawBackdrop(SDL_Texture *picture) {
+  int w = 0, h = 0;
+  if (!picture || SDL_QueryTexture(picture, nullptr, nullptr, &w, &h) != 0)
+    return;
+  const ImVec2 display = ImGui::GetIO().DisplaySize;
+  const float scale = std::min(display.x / float(w), display.y / float(h));
+  const ImVec2 size(float(w) * scale, float(h) * scale),
+      at((display.x - size.x) * 0.5f, (display.y - size.y) * 0.5f);
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  draw->AddRectFilled({0, 0}, display, IM_COL32_BLACK);
+  draw->AddImage(reinterpret_cast<ImTextureID>(picture), at,
+                 {at.x + size.x, at.y + size.y});
+}
+
+void drawBottomLine(const char *text) {
+  constexpr float kAbove = 20.f; // pixels to the window's edge
+  const ImVec2 display = ImGui::GetIO().DisplaySize,
+               size = ImGui::CalcTextSize(text),
+               at((display.x - size.x) * 0.5f, display.y - kAbove - size.y);
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  draw->AddRectFilled({at.x - 12, at.y - 5},
+                      {at.x + size.x + 12, at.y + size.y + 5},
+                      IM_COL32(0, 0, 0, 150), 4.f);
+  draw->AddText(at, IM_COL32_WHITE, text);
+}
+
 void FrameRate::add(double seconds, double drawMs) {
   if (skip_ > 0) {
     --skip_;

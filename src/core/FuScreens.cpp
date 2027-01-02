@@ -134,6 +134,11 @@ Image greetingsPicture(const ResFile &screens, int area) {
   return screenPicture(screens, static_cast<uint16_t>(kGreetings + area));
 }
 
+Image lessonNotes(const ResFile &screens, int lesson, bool windows95) {
+  return screenPicture(screens, static_cast<uint16_t>(kLessonNotes + lesson +
+                                                      (windows95 ? 5 : 0)));
+}
+
 Image airplanePhoto(const ResFile &screens, Aircraft which, bool windows95) {
   constexpr uint16_t kPhotos[kAircraftCount] = {0x613, 0x617, 0x61b, 0x624,
                                                 0x62a};

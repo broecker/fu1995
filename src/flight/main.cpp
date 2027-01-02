@@ -642,8 +642,8 @@ void Window::flightEvent(const SDL_Event &e,
             : pause_.event(e));
     return;
   }
-  if (panel_->briefingEvent(f, e)) return;
-  if (!f.briefing)
+  if (panel_->briefingEvent(f, e) || panel_->notesEvent(f, e)) return;
+  if (!f.reading())
     for (const ButtonAction action : pressed) perform(action);
   switch (e.type) {
   case SDL_WINDOWEVENT: // focus lost: every key let go
@@ -811,7 +811,7 @@ void Window::drawFlight(float dt) {
   Flight &f = *flight_;
   f.update(dt);
   times_.add(FrameStage::Fly);
-  if (!f.briefing) f.draw(); // else it is all behind the whiteboard
+  if (!f.reading()) f.draw(); // else it is all behind what is read
   times_.add(FrameStage::Draw);
   const double drawMs =
       times_.nowMs(FrameStage::Fly) + times_.nowMs(FrameStage::Draw);

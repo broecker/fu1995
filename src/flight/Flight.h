@@ -253,11 +253,16 @@ struct Flight {
   // Its FLY sign: into the lesson, or, if it was only looked up again while
   // that lesson is flown, back to flying it. Throws as startLesson().
   void flyFromBriefing();
+  // The game's notes on the lesson that was just entered, until a key is
+  // pressed: the flight stands still behind them too.
+  std::optional<Image> lessonNotes;
+  // Something covers the flight, which waits.
+  bool reading() const { return briefing || lessonNotes; }
   // The game's symbols of the stick and the pedals, for the window to draw.
   std::optional<std::array<Image, kStickSymbols>> stickPictures;
   // The game's notepads, by aircraft; empty without its data.
   std::array<Image, kAircraftCount> notepads;
-  float highestGround = 0; // game metres
+  float highestGround = 0; // of the whole area; game metres
   // The path flown, for the window's view of it, and how far round its camera
   // is (radians).
   FlightTrail trail;
@@ -333,8 +338,9 @@ struct Flight {
   void restart();
   // Starts the selected lesson (again): with its whiteboard if that is due
   // (FlightLesson::briefingDue()); called again from there it goes on, with
-  // the instructor's demo if one is due (demoDue()), else with the student's try, which also
-  // cuts a demo of it short. Throws.
+  // the instructor's demo if one is due (demoDue()), else with the student's
+  // try, which also cuts a demo of it short. Entering a lesson, and not flying
+  // it again, shows its notes and has the instructor's welcome. Throws.
   void startLesson();
   // The selected lesson's whiteboard over the flight, which goes on as it was
   // once `briefing` is reset, or into the lesson with startLesson(). Throws.
@@ -450,7 +456,13 @@ private:
   void endDemo(); // back to the student's flight as it was
   // Flies a recording, while the student's flight waits.
   void fly(std::shared_ptr<const Recording> track, Aircraft plane);
-  // Starts the flight over, `above` metres over the highest ground at least.
+  // What a lesson that starts at this place (x and y) measures its altitude
+  // from. In the game's own areas that is their highest ground, as in the
+  // game. Ours can have mountains far off that no airplane here climbs over:
+  // there it is the highest ground in the 5 x 5 tiles around the place.
+  float lessonGround(const glm::dvec3 &at) const;
+  // Starts the flight over, `above` metres over the highest ground at least, or
+  // in custom areas that far over lessonGround().
   // `hush`: the instructor stops speaking.
   void startOver(float above, bool hush = true);
 
