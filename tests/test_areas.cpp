@@ -243,12 +243,12 @@ void testListing() {
   const auto list = [&] {
     problems.clear();
     const auto found = areas::findAreas({folder.path}, &problems);
-    return areas::listing({folder.path}, found, problems);
+    return areas::listing(found, problems);
   };
-  CHECK(contains(list(), folder.path.string()) && contains(list(), "none"));
+  CHECK(list().empty());
   const fs::path one = folder.path / "one.zip", two = folder.path / "two.zip";
   fs::copy_file(zip, one);
-  CHECK(contains(list(), "Madeup, Nowhere: " + one.string() + "\n"));
+  CHECK(list() == "Found custom areas:\n  " + one.string() + "\n");
   CHECK(!contains(list(), "warning"));
   fs::copy_file(zip, two);
   CHECK(contains(list(), "warning: 2 areas are called \"Madeup, Nowhere\": "));
