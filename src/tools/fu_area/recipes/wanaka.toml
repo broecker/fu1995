@@ -17,6 +17,7 @@ heights = ["linz-lidar", "linz-contours"] # the scans cover the town, the airfie
 season = "summer"
 sun = [37, 40] # degrees from north and up, measured from the photo's shadows
 remove_sunlight = true
+towplane = "wanaka-towplane.rec" # recorded in flight_unlimited
 
 # The ends are the runways', as OurAirports has them. Every runway is levelled to
 # the first one's middle height.
