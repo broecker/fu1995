@@ -912,8 +912,6 @@ void Flight::closeLog() {
         lessonMark(entry->score) == LessonMark::Star &&
         lessonMark(bestScore(before, entry->lesson)) != LessonMark::Star)
       mastered = true;
-    std::printf("in the logbook: %s %s, %d min. %s\n", entry->aircraft.c_str(),
-                entry->ident.c_str(), entry->minutes, entry->remarks.c_str());
   } catch (const std::exception &e) {
     logProblem = std::string("The logbook isn't written: ") + e.what();
     std::fprintf(stderr, "flight_unlimited: %s\n", logProblem.c_str());
