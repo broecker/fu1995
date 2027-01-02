@@ -307,6 +307,7 @@ The last two columns mark the lessons on the whiteboard as the game does: a tick
 flown and graded, a gold star for one that is mastered. That takes an average of 8.0 over the last
 three tries, with at least 8.0 in the last one; with fewer tries, 7.9 is the most that is written
 down. The best line of a lesson counts, and the lessons that are only watched get a star for that.
+A new star comes with the game's jingle when the logbook opens.
 
 `--headless` writes no logbook unless `$FU1995_LOGBOOK` is set.
 

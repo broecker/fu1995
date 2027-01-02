@@ -901,10 +901,17 @@ void Flight::closeLog() {
   try {
     if (!file) throw std::runtime_error("there is no folder for it");
     std::random_device random;
-    entry->ident = identFor(readLogbook(*file), entry->aircraft, entry->airport,
+    const std::vector<LogEntry> before = readLogbook(*file);
+    entry->ident = identFor(before, entry->aircraft, entry->airport,
                             [&] { return static_cast<int>(random() >> 1); });
     appendLogEntry(*file, *entry);
     logged = true;
+    // Not for the show at the end, which is only watched (0x4EA3C).
+    constexpr int kShow = 34;
+    if (entry->lesson >= 0 && entry->lesson != kShow &&
+        lessonMark(entry->score) == LessonMark::Star &&
+        lessonMark(bestScore(before, entry->lesson)) != LessonMark::Star)
+      mastered = true;
     std::printf("in the logbook: %s %s, %d min. %s\n", entry->aircraft.c_str(),
                 entry->ident.c_str(), entry->minutes, entry->remarks.c_str());
   } catch (const std::exception &e) {

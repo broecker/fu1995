@@ -289,6 +289,7 @@ struct Flight {
   // window only into the file that $FU1995_LOGBOOK names.
   FlightLog log;
   bool logged = false;    // a line was written
+  bool mastered = false;  // and it earned a lesson its star, a new one
   std::string logProblem; // why one wasn't
   void closeLog();        // the flight is over; the destructor does it too
 

@@ -724,10 +724,11 @@ opened at `0x1c989`. It names its voices by channel. The ones found so far:
   adds, for flight_unlimited, the main wheels' squeal at touchdown and the rolling sound.
 - **A crash** plays `0x4c8` (`0x2F4A0`). A piece that hits the ground hard plays one of ten
   (`0x2F73C`, table at `0x138EFC`), up to 45 % faster at random, three at once at most.
+- `0x4dc` is the jingle for a lesson's new star in the logbook (`0x4ec20` in the 1996 DOS
+  pressing), also the first time that lesson 3 was watched.
 - Identified by ear (and not yet found in the code): `0x4c7` a click (UI?), `0x4d2` an aircraft flying by, `0x4d3` the instructor saying "good", `0x4d4` the
   game's startup sound, `0x4d5` the Looking Glass logo, `0x4d6` a hoop passed, `0x4d7`
-  and `0x4d8` high RPM?, `0x4db` the stall horn, `0x4dc`
-  a mission-accomplished jingle?, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
+  and `0x4d8` high RPM?, `0x4db` the stall horn, `0x4dd` a beer can opening, `0x4de`–`0x4e4` the FBO's
   arcade cabinet. Unknown:
   `0x4c4`, `0x4c5`.
 - `FBOSOUND.RES`: 18 sounds (`0x578`–`0x589`) in the same `MOVI` format, heard from
