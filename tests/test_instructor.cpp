@@ -972,6 +972,9 @@ void testLastChecks() {
     CHECK(t && std::abs(t->tooHigh - (1640 + 653 - t->altitude)) <= 1);
     CHECK(t && !t->airspeedHeld && !t->secondsLeft);
     CHECK(!a.progress().guidance);
+    // Flying north, the heading is what is left to turn.
+    CHECK(t && t->heading >= 0 && t->heading < 360);
+    CHECK(t && (t->heading - t->turnRight) % 360 == 0);
     if (t) {
       const double turn = t->turnRight * d; // to the right of north
       state.velocity = {float(60 * std::sin(turn)), float(60 * std::cos(turn)),

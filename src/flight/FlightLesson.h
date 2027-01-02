@@ -92,6 +92,8 @@ public:
   // The arrow before the airplane and the symbols of the stick and the
   // pedals, turned and shown by the errors of the step, as in the game.
   bool guide = true;
+  // The heading with the level game's targets; the game notes only the others.
+  bool noteHeading = false;
   // For the level game's targets; the next start takes the next one.
   uint32_t seed = 1;
 
@@ -172,7 +174,7 @@ public:
   // The errors for the arrow and the symbols; none when they don't show.
   std::optional<fuinstructor::LessonGuidance> guidance() const;
   // The level game's targets as the game notes them, a line each ("Targets:",
-  // "149 mph", "3661 feet"), and what is left to do for the altitude, the
+  // "149 mph", "3661 feet", and with noteHeading "heading 045"), and what is left to do for the altitude, the
   // heading and the airspeed; empty in other lessons.
   std::vector<std::string> targets() const;
   std::vector<Correction> corrections() const;
@@ -232,7 +234,7 @@ private:
   int flying_ = 0;      // the lesson started, an index into lessons
   bool crashed_ = false;
   double now_ = 0;
-  std::pair<int, int> notedTargets_; // the airspeed and altitude in the log
+  std::vector<std::string> notedTargets_; // those in the log
   size_t noted_ = 0;                 // the follower's events in the log so far
   std::vector<uint16_t> clips_;
   std::vector<int> scores_; // not taken yet

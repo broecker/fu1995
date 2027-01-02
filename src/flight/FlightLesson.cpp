@@ -544,13 +544,13 @@ void FlightLesson::noteEvents() {
 
 // As the game notes them once, when it picks them.
 void FlightLesson::noteTargets() {
-  const auto &t = follower_.progress().targets;
-  if (!t || notedTargets_ == std::pair(t->airspeed, t->altitude)) return;
-  notedTargets_ = {t->airspeed, t->altitude};
+  const std::vector<std::string> now = targets();
+  if (now.empty() || notedTargets_ == now) return;
+  notedTargets_ = now;
   std::string line;
   notepad_.clear();
   unwritten_.clear();
-  for (const std::string &s : targets()) {
+  for (const std::string &s : now) {
     line += (line.empty() ? "" : " ") + s;
     notepad_ += (notepad_.empty() ? "" : "\n") + s;
   }
@@ -732,9 +732,16 @@ std::string FlightLesson::coaching(uint16_t line, const std::string &value,
 std::vector<std::string> FlightLesson::targets() const {
   const auto &t = follower_.progress().targets;
   if (!following() || !t) return {};
-  return {coaching(10, "", "Targets:"),
-          coaching(11, std::to_string(t->airspeed), "%d mph"),
-          coaching(12, std::to_string(t->altitude), "%d feet")};
+  std::vector<std::string> lines = {
+      coaching(10, "", "Targets:"),
+      coaching(11, std::to_string(t->airspeed), "%d mph"),
+      coaching(12, std::to_string(t->altitude), "%d feet")};
+  if (noteHeading) {
+    const std::string degrees = std::to_string(t->heading);
+    lines.push_back("heading " + std::string(3 - degrees.size(), '0') +
+                    degrees);
+  }
+  return lines;
 }
 
 // The lines and their choice as in the game (0x5F930): the altitude, the

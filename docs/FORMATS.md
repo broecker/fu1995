@@ -1228,7 +1228,8 @@ the game frame by frame, through every lesson that uses these steps).
     (`0x698b0`, object `[0x19e018]`), once: it has the airspeed and the altitude, not the
     heading, and stays until something else is written there. As it is written before a
     second pick, the game's note is wrong when the first airspeed was under 100;
-    `flight_unlimited` waits for the final one.
+    `flight_unlimited` waits for the final one, and adds the heading as the compass
+    shows it unless its fixes are switched off (`level-game-heading` in `src/fixes`).
   - Its end (6, `0x60180`) sets the score to 100, whatever it took, and shows #15.
 - After an abort (step `0x40`) those points and the penalties' mean go past the tables:
   each table's step 64 is the next table's step 0, the last one's is the count.
