@@ -275,6 +275,8 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
 
 void FlightPanel::present() {
   ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer_);
+  // SDL only collects it until now: for the frame's times.
+  SDL_RenderFlush(renderer_);
 }
 
 void FlightPanel::flight(Flight &f) {
@@ -1259,7 +1261,7 @@ void FlightPanel::stages(const FrameTimes &times) {
       IM_COL32(0x80, 0x80, 0x80, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
       IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
       IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0x98, 0x87, 0xef, 255),
-      IM_COL32(0x50, 0x50, 0x58, 255)};
+      IM_COL32(0xd9, 0xb0, 0x2c, 255), IM_COL32(0x50, 0x50, 0x58, 255)};
   const double frame = times.frame();
   if (frame <= 0) return;
   ImDrawList *draw = ImGui::GetWindowDrawList();
@@ -1283,7 +1285,14 @@ void FlightPanel::stages(const FrameTimes &times) {
     ImGui::Dummy({square, square});
     ImGui::SameLine();
     ImGui::TextUnformatted(frameStageName(stage));
-    if (stage == FrameStage::Present)
+    if (stage == FrameStage::ImguiBuild)
+      ImGui::SetItemTooltip("Dear ImGui: what the windows show, and their "
+                            "triangles.");
+    else if (stage == FrameStage::ImguiDraw)
+      ImGui::SetItemTooltip("Dear ImGui: handing its triangles to SDL, which "
+                            "passes them on to the\ngraphics card. Not what "
+                            "the card then takes for them.");
+    else if (stage == FrameStage::Present)
       ImGui::SetItemTooltip("Mostly the wait for the display's next refresh:\n"
                             "time to spare, not work.");
     ImGui::TableNextColumn();

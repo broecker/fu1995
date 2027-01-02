@@ -9,15 +9,16 @@
 namespace fu {
 
 enum class FrameStage {
-  Events,  // input, the window, the settings' file
-  Fly,     // the flight: lesson, sound, placing the airplane
-  Draw,    // gfx1993
-  Convert, // the picture to 8 bits a channel, and the pilot's sight over it
-  Upload,  // the picture to the graphics card
-  Panel,   // Dear ImGui's windows, and the picture into the window
-  Present, // showing it: mostly the wait for the display
+  Events,     // input, the window, the settings' file
+  Fly,        // the flight: lesson, sound, placing the airplane
+  Draw,       // gfx1993
+  Convert,    // the picture to 8 bits a channel, and the pilot's sight over it
+  Upload,     // the picture to the graphics card, and into the window
+  ImguiBuild, // Dear ImGui's windows: their contents, and their triangles
+  ImguiDraw,  // those triangles to the graphics card
+  Present,    // showing it: mostly the wait for the display
 };
-inline constexpr size_t kFrameStages = 7;
+inline constexpr size_t kFrameStages = 8;
 const char *frameStageName(FrameStage s);
 
 class FrameTimes {
