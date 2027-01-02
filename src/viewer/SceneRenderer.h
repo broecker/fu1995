@@ -16,10 +16,10 @@
 #include <BoundingVolumes.h>
 #include <Framebuffer.h>
 #include <Geometry.h>
-#include <Rasterizer.h>
 #include <RenderConfig.h>
 #include <Shader.h>
 #include <Texture.h>
+#include <TiledRasterizer.h>
 
 #include "OrbitCamera.h"
 #include "ShadowMap.h"
@@ -37,11 +37,6 @@ struct RenderOptions {
   // level coarser each time the distance doubles; tiles outside the view
   // frustum are skipped.
   float lodDistance = 0.9f;
-  bool culling = true;
-  // Skip terrain triangles that face away from the eye (counter-clockwise is
-  // the front, as in OpenGL), so the ground can't be seen from below. Other
-  // meshes are always drawn two-sided.
-  bool backfaceCulling = true;
   // Light the terrain smoothly (Gouraud): the light at each vertex, blended
   // across the triangles. Off: flat, one shade per triangle.
   bool smoothTerrain = true;
@@ -51,9 +46,6 @@ struct RenderOptions {
   // lightDirection.
   bool shadowOnAirplane = true, shadowOnGround = true;
   int shadowMapSize = 512;
-  // Draw by tiles of the screen, one thread each (gfx1993's TiledRasterizer
-  // instead of its Rasterizer): the same picture, sooner with several cores.
-  bool tiled = true;
   bool showLods = false; // tint terrain tiles by level: full, blue, red, yellow
   // Continue the area mirrored beyond its edges, as the game does: a window
   // of mirrorRadius cells on each side of the cell under the orbit point,
@@ -227,7 +219,7 @@ public:
   Image image() const;
   // The same into a picture that is used again every frame. `filter`, if any,
   // then changes the pixels from `first` to `last` (both included): it is
-  // called for rectangles, from several threads at once when drawing by tiles.
+  // called for rectangles, from several threads at once.
   using PictureFilter = std::function<void(
       Image &picture, const glm::ivec2 &first, const glm::ivec2 &last)>;
   void image(Image &into, const PictureFilter &filter = {}) const;
@@ -338,9 +330,9 @@ private:
   toTexture(const std::shared_ptr<Image> &image);
 
   int width_, height_;
-  // A TiledRasterizer if tiled_; made by render().
-  std::unique_ptr<gfx1993::Rasterizer> rasterizer_;
-  bool tiled_ = false;
+  // Draws by tiles of the screen, one thread each. Made by render(), as it
+  // starts the threads.
+  std::unique_ptr<gfx1993::TiledRasterizer> rasterizer_;
   gfx1993::RenderConfig config_;
   std::shared_ptr<PlacedVertexTransform> transform_;
   glm::mat4 scene_{1.f}; // from the scene's to the camera's coordinates

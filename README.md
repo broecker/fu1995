@@ -229,8 +229,7 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
 - **Graphics**, as in the viewer: lighting, textures, wireframe, sky,
   the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which is on
   (the ground goes on, as in the game, up to 32 cells to each side) and the setting that
-  costs the most. Culling and drawing by tiles are always on here; the viewer can switch
-  them off.
+  costs the most.
 
 A crash is announced over the picture; R starts again. With the game's data the airplane
 breaks into the game's own pieces, which fall and bounce as they do there. It also breaks

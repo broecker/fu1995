@@ -8,7 +8,6 @@
 #include <Depthbuffer.h>
 #include <Framebuffer.h>
 #include <Frustum.h>
-#include <TiledRasterizer.h>
 #include <Viewport.h>
 
 namespace fu {
@@ -545,14 +544,7 @@ void SceneRenderer::render(const OrbitCamera &camera,
   const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
   const glm::mat4 view = camera.view(), projection = camera.projection(aspect);
 
-  if (!rasterizer_ || options.tiled != tiled_) {
-    rasterizer_.reset(); // before the next one starts its threads
-    if (options.tiled)
-      rasterizer_ = std::make_unique<gfx1993::TiledRasterizer>();
-    else
-      rasterizer_ = std::make_unique<gfx1993::Rasterizer>();
-    tiled_ = options.tiled;
-  }
+  if (!rasterizer_) rasterizer_ = std::make_unique<gfx1993::TiledRasterizer>();
   // The sky fills the picture; it needs no other background.
   gfx1993::RenderConfig toClear = config_;
   if (options.sky) toClear.framebuffer = nullptr;
@@ -673,14 +665,15 @@ void SceneRenderer::drawTerrain(const OrbitCamera &camera,
   // Before any is drawn: the rasterizer reads them until its flush().
   ++terrainFrame_;
   dropUnusedVertices();
-  config_.cullBackFaces = options.backfaceCulling;
+  // Counter-clockwise is the front, as in OpenGL: the ground can't be seen
+  // from below. Other meshes are drawn two-sided.
+  config_.cullBackFaces = true;
   surface_->smooth = options.smoothTerrain;
   for (const TerrainInstance &in : *instances) {
     gfx1993::AABB box = in.box;
     box.min -= camera.origin;
     box.max -= camera.origin;
-    if (options.culling &&
-        frustum.testIntersection(box) == gfx1993::Frustum::OUTSIDE) {
+    if (frustum.testIntersection(box) == gfx1993::Frustum::OUTSIDE) {
       ++stats_.tilesCulled;
       continue;
     }
