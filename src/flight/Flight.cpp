@@ -559,6 +559,7 @@ void Flight::load() {
     const StartPosition &a = loaded.airfield->starts[0],
                         &b = loaded.airfield->starts[1];
     startPoint = {a.x, a.y};
+    airfield = glm::vec2(a.x + b.x, a.y + b.y) * 0.5f;
     overRunway = true;
     const glm::vec2 along(b.x - a.x, b.y - a.y);
     if (glm::length(along) > 1.f) heading = glm::normalize(along);
@@ -1173,7 +1174,7 @@ void Flight::update(float dt) {
                            world->ground(now.position.x, now.position.y),
                        now.velocity.z);
   if (!physics->paused) {
-    const float g = std::clamp(now.load / kGameGravity, -10.f, 10.f);
+    const float g = now.load / kGameGravity;
     loadMin = std::min(loadMin, g);
     loadMax = std::max(loadMax, g);
   }

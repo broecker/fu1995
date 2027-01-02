@@ -191,12 +191,14 @@ the rolling are additions.
 
 The mini-HUD (F6) is a bar at the bottom of every view but the cockpit's, which has a switch
 of its own. From left to right: the heading, the altitude in feet, the airspeed in knots along
-the nose, the throttle, the engine's RPM and the load in g. The glider has its airbrakes
+the nose, the throttle, the engine's RPM and the load in g. The yellow diamond on the compass
+is the direction to the airfield: the area's own, not one on the mirrored ground. The glider has its airbrakes
 instead of the throttle and no RPM. The rings are marked:
 - **Airspeed:** yellow below the stall at 1 g, red above the airplane's limit in the game.
 - **RPM:** green up to 2,700 (what the real Lycoming engines are rated for), yellow to 3,150, about what the game's
   reach in level flight at full throttle, and red above, where a dive drives the propeller.
-- **Load:** red outside the airplane's limits in the game.
+- **Load:** red outside the airplane's limits in the game. The two marks outside the ring are the
+  lowest and the highest load since the start.
 
 It breaks at 1.3 (airspeed) and 1.5 (load) times those limits with the strict *plane strength*, where
 the scales end; the Sukhoi a little earlier.

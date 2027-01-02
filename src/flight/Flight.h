@@ -175,6 +175,10 @@ struct Flight {
   bool demo = false; // placeholders: no game data
   std::shared_ptr<const TerrainArea> area;
   std::optional<Altimeter> altimeter;
+  // The middle of the airfield, in game metres; nothing if the area doesn't say.
+  // `now.position` goes on past the area's edges, so this is the real one from
+  // over the mirrored ground, too.
+  std::optional<glm::vec2> airfield;
   bool fixBugs = false; // the game's; setFixes()
   Aircraft aircraft = Aircraft::Extra;
   Mesh exterior;

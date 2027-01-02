@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <iterator>
+#include <optional>
 
 #include <glm/trigonometric.hpp>
 #include <imgui.h>
@@ -63,8 +65,9 @@ public:
     at_.x += kPad * size_;
   }
 
-  // North up; the needle points where the nose does.
-  void compass(float degrees) {
+  // North up; the needle points where the nose does, and the diamond on the
+  // ring to the airfield.
+  void compass(float degrees, std::optional<float> airfield) {
     const ImVec2 c = ringCentre();
     const float r = radius(), line = std::max(size_ * 0.03f, 1.5f);
     draw_->AddCircle(c, r, color(kWhite), 0, line);
@@ -78,6 +81,11 @@ public:
                              color(kWhite));
     draw_->AddTriangleFilled(tip, notch, on(c, r * 0.62f, a + tail),
                              color(kWhite));
+    if (airfield) {
+      const ImVec2 d = on(c, r, glm::radians(*airfield));
+      diamond(d, size_ * 0.12f, IM_COL32(0, 0, 0, 200)); // its edge
+      diamond(d, size_ * 0.09f, IM_COL32(255, 230, 40, 255));
+    }
     at_.x += kRing * size_;
     char text[16];
     std::snprintf(text, sizeof text, "%03.0f\u00b0", degrees);
@@ -85,9 +93,10 @@ public:
   }
 
   // A scale from `from` to the last zone's end over three quarters of a turn,
-  // and a needle at the value.
+  // and a needle at the value. The telltales are small marks outside it.
   void ring(float from, std::initializer_list<Zone> zones, float value,
-            const char *format, const char *unit, float width) {
+            const char *format, const char *unit, float width,
+            std::initializer_list<float> telltales = {}) {
     constexpr float kStart = glm::radians(-135.f), kTurn = glm::radians(270.f),
                     kGap = glm::radians(5.f); // on each side of a limit
     const ImVec2 c = ringCentre();
@@ -109,12 +118,18 @@ public:
     draw_->AddLine(on(c, r * 0.1f, angle(value)),
                    on(c, r * 0.92f, angle(value)), color(kWhite),
                    std::max(size_ * 0.055f, 2.f));
+    for (const float v : telltales) {
+      const float a = angle(v), side = glm::radians(13.f);
+      draw_->AddTriangleFilled(on(c, r * 1.02f, a), on(c, r * 1.3f, a - side),
+                               on(c, r * 1.3f, a + side), color(kWhite));
+    }
     at_.x += kRing * size_;
 
     const Zone *in = zones.begin();
     while (in + 1 != zones.end() && value > in->to) ++in;
     char text[16];
-    std::snprintf(text, sizeof text, format, value);
+    std::snprintf(text, sizeof text, format,
+                  std::abs(value) < 0.05f ? 0.f : value); // no "-0.0"
     number(text, unit, width, in->color.y == kGreen.y ? kWhite : in->color);
   }
 
@@ -127,6 +142,10 @@ public:
   }
 
 private:
+  void diamond(ImVec2 c, float half, ImU32 ink) {
+    draw_->AddQuadFilled({c.x, c.y - half}, {c.x + half, c.y},
+                         {c.x, c.y + half}, {c.x - half, c.y}, ink);
+  }
   ImVec2 ringCentre() const {
     return {at_.x + size_ * 0.45f, at_.y + size_ * 0.5f};
   }
@@ -166,7 +185,12 @@ void drawMiniHud(const Flight &f) {
   char text[16];
 
   Bar bar(glider ? kGliderWidth : kWidth); // without the RPM
-  bar.compass(f.readout().heading);
+  std::optional<float> airfield;
+  if (f.airfield) {
+    const glm::vec2 to = *f.airfield - glm::vec2(f.now.position);
+    airfield = glm::degrees(std::atan2(to.x, to.y));
+  }
+  bar.compass(f.readout().heading, airfield);
   std::snprintf(text, sizeof text, "%.0f", f.altitudeFeet());
   bar.number(text, "FT", kAltitude);
   const float fastest = e.maxSpeed * kKnotsPerMs;
@@ -186,7 +210,7 @@ void drawMiniHud(const Flight &f) {
   bar.ring(
       e.minLoad * kBeyondLoad,
       {{e.minLoad, kRed}, {e.maxLoad, kGreen}, {e.maxLoad * kBeyondLoad, kRed}},
-      f.now.load / kGameGravity, "%.1f", "G", kLoad);
+      f.now.load / kGameGravity, "%.1f", "G", kLoad, {f.loadMin, f.loadMax});
 }
 
 } // namespace fu
