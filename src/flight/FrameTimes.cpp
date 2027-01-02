@@ -16,8 +16,10 @@ const char *frameStageName(FrameStage s) {
     return "to 8 bits, sight";
   case FrameStage::Upload:
     return "to graphics card";
-  case FrameStage::Panel:
-    return "windows";
+  case FrameStage::ImguiBuild:
+    return "imgui, building";
+  case FrameStage::ImguiDraw:
+    return "imgui, drawing";
   case FrameStage::Present:
     return "show, wait";
   }

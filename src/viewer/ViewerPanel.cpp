@@ -68,7 +68,7 @@ void ViewerPanel::build(Viewer &v, double renderMs, double frameMs) {
             "drag: orbit   wheel: zoom   right-drag: pan (areas)\n"
             "Tab / arrows: next / previous item, orbit\n"
             "W wireframe  L lighting  T textures  B sky\n"
-            "C culling  V level tint  M mirror  [ ] detail distance\n"
+            "V level tint  M mirror  [ ] detail distance\n"
             "Space pause replay  F cockpit  R reset view  S screenshot\n"
             "F1 panel  Esc/Q quit");
       }
@@ -1454,18 +1454,11 @@ void ViewerPanel::terrain(Viewer &v) {
 
   if (v.item().area) {
     // Per frame: no rebuild needed.
-    ImGui::Checkbox("frustum culling", &r.culling);
-    ImGui::SameLine();
-    ImGui::Checkbox("backface culling", &r.backfaceCulling);
-    ImGui::SameLine();
-    ImGui::Checkbox("tint levels", &r.showLods);
-    ImGui::Checkbox("draw by tiles", &r.tiled);
-    ImGui::SetItemTooltip("Each processor core draws whole tiles of the "
-                          "picture.\nOff: one triangle after the other. Both "
-                          "give the same picture.");
     ImGui::BeginDisabled(!r.lighting);
     ImGui::Checkbox("smooth shading", &r.smoothTerrain);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::Checkbox("tint levels", &r.showLods);
     ImGui::SetNextItemWidth(288);
     ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                        "full detail within %.2f tiles",

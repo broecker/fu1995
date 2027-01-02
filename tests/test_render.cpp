@@ -52,8 +52,8 @@ size_t differing(const Image &a, const Image &b) {
   return n;
 }
 
-// The picture in 8 bits: the same by tiles and at once, into a picture that is
-// used again, and filtered everywhere exactly once.
+// The picture in 8 bits: into a picture that is used again, and filtered
+// everywhere exactly once.
 void testPicture() {
   constexpr int w = 200, h = 150; // no multiple of a tile
   SceneRenderer renderer(w, h);
@@ -65,25 +65,19 @@ void testPicture() {
 
   renderer.setTerrain(hills());
   RenderOptions options;
-  Image first;
-  for (const bool tiled : {true, false}) {
-    options.tiled = tiled;
-    renderer.render(OrbitCamera{}, options);
-    const Image plain = renderer.image();
-    if (tiled) first = plain;
-    CHECK(plain.rgba == first.rgba);
-    renderer.image(image);
-    CHECK(image.rgba == plain.rgba);
-    renderer.image(image,
-                   [](Image &p, const glm::ivec2 &from, const glm::ivec2 &to) {
-                     for (int y = from.y; y <= to.y; ++y)
-                       for (int x = from.x; x <= to.x; ++x) ++p.pixel(x, y)[0];
-                   });
-    size_t wrong = 0;
-    for (size_t i = 0; i < image.rgba.size(); ++i)
-      wrong += image.rgba[i] != uint8_t(plain.rgba[i] + (i % 4 == 0));
-    CHECK(wrong == 0);
-  }
+  renderer.render(OrbitCamera{}, options);
+  const Image plain = renderer.image();
+  renderer.image(image);
+  CHECK(image.rgba == plain.rgba);
+  renderer.image(image,
+                 [](Image &p, const glm::ivec2 &from, const glm::ivec2 &to) {
+                   for (int y = from.y; y <= to.y; ++y)
+                     for (int x = from.x; x <= to.x; ++x) ++p.pixel(x, y)[0];
+                 });
+  size_t wrong = 0;
+  for (size_t i = 0; i < image.rgba.size(); ++i)
+    wrong += image.rgba[i] != uint8_t(plain.rgba[i] + (i % 4 == 0));
+  CHECK(wrong == 0);
 }
 
 void testBackfaceCulling() {
@@ -109,21 +103,16 @@ void testBackfaceCulling() {
     camera.target = target;
     camera.distance = 90.f;
     camera.sceneRadius = 100.f;
-    auto draw = [&](float pitch, bool cull) {
+    auto draw = [&](float pitch) {
       camera.pitch = pitch;
-      options.backfaceCulling = cull;
       renderer.render(camera, options);
       return renderer.image();
     };
-    // From above every triangle faces the camera: culling changes nothing.
-    // (Snapping vertices to pixels can leave a pinhole or two along the
-    // screen's edge, with or without culling.)
-    const Image all = draw(60.f, false), front = draw(60.f, true);
-    CHECK(differing(all, empty) + 4 >= size_t{w} * h);
-    CHECK(differing(all, front) == 0);
+    // From above every triangle faces the camera. (Snapping vertices to
+    // pixels can leave a pinhole or two along the screen's edge.)
+    CHECK(differing(draw(60.f), empty) + 4 >= size_t{w} * h);
     // From below every one faces away.
-    CHECK(differing(draw(-60.f, false), empty) + 4 >= size_t{w} * h);
-    CHECK(differing(draw(-60.f, true), empty) == 0);
+    CHECK(differing(draw(-60.f), empty) == 0);
   }
 }
 
@@ -380,8 +369,8 @@ void testMemory() {
   camera.distance = 300.f;
   camera.sceneRadius = 100.f;
   RenderOptions options;
-  options.culling = false; // every tile
   renderer.render(camera, options);
+  CHECK(renderer.stats().tilesCulled == 0);
   const RenderMemory drawn = renderer.memory();
   // 65 x 65 vertices per tile, and once for all of them 64 x 64 x 2
   // triangles, wound both ways, and their edges.
@@ -395,12 +384,10 @@ void testMemory() {
   // back brings the same picture.
   OrbitCamera away = camera;
   away.target = glm::vec3(1e5f, 0.f, 0.f);
-  options.culling = true;
   renderer.render(away, options);
   CHECK(renderer.memory().terrain == drawn.terrain);
   for (int i = 0; i < 700; ++i) renderer.render(away, options);
   CHECK(renderer.memory().terrain <= drawn.terrain - 4 * vertices);
-  options.culling = false;
   renderer.render(camera, options);
   CHECK(renderer.memory().terrain == drawn.terrain);
   CHECK(differing(renderer.image(), picture) == 0);
@@ -459,17 +446,14 @@ void testFarFromTheMiddle() {
     renderer.render(camera, options);
     return renderer.image();
   };
-  for (const bool tiled : {false, true}) {
-    options.tiled = tiled;
-    for (int i = 0; i < 5; ++i) {
-      const glm::vec3 eye(0.137f * i, 0.211f * i, -0.173f * i);
-      const Image middle = from({0, 12, 0}, eye);
-      CHECK(differing(middle, from({30000, 12, -15600}, eye)) == 0);
-      // The origin is only where the numbers start: the same place as counted
-      // from the scene's own.
-      CHECK(differing(middle, from({0, 0, 0}, eye + glm::vec3(0, 12, 0))) <
-            w * h / 100);
-    }
+  for (int i = 0; i < 5; ++i) {
+    const glm::vec3 eye(0.137f * i, 0.211f * i, -0.173f * i);
+    const Image middle = from({0, 12, 0}, eye);
+    CHECK(differing(middle, from({30000, 12, -15600}, eye)) == 0);
+    // The origin is only where the numbers start: the same place as counted
+    // from the scene's own.
+    CHECK(differing(middle, from({0, 0, 0}, eye + glm::vec3(0, 12, 0))) <
+          w * h / 100);
   }
 }
 
@@ -505,59 +489,56 @@ void testModels() {
     const uint8_t *p = img.pixel(x, h / 2);
     return Rgba{p[0], p[1], p[2]};
   };
-  for (const bool tiled : {false, true}) {
-    options.tiled = tiled;
-    renderer.setMesh(wall);
-    options.cutout = false;
-    renderer.render(camera, options);
-    CHECK((at(20) == Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
-    options.cutout = true;
-    renderer.render(camera, options);
-    const Rgba background = at(20);
-    CHECK((background != Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
-    // One behind the hole, one in front of the rest.
-    renderer.addModel(box);
-    renderer.addModel(box);
-    renderer.placeModel(0, glm::translate(glm::mat4(1.f), {-5, 0, -8}));
-    renderer.placeModel(1, glm::translate(glm::mat4(1.f), {2, 0, -4}), 1.5f);
-    renderer.render(camera, options);
-    CHECK((at(w / 2 - 26) == Rgba{100, 0, 0}));
-    CHECK((at(w / 2 + 21) == Rgba{150, 0, 0}));
-    // Moved in its own coordinates.
-    std::vector<glm::vec3> moved = box.positions;
-    for (glm::vec3 &p : moved) p.x -= 100;
-    renderer.setModelPositions(1, moved);
-    renderer.render(camera, options);
-    CHECK((at(w / 2 + 21) == Rgba{0, 0, 200}));
-    renderer.setMesh(wall);
-    renderer.render(camera, options);
-    CHECK(at(w / 2 - 26) == background);
+  renderer.setMesh(wall);
+  options.cutout = false;
+  renderer.render(camera, options);
+  CHECK((at(20) == Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
+  options.cutout = true;
+  renderer.render(camera, options);
+  const Rgba background = at(20);
+  CHECK((background != Rgba{9, 9, 9}) && (at(70) == Rgba{0, 0, 200}));
+  // One behind the hole, one in front of the rest.
+  renderer.addModel(box);
+  renderer.addModel(box);
+  renderer.placeModel(0, glm::translate(glm::mat4(1.f), {-5, 0, -8}));
+  renderer.placeModel(1, glm::translate(glm::mat4(1.f), {2, 0, -4}), 1.5f);
+  renderer.render(camera, options);
+  CHECK((at(w / 2 - 26) == Rgba{100, 0, 0}));
+  CHECK((at(w / 2 + 21) == Rgba{150, 0, 0}));
+  // Moved in its own coordinates.
+  std::vector<glm::vec3> moved = box.positions;
+  for (glm::vec3 &p : moved) p.x -= 100;
+  renderer.setModelPositions(1, moved);
+  renderer.render(camera, options);
+  CHECK((at(w / 2 + 21) == Rgba{0, 0, 200}));
+  renderer.setMesh(wall);
+  renderer.render(camera, options);
+  CHECK(at(w / 2 - 26) == background);
 
-    // A shadow from the light above, on a level face but not on an upright one.
-    Mesh top, sheet;
-    for (const glm::vec3 &p :
-         {glm::vec3(-9, -2, -9), {9, -2, -9}, {9, -2, 0}, {-9, -2, 0}})
-      top.addVertex(p);
-    top.addQuad(0, 1, 2, 3, {200, 200, 200});
-    for (const glm::vec3 &p :
-         {glm::vec3(-1, 5, -9), {1, 5, -9}, {1, 5, 0}, {-1, 5, 0}})
-      sheet.addVertex(p);
-    sheet.addQuad(0, 1, 2, 3, {9, 9, 9});
-    options.lightDirection = {0, 1, 0};
-    options.cutout = false;
-    const auto low = [&](int x) {
-      const Image img = renderer.image();
-      return int(img.pixel(x, h - 8)[0]);
-    };
-    for (const bool casts : {false, true}) {
-      renderer.setMesh(Mesh{});
-      renderer.addModel(top);
-      renderer.addModel(sheet, false,
-                        casts ? SceneRenderer::ModelShadow::Casts
-                              : SceneRenderer::ModelShadow::Receives);
-      renderer.render(camera, options);
-      CHECK(low(4) == 200 && (low(w / 2) < 150) == casts);
-    }
+  // A shadow from the light above, on a level face but not on an upright one.
+  Mesh top, sheet;
+  for (const glm::vec3 &p :
+       {glm::vec3(-9, -2, -9), {9, -2, -9}, {9, -2, 0}, {-9, -2, 0}})
+    top.addVertex(p);
+  top.addQuad(0, 1, 2, 3, {200, 200, 200});
+  for (const glm::vec3 &p :
+       {glm::vec3(-1, 5, -9), {1, 5, -9}, {1, 5, 0}, {-1, 5, 0}})
+    sheet.addVertex(p);
+  sheet.addQuad(0, 1, 2, 3, {9, 9, 9});
+  options.lightDirection = {0, 1, 0};
+  options.cutout = false;
+  const auto low = [&](int x) {
+    const Image img = renderer.image();
+    return int(img.pixel(x, h - 8)[0]);
+  };
+  for (const bool casts : {false, true}) {
+    renderer.setMesh(Mesh{});
+    renderer.addModel(top);
+    renderer.addModel(sheet, false,
+                      casts ? SceneRenderer::ModelShadow::Casts
+                            : SceneRenderer::ModelShadow::Receives);
+    renderer.render(camera, options);
+    CHECK(low(4) == 200 && (low(w / 2) < 150) == casts);
   }
 }
 

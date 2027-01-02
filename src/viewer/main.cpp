@@ -58,8 +58,7 @@ void usage() {
       "  drag = orbit, wheel = zoom, right-drag = pan (areas), arrows = "
       "orbit,\n"
       "  Tab/Right = next item, Left = previous item, W = wireframe, L =\n"
-      "  lighting, T = textures, B = sky, C = culling, V = tint tiles by "
-      "detail\n"
+      "  lighting, T = textures, B = sky, V = tint tiles by detail\n"
       "  level, M = mirror the terrain beyond its edges, [ ] = terrain detail\n"
       "  distance, Space = pause the replay, R = reset view, S = screenshot,\n"
       "  Esc/Q = quit\n"
@@ -352,9 +351,6 @@ int runWindow(Viewer &v) {
           break;
         case SDLK_t:
           v.settings.render.textures = !v.settings.render.textures;
-          break;
-        case SDLK_c:
-          v.settings.render.culling = !v.settings.render.culling;
           break;
         case SDLK_v:
           v.settings.render.showLods = !v.settings.render.showLods;

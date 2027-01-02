@@ -195,10 +195,11 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   and the sound: on or off, the volume, and what the loops are playing at. The glider's
   variometer has a tone, which the game doesn't have: beeps while its needle is
   up, higher and quicker the further, and a low steady tone while it is well down. Its volume is here and in
-  the options; at 0 it is off.
+  the options; at 0 it is off. Also the controls, as an indicator and in numbers, and the
+  control surfaces.
 - **Physics:** height above the ground and the altimeter, airspeed, climb, heading, pitch
   and bank, angle of attack and sideslip, turn rates, the load (with a graph, the lowest
-  and the highest), engine RPM, the controls and the control surfaces.
+  and the highest), and engine RPM.
 - **Camera:** chase, orbit or cockpit (with the instruments' needles and the
   glider's yaw string, which trails to the side in a slip), and their distance,
   angles or field of view.
@@ -220,16 +221,15 @@ The panel (F1; Dear ImGui, smaller than the viewer's):
   to). Faint discs rising from the ground show the glider where the thermals are, as in the game, and the smoke drifts
   with the air. See [WEATHER.md](docs/WEATHER.md).
 - **Performance:** render time, triangles and tiles, as in the viewer; where the rest of the
-  frame goes, by stage (what is left at the end is the wait for the display); on Linux what the
-  processor's cores and the program's threads are busy with; and the memory: a graph of the
+  frame goes, by stage, Dear ImGui's windows among them (what is left at the end is the wait
+  for the display); on Linux what the processor's cores and the program's threads are busy with; and the memory: a graph of the
   last four minutes and a table of what takes it (the terrain's heights and photos, the
   renderer's meshes, the airplane, the sounds, the picture), with how much each has
   grown since the flight began.
-- **Graphics**, as in the viewer: lighting, textures, wireframe, sky, culling,
-  the airplane's shadows, smooth terrain, detail distance, *draw by tiles* (each
-  processor core draws whole tiles of the picture; off: one triangle after the other, for
-  comparison) and mirrored terrain, which is on (the ground goes on, as in the game) and
-  the setting that costs the most.
+- **Graphics**, as in the viewer: lighting, textures, wireframe, sky,
+  the airplane's shadows, smooth terrain, detail distance and mirrored terrain, which is on
+  (the ground goes on, as in the game, up to 32 cells to each side) and the setting that
+  costs the most.
 
 A crash is announced over the picture; R starts again. With the game's data the airplane
 breaks into the game's own pieces, which fall and bounce as they do there. It also breaks

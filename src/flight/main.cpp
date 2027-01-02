@@ -802,7 +802,6 @@ void Window::drawFlight(float dt) {
   const Image &img = image_;
   times_.add(FrameStage::Convert);
   picture_.update(sdl_, img);
-  times_.add(FrameStage::Upload);
 
   // The frame keeps its aspect ratio in the window (black bars if needed);
   // the panel is drawn on top at window resolution.
@@ -814,7 +813,10 @@ void Window::drawFlight(float dt) {
             h = static_cast<int>(img.height * fit);
   const SDL_Rect dst{(windowW - w) / 2, (windowH - h) / 2, w, h};
   // The graphics page has a place of its own for it.
-  const bool preview = f.previewing();
+  if (!f.previewing()) SDL_RenderCopy(sdl_, picture_.get(), nullptr, &dst);
+  // SDL only collects what to draw until now: apart from Dear ImGui's.
+  SDL_RenderFlush(sdl_);
+  times_.add(FrameStage::Upload);
   PauseScreen::Action action = PauseScreen::Action::None;
   if (pause_.isOpen()) {
     panel_->newFrame();
@@ -823,8 +825,9 @@ void Window::drawFlight(float dt) {
   } else {
     panel_->build(f, times_);
   }
-  if (!preview) SDL_RenderCopy(sdl_, picture_.get(), nullptr, &dst);
+  times_.add(FrameStage::ImguiBuild);
   panel_->present();
+  times_.add(FrameStage::ImguiDraw);
   // They may end the flight.
   if (panel_->menuWanted())
     end();
@@ -836,7 +839,9 @@ void Window::drawMenu(float dt) {
   panel_->newFrame();
   menu_->build(dt);
   ImGui::Render();
+  times_.add(FrameStage::ImguiBuild);
   panel_->present();
+  times_.add(FrameStage::ImguiDraw);
   if (menu_->quit()) running_ = false;
 }
 
@@ -921,9 +926,7 @@ int Window::run() {
       else
         drawMenu(dt);
       updateSticks();
-      // SDL only collects what to draw until now: apart from the wait.
-      SDL_RenderFlush(sdl_);
-      times_.add(FrameStage::Panel);
+      times_.add(FrameStage::Events);
       SDL_RenderPresent(sdl_);
       times_.add(FrameStage::Present);
       times_.endFrame();

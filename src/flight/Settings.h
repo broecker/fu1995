@@ -21,6 +21,10 @@ struct FlightArgs;
 class Mixer;
 enum class View;
 
+// How many cells of terrain can be drawn on each side of the airplane's
+// (RenderOptions::mirrorRadius).
+inline constexpr int kMaxTerrainDistance = 32;
+
 struct Settings {
   explicit Settings(const FlightArgs &a);
 

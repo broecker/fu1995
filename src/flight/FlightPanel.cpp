@@ -275,6 +275,8 @@ void FlightPanel::build(Flight &f, const FrameTimes &times) {
 
 void FlightPanel::present() {
   ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer_);
+  // SDL only collects it until now: for the frame's times.
+  SDL_RenderFlush(renderer_);
 }
 
 void FlightPanel::flight(Flight &f) {
@@ -299,6 +301,7 @@ void FlightPanel::flight(Flight &f) {
   } else if (!f.towNote.empty()) {
     ImGui::TextDisabled("%s", f.towNote.c_str());
   }
+  controls(f);
   sound(f);
   if (!status_.empty()) {
     ImGui::PushTextWrapPos(420);
@@ -974,6 +977,36 @@ void FlightPanel::sound(Flight &f) {
                 f.tires.rollGain * 100.f);
 }
 
+// The controls, and beside them their values and the control surfaces.
+void FlightPanel::controls(const Flight &f) {
+  const fuengine::AircraftState &s = f.now;
+  const fuengine::Controls &c = f.controls;
+  const bool glider = isGlider(f.aircraft);
+  controlIndicator(c);
+  ImGui::SetItemTooltip(
+      "The controls, as DCS shows them: the stick on the cross (pushed\n"
+      "forward, the marker goes up), the trim as the orange tick on it,\n"
+      "the %s on the left (%s at the top) and the rudder at the\n"
+      "bottom.",
+      glider ? "airbrake lever" : "throttle", glider ? "closed" : "full");
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  ImGui::Text("roll     %+.2f", c.roll);
+  ImGui::Text("pitch    %+.2f", c.pitch);
+  ImGui::Text("trim     %+.2f", c.trim);
+  ImGui::Text("rudder   %+.2f", c.rudder);
+  ImGui::Text("%s %.2f", glider ? "brakes in" : "throttle ", c.throttle);
+  ImGui::Spacing();
+  ImGui::TextDisabled("surfaces");
+  ImGui::Text("elevator %+.2f", s.elevator);
+  ImGui::Text("aileron  %+.2f", s.aileron);
+  ImGui::Text("rudder   %+.2f", s.rudder);
+  ImGui::EndGroup();
+  ImGui::SetItemTooltip("The control surfaces as the game's flight model "
+                        "holds them:\naileron and rudder > 0 roll and yaw "
+                        "left.");
+}
+
 void FlightPanel::physics(Flight &f) {
   if (!ImGui::CollapsingHeader("Physics")) return;
 
@@ -1040,40 +1073,13 @@ void FlightPanel::physics(Flight &f) {
   else
     ImGui::Text("engine %.0f rpm", s.rpm);
 
-  // The controls, and beside them their values and the control surfaces.
-  const fuengine::Controls &c = f.controls;
-  const bool glider = isGlider(f.aircraft);
-  controlIndicator(c);
-  ImGui::SetItemTooltip(
-      "The controls, as DCS shows them: the stick on the cross (pushed\n"
-      "forward, the marker goes up), the trim as the orange tick on it,\n"
-      "the %s on the left (%s at the top) and the rudder at the\n"
-      "bottom.",
-      glider ? "airbrake lever" : "throttle", glider ? "closed" : "full");
-  ImGui::SameLine();
-  ImGui::BeginGroup();
-  ImGui::Text("roll     %+.2f", c.roll);
-  ImGui::Text("pitch    %+.2f", c.pitch);
-  ImGui::Text("trim     %+.2f", c.trim);
-  ImGui::Text("rudder   %+.2f", c.rudder);
-  ImGui::Text("%s %.2f", glider ? "brakes in" : "throttle ", c.throttle);
-  ImGui::Spacing();
-  ImGui::TextDisabled("surfaces");
-  ImGui::Text("elevator %+.2f", s.elevator);
-  ImGui::Text("aileron  %+.2f", s.aileron);
-  ImGui::Text("rudder   %+.2f", s.rudder);
-  ImGui::EndGroup();
-  ImGui::SetItemTooltip("The control surfaces as the game's flight model "
-                        "holds them:\naileron and rudder > 0 roll and yaw "
-                        "left.");
   ImGui::Text("position %.0f, %.0f, %.0f m", s.position.x, s.position.y,
               s.position.z);
   ImGui::SetItemTooltip("Game metres: x east, y north, z up.");
 }
 
 void FlightPanel::camera(Flight &f) {
-  if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
-    return;
+  if (!ImGui::CollapsingHeader("Camera")) return;
   for (View v : {View::Chase, View::Orbit, View::Cockpit}) {
     if (ImGui::RadioButton(viewName(v), f.view == v)) f.setView(v);
     ImGui::SameLine();
@@ -1259,7 +1265,7 @@ void FlightPanel::stages(const FrameTimes &times) {
       IM_COL32(0x80, 0x80, 0x80, 255), IM_COL32(0xe2, 0x4d, 0x8b, 255),
       IM_COL32(0x33, 0x8c, 0xed, 255), IM_COL32(0xe7, 0x66, 0x24, 255),
       IM_COL32(0x00, 0xa8, 0x88, 255), IM_COL32(0x98, 0x87, 0xef, 255),
-      IM_COL32(0x50, 0x50, 0x58, 255)};
+      IM_COL32(0xd9, 0xb0, 0x2c, 255), IM_COL32(0x50, 0x50, 0x58, 255)};
   const double frame = times.frame();
   if (frame <= 0) return;
   ImDrawList *draw = ImGui::GetWindowDrawList();
@@ -1283,7 +1289,14 @@ void FlightPanel::stages(const FrameTimes &times) {
     ImGui::Dummy({square, square});
     ImGui::SameLine();
     ImGui::TextUnformatted(frameStageName(stage));
-    if (stage == FrameStage::Present)
+    if (stage == FrameStage::ImguiBuild)
+      ImGui::SetItemTooltip("Dear ImGui: what the windows show, and their "
+                            "triangles.");
+    else if (stage == FrameStage::ImguiDraw)
+      ImGui::SetItemTooltip("Dear ImGui: handing its triangles to SDL, which "
+                            "passes them on to the\ngraphics card. Not what "
+                            "the card then takes for them.");
+    else if (stage == FrameStage::Present)
       ImGui::SetItemTooltip("Mostly the wait for the display's next refresh:\n"
                             "time to spare, not work.");
     ImGui::TableNextColumn();
@@ -1492,18 +1505,11 @@ void FlightPanel::graphics(Flight &f) {
   ImGui::Checkbox("shadow on the airplane", &r.shadowOnAirplane);
   ImGui::SameLine();
   ImGui::Checkbox("on the ground", &r.shadowOnGround);
-  ImGui::Checkbox("frustum culling", &r.culling);
-  ImGui::SameLine();
-  ImGui::Checkbox("backface culling", &r.backfaceCulling);
-  ImGui::SameLine();
-  ImGui::Checkbox("tint levels", &r.showLods);
-  ImGui::Checkbox("draw by tiles", &r.tiled);
-  ImGui::SetItemTooltip("Each processor core draws whole tiles of the picture. "
-                        "Off: one triangle\nafter the other. Both give the "
-                        "same picture.");
   ImGui::BeginDisabled(!r.lighting);
   ImGui::Checkbox("smooth terrain", &r.smoothTerrain);
   ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::Checkbox("tint levels", &r.showLods);
   ImGui::SetNextItemWidth(310);
   ImGui::SliderFloat("##lodDistance", &r.lodDistance, 0.05f, 16.f,
                      "full detail within %.2f tiles",
@@ -1516,7 +1522,7 @@ void FlightPanel::graphics(Flight &f) {
     ImGui::SameLine();
     ImGui::Checkbox("tint copies", &r.showMirrors);
     ImGui::SetNextItemWidth(310);
-    ImGui::SliderInt("##mirrorRadius", &r.mirrorRadius, 1, 16,
+    ImGui::SliderInt("##mirrorRadius", &r.mirrorRadius, 1, kMaxTerrainDistance,
                      "window: %d cells each side");
   }
 }
